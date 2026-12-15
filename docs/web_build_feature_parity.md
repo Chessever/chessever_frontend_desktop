@@ -222,11 +222,10 @@ and the browser's compositor-thread scrolling never applies:
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
 | Phone-sized browser | Touch layout on narrow screens and short landscape viewports | Home starts on Today. Browsing pages share a navigation bar. Individual games use the space for board controls. See the phone sections below for gesture and history behavior. |
 
-## Events directory (23.6.55)
+## Events directory (23.6.70)
 
 Desktop and both browser layouts open Major Events on Current. Past and
-Upcoming are separate lists. Event Hub and Full FIDE Calendar use the same
-periods. Chess.com opens its existing archive. Upcoming groups events by start month and Past by finish month, both in UTC.
+Upcoming are separate lists. All Events uses the same periods. Chess.com opens its existing archive. Upcoming groups events by start month and Past by finish month, both in UTC.
 Each has an optional month and year selector. Current has no calendar
 and includes events between rounds. Shared links with an exact date still
 open that day and provide a way to clear the filter.
@@ -236,11 +235,15 @@ Deploy the website's opt-in `/api/events/directory?view=timeline` endpoint
 before the app. It splits and orders results before pagination. The public
 website and older clients retain their existing combined response. While an
 old response is cached the app separates the returned cards using dates.
-Current ranks broadcasts locally using the phone's starred events, pins,
-cached favorite-player counts and rating rules. The endpoint sends the
-current broadcast roster together and pages calendar-only entries separately.
-Live first switches to Live now, Playing later today and Between rounds
-without removing any events. The phone directory uses the Home tab strip,
+Major Events includes the published festival pages. Old hub directory links
+open Major Events. All Events uses the existing FIDE address and requests
+`include=broadcasts` on the timeline to add the full calendar to that same
+broadcast list. Deploy this endpoint before the new client. The endpoint sends
+current broadcasts together and pages calendar-only entries separately.
+Current starts with Live first on both layouts. Devices regroup round times
+by local midnight into Live now, Playing later today, Playing tomorrow and
+Between rounds. Turning Live first off restores starred events, pins,
+cached favorite-player counts and rating rules. The phone directory uses the Home tab strip,
 edge-safe swipes and local event search. The website's SEO pages and
 existing access checks are unchanged.
 
@@ -321,9 +324,10 @@ precedence on both. Older saved settings keep their stored palette.
 ## Phone events
 
 Event pages and direct broadcast links use the Home breakpoint. The first
-three headings are About, Games and Standings when available. Tap a heading
-or drag the page to move the content and tab strip together. Selecting
-Standings reveals Players where available. A canceled swipe keeps the
+three headings are About, Games and Players when available. Players becomes
+Standings once the broadcast starts, keeping the same `/events/<slug>/players`
+address. A recorded move keeps Standings available between rounds. Tap a heading
+or drag the page to move the content and tab strip together. A canceled swipe keeps the
 current URL and selection. Horizontal lists and tables keep
 their own gestures. The event swipe ignores multi-touch and drags that
 start within 24 logical pixels of either edge. Tap the title to choose
@@ -372,10 +376,15 @@ Opening a board uses the existing event game list and access rules.
 ## Still open
 
 - Direct Events links now stream public directory listings, event headings,
-  section links and editorial entries as HTML while Flutter starts. Before
-  moving the public event pages to the web app, verify canonical metadata,
-  structured data and sitemap parity, plus crawlable standings and round
-  results on mobile.
+  section links and editorial entries as HTML while Flutter starts. The
+  event header uses one Players or Standings tab. The initial HTML uses
+  the catalog status and includes scores when available. Flutter also
+  checks live broadcasts and move history. Published rosters and results
+  remain linked as separate records. Direct Results pages
+  include rank and points, and schedule rows link to available rounds.
+  Before moving the public event pages to the web app, verify canonical
+  metadata, structured data and sitemap parity, plus mobile crawling of
+  live standings and individual round results.
 - The compact browser presents one board at a time. Open boards remain
   available under Menu. Simultaneous Round Wall viewing uses the wide layout.
 - The phone layouts have Chrome Wasm widget coverage. A signed-in release

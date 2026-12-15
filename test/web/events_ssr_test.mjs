@@ -89,10 +89,40 @@ for (const [name, origin, mount, apex] of [
         { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games' },
       ],
     });
-    assert.match(html, /href="events\/world-championship\/games\?edition=2026&amp;tour=qfkdt8mn&amp;tab=standings&amp;round=Rd2" aria-current="page">Standings/);
-    assert.doesNotMatch(html, /href="events\/world-championship\/players|<script>alert\(1\)/);
+    assert.match(html, /href="events\/world-championship\/players\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
+    assert.doesNotMatch(html, />Players<\/a>|<script>alert\(1\)/);
     assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>World'));
     assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), detail);
+  });
+
+  test(`the ${name} links public event records and renders scores and round links without Flutter`, async () => {
+    const { calls, env } = fixture((request) => {
+      const section = new URL(request.url).searchParams.get('section');
+      const entries = {
+        players: [{ title: 'A & B', group: 'roster', description: '2580' }],
+        results: [{ title: 'A & B', group: 'standings', cells: ['1', 'A & B', '7½'] }],
+        schedule: [{ title: 'Round 2', group: 'schedule', round: 'R2', cells: ['2026-12-15', '12:00 UTC', 'Round 2'] }],
+      };
+      return Response.json({ ...detail, sections: [...detail.sections, 'results'],
+        coverage: [], tour: 'Open', rounds: [{ id: 'R2' }], hasPlayerRoster: true,
+        entries: entries[section] ?? [], initialSection: 'about' });
+    }, apex);
+    const base = `${origin}${mount}/events/world-championship`;
+    const read = async (suffix) => {
+      const response = await worker.fetch(new Request(`${base}${suffix}?edition=2026&tour=Open`), env, ctx);
+      assert.equal(response.headers.get('Link'), `<https://chessever.com/events/world-championship${suffix}>; rel="canonical"`);
+      return (await response.text()).match(/<main>([\s\S]*?)<\/main>/)[1];
+    };
+    const html = await read('');
+    const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+    assert.match(tabs, />Standings</);
+    assert.doesNotMatch(tabs, />Players<|\/results/);
+    assert.match(html, /\/players\?edition=2026&amp;tour=Open&amp;tab=roster">View roster/);
+    assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
+    assert.match(await read('/players'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
+    assert.match(await read('/results'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
+    assert.match(await read('/schedule'), /2026-12-15<\/td><td>12:00 UTC<\/td>.*\/games\?edition=2026&amp;tour=Open&amp;round=R2">Round 2<\/a>/);
+    assert.equal(calls.api.length, 5);
   });
 }
 
@@ -102,7 +132,7 @@ test('renders filtered directory links and pagination', async () => {
   }));
   const response = await worker.fetch(new Request(
     'https://app.chessever.com/events?filter=major&status=past&q=Open+Championship&date=2026-12-15&page=02'), env, ctx);
-  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&status=past&q=Open+Championship&date=2026-12-15&view=timeline&page=2');
+  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&view=timeline&q=Open+Championship&date=2026-12-15&status=past&page=2');
   const html = await response.text();
   assert.match(html, /<h1>Events<\/h1>/);
   assert.match(html, /href="events\/world-championship"/);
@@ -110,6 +140,76 @@ test('renders filtered directory links and pagination', async () => {
   assert.match(html, /page=1">Previous page/);
   assert.equal(response.headers.get('Link'), '<https://chessever.com/events>; rel="canonical"');
   assert.deepEqual(breadcrumbs(html).itemListElement.map(({ name }) => name), ['ChessEver', 'Chess Events']);
+});
+
+test('directory bootstrap matches Flutter and keeps API switches out of visitor links', async () => {
+  for (const query of ['', '?filter=hubs', '?filter=fide&status=upcoming&month=2027-02']) {
+    const { calls, env } = fixture(() => Response.json({ groups: [] }));
+    const response = await worker.fetch(new Request('https://app.chessever.com/events' + query), env, ctx);
+    const html = await response.text();
+    const full = query.includes('fide');
+    assert.deepEqual(Object.fromEntries(new URL(calls.api[0].url).searchParams), {
+      filter: full ? 'fide' : 'all', view: 'timeline', page: '0',
+      status: full ? 'upcoming' : 'current',
+      ...(full ? { include: 'broadcasts', month: '2027-02' } : {}),
+    });
+    assert.match(html, /Major Events/);
+    assert.match(html, /All Events/);
+    assert.match(html, /Upcoming/);
+    assert.doesNotMatch(html, /Event Hub|Full FIDE Calendar|href="events[^"]*(?:include=|view=)/);
+  }
+});
+
+test('a scheduled broadcast does not advertise an empty result or a duplicate player list', async () => {
+  const { env } = fixture(() => Response.json({
+    ...detail, card: { ...detail.card, state: 'upcoming' },
+    sections: [...detail.sections, 'results'], entries: [],
+  }), true);
+  const url = 'https://chessever.com/events/world-championship';
+  const response = await worker.fetch(new Request(url), env, ctx);
+  const html = await response.text();
+  assert.match(html, /href="events\/world-championship\/players">Players/);
+  assert.doesNotMatch(html, /href="events\/world-championship\/results|>Standings</);
+  const direct = await worker.fetch(new Request(url + '/results'), env, ctx);
+  assert.equal(direct.status, 200);
+  assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
+});
+
+test('one participant URL follows the broadcast and only shows matching scores', async () => {
+  const url = 'https://chessever.com/events/world-championship/players';
+  for (const [state, roster, mismatch, label] of [
+    ['upcoming', false, false, 'Players'],
+    ['current', false, false, 'Players'],
+    ['live', false, false, 'Standings'],
+    ['past', false, false, 'Standings'],
+    ['live', false, true, 'Standings'],
+    ['live', true, false, 'Players'],
+  ]) {
+    const { env, calls } = fixture((request) => {
+      const results = new URL(request.url).searchParams.get('section') === 'results';
+      return Response.json({
+        ...detail, card: { ...detail.card, state }, sections: [...detail.sections, 'results'],
+        edition: '2026', tour: results && mismatch ? 'Challengers' : 'Open',
+        rounds: [{ id: 'R1' }], coverage: [], hasPlayerRoster: true,
+        entries: results ? [{ title: 'A', group: 'standings', cells: ['1', 'A', '1½'] }]
+          : [{ title: 'A', group: 'roster', description: '2500' }],
+      });
+    }, true);
+    const response = await worker.fetch(new Request(url + '?edition=2026&tour=Open' +
+      (roster ? '&tab=roster' : '')), env, ctx);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Link'), '<' + url + '>; rel="canonical"');
+    const html = await response.text();
+    const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+    assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
+    assert.equal(main.split('</aside>').at(-1).match(/aria-current="page"/g)?.length, 1);
+    assert.equal(calls.api.length, label === 'Standings' ? 2 : 1);
+    if (label === 'Standings' && !mismatch) assert.match(main, /<td>1<\/td><td>A<\/td><td>1½/);
+    else {
+      assert.match(main, /2500/);
+      assert.doesNotMatch(main, /<td>1<\/td>/);
+    }
+  }
 });
 
 test('keeps the Flutter shell when the event API fails', async () => {
@@ -167,7 +267,7 @@ test('renders the same timeline query as Flutter and keeps view out of navigatio
     groups: [{ title: 'Upcoming', cards: [{ ...detail.card, image: 'javascript:bad()' }] }], view: 'timeline',
   }));
   const html = await (await worker.fetch(new Request('https://app.chessever.com/events?status=upcoming&month=2027-01'), env, ctx)).text();
-  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&status=upcoming&month=2027-01&view=timeline&page=0');
+  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/directory?filter=all&view=timeline&status=upcoming&month=2027-01&page=0');
   assert.match(html, /aria-current="page">Upcoming/);
   assert.match(html, /aria-current="page">Major Events/);
   assert.doesNotMatch(html.split('</main>')[0], /href="events\?[^"]*view=timeline|javascript:bad/);

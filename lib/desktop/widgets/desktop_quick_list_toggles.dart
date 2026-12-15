@@ -59,6 +59,37 @@ class DesktopLiveFirstButton extends StatelessWidget {
   }
 }
 
+/// Filter the tournament instead of reordering all its games.
+class DesktopLiveGamesButton extends StatelessWidget {
+  const DesktopLiveGamesButton({
+    super.key,
+    required this.pressed,
+    required this.onPress,
+    this.height = desktopToolbarControlHeight,
+  });
+
+  final bool pressed;
+  final VoidCallback onPress;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => _QuickToggleChrome(
+    pressed: pressed,
+    onPress: onPress,
+    child: DesktopToolbarPillButton(
+      label: 'Live',
+      leading: const LiveFirstMark(),
+      height: height,
+      tone:
+          pressed
+              ? DesktopToolbarPillTone.primary
+              : DesktopToolbarPillTone.neutral,
+      tooltip: pressed ? 'Show all games' : 'Show live games only',
+      onPress: onPress,
+    ),
+  );
+}
+
 /// One-click Classical-only filter, wearing the classical time-control mark
 /// the event cards and chessever.com use.
 class DesktopClassicalOnlyButton extends StatelessWidget {

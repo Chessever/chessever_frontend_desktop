@@ -25,6 +25,7 @@ class DesktopSearchField extends StatefulWidget {
     this.maxWidth = double.infinity,
     this.focusNode,
     this.onEditingComplete,
+    this.onDismissEmpty,
   });
 
   final TextEditingController controller;
@@ -44,6 +45,7 @@ class DesktopSearchField extends StatefulWidget {
   /// changes). Otherwise the field allocates and owns one internally.
   final FocusNode? focusNode;
   final VoidCallback? onEditingComplete;
+  final VoidCallback? onDismissEmpty;
 
   @override
   State<DesktopSearchField> createState() => _DesktopSearchFieldState();
@@ -150,7 +152,10 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                   actions: <Type, Action<Intent>>{
                     DismissIntent: CallbackAction<DismissIntent>(
                       onInvoke: (_) {
-                        if (widget.controller.text.isEmpty) return null;
+                        if (widget.controller.text.isEmpty) {
+                          widget.onDismissEmpty?.call();
+                          return null;
+                        }
                         widget.controller.clear();
                         widget.onChanged('');
                         widget.onClear?.call();

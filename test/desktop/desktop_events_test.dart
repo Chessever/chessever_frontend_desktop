@@ -28,6 +28,8 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
+import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
@@ -88,6 +90,136 @@ class _Stars extends FavoriteEventsNotifier {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a first visit between rounds uses recorded moves', () async {
+    final container = ProviderContainer(
+      overrides: [
+        liveTourIdProvider.overrideWith((_) => Stream.value(const [])),
+        roundRepositoryProvider.overrideWithValue(_EventRounds(played: true)),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(
+      await container.read(eventTourStartedProvider('open').future),
+      isTrue,
+    );
+  });
+
+  testWidgets('an open roster picks up a newly linked live broadcast', (
+    tester,
+  ) async {
+    var calls = 0;
+    final container = ProviderContainer(
+      overrides: [
+        groupBroadcastRepositoryProvider.overrideWithValue(
+          _WaitingEventGroup(Completer<GroupBroadcast>().future),
+        ),
+        eventDetailsProvider.overrideWith((_, request) async {
+          calls++;
+          if (calls == 2) throw StateError('temporary catalog failure');
+          final linked = calls >= 3;
+          return EventDetails({
+            'card': {
+              'slug': 'open',
+              'title': 'Open',
+              'state': linked ? 'live' : 'upcoming',
+            },
+            'sections': ['about', if (linked) 'games', 'players'],
+            'initialSection': 'about',
+            'entries': [
+              {'title': 'Announced field'},
+            ],
+            if (linked) 'tour': 'league-open',
+            if (linked)
+              'rounds': [
+                {'id': 'first', 'title': 'Round 1'},
+              ],
+          });
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    const address = '/events/open/players';
+    final id = openEventLocation(
+      container,
+      parseEventLocation(Uri.parse(address))!,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: DesktopEventDetailPane(tabId: id)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Players'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+    expect(find.text('Announced field'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+    expect(find.text('Standings'), findsOneWidget);
+    expect(container.read(desktopWebLocationProvider), address);
+    await tester.pumpWidget(const SizedBox());
+    // Let the deliberately pending broadcast lookup time out after unmount.
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  test('round buckets use local midnight and include the entire next day', () {
+    final now = DateTime(2026, 12, 31, 22);
+    EventCardData event(String title, DateTime? next, {bool live = false}) =>
+        EventCardData({
+          'title': title,
+          'slug': title,
+          'state': live ? 'live' : 'current',
+          'nextRoundAt': next?.toUtc().toIso8601String(),
+        });
+    final groups = currentEventGroups([
+      event('rest', null),
+      event('expired', now),
+      event('later', DateTime(2026, 12, 31, 23, 59)),
+      event('new year', DateTime(2027, 1, 1)),
+      event('late', DateTime(2027, 1, 1, 23, 59)),
+      event('future', DateTime(2027, 1, 2)),
+      event('live', null, live: true),
+    ], now.toUtc());
+    expect(groups.keys, [
+      'Live now',
+      'Playing later today',
+      'Playing tomorrow',
+      'Between rounds',
+    ]);
+    expect(groups['Playing later today']!.single.title, 'later');
+    expect(groups['Playing tomorrow']!.map((c) => c.title), [
+      'new year',
+      'late',
+    ]);
+    expect(groups['Between rounds']!.length, 3);
+  });
+
+  test(
+    'schedule converts UTC dates and times together, preserving editorial text',
+    () {
+      final local = DateTime(2026, 12, 14, 23, 45);
+      final utc = local.toUtc().toIso8601String();
+      expect(
+        localScheduleCells([
+          utc.substring(0, 10),
+          '${utc.substring(11, 16)} UTC',
+          'Round 4',
+        ]),
+        ['2026-12-14', '23:45', 'Round 4'],
+      );
+      for (final entry in [
+        ['2026-12-15', '15:00 CET', 'Opening'],
+        ['2026-12-15', '', 'TBD'],
+        ['', '', 'Round 3'],
+      ]) {
+        expect(localScheduleCells(entry), same(entry));
+      }
+    },
+  );
 
   test('all categories and periods retain filters, search, day and page', () {
     expect(parseEventDirectory(Uri.parse('/events')), defaultEventDirectory);
@@ -410,21 +542,24 @@ void main() {
         Finder action(String label) => find.byWidgetPredicate(
           (w) => w is PhoneGlassButton && w.label == label,
         );
-        expect(find.text('Live now'), findsNothing);
-        expect(find.text('Between rounds'), findsNothing);
+        expect(find.text('Live now'), findsOneWidget);
+        expect(action('Turn off Live first'), findsOneWidget);
         double top(String name) => tester.getTopLeft(find.text(name)).dy;
-        expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
-        await tester.tap(action('Live first'));
-        await tester.pumpAndSettle();
-        expect(find.text('Playing later today (UTC)'), findsOneWidget);
+        final next = DateTime.now().add(const Duration(hours: 2, minutes: 26));
+        final localHeading =
+            next.day == DateTime.now().day
+                ? 'Playing later today'
+                : 'Playing tomorrow';
+        expect(find.text(localHeading), findsOneWidget);
         expect(find.text('Norway Chess'), findsOneWidget);
         await tester.tap(find.text('Upcoming'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Current'));
         await tester.pumpAndSettle();
-        expect(find.text('Playing later today (UTC)'), findsOneWidget);
+        expect(find.text(localHeading), findsOneWidget);
         expect(find.text('Live now'), findsOneWidget);
-        expect(find.text('Between rounds'), findsOneWidget);
+        // The last group can be below the small phone's layout cache.
+        expect(find.textContaining('(UTC)'), findsNothing);
         if (shots != null) {
           await capturePhoneShot(tester, shots, 'phone-live');
         }
@@ -463,9 +598,11 @@ void main() {
         expect(find.byType(EditableText), findsNothing);
         await tester.tap(find.text('Major Events'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('All FIDE Events'));
+        expect(find.text('Event Hub'), findsNothing);
+        await tester.tap(find.text('All Events'));
         await tester.pumpAndSettle();
         expect(requests.last.queryParameters['filter'], 'fide');
+        expect(requests.last.queryParameters['include'], 'broadcasts');
         expect(find.text('FIDE Open'), findsOneWidget);
         await tester.tap(find.text('Chess.com'));
         await tester.pump(const Duration(milliseconds: 240));
@@ -580,6 +717,12 @@ void main() {
       'stars and favorite players rank ahead of live broadcasts without a refetch',
       (tester) async {
         final container = await mount(tester, const Size(390, 760));
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is PhoneGlassButton && w.label == 'Turn off Live first',
+          ),
+        );
+        await tester.pumpAndSettle();
         double top(String name) => tester.getTopLeft(find.text(name)).dy;
         expect(top('Norway Chess'), lessThan(top('Zurich Open')));
         container
@@ -603,9 +746,6 @@ void main() {
     ) async {
       final container = await mount(tester, const Size(1280, 800));
       if (shots != null) await capturePhoneShot(tester, shots, 'wide-current');
-      expect(find.text('Live now'), findsNothing);
-      await tester.tap(find.text('Live first'));
-      await tester.pumpAndSettle();
       expect(find.text('Live now'), findsOneWidget);
       expect(find.text('Between rounds'), findsOneWidget);
       await tester.tap(find.text('Live first'));
@@ -613,16 +753,18 @@ void main() {
       expect(find.text('Between rounds'), findsNothing);
       expect(requests, hasLength(1));
       expect(find.text('Major Events'), findsOneWidget);
-      expect(find.text('Full FIDE Calendar'), findsOneWidget);
+      expect(find.text('All Events'), findsOneWidget);
+      expect(find.text('Event Hub'), findsNothing);
       expect(find.text('Date'), findsNothing);
       expect(find.byType(EventMonthFilter), findsNothing);
-      await tester.tap(find.text('Event Hub'));
+      await tester.tap(find.text('All Events'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
       expect(find.byType(EventMonthFilter), findsOneWidget);
       expect(find.text('January 2027'), findsOneWidget);
-      expect(requests.last.queryParameters['filter'], 'hubs');
+      expect(requests.last.queryParameters['filter'], 'fide');
+      expect(requests.last.queryParameters['include'], 'broadcasts');
       expect(requests.last.queryParameters['status'], 'upcoming');
       expect(
         container.read(eventDirectoryByTabProvider)['directory']?.period,
@@ -640,7 +782,7 @@ void main() {
           '/events?filter=hubs&status=past&q=Open&month=2024-02&page=2';
       expect(
         eventDirectoryUri(parseEventDirectory(Uri.parse(path))).toString(),
-        path,
+        path.replaceFirst('filter=hubs', 'filter=all'),
       );
       for (final month in [
         '2024-13',
@@ -748,9 +890,7 @@ void main() {
       'About',
       'Games',
       'Standings',
-      'Players',
       'Bracket',
-      'Results',
       'Schedule',
       'Board Prizes',
       'News',
@@ -761,11 +901,15 @@ void main() {
       expect(parseEventLocation(eventLocationUri(next)), next);
       expect(next.tour, 'A');
       expect(next.edition, '2026');
-      expect(next.round, next.section == EventSection.games ? 'R1' : null);
+      expect(
+        next.round,
+        {EventSection.games, EventSection.players}.contains(next.section)
+            ? 'R1'
+            : null,
+      );
       if (tab.label == 'About') expect(next.section, EventSection.about);
-      if (tab.label == 'Players') expect(next.section, EventSection.players);
       if (tab.label == 'Games') expect(next.coverage, isNull);
-      if (tab.label == 'Standings') expect(next.coverage, 'standings');
+      if (tab.label == 'Standings') expect(next.section, EventSection.players);
     }
   });
 
@@ -1090,11 +1234,14 @@ void main() {
     WidgetTester tester, {
     required bool phone,
     bool enterGame = false,
+    bool startBroadcast = false,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(320, 568) : const Size(1440, 1000),
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final live = StreamController<List<String>>.broadcast();
+    addTearDown(live.close);
     final resolver = Completer<http.Response>();
     final catalog = Completer<http.Response>();
     final requests = <(String, String?)>[];
@@ -1174,7 +1321,9 @@ void main() {
           (ref) => _RecordedEventBoards(ref, requests, boards: boards),
         ),
         liveRoundsIdProvider.overrideWith((_) => Stream.value(const ['first'])),
-        liveTourIdProvider.overrideWith((_) => Stream.value([tour.id])),
+        liveTourIdProvider.overrideWith(
+          (_) => startBroadcast ? live.stream : Stream.value([tour.id]),
+        ),
         shouldStreamProvider.overrideWith((_) => false),
       ],
     );
@@ -1283,8 +1432,16 @@ void main() {
     catalog.complete(
       http.Response(
         jsonEncode({
-          'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
-          'sections': ['about', 'games'],
+          'card': {
+            'slug': 'league',
+            'title': 'League',
+            'state': startBroadcast ? 'upcoming' : 'live',
+          },
+          if (startBroadcast)
+            'entries': [
+              {'title': 'Announced field', 'description': 'Invitation'},
+            ],
+          'sections': ['about', 'games', 'players', 'results', 'schedule'],
           'coverage': ['standings', 'players'],
           'initialSection': 'games',
           'edition': '2026',
@@ -1307,6 +1464,44 @@ void main() {
     expect(find.text('News'), findsNothing);
     expect(tester.element(gamesPane), same(mountedGames));
     expect(board.hitTestable(), findsOneWidget);
+    if (startBroadcast) {
+      expect(find.text('Standings'), findsNothing);
+      expect(find.text('Players'), findsOneWidget);
+      await tester.tap(find.text('Players'));
+      Future<void> render() async {
+        for (var i = 0; i < 15; i++) {
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+      }
+
+      await render();
+      final address = container.read(desktopWebLocationProvider);
+      expect(
+        address,
+        phone
+            ? '/events/league/players?tour=league-open'
+            : '/events/league/players?tour=league-open&round=first',
+      );
+      expect(find.text('Announced field'), findsOneWidget);
+      expect(container.read(desktopPageTitleProvider), 'League Players');
+      live.add(['another-section']);
+      await render();
+      expect(find.text('Standings'), findsNothing);
+      live.add([tour.id]);
+      await render();
+      expect(find.text('Announced field'), findsNothing);
+      expect(find.text('Standings'), findsOneWidget);
+      expect(find.text('Players'), findsNothing);
+      expect(container.read(desktopPageTitleProvider), 'League Standings');
+      expect(container.read(desktopWebLocationProvider), address);
+      if (phone) expect(find.byType(PhoneStandingRow), findsNWidgets(2));
+      live.add([]);
+      await render();
+      expect(find.text('Standings'), findsOneWidget);
+      expect(container.read(desktopWebLocationProvider), address);
+      await unmountBoards();
+      return;
+    }
     if (phone) {
       final tabs =
           tester.widget<PhoneEventHeader>(find.byType(PhoneEventHeader)).tabs;
@@ -1314,7 +1509,7 @@ void main() {
         'About',
         'Games',
         'Standings',
-        'Players',
+        'Schedule',
       ]);
       expect(find.text('About').hitTestable(), findsOneWidget);
       expect(find.text('Players').hitTestable(), findsNothing);
@@ -1326,12 +1521,12 @@ void main() {
       expect(find.byType(TournamentGamesView), findsNothing);
       await tester.pump();
       expect(
-        container.read(eventLocationByTabProvider)[tabId]?.coverage,
-        'standings',
+        container.read(eventLocationByTabProvider)[tabId]?.section,
+        EventSection.players,
       );
       await tester.pump(const Duration(milliseconds: 190));
       await tester.pump();
-      expect(find.text('Players').hitTestable(), findsOneWidget);
+      expect(find.text('Schedule').hitTestable(), findsOneWidget);
       expect(tester.getCenter(find.text('Standings')).dx, closeTo(160, 1));
       final rows = find.byType(PhoneStandingRow);
       expect(rows, findsNWidgets(2));
@@ -1390,8 +1585,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 310));
       expect(
-        container.read(eventLocationByTabProvider)[tabId]?.coverage,
-        'standings',
+        container.read(eventLocationByTabProvider)[tabId]?.section,
+        EventSection.players,
       );
       final rowStart = tester.getCenter(rows.first);
       final drag = await tester.startGesture(rowStart);
@@ -1399,8 +1594,8 @@ void main() {
       await tester.pump();
       expect(tester.getCenter(rows.first).dx, closeTo(rowStart.dx + 120, 1));
       expect(
-        container.read(eventLocationByTabProvider)[tabId]?.coverage,
-        'standings',
+        container.read(eventLocationByTabProvider)[tabId]?.section,
+        EventSection.players,
       );
       await drag.up();
       await tester.pump();
@@ -1413,8 +1608,62 @@ void main() {
       expect(board.hitTestable(), findsOneWidget);
       expect(tester.getCenter(find.text('Games')).dx, closeTo(160, 1));
       expect(find.text('About').hitTestable(), findsOneWidget);
+    } else {
+      final toggle = find.byType(DesktopLiveGamesButton);
+      final field = find.byType(DesktopSearchField);
+      final magnifier = find.byKey(const ValueKey('event-games-search'));
+      expect(find.text('All'), findsNothing);
+      expect(find.text('Players'), findsNothing);
+      expect(find.text('Results'), findsNothing);
+      expect(field, findsOneWidget);
+      expect(
+        tester.getCenter(toggle).dy,
+        lessThan(tester.getTopLeft(find.text('Games')).dy),
+      );
+      expect(
+        tester.getCenter(toggle).dx,
+        greaterThan(tester.getCenter(find.text('League')).dx),
+      );
+      for (final pressed in [true, false]) {
+        await tester.tap(toggle);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.widget<DesktopLiveGamesButton>(toggle).pressed, pressed);
+      }
+      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.pump();
+      expect(magnifier, findsOneWidget);
+      await tester.tap(magnifier);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.widget<DesktopSearchField>(field).focusNode!.hasFocus,
+        isTrue,
+      );
+      final input = find.descendant(
+        of: field,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(input, 'Early');
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      await tester.pump();
+      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.pump();
+      expect(tester.widget<DesktopSearchField>(field).controller.text, 'Early');
+      await tester.enterText(input, '');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump();
+      expect(magnifier, findsOneWidget);
     }
     await unmountBoards();
+  }
+
+  for (final phone in [false, true]) {
+    testWidgets(
+      'Players becomes Standings in place on broadcast start (phone: $phone)',
+      (tester) => verifyEarlyBoards(tester, phone: phone, startBroadcast: true),
+    );
   }
 
   testWidgets(
@@ -1430,7 +1679,7 @@ void main() {
     (tester) => verifyEarlyBoards(tester, phone: true),
   );
 
-  testWidgets('event tabs stay on one line above responsive controls', (
+  testWidgets('event selectors share the hero and tabs stay on one line', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
@@ -1511,6 +1760,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Players'), findsNothing);
+    expect(find.text('Results'), findsNothing);
     expect(find.text('Standings'), findsOneWidget);
     expect(
       container.read(eventLocationByTabProvider)[tabId]?.coverage,
@@ -1541,7 +1791,7 @@ void main() {
     }
 
     for (final label in ['Edition', 'Section', 'Round']) {
-      expect(tester.getCenter(find.text(label)).dy, greaterThan(games.dy));
+      expect(tester.getCenter(find.text(label)).dy, lessThan(games.dy));
     }
     expect(find.text('Selected section'), findsNothing);
     expect(find.text('Combined'), findsNothing);
@@ -1552,7 +1802,7 @@ void main() {
     expectBorderLabels();
     final narrowGames = tester.getCenter(find.text('Games'));
     final narrowRound = tester.getCenter(roundPicker);
-    expect(narrowRound.dy, greaterThan(narrowGames.dy));
+    expect(narrowRound.dy, lessThan(narrowGames.dy));
     final news = find.text('News');
     expect(tester.getCenter(news).dy, closeTo(narrowGames.dy, 2));
     expect(news.hitTestable(), findsNothing);
@@ -1754,7 +2004,13 @@ class _WaitingEventGroup implements GroupBroadcastRepository {
 }
 
 class _EventRounds implements RoundRepository {
+  _EventRounds({this.played = false});
+  final bool played;
   int requests = 0;
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) async =>
+      played ? (await getRoundsByTourId(tourId)).first : null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

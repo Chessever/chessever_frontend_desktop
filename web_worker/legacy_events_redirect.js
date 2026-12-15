@@ -1,6 +1,6 @@
 const DIRECTORY_ALIASES = new Map([
-  ['/broadcast', 'all'], ['/broadcasts', 'all'], ['/broadcast/hubs', 'hubs'],
-  ['/calendar', 'fide'], ['/event', 'hubs'],
+  ['/broadcast', 'all'], ['/broadcasts', 'all'], ['/broadcast/hubs', 'all'],
+  ['/calendar', 'fide'], ['/event', 'all'],
 ]);
 const BROADCAST = /^\/broadcast\/([a-z\d_~-]+)(?:\/([a-z\d_~-]+)(?:\/round\/([a-z\d_~-]+))?)?$/i;
 const CALENDAR = /^\/calendar\/[a-z\d_~-]+\/[a-z\d_~-]+$/i;
@@ -21,7 +21,7 @@ function directoryLocation(path, query) {
   const filter = path === '/calendar' ? 'fide' : query.get('filter') ?? DIRECTORY_ALIASES.get(path);
   if (filter === 'all' || filter === 'major') params.set('filter', 'all');
   if (filter === 'fide') params.set('filter', 'fide');
-  if (filter === 'hubs') params.set('filter', 'hubs');
+  if (filter === 'hubs') params.set('filter', 'all');
   const period = query.get('status') ?? query.get('tab');
   if (period === 'past' || period === 'current' || period === 'upcoming') params.set('status', period);
   const search = Array.from((query.get('q') ?? '').trim()).slice(0, 100).join('');

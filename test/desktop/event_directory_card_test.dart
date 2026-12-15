@@ -8,6 +8,11 @@ import 'package:forui/forui.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 14, 18);
+  String clock(int minutes) => now
+      .add(Duration(minutes: minutes))
+      .toLocal()
+      .toIso8601String()
+      .substring(11, 16);
   Future<void> showCard(
     WidgetTester tester,
     Map<String, Object?> fields, {
@@ -79,13 +84,13 @@ void main() {
       'nextRoundAt': '2026-12-14T20:35:00Z',
       'round': 'Final',
     });
-    expect(find.text('Final · in 2h 35m'), findsOneWidget);
+    expect(find.text('Final · ${clock(155)} · in 2h 35m'), findsOneWidget);
     await showCard(tester, {
       'state': 'upcoming',
       'location': 'https://www.chess.com/events/weekly/04',
       'startsAt': '2026-12-14T18:25:00Z',
     });
-    expect(find.text('Starts in 25m'), findsOneWidget);
+    expect(find.text('Starts ${clock(25)} · in 25m'), findsOneWidget);
     expect(find.text('Chess.com'), findsOneWidget);
     expect(find.byType(RasterCountryFlag), findsNothing);
     for (final state in ['current', 'past']) {
@@ -118,7 +123,7 @@ void main() {
     expect(find.byType(Image), findsNothing);
     expect(find.text('WO'), findsOneWidget);
     expect(find.text('Dec 31, 2026–Jan 1, 2027 · Online'), findsOneWidget);
-    expect(find.text('Next round · in <1m'), findsOneWidget);
+    expect(find.text('Next round · ${clock(0)} · in <1m'), findsOneWidget);
   });
 
   testWidgets('wide card is keyboard accessible and dates stay on one day', (

@@ -97,7 +97,7 @@ void main() {
           '/broadcast?tab=current': '/events?filter=all',
           '/broadcast?tab=upcoming': '/events?filter=all&status=upcoming',
           '/broadcast?tab=past': '/events?filter=all&status=past',
-          '/broadcast/hubs': '/events?filter=hubs',
+          '/broadcast/hubs': '/events?filter=all',
           '/broadcasts': '/events?filter=all',
           '/calendar?mode=major&month=2001-11':
               '/events?filter=fide&status=past&month=2001-11',
@@ -107,7 +107,7 @@ void main() {
               '/events?filter=fide&status=past&date=2001-11-08',
           '/calendar?date=2901-11-08':
               '/events?filter=fide&status=upcoming&date=2901-11-08',
-          '/event': '/events?filter=hubs',
+          '/event': '/events?filter=all',
         }.entries) {
       expect(
         await openDesktopWebLocation(Uri.parse(entry.key), container),

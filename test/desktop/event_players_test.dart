@@ -149,7 +149,12 @@ Future<ProviderContainer> _event(
             'slug': 'invitational',
             'title': 'Winter Invitational',
             'location': 'London, England',
-            'state': load == null ? 'upcoming' : 'current',
+            'state':
+                fromGames
+                    ? 'live'
+                    : load == null
+                    ? 'upcoming'
+                    : 'current',
           },
           if (load != null) 'tour': 'Other001',
           if (load != null)
@@ -167,6 +172,12 @@ Future<ProviderContainer> _event(
           ],
           'initialSection': 'about',
           'edition': '2026',
+          if (fromGames && request.section != EventSection.games)
+            'tour': 'Main0001',
+          if (fromGames)
+            'rounds': [
+              {'id': 'first', 'title': 'Round 1'},
+            ],
           if (request.section == EventSection.games)
             'coverage': ['standings', 'players'],
           if (!legacy) 'hasPlayerRoster': true,
@@ -359,7 +370,7 @@ void main() {
   }
 
   testWidgets(
-    'desktop shows exactly one published Players tab alongside Standings',
+    'desktop keeps the published roster in About alongside a single Standings tab',
     (tester) async {
       final container = await _event(
         tester,
@@ -368,15 +379,19 @@ void main() {
       );
       final id = container.read(desktopTabsProvider).activeId!;
       expect(find.text('Standings'), findsOneWidget);
-      expect(find.text('Players'), findsOneWidget);
-      await tester.tap(find.text('Players'));
+      expect(find.text('Players'), findsNothing);
+      expect(find.text('Results'), findsNothing);
+      await tester.tap(find.text('About'));
+      await tester.pumpAndSettle();
+      expect(find.text('Standings'), findsOneWidget);
+      await tester.tap(find.text('View roster'));
       await tester.pumpAndSettle();
       expect(find.text('Masters'), findsOneWidget);
       expect(
         eventLocationUri(
           container.read(eventLocationByTabProvider)[id]!,
         ).toString(),
-        '/events/invitational/players?edition=2026',
+        '/events/invitational/players?edition=2026&tab=roster',
       );
     },
   );

@@ -165,14 +165,19 @@ String? _roundLine(EventCardData card, DateTime now) {
   final next = DateTime.tryParse(time);
   if (next == null || !next.isAfter(now)) return null;
   final remaining = next.difference(now);
+  final local = next.toLocal();
   final label = switch (remaining.inMinutes) {
-    >= 1440 => DateFormat.MMMd('en_US').add_jm().format(next.toLocal()),
+    >= 1440 => DateFormat.MMMd('en_US').add_Hm().format(local),
     >= 60 => 'in ${remaining.inHours}h ${remaining.inMinutes % 60}m',
     > 0 => 'in ${remaining.inMinutes}m',
     _ => 'in <1m',
   };
-  if (round.isNotEmpty) return '$round · $label';
-  return card.state == 'current' ? 'Next round · $label' : 'Starts $label';
+  final when =
+      remaining.inMinutes < 1440
+          ? "${DateFormat.Hm('en_US').format(local)} · $label"
+          : label;
+  if (round.isNotEmpty) return '$round · $when';
+  return card.state == 'current' ? 'Next round · $when' : 'Starts $when';
 }
 
 class _EventCover extends StatelessWidget {

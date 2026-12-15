@@ -13,24 +13,21 @@ import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// The directory's sections and the broadcast's coverage share one strip.
-/// Keep the catalog About and Players destinations when both sources supply
-/// them. An incoming broadcast link still selects the corresponding label.
+/// Keep the catalog destination when two sources supply the same tab.
 List<PhoneEventTab> phoneCatalogTabs({
   required EventDetails details,
   required EventLocation location,
   required ValueChanged<EventLocation> navigate,
+  bool? started,
   Widget Function(EventLocation location)? preview,
 }) {
-  final section = location.section ?? details.initialSection;
+  final section = details.sectionFor(location);
   final games = details.sections.contains(EventSection.games);
-  final active =
-      section == EventSection.games
-          ? location.coverage ?? 'games'
-          : section.name;
-  const labels = <String, String>{
+  final active = details.activeTab(location, section);
+  final labels = <String, String>{
     'about': 'About',
     'games': 'Games',
-    'standings': 'Standings',
+    'standings': (started ?? details.started) ? 'Standings' : 'Players',
     'players': 'Players',
     'bracket': 'Bracket',
     'results': 'Results',
@@ -43,32 +40,20 @@ List<PhoneEventTab> phoneCatalogTabs({
       item.name: selectEventSection(location, item),
   };
   if (games) {
-    for (final tab in details.coverage) {
-      destinations.putIfAbsent(
-        tab,
-        () => (
-          slug: location.slug,
-          section: EventSection.games,
-          // Keep an implicit edition implicit. Changing it while switching
-          // panels would request the same catalog again and flash a loader.
-          edition: location.edition,
-          tour: location.tour,
-          round: location.round,
-          coverage: tab,
-          combined: false,
-        ),
-      );
+    for (final tab in details.navigationCoverage) {
+      destinations.putIfAbsent(tab, () => eventCoverageLocation(location, tab));
     }
   }
   return [
     for (final entry in labels.entries)
-      if (destinations[entry.key] case final destination?)
-        PhoneEventTab(
-          label: entry.value,
-          selected: active == entry.key,
-          open: () => navigate(destination),
-          preview: preview == null ? null : (_) => preview(destination),
-        ),
+      if (details.showTab(entry.key, section))
+        if (destinations[entry.key] case final destination?)
+          PhoneEventTab(
+            label: entry.value,
+            selected: active == entry.key,
+            open: () => navigate(destination),
+            preview: preview == null ? null : (_) => preview(destination),
+          ),
   ];
 }
 
@@ -101,6 +86,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
     final section = location.section ?? details.initialSection;
     final hasTours = const {
       EventSection.games,
+      EventSection.players,
       EventSection.schedule,
       EventSection.results,
     }.contains(section);

@@ -6,7 +6,7 @@ const SECTIONS = {
   about: 'About', games: 'Games', players: 'Players', results: 'Results',
   schedule: 'Schedule', news: 'News',
 };
-const FILTERS = { all: 'Major Events', hubs: 'Event Hub', fide: 'Full FIDE Calendar' };
+const FILTERS = { all: 'Major Events', fide: 'All Events' };
 const STATES = { live: 'Live', upcoming: 'Upcoming', past: 'Past' };
 const PUBLIC_SITE = 'https://chessever.com';
 
@@ -18,23 +18,25 @@ export function eventDocument(request, url) {
   const path = url.pathname.replace(/\/$/, '');
   if (path === '/events') {
     const endpoint = new URL('/api/events/directory', PUBLIC_SITE);
-    const filter = query.get('filter');
-    endpoint.searchParams.set('filter', filter === 'hubs' || filter === 'fide' ? filter : 'all');
-    const day = query.get('date') ?? '';
-    const date = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) &&
-      new Date(day).toISOString().startsWith(day) ? day : '';
-    const month = !date && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(query.get('month')) ? query.get('month') : '';
-    const today = new Date().toISOString().slice(0, 10);
-    const period = query.get('status') ?? query.get('tab') ??
-      (month ? (month < today.slice(0, 7) ? 'past' : 'upcoming') :
-        date && date !== today ? (date < today ? 'past' : 'upcoming') : 'current');
-    const status = ['past', 'upcoming'].includes(period) ? period : 'current';
-    endpoint.searchParams.set('status', status);
+    const full = query.get('filter') === 'fide';
+    endpoint.searchParams.set('filter', full ? 'fide' : 'all');
+    endpoint.searchParams.set('view', 'timeline');
+    if (full) endpoint.searchParams.set('include', 'broadcasts');
     const search = Array.from((query.get('q') ?? '').trim()).slice(0, 100).join('');
     if (search) endpoint.searchParams.set('q', search);
-    if (date) endpoint.searchParams.set('date', date);
-    if (month && status !== 'current') endpoint.searchParams.set('month', month);
-    endpoint.searchParams.set('view', 'timeline');
+    const date = query.get('date') ?? '';
+    if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
+        new Date(date).toISOString().startsWith(date)) endpoint.searchParams.set('date', date);
+    const day = endpoint.searchParams.get('date');
+    const month = query.get('month') ?? '';
+    const validMonth = !day && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month);
+    const today = new Date().toISOString().slice(0, 10);
+    let status = query.get('status') ?? query.get('tab');
+    if (status == null && day && day !== today) status = day < today ? 'past' : 'upcoming';
+    if (status == null && validMonth) status = month < today.slice(0, 7) ? 'past' : 'upcoming';
+    if (status !== 'past' && status !== 'upcoming') status = 'current';
+    endpoint.searchParams.set('status', status);
+    if (validMonth && status !== 'current') endpoint.searchParams.set('month', month);
     const page = query.get('page') ?? '';
     endpoint.searchParams.set('page', /^\d{1,4}$/.test(page) ? String(Number(page)) : '0');
     return { endpoint, section: null, canonical: `${PUBLIC_SITE}/events` };
@@ -47,12 +49,13 @@ export function eventDocument(request, url) {
   const endpoint = new URL('/api/events/detail', PUBLIC_SITE);
   endpoint.searchParams.set('slug', slug);
   if (section) endpoint.searchParams.set('section', section);
-  for (const key of ['edition', 'tour', ...(section === 'games' ? ['round', 'tab'] : [])]) {
+  for (const key of ['edition', 'tour', ...(section === 'games' ? ['round', 'tab'] : section === 'players' ? ['round'] : [])]) {
     const value = query.get(key);
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
   const suffix = section && section !== 'about' ? `/${section}` : '';
-  return { endpoint, section, combined: query.get('combined') === '1', canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
+  return { endpoint, section, combined: query.get('combined') === '1', roster: section === 'players' && query.get('tab') === 'roster',
+    canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
 }
 
 const list = (value) => Array.isArray(value) ? value : [];
@@ -61,6 +64,15 @@ const eventPath = (slug) => typeof slug === 'string' && IDENTITY.test(slug) && s
 const link = (href, title, selected = false) =>
   `<a href="${escape(href)}"${selected ? ' aria-current="page"' : ''}>${escape(title)}</a>`;
 const scriptJson = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
+
+function hasStandings(data) {
+  return list(data.sections).includes('games') && (list(data.coverage).includes('standings') ||
+    Boolean(data.tour && list(data.rounds).length));
+}
+
+function participantsLabel(data) {
+  return hasStandings(data) && ['live', 'past'].includes(data.card.state) ? 'Standings' : 'Players';
+}
 
 function eventBreadcrumbs(data, event) {
   const trail = [
@@ -71,8 +83,10 @@ function eventBreadcrumbs(data, event) {
   if (data.card) {
     const item = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
     trail.push({ name: data.card.title, item });
-    if (event.section && event.section !== 'about' && data.sections.includes(event.section)) {
-      trail.push({ name: SECTIONS[event.section], item: `${item}/${event.section}` });
+    if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
+        (event.section === 'players' && hasStandings(data)))) {
+      const name = event.section === 'players' && !event.roster ? participantsLabel(data) : SECTIONS[event.section];
+      trail.push({ name, item: `${item}/${event.section}` });
     }
   }
   const schema = {
@@ -100,7 +114,7 @@ export function eventCards(data, period) {
       return path ? `<li>${cover(card.image, card.title?.slice(0, 1))}<div>${link(path, card.title)}${eventFacts(card, false)}` +
         (card.round ? `<p>${escape(card.round)}</p>` : '') + '</div></li>' : '';
     }).join('');
-    return cards ? `<section><h2>${escape(group.title)}</h2><ul class="grid">${cards}</ul></section>` : '';
+    return cards ? `<section><h2>${escape(group.title === 'Playing later today' ? 'Scheduled rounds' : group.title)}</h2><ul class="grid">${cards}</ul></section>` : '';
   }).join('');
 }
 
@@ -110,6 +124,7 @@ function directory(data, query) {
     const next = new URLSearchParams(query);
     next.delete('page');
     next.delete('view');
+    next.delete('include');
     if (key === 'status') {
       next.delete('date');
       next.delete('month');
@@ -217,24 +232,34 @@ async function detail(data, event, site) {
   const selection = new URLSearchParams(query);
   for (const key of ['slug', 'section', 'round', 'tab']) selection.delete(key);
   const route = (section, params) => `${path}/${section}${params.size ? `?${params}` : ''}`;
-  const games = selected === 'games';
+  const games = event.section !== 'players' && selected === 'games';
   const combined = games && data.canCombine && event.combined;
   const coverage = list(data.coverage);
-  const tabs = sections.filter(key => key !== 'players' || !coverage.includes('standings') || data.hasPlayerRoster)
-    .map(key => {
-      const destination = new URLSearchParams(selection);
-      if (key === 'games' && combined) destination.set('combined', '1');
-      const tab = link(route(key, destination), SECTIONS[key],
-        key === selected && !(games && coverage.includes(query.get('tab'))));
-      if (key !== 'games') return tab;
-      return tab + coverage.filter(id => IDENTITY.test(id)).map(id => {
-        const next = new URLSearchParams(selection);
-        next.set('tab', id);
-        if (query.has('round')) next.set('round', query.get('round'));
-        if (combined) next.set('combined', '1');
-        return link(route('games', next), id.replaceAll('-', ' ').replace(/^./, c => c.toUpperCase()), games && query.get('tab') === id);
-      }).join('');
-    }).join('');
+  const href = (key, extra = {}) => {
+    const query = new URLSearchParams(selection);
+    for (const [name, value] of Object.entries(extra)) query.set(name, value);
+    return `${path}/${key}${query.size ? `?${query}` : ''}`;
+  };
+  // Coverage is only populated on Games. Other sections still carry the
+  // tour and rounds. Keep the public records linked outside the tab strip.
+  const participants = hasStandings(data);
+  const label = participantsLabel(data);
+  const active = participants && (event.section === 'players' || (selected === 'games' && event.endpoint.searchParams.get('tab') === 'standings'))
+    ? 'standings' : selected;
+  const records = [];
+  const tabs = sections.map((key) => {
+    if (participants && key === 'players') {
+      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href(key, { tab: 'roster' }), 'View roster', event.roster));
+      return '';
+    }
+    if (key === 'results' && (participants || (sections.includes('games') && data.card.state !== 'past'))) {
+      if (data.card.state !== 'upcoming' || data.isSeries) records.push(link(href(key), 'View results', selected === key));
+      return '';
+    }
+    const tab = link(href(key), SECTIONS[key], key === active);
+    return key === 'games' && participants
+      ? tab + link(href('players'), label, active === 'standings' && !event.roster) : tab;
+  }).join('');
   const editions = picker('Edition', list(data.editions), data.edition, id => route(selected, new URLSearchParams({ edition: id })));
   const tours = [...list(data.tours)];
   if (games && data.canCombine) tours.unshift({ id: '', title: 'Combined' });
@@ -250,7 +275,7 @@ async function detail(data, event, site) {
     if (coverage.includes(query.get('tab'))) next.set('tab', query.get('tab'));
     return route('games', next);
   }) : '';
-  const showStandings = games && query.get('tab') === 'standings' && coverage.includes('standings');
+  const showStandings = active === 'standings' && !event.roster && label === 'Standings';
   const boards = showStandings ? await standings(site, event, data)
     : games ? await liveBoards(site, data, event) : '';
   const tools = editions + tour + rounds;
@@ -263,7 +288,8 @@ async function detail(data, event, site) {
       next.set('round', round.id);
       return `<li>${link(route('games', next), round.title, query.get('round') === round.id)}</li>`;
     }).join('')}</ul>` : '')) +
-    eventRows(data.entries, path, selection);
+    (showStandings && boards ? '' : eventRows(data.entries, path, selection)) +
+    (records.length ? `<p>${records.join(' · ')}</p>` : '');
 }
 
 export async function loadEventDocument(site, event) {
