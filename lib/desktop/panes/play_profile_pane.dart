@@ -680,17 +680,22 @@ class _SectionBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final linkedId = ref.watch(myPrepPlayerIdIfPresentProvider);
-    return SizedBox(
-      height: 40,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
       child: Row(
         children: [
-          _SectionLinks(
-            section: section,
-            onChanged: onChanged,
-            playView: playView,
-            onPlayViewChanged: onPlayViewChanged,
+          // Wraps onto a second line on a phone instead of overflowing.
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _SectionLinks(
+                section: section,
+                onChanged: onChanged,
+                playView: playView,
+                onPlayViewChanged: onPlayViewChanged,
+              ),
+            ),
           ),
-          const Spacer(),
           if (section == _ProfileSection.prep && linkedId != null)
             _QuietButton(
               label: 'Use another prep profile',
@@ -723,8 +728,9 @@ class _SectionLinks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 6,
       children: [
         DesktopSegmentedTabs<_ProfileSection>(
           selected: section,

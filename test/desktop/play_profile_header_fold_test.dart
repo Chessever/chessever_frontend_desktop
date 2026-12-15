@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,8 @@ import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import 'support/phone_screenshots.dart';
+
 /// The profile's identity row, Stats | Prep and the Games filters fold away
 /// while the games list scrolls (the Home fold), leaving the one-line bar
 /// with the name, the section links and a search button.
@@ -29,8 +33,11 @@ void main() {
     await font.load();
   });
 
-  Future<void> pumpProfile(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1400, 900);
+  Future<void> pumpProfile(
+    WidgetTester tester, {
+    Size size = const Size(1400, 900),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -51,9 +58,15 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             backgroundColor: kBackgroundColor,
-            body: FTheme(
-              data: FThemes.zinc.dark,
-              child: const PlayProfilePane(),
+            body: RepaintBoundary(
+              key: phoneShotKey,
+              child: ColoredBox(
+                color: kBackgroundColor,
+                child: FTheme(
+                  data: FThemes.zinc.dark,
+                  child: const PlayProfilePane(),
+                ),
+              ),
             ),
           ),
         ),
@@ -104,6 +117,34 @@ void main() {
     // Game cards read engine settings from the app database (a 4 s guard).
     await tester.pump(const Duration(seconds: 5));
   });
+
+  // ACCOUNT_SHOTS_DIR=<dir> writes the /account Games view at the top and
+  // scrolled, at desktop and phone widths.
+  for (final size in const [Size(1280, 800), Size(375, 760)]) {
+    testWidgets('profile Games folds at ${size.width.toInt()}px', (
+      tester,
+    ) async {
+      final shots = Platform.environment['ACCOUNT_SHOTS_DIR'];
+      if (shots != null) await tester.runAsync(loadPhoneFonts);
+      await pumpProfile(tester, size: size);
+      await tester.tap(find.text('Games').first);
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      final name = '${size.width.toInt()}';
+      if (shots != null) await capturePhoneShot(tester, shots, '$name-top');
+      await tester.dragFrom(
+        Offset(size.width / 2, size.height - 80),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, '$name-scrolled');
+      }
+      expect(
+        find.byKey(const ValueKey('collapsed-header-reveal')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('switching views opens the header again', (tester) async {
     await pumpProfile(tester);
