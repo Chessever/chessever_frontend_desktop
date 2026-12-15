@@ -155,6 +155,12 @@ async function route(request, url, env, ctx) {
   if (url.pathname.startsWith('/api/billing/')) return billingRead(request, env);
   // The apex already forwards these APIs to the website. On the legacy
   // and UAT hosts use their own website binding instead of the SPA fallback.
+  if (url.pathname === '/api/lifetime-seats') {
+    if (request.method !== 'GET') return new Response(null, { status: 405 });
+    return env.RANKINGS_SITE.fetch(new Request('https://chessever.com/api/lifetime-seats', {
+      headers: { Accept: 'application/json' }, redirect: 'manual',
+    }));
+  }
   if (url.pathname === '/api/pricing' || url.pathname === '/api/stripe-checkout') {
     const checkout = url.pathname === '/api/stripe-checkout';
     if (request.method !== (checkout ? 'POST' : 'GET')) {

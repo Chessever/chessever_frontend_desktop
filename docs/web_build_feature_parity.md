@@ -129,7 +129,10 @@ Premium shows plans in Flutter. Ordinary `/premium?view=plans` and
 explicit checkout actions and desktop returns keep their website handling.
 The browser gets regional prices from `/api/pricing` and posts the selected
 plan to `/api/stripe-checkout` with a signed-in session. That website API
-checks the pricing cookie and Lifetime inventory. The web Lifetime price
+checks the pricing cookie and Lifetime inventory. The Lifetime tab and its
+10×10 board read the public count from `GET /api/lifetime-seats` on the
+website Worker. Deploy that route before releasing the Flutter page.
+The display can lag by 30 seconds and never reserves a seat. The web Lifetime price
 mirrors the website's global USD SKU. Update both when that SKU changes.
 Stripe opens in the current tab. The website confirms the session on
 `/thank-you` and Flutter reads membership from the entitlement service.

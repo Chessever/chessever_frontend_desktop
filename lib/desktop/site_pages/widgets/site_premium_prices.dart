@@ -124,3 +124,33 @@ Future<SitePremiumPrices> fetchSitePremiumPrices(
 
 bool _validPrice(num value) =>
     value > 0 && value.isFinite && (value * 100).roundToDouble() / 100 == value;
+
+const lifetimeSeatTotal = 100;
+
+/// Inventory failures must not delay regional quotes or other plans.
+final lifetimeSeatsProvider = FutureProvider.autoDispose<int>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return fetchLifetimeSeats(client);
+});
+
+@visibleForTesting
+Future<int> fetchLifetimeSeats(http.Client client) async {
+  const path = '/api/lifetime-seats';
+  final response = await client
+      .get(
+        kIsWeb ? Uri.base.resolve(path) : Uri.https('chessever.com', path),
+        headers: const {'accept': 'application/json'},
+      )
+      .timeout(const Duration(seconds: 5));
+  if (response.statusCode != 200) {
+    throw StateError('Lifetime inventory unavailable');
+  }
+  if (jsonDecode(response.body) case {
+    'total': lifetimeSeatTotal,
+    'remaining': int count,
+  } when count >= 0 && count <= lifetimeSeatTotal) {
+    return count;
+  }
+  throw const FormatException('Invalid Lifetime inventory');
+}
