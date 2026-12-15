@@ -110,7 +110,23 @@ export function publicRedirect(request, url, { apex = false } = {}) {
   let location = ALIASES.get(path);
   let status = ['/profile', '/app/home/discovery', '/app/calendar'].includes(path) ? 307 : 308;
 
-  if (apex && (path === '/webapp' || path.startsWith('/webapp/'))) {
+  const homePath = apex ? path.replace(/^\/webapp(?=\/|$)/, '') || '/' : path;
+  const broadcast = homePath === '/broadcast' &&
+    !['filter', 'date', 'month', 'page', 'q'].some(key => query.has(key));
+  if (homePath === '/home' || broadcast ||
+      (homePath === '/' && query.get('tab') === 'for-you')) {
+    location = '/';
+    query = new URLSearchParams(query);
+    if (broadcast) {
+      if (['current', 'past', 'upcoming'].includes(query.get('status'))) {
+        query.set('tab', query.get('status'));
+        query.delete('status');
+      }
+      if (!query.has('tab')) query.set('tab', 'current');
+    }
+    if (query.get('tab') === 'for-you') query.delete('tab');
+    if (apex) query = cleanApexQuery('/', query);
+  } else if (apex && (path === '/webapp' || path.startsWith('/webapp/'))) {
     const inner = path.slice('/webapp'.length);
     // Keep the redirect on this origin even with encoded or repeated slashes.
     location = '/' + inner.replace(/^\/+/, '');
@@ -130,6 +146,10 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     if (location === path) location = path.slice('/app'.length);
   } else if (/^\/event\/[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/.test(path)) {
     location = path.replace('/event/', '/events/');
+  } else if (/^\/player\/[a-z0-9][a-z0-9-]{0,199}\/[1-9]\d{0,15}\/(?:classical|rapid|blitz)$/.test(path)) {
+    // The website treats these old rating suffixes as the default profile.
+    // Resolve directly so a redirect doesn't require rendering the profile.
+    location = path.slice(0, path.lastIndexOf('/'));
   } else if (!apex && /^\/player\/[^/]+\/[^/]+\/streaming$/.test(path)) {
     location = path.slice(0, -'/streaming'.length);
   } else if (/^\/news\/page\/[^/]+$/.test(path)) {
@@ -191,6 +211,8 @@ export function isApexAppPage(url) {
   const path = url.pathname.replace(/\/$/, '') || '/';
   const query = url.searchParams;
   if (requiresWebsite(path, query)) return false;
+  // The slug/teams directory otherwise looks like an event with id "teams".
+  if (/^\/broadcast\/[^/]+\/teams$/.test(path)) return false;
   // The website owns the old player-game filters until the Flutter profile
   // can restore them from a URL. It also resolves malformed legacy FIDE IDs.
   if (path.startsWith('/player/') && path.endsWith('/games') &&

@@ -8,6 +8,7 @@ final eventVideoOnlyProvider = StateProvider<bool>((_) => false);
 /// The public calendar's status=past is navigation, not a status filter.
 ({FilterPopupState filters, bool video})? webEventFilters(Uri uri) {
   if (!const {
+    '', // Root after removing the trailing slash.
     '/home',
     '/events',
     '/broadcast',

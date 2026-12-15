@@ -1,4 +1,4 @@
-# Web build (app.chessever.com): feature parity and packages
+# Web build (chessever.com and app.chessever.com): feature parity and packages
 
 ## Required parity policy
 
@@ -9,16 +9,18 @@ and application version. Browser-native mechanisms may differ while preserving
 the capability. The limitations below remain work to close, not permanent
 exclusions. Keep this inventory current and report new gaps explicitly.
 
-This Flutter repository owns app.chessever.com (Worker `chessever-app`). The
-sibling `chessever_web_frontend` repository owns the separate Next.js site at
-chessever.com. Both `AGENTS.md` files carry the synchronized-update policy.
+This repository owns the primary router (`chessever-app-apex`) and the
+compatibility host (`chessever-app`). The sibling Next.js repository owns
+the bound `chessever-web` website that serves remaining pages and APIs.
 
 ## Browser app address
 
-Use `https://app.chessever.com/` for browser app links. The chessever.com
-Worker permanently redirects old bookmarks to the corresponding browser
-app path and retains query strings. The website's `/app` paths belong to the
-mobile app and its download redirect.
+Use `https://chessever.com/` for Home (For You). Other Home tabs use
+`/?tab=current`, `/?tab=past` and `/?tab=upcoming`. The Worker redirects
+`/home` and `/webapp/home` to the root, and `/broadcast` to Current.
+Old broadcast links with directory filters still open Events. The apex
+Worker streams both Home and Current into the website's sitemap.
+Keep the phone's `/app` destinations distinct from legacy `/webapp` links.
 
 Use `lib/web/web_mount.dart` for same-origin paths used by URL sync, OAuth,
 release checks, and the app's relays. Settings, IndexedDB, and local databases
@@ -490,9 +492,9 @@ Tests: `flutter test test/desktop/desktop_web_location_test.dart
 
 ## Public-domain cutover
 
-`wrangler.web.apex.jsonc` is the separate configuration for moving the
-migrated web app pages to `chessever.com`. The normal
-`scripts/deploy_web.sh` invocation still targets `app.chessever.com`. The
+`scripts/deploy_web.sh` publishes one release to both Workers using
+`wrangler.web.jsonc` and `wrangler.web.apex.jsonc`. Use
+`WEB_DEPLOY_TARGET=app` or `WEB_DEPLOY_TARGET=apex` for a single host. The
 apex route serves Flutter at the original public paths, including Watch
 About and playback, creator language pages, Learn, the Chess.com Events
 archive and detail pages, Premium, Give Premium, the News feed and articles,
@@ -523,14 +525,14 @@ App workspaces render a route-specific, non-indexable shell. Game previews
 show public summary information. Flutter loads boards and account data and
 handles in-app navigation.
 
-For the release, move the existing `chessever.com/*` route from
-`chessever-web` to the apex app Worker and remove that route from the old
-Worker's deployment config so a later website deploy cannot reclaim it.
-The existing `www` and Memorial host redirects can stay on the website
-Worker. Before moving production traffic, verify the apex OAuth return URL
-allowlist and check anonymous visits, sign-in return, and HTTP status and
-redirect chains for representative sitemap URLs. The current app and website
-hosts can continue to run during the cutover.
+Only `chessever-app-apex` should claim `chessever.com/*`. Leave `www` and
+Memorial on the website. For an initial cutover stage the apex Worker with
+an empty routes array and reassign the existing zone route in place after
+checking the OAuth allowlist and app release. To roll back, change that same
+route back to `chessever-web` and pause dual-host deployments. Keep the
+Current destination working for clients that cached the permanent redirect.
+Verify both `/version.json` responses, Home, Current, an event, a player,
+Discovery, Account and `/sitemap.xml` after a release.
 
 ## Local preview of an existing web build
 

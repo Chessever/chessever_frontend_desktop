@@ -369,6 +369,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('Home returns preserve filters and drop credentials', () {
+    expect(
+      safeWebAuthReturnDestination(Uri.parse('/home?tab=for-you&code=x')),
+      '/',
+    );
+    expect(
+      safeWebAuthReturnDestination(Uri.parse('/?tab=current&video=1&code=x')),
+      '/?tab=current&video=1',
+    );
+  });
+
   test('Home and disabled legacy destinations use the Home preview', () {
     for (final kind in [
       TabKind.tournaments,

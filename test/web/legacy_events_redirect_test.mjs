@@ -8,7 +8,6 @@ const page = { ASSETS: { fetch: () => new Response('Flutter') } };
 test('directory aliases redirect without fetching Flutter or the Events API', async () => {
   const assets = { ASSETS: { fetch: () => assert.fail('Unexpected asset request') } };
   for (const [path, target] of [
-    ['/broadcast', '/events?filter=all'],
     ['/broadcast/?filter=major&tab=past&q=World+Cup&date=2026-12-10&page=2',
       '/events?filter=all&status=past&q=World+Cup&date=2026-12-10&page=2'],
     ['/broadcast/hubs', '/events?filter=all'],

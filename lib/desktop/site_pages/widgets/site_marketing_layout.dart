@@ -348,7 +348,7 @@ class _MarketingLayout {
                   if (phone)
                     const SiteCallToAction(
                       label: 'Follow live games',
-                      href: '/broadcast',
+                      href: '/?tab=current',
                     )
                   else
                     hero.of<SiteCallToAction>().first,
@@ -616,7 +616,7 @@ class _MarketingLayout {
                   ? const [
                     SiteCallToAction(
                       label: 'Follow live games',
-                      href: '/broadcast',
+                      href: '/?tab=current',
                     ),
                   ]
                   : closing.of<SiteCallToAction>(),

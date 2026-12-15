@@ -116,6 +116,22 @@ Future<bool> openDesktopWebLocation(
   ProviderContainer container, {
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
+  // Mirror the Worker for in-app history and restored browser links.
+  if ((current.path == '/broadcast' || current.path == '/broadcast/') &&
+      !const {
+        'filter',
+        'date',
+        'month',
+        'page',
+        'q',
+      }.any(current.queryParameters.containsKey)) {
+    final query = Map.of(current.queryParameters);
+    if (const {'current', 'past', 'upcoming'}.contains(query['status'])) {
+      query['tab'] = query.remove('status')!;
+    }
+    query.putIfAbsent('tab', () => 'current');
+    current = current.replace(path: '/', queryParameters: query);
+  }
   // Browser history can carry a relative URL, or the deployment's own host.
   // Only interpret its path here. External ingress validates the origin below.
   final attachment = desktopAttachmentLocation(

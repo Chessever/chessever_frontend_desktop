@@ -315,7 +315,7 @@ void main() {
   test(
     'a new broadcast from search starts a new visit in the same tab',
     () async {
-      const home = '/home?tab=current';
+      const home = '/?tab=current';
       await start(home);
       final tabs = container.read(desktopTabsProvider.notifier);
       final id = tabs.open(TabKind.tournamentDetail);

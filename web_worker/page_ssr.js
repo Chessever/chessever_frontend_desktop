@@ -92,8 +92,12 @@ export function pageDocument(request, url) {
   }
   return {
     path: logical, source, title,
+    forYou: home && !['current', 'past', 'upcoming'].includes(url.searchParams.get('tab')),
     period: home ? (['past', 'upcoming'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : 'current') : null,
-    canonical: `${SITE}${source.pathname}`,
+    canonical: home
+      ? SITE + (['past', 'current', 'upcoming'].includes(url.searchParams.get('tab'))
+        ? '/?tab=' + url.searchParams.get('tab') : '/')
+      : `${SITE}${source.pathname}`,
     description: home ? 'Follow live chess tournaments, browse upcoming events, and explore recent games.' : undefined,
     summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
   };
@@ -321,10 +325,10 @@ async function homePage(site, page) {
   const data = await boundedJson(response, 4_000_000);
   if (!Array.isArray(data?.groups)) return '';
   const links = ['past', 'current', 'upcoming'].map(period =>
-    `<a href="home?tab=${period}"${page.period === period ? ' aria-current="page"' : ''}>${period[0].toUpperCase() + period.slice(1)}</a>`
+    `<a href="./?tab=${period}"${!page.forYou && page.period === period ? ' aria-current="page"' : ''}>${period[0].toUpperCase() + period.slice(1)}</a>`
   ).join('');
-  return appShell('/home', 'Home', '<h1>Home</h1>' +
-    `<nav class="tabs">${links}<a href="discovery">Discovery</a></nav>` +
+  return appShell('/', 'Home', '<h1>Home</h1>' +
+    `<nav class="tabs"><a href="./"${page.forYou ? ' aria-current="page"' : ''}>For You</a>${links}<a href="discovery">Discovery</a></nav>` +
     (eventCards(data, page.period) || '<p>No events found.</p>'));
 }
 

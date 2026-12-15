@@ -27,7 +27,7 @@ class PhoneVisitorDock extends StatelessWidget {
     final mobile =
         base.scheme == 'https' || base.scheme == 'http'
             ? webOwnUrl(base, SitePage.mobile.path, webMountPathOf(base))
-            : SitePage.mobile.webAppUri;
+            : SitePage.mobile.websiteUri;
     showPhoneEventSheet(context, [
       const Padding(
         padding: EdgeInsets.fromLTRB(8, 16, 8, 8),
@@ -51,9 +51,9 @@ class PhoneVisitorDock extends StatelessWidget {
           'Countries',
           Uri.https('chessever.com', '/chess-players/countries'),
         ),
-        (FIcons.gamepad2, 'Play', Uri.https('app.chessever.com', '/play')),
-        (FIcons.video, SitePage.watch.label, SitePage.watch.webAppUri),
-        (FIcons.users, SitePage.creators.label, SitePage.creators.webAppUri),
+        (FIcons.gamepad2, 'Play', Uri.https('chessever.com', '/play')),
+        (FIcons.video, SitePage.watch.label, SitePage.watch.websiteUri),
+        (FIcons.users, SitePage.creators.label, SitePage.creators.websiteUri),
         (FIcons.smartphone, 'Get the app', mobile),
       ])
         PhoneEventAction(
@@ -75,7 +75,7 @@ class PhoneVisitorDock extends StatelessWidget {
       'events' || 'broadcasts' || 'calendar' => PhoneDockSection.events,
       _ => PhoneDockSection.other,
     };
-    final home = Uri.https('chessever.com', '/broadcast');
+    final home = Uri.https('chessever.com', '/');
     return PhoneDock(
       section: section,
       onHome: () => open(home),

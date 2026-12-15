@@ -96,7 +96,7 @@
     & .tabbar, & .brand, & aside nav a { display: none; }
     & aside { position: fixed; inset: auto auto max(12px,env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); z-index: 2; padding: 4px; height: auto; border: 1px solid #ffffff24; border-radius: 30px; background: #252527ee; }
     & aside nav { display: flex; flex-wrap: nowrap; margin: 0; }
-    & aside nav :is([href="home"],[href="events"],[href="search"]) { display: flex; width: 60px; height: 46px; border-radius: 26px; }
+    & aside nav :is([href="./"],[href="events"],[href="search"]) { display: flex; width: 60px; height: 46px; border-radius: 26px; }
     & form { display: grid; width: 100%; grid-template-columns: 1fr 132px auto; }
     & form > * { padding-inline: 5px; font-size: 12px; }
     & .pane { padding: 12px 12px 90px; }

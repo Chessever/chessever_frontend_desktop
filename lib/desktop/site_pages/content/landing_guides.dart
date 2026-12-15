@@ -106,7 +106,7 @@ const kGameAnalysisPage = SitePageDocument(
   description:
       "Analyze chess games from live broadcasts, player profiles, imported PGNs, and desktop study sessions with ChessEver.",
   blocks: [
-    SiteCallToAction(label: "Browse Broadcasts", href: "/broadcast"),
+    SiteCallToAction(label: "Browse Broadcasts", href: "/?tab=current"),
     SiteFacts([
       SiteFact(
         "Use case",
@@ -182,7 +182,7 @@ const kGameAnalysisPage = SitePageDocument(
     SiteLinks([
       SiteLink(
         label: "Live Broadcasts",
-        href: "/broadcast",
+        href: "/?tab=current",
         description: "Open live and recent tournament pages.",
       ),
       SiteLink(

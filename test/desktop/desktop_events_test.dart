@@ -921,7 +921,7 @@ void main() {
       final tabs = container.read(desktopTabsProvider.notifier);
       tabs.showHome();
       final homeId = container.read(desktopTabsProvider).activeId;
-      expect(container.read(desktopWebLocationProvider), startsWith('/home'));
+      expect(container.read(desktopWebLocationProvider), '/');
 
       final directory = Uri.parse(
         'https://app.chessever.com/events?filter=all&status=past',

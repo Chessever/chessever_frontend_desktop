@@ -40,6 +40,7 @@ String? safeWebAuthReturnDestination(Uri uri) {
     if (const {
       '/events',
       '/events/',
+      '/',
       '/home',
       '/broadcast',
       '/broadcasts',
@@ -57,8 +58,10 @@ String? safeWebAuthReturnDestination(Uri uri) {
       if (allowed.contains(entry.key) || eventKeys.contains(entry.key))
         entry.key: entry.value,
   };
+  final home = const {'/', '/home', '/home/'}.contains(appUri.path);
+  if (home && appUri.queryParameters['tab'] == 'for-you') query.remove('tab');
   return Uri(
-    path: path,
+    path: home && path.startsWith('/home') ? '/' : path,
     queryParameters: query.isEmpty ? null : query,
   ).toString();
 }
