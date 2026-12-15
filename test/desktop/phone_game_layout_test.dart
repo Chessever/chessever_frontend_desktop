@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/tournament_games.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/phone_game_picker.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart'
     show phoneEngineStripHeight;
@@ -861,6 +865,140 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, isFalse);
     expect(find.text('Close video').hitTestable(), findsNothing);
+  });
+
+  testWidgets('the games panel over a playing stream takes touch swipes and '
+      'taps', (tester) async {
+    await _viewport(tester, const Size(390, 664));
+    final calls = _Calls();
+    final covered = <bool>[];
+    final picked = <String>[];
+    late ValueChanged<bool> reportAvailability;
+    final games = [
+      for (var i = 1; i <= 8; i++)
+        TournamentGameSummary(
+          id: 'g$i',
+          name: 'Game $i',
+          whitePlayer: 'White $i',
+          blackPlayer: 'Black $i',
+          roundLabel: 'Round 9',
+          boardNumber: i,
+          hasPgn: true,
+        ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PhoneGameLayout(
+          gameId: 'g1',
+          chrome: _chrome(calls),
+          board: const _FakeBoard('Position'),
+          analysis: const SizedBox.expand(),
+          games: PhoneGamePicker(
+            games: games,
+            selectedId: 'g1',
+            rounds: const [(start: 0, title: 'Round 9')],
+            title: 'Round 9',
+            onSelect: (game) => picked.add(game.id),
+            board:
+                (game, side, selected) => SizedBox.square(
+                  dimension: side,
+                  child: ColoredBox(
+                    color: Colors.grey,
+                    child: Center(child: Text(game.name)),
+                  ),
+                ),
+          ),
+          buildVideo: (selected, onClose, onAvailabilityChanged) {
+            reportAvailability = onAvailabilityChanged;
+            return Builder(
+              builder: (context) {
+                covered.add(BroadcastVideoFrameCover.coveredOf(context));
+                return const SizedBox(height: 220, child: Text('Stream'));
+              },
+            );
+          },
+        ),
+      ),
+    );
+    reportAvailability(true);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('phone-game-video-toggle')));
+    await tester.pump();
+    expect(find.text('Stream').hitTestable(), findsOneWidget);
+    expect(covered.last, isFalse);
+
+    // The panel drops over the stream: the browser's player frame must let
+    // the panel's pointers through.
+    await tester.tap(find.byKey(const ValueKey('phone-game-title')));
+    await tester.pumpAndSettle();
+    expect(covered.last, isTrue);
+
+    final strip = find.byKey(const ValueKey('phone-round-boards'));
+    ScrollPosition position() =>
+        tester
+            .state<ScrollableState>(
+              find.descendant(of: strip, matching: find.byType(Scrollable)),
+            )
+            .position;
+    expect(position().pixels, 0);
+
+    // A finger swipe scrolls the strip, with momentum, and never swipes the
+    // game underneath.
+    final finger = await tester.startGesture(
+      tester.getCenter(strip),
+      kind: PointerDeviceKind.touch,
+    );
+    for (var i = 1; i <= 10; i++) {
+      await finger.moveBy(
+        const Offset(-20, 0),
+        timeStamp: Duration(milliseconds: 16 * i),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up(timeStamp: const Duration(milliseconds: 176));
+    await tester.pump();
+    final released = position().pixels;
+    expect(released, greaterThan(150));
+    await tester.pumpAndSettle();
+    expect(position().pixels, greaterThan(released));
+    expect(calls.log, isNot(contains('next game')));
+    expect(calls.log, isNot(contains('previous game')));
+
+    // A vertical drag started on the strip leaves it where it is.
+    final settled = position().pixels;
+    await tester.drag(
+      strip,
+      const Offset(0, -80),
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pumpAndSettle();
+    expect(position().pixels, settled);
+
+    // A tap on a board that scrolled into view opens it.
+    final shown = games.lastWhere(
+      (game) =>
+          find
+              .byKey(ValueKey('phone-pick-${game.id}'))
+              .hitTestable()
+              .evaluate()
+              .isNotEmpty,
+    );
+    expect(shown.id, isNot('g1'));
+    await tester.tap(find.byKey(ValueKey('phone-pick-${shown.id}')));
+    await tester.pump();
+    expect(picked, [shown.id]);
+
+    // The arrows still step through the round.
+    final heading = find.byKey(const ValueKey('phone-picker-heading'));
+    final before = tester.widget<Text>(heading).data;
+    await tester.tap(find.bySemanticsLabel('Previous board'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(heading).data, isNot(before));
+
+    // Closed, the stream takes its own pointers again.
+    await tester.tap(find.byKey(const ValueKey('phone-game-title')));
+    await tester.pumpAndSettle();
+    expect(covered.last, isFalse);
   });
 
   testWidgets('a short landscape phone puts the moves beside the board', (
