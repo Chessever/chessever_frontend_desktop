@@ -123,7 +123,7 @@ void main() {
       await _tap(tester, 'App Store');
       await _tap(tester, 'Google Play');
       expect(opened.map((url) => url.toString()), [
-        'https://apps.apple.com/us/app/chessever/id6752567269',
+        'https://apps.apple.com/app/id6752567269',
         'https://play.google.com/store/apps/details?id=com.chessEver.app',
       ]);
     },

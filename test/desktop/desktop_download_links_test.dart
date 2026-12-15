@@ -25,7 +25,7 @@ void main() {
 
   test('store links stay external and preserve the store identity', () {
     for (final url in [
-      'https://apps.apple.com/us/app/chessever/id6752567269',
+      'https://apps.apple.com/app/id6752567269',
       'https://play.google.com/store/apps/details?id=com.chessEver.app',
     ]) {
       final store = Uri.parse(url);

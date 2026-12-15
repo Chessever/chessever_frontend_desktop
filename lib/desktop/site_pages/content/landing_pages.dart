@@ -1,13 +1,14 @@
+import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
-const _ios = SiteLink(
+const mobileAppStore = SiteLink(
   label: 'App Store',
-  href: 'https://apps.apple.com/us/app/chessever/id6752567269',
+  href: mobileAppStoreUrl,
   description: 'For iPhone and iPad',
 );
-const _android = SiteLink(
+const mobileGooglePlay = SiteLink(
   label: 'Google Play',
-  href: 'https://play.google.com/store/apps/details?id=com.chessEver.app',
+  href: mobileGooglePlayUrl,
   description: 'For Android phones and tablets',
 );
 const _desktopDownloads = SiteLinks([
@@ -84,7 +85,7 @@ const kMobilePage = SitePageDocument(
   description:
       'Follow your favorite players, tournaments, and live chess games on iPhone, iPad, and Android.',
   blocks: [
-    SiteLinks([_ios, _android]),
+    SiteLinks([mobileAppStore, mobileGooglePlay]),
     SiteHeading('Follow live games and tournaments'),
     SiteParagraph([
       SiteSpan(
@@ -118,7 +119,7 @@ const kDownloadPage = SitePageDocument(
       'Download ChessEver for macOS, Windows, Linux, iPhone, iPad, or Android and follow live chess your way.',
   blocks: [
     _desktopDownloads,
-    SiteLinks([_ios, _android], title: 'Mobile downloads'),
+    SiteLinks([mobileAppStore, mobileGooglePlay], title: 'Mobile downloads'),
     SiteLinks([
       SiteLink(label: 'Open ChessEver in your browser', href: '/'),
       SiteLink(label: 'About ChessEver Desktop', href: '/desktop'),

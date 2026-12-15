@@ -1,5 +1,6 @@
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { relayRankings } from './rankings_relay.js';
+import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
@@ -125,6 +126,7 @@ async function route(request, url, env, ctx) {
   if (url.pathname.startsWith('/api/signin-preview/')) {
     return handleSignInPreview(request, env, ctx);
   }
+  if (url.pathname === '/_rankings/app-ratings') return appRatings(request, ctx);
   if (url.pathname.startsWith('/_rankings/')) {
     return relayRankings(request, url, env.RANKINGS_SITE, env.RANKING_SEARCH_LIMITER);
   }

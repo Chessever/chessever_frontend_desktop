@@ -10,9 +10,11 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/phone_app_banner.dart';
 import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -97,11 +99,9 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final kind = tabs.active?.kind;
-    final enabled =
-        compact &&
-        phonePaneHasFloatingSearch(kind) &&
-        !keyboardVisible &&
-        !ref.watch(botvinnikDockVisibleProvider);
+    final browsing =
+        compact && !keyboardVisible && !ref.watch(botvinnikDockVisibleProvider);
+    final enabled = browsing && phonePaneHasFloatingSearch(kind);
     final id = tabs.activeId;
     final page = switch (enabled ? kind : null) {
       TabKind.rankings => ref.watch(
@@ -117,10 +117,27 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
       ),
       _ => null,
     };
+    // Only the For You surface mounts Home's floating dock. A tournament
+    // search or category view shares the tab but has no invitation slot.
+    final canOffer =
+        browsing &&
+        appOfferPage(kind) &&
+        ref.watch(webVisitorProvider) &&
+        (kind != TabKind.tournaments ||
+            (ref.watch(ge.selectedGroupCategoryProvider) ==
+                    ge.GroupEventCategory.forYou &&
+                ref.watch(
+                  desktopGlobalSearchQueryProvider.select(
+                    (query) => (query?.trim().length ?? 0) < 2,
+                  ),
+                )));
     return PhoneScrollScope(
       enabled: enabled,
       page: (id, kind, page),
-      child: Column(children: children),
+      child: PhoneAppOfferHost(
+        page: canOffer ? kind : null,
+        child: Column(children: children),
+      ),
     );
   }
 }
@@ -234,7 +251,10 @@ class PhoneWorkspaceDock extends ConsumerWidget {
     );
     if (!phonePaneHasFloatingSearch(kind) ||
         !_searchBesideDock(MediaQuery.sizeOf(context))) {
-      return dock;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [const PhoneAppOfferSlot(home: false), dock],
+      );
     }
     return Stack(
       alignment: Alignment.center,
@@ -473,6 +493,17 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
   final _discovery = ScrollController();
   _Page _page = _Page.today;
   bool _hidden = false;
+  bool _hasOffer = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final offer = PhoneAppOfferHost.bannerOf(context, home: true) != null;
+    // Reveal the dock once, after the user has stopped scrolling. The next
+    // downward scroll hides the whole group as usual.
+    if (offer && !_hasOffer) _hidden = false;
+    _hasOffer = offer;
+  }
 
   @override
   void dispose() {
@@ -545,35 +576,50 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              NotificationListener<ScrollUpdateNotification>(
-                onNotification: (n) {
-                  if (_hidden &&
-                      n.metrics.axis == Axis.vertical &&
-                      (n.metrics.extentBefore <= 0 ||
-                          n.metrics.extentAfter <= 16)) {
-                    setState(() => _hidden = false);
-                  }
-                  return false;
-                },
-                child: NotificationListener<UserScrollNotification>(
-                  onNotification: _onScroll,
-                  child: PageView(
-                    controller: _pages,
-                    onPageChanged: (index) {
-                      FocusScope.of(context).unfocus();
-                      setState(() {
-                        _page = _Page.values[index];
-                        _hidden = false;
-                      });
-                    },
-                    children: [
-                      _shortcuts(_Page.space, _space, widget.space),
-                      _RetainedToday(
-                        active: _page == _Page.today,
-                        child: widget.today,
-                      ),
-                      _shortcuts(_Page.discovery, _discovery, widget.discovery),
-                    ],
+              // Home floats its dock over the page. Leave the last row
+              // reachable even while the invitation is above the dock.
+              AnimatedPadding(
+                duration: duration,
+                padding: EdgeInsets.only(
+                  bottom:
+                      _hasOffer && !_hidden
+                          ? PhoneAppBanner.clearance(context)
+                          : 0,
+                ),
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: (n) {
+                    if (_hidden &&
+                        n.metrics.axis == Axis.vertical &&
+                        (n.metrics.extentBefore <= 0 ||
+                            n.metrics.extentAfter <= 16)) {
+                      setState(() => _hidden = false);
+                    }
+                    return false;
+                  },
+                  child: NotificationListener<UserScrollNotification>(
+                    onNotification: _onScroll,
+                    child: PageView(
+                      controller: _pages,
+                      onPageChanged: (index) {
+                        FocusScope.of(context).unfocus();
+                        setState(() {
+                          _page = _Page.values[index];
+                          _hidden = false;
+                        });
+                      },
+                      children: [
+                        _shortcuts(_Page.space, _space, widget.space),
+                        _RetainedToday(
+                          active: _page == _Page.today,
+                          child: widget.today,
+                        ),
+                        _shortcuts(
+                          _Page.discovery,
+                          _discovery,
+                          widget.discovery,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -694,6 +740,7 @@ class _HomeActions extends StatelessWidget {
           children: [
             Align(alignment: AlignmentDirectional.centerEnd, child: buttons),
             const SizedBox(height: margin),
+            const PhoneAppOfferSlot(home: true),
             SizedBox(height: dockSlot, child: dock),
           ],
         );

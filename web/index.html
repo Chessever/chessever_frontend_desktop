@@ -33,21 +33,26 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 
   <script id="chessever-web-analytics">
-    // Browser-only, coarse page-load measurement. Never bridge the native
+    // Browser-only page loads and phone app invitations. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
     (function () {
       var id = 'G-06TRX0SNEF';
       // app.chessever.com, or the same build under chessever.com/webapp/.
-      var mounted = location.origin === 'https://chessever.com' &&
-        (location.pathname === '/webapp' || location.pathname.indexOf('/webapp/') === 0);
-      if (window.__chesseverWebAnalyticsStarted ||
-          (location.origin !== 'https://app.chessever.com' && !mounted) ||
-          // Do not load third-party analytics on OAuth callbacks or any URL
-          // carrying query/fragment data. Leave the URL intact for auth.
-          location.search || location.hash ||
-          navigator.globalPrivacyControl === true ||
-          navigator.doNotTrack === '1' || window.doNotTrack === '1' ||
-          window['ga-disable-' + id] === true) return;
+      function onWebsiteMount() {
+        return location.origin === 'https://chessever.com' &&
+          (location.pathname === '/webapp' || location.pathname.indexOf('/webapp/') === 0);
+      }
+      var mounted = onWebsiteMount();
+      // Recheck before each invitation event. Navigation or an opt-out
+      // can happen between page load and the visitor's response.
+      function allowed() {
+        return (mounted ? onWebsiteMount() : location.origin === 'https://app.chessever.com') &&
+          !location.search && !location.hash &&
+          navigator.globalPrivacyControl !== true &&
+          navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
+          window['ga-disable-' + id] !== true;
+      }
+      if (window.__chesseverWebAnalyticsStarted || !allowed()) return;
       window.__chesseverWebAnalyticsStarted = true;
       window.dataLayer = window.dataLayer || [];
       function gtag() { window.dataLayer.push(arguments); }
@@ -85,6 +90,17 @@
         cookie_flags: 'SameSite=Lax;Secure'
       }));
       gtag('event', 'page_view', Object.assign({ send_to: id }, page));
+      // Accept only fixed labels. Never forward arbitrary properties, the
+      // current route, player details, the store URL or message text.
+      window.chesseverAppOffer = function (event, variant, platform) {
+        if (!allowed() ||
+            !['impression', 'click', 'dismiss'].includes(event) ||
+            !['better_in_app', 'favorite_alerts', 'smoother_live_chess', 'never_miss_move'].includes(variant) ||
+            !['ios', 'android'].includes(platform)) return;
+        gtag('event', 'app_cta_' + event, Object.assign({
+          send_to: id, placement: 'phone_dock', variant_id: variant, platform: platform
+        }, page));
+      };
       var script = document.createElement('script');
       script.async = true;
       // Prevent the script request's Referer header leaking an arrival path.

@@ -19,6 +19,7 @@ import 'package:chessever/desktop/services/billing/desktop_billing_service.dart'
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
@@ -728,11 +729,8 @@ class SettingsImportantLinks extends HookConsumerWidget {
     ('Discord', 'https://discord.gg/XA3rSgadJR'),
     ('GitHub', 'https://github.com/orgs/ChessEver'),
     ('Contact', 'mailto:info@chessever.com'),
-    ('iOS', 'https://apps.apple.com/us/app/chessever/id6752567269'),
-    (
-      'Android',
-      'https://play.google.com/store/apps/details?id=com.chessEver.app',
-    ),
+    ('iOS', mobileAppStoreUrl),
+    ('Android', mobileGooglePlayUrl),
     ('macOS', '/apps#desktop'),
     (
       'Windows',

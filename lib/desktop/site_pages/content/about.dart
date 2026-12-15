@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
 /// The public About page from chessever.com.
@@ -37,11 +38,11 @@ const kAboutPage = SitePageDocument(
     SiteLinks([
       SiteLink(
         label: 'Download on the App Store',
-        href: 'https://apps.apple.com/us/app/chessever/id6752567269',
+        href: mobileAppStoreUrl,
       ),
       SiteLink(
         label: 'Get it on Google Play',
-        href: 'https://play.google.com/store/apps/details?id=com.chessEver.app',
+        href: mobileGooglePlayUrl,
       ),
     ]),
     SiteHeading('Desktop', level: 3),

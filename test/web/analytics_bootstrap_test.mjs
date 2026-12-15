@@ -29,7 +29,7 @@ function boot(url = 'https://app.chessever.com/', options = {}) {
   const context = vm.createContext({ window, location, navigator, document });
   vm.runInContext(source, context);
   const commands = () => JSON.parse(JSON.stringify((window.dataLayer || []).map(x => Array.from(x))));
-  return { location, scripts, window, commands, rerun: () => vm.runInContext(source, context) };
+  return { location, scripts, window, navigator, commands, rerun: () => vm.runInContext(source, context) };
 }
 
 test('one async loader, one explicit page view, exact new stream only', () => {
@@ -59,6 +59,57 @@ test('fixed fields cannot leak arrival path, dynamic title, or referrer', () => 
   assert.equal(b.location.pathname, '/player/private-person/123456789');
 });
 
+for (const root of ['https://app.chessever.com/', 'https://chessever.com/webapp/']) {
+  test('phone app invitation sends only fixed labels and sanitized page fields on ' + root, () => {
+    const b = boot(root + 'player/private-person/123456789');
+    const send = b.window.chesseverAppOffer;
+    const expected = [];
+    for (const variant of ['better_in_app', 'favorite_alerts', 'smoother_live_chess', 'never_miss_move']) {
+      for (const platform of ['ios', 'android']) {
+        for (const event of ['impression', 'click', 'dismiss']) {
+          send(event, variant, platform, { user_id: 'PRIVATE', context_type: 'playerProfile' });
+          expected.push(['event', 'app_cta_' + event, {
+            send_to: id, placement: 'phone_dock', variant_id: variant, platform,
+            ...page, page_location: root,
+          }]);
+        }
+      }
+    }
+    assert.deepEqual(b.commands().slice(5), expected);
+    assert.equal(b.scripts.length, 1);
+  });
+
+  test('phone app invitation rejects unknown labels, URL data and later opt-outs on ' + root, () => {
+    const b = boot(root);
+    const send = b.window.chesseverAppOffer;
+    const valid = ['click', 'better_in_app', 'ios'];
+    const initial = b.commands();
+    for (const [index, value] of valid.entries()) {
+      for (const invalid of [null, undefined, 'private-person', [value], { toString: () => value }]) {
+        const args = [...valid];
+        args[index] = invalid;
+        send(...args);
+      }
+    }
+    for (const url of [root + '?q=private', root + '#access_token=PRIVATE', 'https://chessever.com/outside']) {
+      b.location.href = url;
+      send(...valid);
+      assert.equal(b.location.href, url);
+    }
+    b.location.href = root;
+    for (const [target, key, value] of [
+      [b.navigator, 'globalPrivacyControl', true], [b.navigator, 'doNotTrack', '1'],
+      [b.window, 'doNotTrack', '1'], [b.window, 'ga-disable-' + id, true],
+    ]) {
+      target[key] = value;
+      send(...valid);
+      delete target[key];
+    }
+    assert.deepEqual(b.commands(), initial);
+    assert.equal(b.scripts.length, 1);
+  });
+}
+
 for (const suffix of [
   '?code=OAUTH_SECRET&state=PRIVATE_STATE',
   '#access_token=ACCESS_SECRET&refresh_token=REFRESH_SECRET',
@@ -72,6 +123,7 @@ for (const suffix of [
     const url = 'https://app.chessever.com/' + suffix;
     const b = boot(url);
     assert.equal(b.scripts.length, 0);
+    assert.equal(b.window.chesseverAppOffer, undefined);
     assert.deepEqual(b.commands(), []);
     assert.equal(b.location.href, new URL(url).href, 'auth URL must remain untouched');
   });
@@ -82,6 +134,7 @@ for (const url of ['http://localhost:8080/', 'https://preview.example.org/',
   test('nonproduction origin disabled: ' + url, () => {
     const b = boot(url);
     assert.equal(b.scripts.length, 0);
+    assert.equal(b.window.chesseverAppOffer, undefined);
     assert.deepEqual(b.commands(), []);
   });
 }
@@ -95,11 +148,12 @@ for (const options of [
   test('privacy opt-out prevents even loading Google: ' + JSON.stringify(options), () => {
     const b = boot(undefined, options);
     assert.equal(b.scripts.length, 0);
+    assert.equal(b.window.chesseverAppOffer, undefined);
     assert.deepEqual(b.commands(), []);
   });
 }
 
-test('ads denied first; no fabricated analytics consent or identity/event bridge', () => {
+test('ads denied first and no fabricated consent or general analytics bridge', () => {
   const c = boot().commands();
   assert.deepEqual(c[0], ['consent', 'default', {
     ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
@@ -148,6 +202,7 @@ for (const url of ['https://chessever.com/', 'https://chessever.com/app/',
   test('website pages outside the mount stay disabled: ' + url, () => {
     const b = boot(url);
     assert.equal(b.scripts.length, 0);
+    assert.equal(b.window.chesseverAppOffer, undefined);
     assert.deepEqual(b.commands(), []);
   });
 }

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
 /// chessever.com/apps, ported from
@@ -75,12 +76,12 @@ const SitePageDocument kAppsPage = SitePageDocument(
     SiteLinks(<SiteLink>[
       SiteLink(
         label: 'App Store',
-        href: 'https://apps.apple.com/us/app/chessever/id6752567269',
+        href: mobileAppStoreUrl,
         description: 'Download for iPhone',
       ),
       SiteLink(
         label: 'Google Play',
-        href: 'https://play.google.com/store/apps/details?id=com.chessEver.app',
+        href: mobileGooglePlayUrl,
         description: 'Download for Android',
       ),
     ]),
