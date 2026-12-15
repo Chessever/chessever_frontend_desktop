@@ -74,10 +74,9 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
  .site-season__news,
  .site-season__deal-what { display: none; }
 }
+/* Two actions need the greeting's room below 600 px (measured at 500 px). */
 @media (max-width: 599px) {
- .site-season__cta-what { display: none; }
-}
-@media (max-width: 479px) {
+ .site-season__cta-what,
  .site-season--sale .site-season__greeting { display: none; }
 }
 /* A phone keeps both actions and drops the sentence; the Premium page
