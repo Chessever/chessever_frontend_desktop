@@ -115,6 +115,12 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteSubtitle: 'Browse FIDE player and federation rankings',
     icon: Icons.groups_outlined,
   ),
+  DesktopMainRoute(
+    pane: DesktopPane.news,
+    label: 'News',
+    paletteTitle: 'Open News',
+    icon: Icons.newspaper_outlined,
+  ),
 ];
 
 const List<LogicalKeyboardKey> desktopMainRouteShortcutKeys = [

@@ -151,7 +151,7 @@ class WebSignInPreviewLocation {
     ),
     TabKind.news => const WebSignInPreviewLocation(
       'News',
-      DesktopPane.tournaments,
+      DesktopPane.news,
       'news',
     ),
     TabKind.reports => const WebSignInPreviewLocation(

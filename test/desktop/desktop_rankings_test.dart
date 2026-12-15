@@ -45,7 +45,10 @@ void main() {
   test('Rankings follows Events and preserves existing shortcuts', () {
     final visible = desktopMainRoutes.where((route) => route.showInSidebar);
     expect(
-      visible.map((route) => route.pane).toList().sublist(visible.length - 2),
+      visible
+          .map((route) => route.pane)
+          .skipWhile((pane) => pane != DesktopPane.events)
+          .take(2),
       [DesktopPane.events, DesktopPane.rankings],
     );
     // Repertoire left the sidebar for Home's grid, so they follow Play.
