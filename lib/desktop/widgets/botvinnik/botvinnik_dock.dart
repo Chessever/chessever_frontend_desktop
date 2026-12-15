@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -56,9 +57,10 @@ final botvinnikDockVisibleProvider = Provider<bool>(
       (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true),
 );
 
-/// Mounts the Botvinnik dock beside the tab stack. Renders nothing while the
-/// dock is closed, Botvinnik is switched off in Settings, or the build has the
-/// chatbot disabled.
+/// Mounts the Botvinnik chat drawer as a floating right-side overlay (or full
+/// screen on [compact] phone layouts). Renders nothing while the drawer is
+/// closed, Botvinnik is switched off in Settings, or the build has the chatbot
+/// disabled.
 class BotvinnikDockHost extends ConsumerWidget {
   const BotvinnikDockHost({
     super.key,
@@ -70,6 +72,9 @@ class BotvinnikDockHost extends ConsumerWidget {
   final bool visible;
   final bool compact;
 
+  static const Key scrimKey = ValueKey('botvinnik-floating-scrim');
+  static const Key drawerKey = ValueKey('botvinnik-floating-drawer');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!visible || !ref.watch(botvinnikDockVisibleProvider)) {
@@ -78,9 +83,56 @@ class BotvinnikDockHost extends ConsumerWidget {
     if (compact) {
       return const SizedBox.expand(child: BotvinnikDock(compact: true));
     }
-    // The width is the user's drag-resized split, clamped by the notifier.
-    final width = ref.watch(botvinnikDockProvider.select((dock) => dock.width));
-    return SizedBox(width: width, child: const BotvinnikDock());
+    // The width is the user's drag-resized split, clamped by the notifier and
+    // bounded to the available viewport width so the drawer never overflows.
+    final requestedWidth = ref.watch(
+      botvinnikDockProvider.select((dock) => dock.width),
+    );
+    return SizedBox.expand(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth;
+          final width =
+              maxWidth.isFinite
+                  ? math.min(requestedWidth, maxWidth)
+                  : requestedWidth;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  key: scrimKey,
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => ref.read(botvinnikDockProvider.notifier).close(),
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.22),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: width,
+                child: DecoratedBox(
+                  key: drawerKey,
+                  decoration: BoxDecoration(
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 28,
+                        offset: const Offset(-6, 0),
+                      ),
+                    ],
+                  ),
+                  child: const BotvinnikDock(),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 

@@ -355,14 +355,16 @@ void main() {
 
             // The last nav row is always reachable, scrolling if it must.
             await tester.scrollUntilVisible(
-              find.byIcon(Icons.forum_outlined),
+              find.byIcon(Icons.ondemand_video_outlined),
               40,
               scrollable: find.descendant(
                 of: find.byKey(const ValueKey('desktop-sidebar-nav-scroll')),
                 matching: find.byType(Scrollable),
               ),
             );
-            final lastRow = tester.getRect(find.byIcon(Icons.forum_outlined));
+            final lastRow = tester.getRect(
+              find.byIcon(Icons.ondemand_video_outlined),
+            );
             expect(lastRow.bottom, lessThanOrEqualTo(settingsRect.top));
           });
         }
@@ -370,44 +372,69 @@ void main() {
     }
   }
 
-  testWidgets('More reveals secondary destinations and Premium stays pinned', (
-    tester,
-  ) async {
-    await _pumpSidebar(
-      tester,
-      height: 1000,
-      expanded: true,
-      pro: true,
-      onSelect: (_) {},
-    );
-    expect(find.text('Premium').hitTestable(), findsOneWidget);
-    expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
-    expect(find.byIcon(Icons.expand_less), findsNothing);
-    for (final label in ['Watch', 'Chess Creators', 'How to use', 'Feedback']) {
-      expect(find.text(label), findsNothing);
-    }
-    await tester.tap(find.text('More'));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.expand_less).hitTestable(), findsOneWidget);
-    expect(find.byIcon(Icons.expand_more), findsNothing);
-    for (final label in ['Watch', 'Chess Creators', 'How to use', 'Feedback']) {
-      expect(find.text(label).hitTestable(), findsOneWidget);
-    }
-    await tester.tap(find.text('Chess Creators'));
-    await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(DesktopSidebar)),
-    );
-    expect(container.read(desktopTabsProvider).active?.title, 'Chess Creators');
-    await tester.tap(find.text('Premium'));
-    await tester.pumpAndSettle();
-    expect(container.read(desktopTabsProvider).active?.title, 'Premium');
-    await tester.tap(find.byIcon(Icons.expand_less));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
-    expect(find.text('Chess Creators'), findsNothing);
-    await tester.pump(const Duration(milliseconds: 250));
-  });
+  testWidgets(
+    'Creators sits in the main rail with Watch icon, Botvinnik and Watch are absent, and More reveals secondary actions',
+    (tester) async {
+      await _pumpSidebar(
+        tester,
+        height: 1000,
+        expanded: true,
+        pro: true,
+        onSelect: (_) {},
+      );
+      expect(find.text('Premium').hitTestable(), findsOneWidget);
+      expect(find.text('Creators').hitTestable(), findsOneWidget);
+      expect(
+        find.byIcon(Icons.ondemand_video_outlined).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Watch'), findsNothing);
+      expect(find.text('Chess Creators'), findsNothing);
+      expect(find.text('Botvinnik'), findsNothing);
+      expect(find.byIcon(Icons.forum_outlined), findsNothing);
+      expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.expand_less), findsNothing);
+      for (final label in ['How to use', 'Feedback']) {
+        expect(find.text(label), findsNothing);
+      }
+
+      // Creators sits between Inbox and More.
+      final inboxRect = tester.getRect(find.text('Inbox'));
+      final creatorsRect = tester.getRect(find.text('Creators'));
+      final moreRect = tester.getRect(find.text('More'));
+      expect(creatorsRect.top, greaterThan(inboxRect.top));
+      expect(creatorsRect.bottom, lessThan(moreRect.bottom));
+
+      await tester.tap(find.text('Creators'));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DesktopSidebar)),
+      );
+      expect(
+        container.read(desktopTabsProvider).active?.title,
+        'Chess Creators',
+      );
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.expand_less).hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.expand_more), findsNothing);
+      expect(find.text('Watch'), findsNothing);
+      expect(find.text('Chess Creators'), findsNothing);
+      for (final label in ['How to use', 'Feedback']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+
+      await tester.tap(find.text('Premium'));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopTabsProvider).active?.title, 'Premium');
+      await tester.tap(find.byIcon(Icons.expand_less));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
+      expect(find.text('How to use'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 250));
+    },
+  );
 
   testWidgets('a pane selected off-screen scrolls into view', (tester) async {
     await _pumpSidebar(

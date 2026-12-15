@@ -94,6 +94,7 @@ import 'package:chessever/desktop/shell/desktop_sidebar_layout.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_dock.dart';
+import 'package:chessever/desktop/widgets/botvinnik/botvinnik_floating_button.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_width_breakpoint.dart';
 import 'package:chessever/desktop/widgets/editable_aware_shortcut_activator.dart';
@@ -1231,28 +1232,27 @@ class _ShellWorkspaces extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chatInForeground = compact && ref.watch(botvinnikDockVisibleProvider);
-    final workspace = Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: PageStorage(
-            bucket: pageStorageBucket,
-            child: BoardSplitDropLayer(
-              child: BoardSplitWorkspaceHost(
-                builder:
-                    (context, split) => DesktopWorkspaceStack(
-                      tabs: tabs.tabs,
-                      activeId: tabs.activeId,
-                      feedbackScreenshotKey: feedbackScreenshotKey,
-                      split: compact ? null : split,
-                      onActivateCell: onActivate,
-                    ),
-              ),
-            ),
+    final activeTabInPlayGame =
+        tabs.active?.kind == TabKind.play &&
+        ref.watch(
+          playSessionArgsByTabIdProvider.select(
+            (args) => args.containsKey(tabs.activeId),
           ),
+        );
+    final workspace = PageStorage(
+      bucket: pageStorageBucket,
+      child: BoardSplitDropLayer(
+        child: BoardSplitWorkspaceHost(
+          builder:
+              (context, split) => DesktopWorkspaceStack(
+                tabs: tabs.tabs,
+                activeId: tabs.activeId,
+                feedbackScreenshotKey: feedbackScreenshotKey,
+                split: compact ? null : split,
+                onActivateCell: onActivate,
+              ),
         ),
-        BotvinnikDockHost(visible: !compact && !boardFocus),
-      ],
+      ),
     );
     return Stack(
       fit: StackFit.expand,
@@ -1264,6 +1264,17 @@ class _ShellWorkspaces extends ConsumerWidget {
             child: workspace,
           ),
         ),
+        if (!compact)
+          Positioned(
+            right: 24,
+            bottom: 24,
+            child: BotvinnikFloatingLauncherHost(
+              activeTabKind: tabs.active?.kind,
+              activeTabInPlayGame: activeTabInPlayGame,
+              boardFocus: boardFocus,
+            ),
+          ),
+        if (!compact) BotvinnikDockHost(visible: !boardFocus),
         if (compact &&
             !chatInForeground &&
             !tabs.isHomeVisible &&

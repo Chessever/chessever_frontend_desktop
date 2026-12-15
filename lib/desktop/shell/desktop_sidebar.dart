@@ -10,12 +10,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'package:chessever/chat/botvinnik_provider.dart';
-import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
-import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -344,14 +343,30 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
 
   @override
   Widget build(BuildContext context) {
-    final botvinnikVisible =
-        ChatApi.buildEnabled &&
-        (widget.readOnlyPreview ||
-            (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true));
-    final entries = _navEntriesInOrder(
-      botvinnikVisible: botvinnikVisible,
-      moreExpanded: _moreExpanded,
-    );
+    final entries = _navEntriesInOrder(moreExpanded: _moreExpanded);
+    final activeSiteTabId =
+        widget.readOnlyPreview
+            ? null
+            : ref.watch(
+              desktopTabsProvider.select(
+                (tabs) =>
+                    tabs.active?.kind == TabKind.sitePage
+                        ? tabs.activeId
+                        : null,
+              ),
+            );
+    final activeSitePage =
+        activeSiteTabId == null
+            ? null
+            : ref.watch(
+              desktopSitePageByTabIdProvider.select(
+                (pages) => pages[activeSiteTabId],
+              ),
+            );
+    final creatorsSelected =
+        activeSitePage == SitePage.creators ||
+        activeSitePage == SitePage.watch ||
+        activeSitePage == SitePage.watchAbout;
     // Downloads run from any pane; the row shows while one runs (main
     // window only: other windows never build the jobs).
     final activityVisible =
@@ -403,7 +418,12 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             for (final entry in entries)
-                              _navRow(context, entry, density),
+                              _navRow(
+                                context,
+                                entry,
+                                density,
+                                creatorsSelected: creatorsSelected,
+                              ),
                           ],
                         ),
                       ),
@@ -477,11 +497,9 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
   Widget _navRow(
     BuildContext context,
     _NavEntry entry,
-    DesktopSidebarDensity density,
-  ) {
-    if (identical(entry, _botvinnikEntry) && !widget.readOnlyPreview) {
-      return _BotvinnikSidebarItem(expanded: widget.expanded, density: density);
-    }
+    DesktopSidebarDensity density, {
+    bool creatorsSelected = false,
+  }) {
     // Search, How to use and Feedback are actions, never a selected pane.
     final VoidCallback? action = switch (entry) {
       _ when identical(entry, _searchEntry) => widget.onSearch,
@@ -505,6 +523,8 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
       selected:
           identical(entry, _moreEntry)
               ? _moreExpanded
+              : identical(entry, _creatorsEntry)
+              ? creatorsSelected
               : action == null && entry.pane == widget.current,
       onTap: ({required bool inNewTab}) {
         if (widget.readOnlyPreview) return;
@@ -535,10 +555,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
 
 /// Nav rows top to bottom. Settings is not here: it lives in the pinned
 /// footer.
-List<_NavEntry> _navEntriesInOrder({
-  required bool botvinnikVisible,
-  bool moreExpanded = false,
-}) => [
+List<_NavEntry> _navEntriesInOrder({bool moreExpanded = false}) => [
   _searchEntry,
   for (var i = 0; i < _primaryNav.length; i++) ...[
     _primaryNav[i],
@@ -546,14 +563,9 @@ List<_NavEntry> _navEntriesInOrder({
     // shortcuts keep following the sidebar from top to bottom.
     if (i == _primaryNav.length - 1) ...[
       _inboxEntry,
-      if (botvinnikVisible) _botvinnikEntry,
+      _creatorsEntry,
       _moreEntry,
-      if (moreExpanded) ...[
-        _watchEntry,
-        _creatorsEntry,
-        _howToUseEntry,
-        _feedbackEntry,
-      ],
+      if (moreExpanded) ...[_howToUseEntry, _feedbackEntry],
     ],
   ],
 ];
@@ -1167,41 +1179,10 @@ const _NavEntry _feedbackEntry = _NavEntry(
   icon: Icons.feedback_outlined,
 );
 
-const _NavEntry _botvinnikEntry = _NavEntry(
-  label: 'Botvinnik',
-  icon: Icons.forum_outlined,
-);
-
-/// Toggles the shell's Botvinnik dock. Not a tab route, so it takes no
-/// Cmd/Ctrl+number shortcut and never reshuffles the route list.
-class _BotvinnikSidebarItem extends ConsumerWidget {
-  const _BotvinnikSidebarItem({required this.expanded, required this.density});
-
-  final bool expanded;
-  final DesktopSidebarDensity density;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final open = ref.watch(botvinnikDockProvider.select((dock) => dock.open));
-    return _SidebarItem(
-      entry: _botvinnikEntry,
-      expanded: expanded,
-      density: density,
-      selected: open,
-      onTap: ({required bool inNewTab}) => toggleBotvinnikDock(ref),
-    );
-  }
-}
-
 const _moreEntry = _NavEntry(label: 'More', icon: Icons.expand_more);
-const _watchEntry = _NavEntry(
-  label: 'Watch',
-  icon: Icons.ondemand_video_outlined,
-  page: SitePage.watch,
-);
 const _creatorsEntry = _NavEntry(
-  label: 'Chess Creators',
-  icon: Icons.people_outline,
+  label: 'Creators',
+  icon: Icons.ondemand_video_outlined,
   page: SitePage.creators,
 );
 const _premiumEntry = _NavEntry(
@@ -1235,7 +1216,7 @@ String? _shortcutLabelForEntry(_NavEntry entry, {bool? isMacOS}) {
 
 @visibleForTesting
 List<String> debugDesktopSidebarLabelsInOrder() => [
-  for (final entry in _navEntriesInOrder(botvinnikVisible: true)) entry.label,
+  for (final entry in _navEntriesInOrder()) entry.label,
   _settingsEntry.label,
 ];
 
