@@ -1,7 +1,12 @@
 // uat.app.chessever.com: a staging copy of app.chessever.com for trying a web
-// build before it ships. Same Worker script, assets and routes as
+// build before it ships. Sandbox billing wrapper, same assets and routes as
 // wrangler.web.jsonc, with its own host, rate-limit counters, and website
 // service binding. A UAT deploy leaves the production app and website alone.
+// UAT only: UAT_STRIPE_KEY (restricted test key, Checkout Sessions write),
+// UAT_REVENUECAT_KEY (isolated Stripe app), UAT_AUTH_ANON_KEY (login only).
+// Keep these as Worker secrets. Monthly and annual test prices are fixed
+// to tier 3. The Access-protected return handler submits the receipt, so
+// complete the redirect before closing the tab. No production webhook runs.
 //
 //   WEB_PUBLIC_CONFIG=<file> bash scripts/build_web.sh
 //   CLOUDFLARE_ACCOUNT_ID=<chessever.com account> \
@@ -12,7 +17,7 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "chessever-app-uat",
-  "main": "web_worker/index.js",
+  "main": "web_worker/uat.js",
   "compatibility_date": "2026-08-20",
   "assets": {
     "directory": "./build/web",
