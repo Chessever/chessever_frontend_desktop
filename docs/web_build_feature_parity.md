@@ -525,7 +525,7 @@ disabled. `WebUrlSync` owns workspace browser history.
 | Repertoire | `/app/repertoire` (saved openings and positions, recent matching games) |
 | Miniatures (native desktop only) | `/app/miniatures/...` and `/games/search?collection=miniatures` land on Home (`/home`); Miniatures has no web tile, route or site link |
 | Head to Head (hidden for now; routes commented out) | `/app/head-to-head` (players), `/app/head-to-head/countries` |
-| Settings | `/broadcast/settings`, `/broadcast/settings?section=board` |
+| Settings | `/app/settings`, `/app/settings/board` (the phone's Settings links). `/broadcast/settings[?section=board]` and `/settings` redirect there |
 | Marketing pages | `/followchess-alternative`, `/apps`, `/chessbase-alternative` |
 | Rankings | `/rankings`, `/chess-players`, `/chess-players/<category>`, `/chess-players/countries`, `/chess-players/country/<federation>` |
 | Watch, Creators, Learn, Chess.com Events, Premium | `/watch`, `/watch/creators`, `/learn`, `/events/chesscom`, `/premium` |

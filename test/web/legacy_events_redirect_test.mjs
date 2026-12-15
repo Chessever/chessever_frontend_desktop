@@ -39,14 +39,32 @@ test('resolved bookmarks retain the edition, tour and round', async (t) => {
     '/events/major-league/games?edition=current&tour=tour&round=round-2&tab=standings&combined=1');
 });
 
+test('a provisional event address reopens its Schedule, News or About section', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ path: '/events/major-league/games?tour=tour' }));
+  for (const [tab, target] of [
+    ['schedule', '/events/major-league/schedule?tour=tour'],
+    ['news', '/events/major-league/news?tour=tour'],
+    ['about', '/events/major-league/about?tour=tour'],
+    ['standings', '/events/major-league/results?tour=tour'],
+  ]) {
+    const response = await worker.fetch(preview(`/broadcast/league/group?tab=${tab}`), page);
+    assert.equal(response.status, 307, tab);
+    assert.equal(response.headers.get('Location'), target, tab);
+  }
+});
+
 test('utilities, game links and unresolved or invalid results retain the existing workspace', async (t) => {
   const lookup = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
   for (const [path, method] of [
-    ['/broadcast/settings', 'GET'], ['/broadcast/league/tour?game=game-id', 'GET'],
+    ['/app/settings', 'GET'], ['/broadcast/league/tour?game=game-id', 'GET'],
     ['/broadcast/league/tour/player/1', 'GET'], ['/broadcast', 'POST'],
   ]) {
     assert.equal((await worker.fetch(preview(path, { method }), page)).status, 200);
   }
+  // Settings moved to the phone's /app/settings without an events lookup.
+  const settings = await worker.fetch(preview('/broadcast/settings'), page);
+  assert.equal(settings.status, 308);
+  assert.equal(settings.headers.get('Location'), '/app/settings');
   assert.equal(lookup.mock.callCount(), 0);
   assert.equal(await (await worker.fetch(preview('/broadcast/league/tour'), page)).text(), 'Flutter');
   lookup.mock.mockImplementation(async () => Response.json({ path: '/events/../other' }));

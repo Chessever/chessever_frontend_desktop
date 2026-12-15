@@ -437,12 +437,7 @@ void main() {
     },
   );
 
-  test('Back while an event loads keeps the current history entry', () async {
-    await start('/home');
-    const source = '/events?filter=all';
-    await visit(source);
-    final tabs = container.read(desktopTabsProvider.notifier);
-    final id = tabs.navigateActive(TabKind.eventDetail)!;
+  void beginOpening(String id, {EventSection section = EventSection.games}) {
     container.read(eventPreviewByTabProvider.notifier).state = {
       id: (
         card: const EventCardData.preview(
@@ -451,21 +446,154 @@ void main() {
           state: 'live',
         ),
         opening: (
-          from: source,
+          from: '/events?filter=all',
           groupId: 'cup',
           tourHint: null,
-          section: EventSection.games,
+          section: section,
           round: null,
         ),
         primaryTour: null,
       ),
     };
+  }
+
+  test('an event opening shows its address with the click', () async {
+    await start('/home');
+    const source = '/events?filter=all';
+    await visit(source);
+    final length = history.length;
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final id = tabs.navigateActive(TabKind.eventDetail)!;
+    beginOpening(id);
     await flush();
+    expect(path(), '/broadcast/cup/cup');
+    expect(history.length, length + 1);
+    // A section picked while it resolves refines the same entry.
+    beginOpening(id, section: EventSection.about);
+    await flush();
+    expect(path(), '/broadcast/cup/cup?tab=about');
+    expect(history.length, length + 1);
+    // The canonical address replaces the provisional one in place.
+    const canonical = '/events/cup/about';
+    container.read(eventCanonicalizationProvider.notifier).state = (
+      tabId: id,
+      from: '/broadcast/cup/cup?tab=about',
+      to: canonical,
+    );
+    container.read(eventLocationByTabProvider.notifier).state = {
+      id: parseEventLocation(Uri.parse(canonical))!,
+    };
+    container.read(eventPreviewByTabProvider.notifier).state = {
+      id: (
+        card: const EventCardData.preview(
+          slug: 'cup',
+          title: 'Cup',
+          state: 'live',
+        ),
+        opening: null,
+        primaryTour: null,
+      ),
+    };
+    await flush();
+    expect(path(), canonical);
+    expect(history.length, length + 1);
+    await headerBack();
     expect(path(), source);
-    expect(WebUrlSync.goBackFromWorkspace(), isTrue);
+    expect(container.read(desktopTabsProvider).active?.kind, TabKind.events);
+    await traverse(() => history.forward());
+    expect(path(), canonical);
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.eventDetail,
+    );
+  });
+
+  test('Back while an event loads returns to the page before it', () async {
+    await start('/home');
+    const source = '/events?filter=all';
+    await visit(source);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final id = tabs.navigateActive(TabKind.eventDetail)!;
+    beginOpening(id);
     await flush();
+    expect(path(), '/broadcast/cup/cup');
+    await headerBack();
     expect(path(), source);
     expect(container.read(desktopTabsProvider).active?.kind, TabKind.events);
     expect(container.read(eventPreviewByTabProvider)[id], isNull);
+  });
+
+  test('Forward to a loading event returns to its tab, not a copy', () async {
+    await start('/collections');
+    const source = '/collections';
+    final tabs = container.read(desktopTabsProvider.notifier);
+    tabs.showHome();
+    await flush();
+    final home = path();
+    final id = tabs.navigateActive(TabKind.eventDetail)!;
+    beginOpening(id);
+    await flush();
+    expect(path(), '/broadcast/cup/cup');
+    final count = container.read(desktopTabsProvider).tabs.length;
+    await traverse(() => history.back());
+    expect(path(), home);
+    await traverse(() => history.forward());
+    expect(path(), '/broadcast/cup/cup');
+    expect(container.read(desktopTabsProvider).activeId, id);
+    expect(container.read(desktopTabsProvider).tabs.length, count);
+    expect(home, isNot(source));
+  });
+
+  test('an event that falls back to its broadcast keeps one visit', () async {
+    await start('/home');
+    const source = '/events?filter=all';
+    await visit(source);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    final id = tabs.navigateActive(TabKind.eventDetail)!;
+    beginOpening(id);
+    await flush();
+    expect(path(), '/broadcast/cup/cup');
+    final length = history.length;
+    // The catalog did not answer: the broadcast workspace takes over.
+    container.read(tournamentByTabIdProvider.notifier).state = {
+      id: GroupEventCardModel(
+        id: 'cup',
+        title: 'Cup',
+        dates: '',
+        maxAvgElo: 0,
+        timeUntilStart: '',
+        tourEventCategory: TourEventCategory.live,
+        timeControl: '',
+        endDate: null,
+        startDate: null,
+      ),
+    };
+    tabs.restoreBrowserRoute(
+      id,
+      const DesktopTabRoute(kind: TabKind.tournamentDetail, title: 'Cup'),
+      activate: false,
+    );
+    container
+        .read(eventPreviewByTabProvider.notifier)
+        .update((values) => {...values}..remove(id));
+    await flush();
+    expect(path(), '/broadcast/cup/cup');
+    expect(history.length, length);
+    container.read(desktopWebRoundByTabIdProvider.notifier).state = {
+      id: (eventId: 'cup', roundId: 'R1'),
+    };
+    await flush();
+    expect(path(), '/broadcast/cup/cup/round/R1');
+    await traverse(() => history.back());
+    expect(path(), '/broadcast/cup/cup');
+    expect(container.read(desktopTabsProvider).activeId, id);
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.tournamentDetail,
+    );
+    await traverse(() => history.forward());
+    // The header arrow leaves the whole event visit.
+    await headerBack();
+    expect(path(), source);
   });
 }

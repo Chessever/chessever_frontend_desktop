@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from '../../web_worker/index.js';
+import { isApexAppPage } from '../../web_worker/public_routes.js';
 
 const apex = 'https://chessever.com';
 const app = 'https://app.chessever.com';
@@ -429,4 +430,24 @@ test('apex pricing, lifetime inventory and checkout bypass static asset lookups'
     },
   }));
   assert.deepEqual(await checkout.json(), { url: 'https://checkout.stripe.com/c/pay/example' });
+});
+
+test('Settings answers at the phone link and older Settings links redirect to it', async () => {
+  for (const origin of [apex, app]) {
+    for (const [alias, target] of [
+      ['/broadcast/settings', '/app/settings'],
+      ['/broadcast/settings?section=board', '/app/settings/board'],
+      ['/broadcast/settings/', '/app/settings'],
+      ['/settings', '/app/settings'],
+      ['/settings?section=board&x=1', '/app/settings/board?x=1'],
+    ]) {
+      const res = await worker.fetch(request(alias, { origin }), environment());
+      assert.equal(res.status, 308, alias);
+      assert.equal(res.headers.get('Location'), target, alias);
+    }
+  }
+  for (const path of ['/app/settings', '/app/settings/board', '/app/settings/engine']) {
+    assert.ok(isApexAppPage(new URL(apex + path)), path);
+  }
+  assert.equal(isApexAppPage(new URL(apex + '/app/settings/unknown')), false);
 });

@@ -11,11 +11,13 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
@@ -43,8 +45,13 @@ void main() {
   test('reserved list/tool URLs win over game and broadcast ids', () {
     for (final entry
         in {
+          '/app/settings': TabKind.settings,
+          '/app/settings/board': TabKind.boardSettings,
+          '/app/settings/engine': TabKind.settings,
           '/broadcast/settings': TabKind.settings,
           '/broadcast/settings?section=board': TabKind.boardSettings,
+          '/settings': TabKind.settings,
+          '/settings?section=board': TabKind.boardSettings,
           '/broadcast/hubs': TabKind.events,
           '/games/search': TabKind.smartGames,
           '/analysis?editor=1': TabKind.boardEditor,
@@ -159,7 +166,8 @@ void main() {
 
       '/account',
       '/play',
-      '/broadcast/settings',
+      '/app/settings',
+      '/app/settings/board',
     ]) {
       expect(
         await openDesktopWebLocation(
@@ -519,5 +527,111 @@ void main() {
       CommunityLikesSection.about,
     );
     expect(container.read(desktopWebLocationProvider), '/app/likes');
+  });
+
+  test(
+    'Settings writes the phone link and opens from every older one',
+    () async {
+      expect(desktopWebBasePath(TabKind.settings), '/app/settings');
+      expect(desktopWebBasePath(TabKind.boardSettings), '/app/settings/board');
+      for (final (legacy, kind, canonical) in [
+        ('/broadcast/settings', TabKind.settings, '/app/settings'),
+        (
+          '/broadcast/settings?section=board',
+          TabKind.boardSettings,
+          '/app/settings/board',
+        ),
+        ('/settings', TabKind.settings, '/app/settings'),
+        ('/app/settings/notifications', TabKind.settings, '/app/settings'),
+      ]) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        expect(
+          await openDesktopWebLocation(
+            Uri.parse('https://chessever.com$legacy'),
+            container,
+          ),
+          isTrue,
+          reason: legacy,
+        );
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          kind,
+          reason: legacy,
+        );
+        expect(
+          container.read(desktopWebLocationProvider),
+          canonical,
+          reason: legacy,
+        );
+      }
+    },
+  );
+
+  group('an event opened from Home', () {
+    ProviderContainer opening({
+      EventSection section = EventSection.games,
+      String? round,
+    }) {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final id =
+          container
+              .read(desktopTabsProvider.notifier)
+              .navigateActive(TabKind.eventDetail, title: 'FIDE Cup')!;
+      container.read(eventPreviewByTabProvider.notifier).state = {
+        id: (
+          card: const EventCardData.preview(
+            slug: '',
+            title: 'FIDE Freestyle Cup 2027',
+            state: 'live',
+          ),
+          opening: (
+            from: '/',
+            groupId: 'group-1',
+            tourHint: null,
+            section: section,
+            round: round,
+          ),
+          primaryTour: null,
+        ),
+      };
+      return container;
+    }
+
+    test('has its address before the catalog answers', () {
+      final cases = {
+        (EventSection.games, null):
+            '/broadcast/fide-freestyle-cup-2027/group-1',
+        (EventSection.games, 'R2'):
+            '/broadcast/fide-freestyle-cup-2027/group-1/round/R2',
+        (EventSection.about, null):
+            '/broadcast/fide-freestyle-cup-2027/group-1?tab=about',
+        (EventSection.results, null):
+            '/broadcast/fide-freestyle-cup-2027/group-1?tab=standings',
+      };
+      for (final MapEntry(key: (section, round), value: path)
+          in cases.entries) {
+        final container = opening(section: section, round: round);
+        expect(container.read(desktopWebLocationProvider), path);
+      }
+    });
+
+    test('its provisional address is a link the phone and app both open', () {
+      const path = '/broadcast/fide-freestyle-cup-2027/group-1/round/R2';
+      final link = parseDesktopIncomingLink(
+        Uri.parse('https://chessever.com$path?tab=about'),
+      );
+      expect(link?.target, DesktopIncomingLinkTarget.broadcast);
+      expect(link!.broadcast?.id, 'group-1');
+      expect(link.broadcast?.roundId, 'R2');
+      expect(link.broadcast?.tabSegment, TournamentDetailSegment.about);
+      expect(
+        desktopAttachmentLocation(
+          Uri.parse('https://chessever.com$path'),
+        )?.website,
+        isFalse,
+      );
+    });
   });
 }

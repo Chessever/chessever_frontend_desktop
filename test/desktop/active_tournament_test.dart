@@ -37,7 +37,7 @@ import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
   testWidgets(
-    'Home shows an event preview immediately and publishes only its canonical path',
+    'Home shows an event and its address immediately, then replaces it with the canonical path',
     (tester) async {
       final response = Completer<http.Response>();
       final detail = Completer<http.Response>();
@@ -109,7 +109,11 @@ void main() {
       expect(response.isCompleted, isFalse);
       expect(rounds.requestedTours, ['tour-1']);
       expect(find.text('12th Serbian Cup'), findsOneWidget);
-      expect(container.read(desktopWebLocationProvider), home);
+      // The address changes with the click: the group's broadcast link,
+      // which the phone and the website both open on this event.
+      const provisional = '/broadcast/12th-serbian-cup/event-1';
+      expect(container.read(desktopWebLocationProvider), provisional);
+      expect(home, isNot(provisional));
 
       response.complete(
         http.Response('{"path":"/events/serbian-cup/games"}', 200),
@@ -125,7 +129,16 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/events/serbian-cup/games',
       );
-      expect(locations.where((path) => path.startsWith('/broadcast')), isEmpty);
+      // Only the provisional address precedes the canonical one, and the
+      // canonical one replaces it in place.
+      expect(locations.where((path) => path.startsWith('/broadcast')), [
+        provisional,
+      ]);
+      expect(container.read(eventCanonicalizationProvider), (
+        tabId: preview.id,
+        from: provisional,
+        to: '/events/serbian-cup/games',
+      ));
       detail.complete(
         http.Response(
           '{"card":{"slug":"serbian-cup","title":"Official Serbian Cup","state":"live"},"sections":["games"],"initialSection":"games"}',
@@ -225,7 +238,11 @@ void main() {
         container.read(desktopTabsProvider).active?.kind,
         TabKind.eventDetail,
       );
-      expect(container.read(desktopWebLocationProvider), home);
+      expect(home, isNot('/broadcast/12th-serbian-cup/event-1'));
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/broadcast/12th-serbian-cup/event-1',
+      );
       final early = calls.toList();
       repo.primary.complete((id: id, slug: slug));
       await opening;
@@ -241,6 +258,11 @@ void main() {
         expect(
           container.read(tournamentByTabIdProvider)[active!.id]?.id,
           'event-1',
+        );
+        // The broadcast workspace keeps the address the click wrote.
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/broadcast/12th-serbian-cup/event-1',
         );
       } else {
         expect(

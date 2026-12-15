@@ -50,14 +50,14 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.rankings => '/rankings',
   TabKind.calendar => '/events?filter=fide',
   TabKind.countrymen => '/countrymen',
-  TabKind.settings => '/broadcast/settings',
+  TabKind.settings => '/app/settings',
   TabKind.howToUse => '/how-to-use',
   TabKind.openingExplorer => '/analysis?explorer=1',
   TabKind.boardEditor => '/analysis?editor=1',
   TabKind.watch => '/watch',
   TabKind.playerScoreCard || TabKind.playerProfile => '/chess-players',
   TabKind.userProfile => '/account',
-  TabKind.boardSettings => '/broadcast/settings?section=board',
+  TabKind.boardSettings => '/app/settings/board',
   TabKind.play => '/play',
   TabKind.teamScoreCard => '/broadcast',
   TabKind.collections || TabKind.collectionWorkspace => '/collections',
@@ -82,7 +82,17 @@ TabKind? desktopWebListKind(Uri uri) {
     if (uri.queryParameters['explorer'] == '1') return TabKind.openingExplorer;
     return TabKind.board;
   }
-  if (path == '/broadcast/settings') {
+  // Settings is /app/settings, the phone's own Settings link
+  // (`/app/settings/<section>` opens that section there). The website-era
+  // /broadcast/settings and the bare /settings still open it.
+  if (path == '/app/settings/board') return TabKind.boardSettings;
+  if (path == '/app/settings' ||
+      _phoneSettingsSections.any(
+        (section) => path == '/app/settings/$section',
+      )) {
+    return TabKind.settings;
+  }
+  if (path == '/broadcast/settings' || path == '/settings') {
     return uri.queryParameters['section'] == 'board'
         ? TabKind.boardSettings
         : TabKind.settings;
@@ -100,7 +110,6 @@ TabKind? desktopWebListKind(Uri uri) {
     '/favorites' => TabKind.favorites,
     '/players' => TabKind.players,
     '/countrymen' => TabKind.countrymen,
-    '/settings' => TabKind.settings,
     '/how-to-use' => TabKind.howToUse,
     '/watch' => TabKind.watch,
     '/account' => TabKind.userProfile,
@@ -114,6 +123,41 @@ TabKind? desktopWebListKind(Uri uri) {
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
+}
+
+/// Settings sections the phone opens from `/app/settings/<section>` that
+/// have no tab of their own here: they open Settings.
+const _phoneSettingsSections = {
+  'engine',
+  'botvinnik',
+  'notifications',
+  'customization',
+};
+
+/// The address an event opened from Home carries while its canonical
+/// `/events/<slug>` address is resolved: the group's broadcast link, the
+/// share form the phone opens (`/broadcast/<slug>/<groupId>`) and the
+/// website redirects to the event page. It is written with the click, so
+/// the address bar never keeps the previous page, and replaced in place
+/// (no new history entry) once the catalog answers.
+String provisionalEventPath({
+  required String groupId,
+  required String title,
+  EventSection section = EventSection.games,
+  String? round,
+}) {
+  var path = _pathOf(buildDesktopEventShareUrl(id: groupId, title: title));
+  if (round != null && section == EventSection.games) {
+    path = '$path/round/${Uri.encodeComponent(round)}';
+  }
+  final tab = switch (section) {
+    EventSection.games => null,
+    EventSection.about => 'about',
+    EventSection.results || EventSection.players => 'standings',
+    EventSection.schedule => 'schedule',
+    EventSection.news => 'news',
+  };
+  return tab == null ? path : '$path?tab=$tab';
 }
 
 String desktopWebPlayerPath(String name, String identity) {
@@ -220,12 +264,18 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       );
       return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
     case TabKind.eventDetail:
-      final waitingFrom = ref.watch(
-        eventPreviewByTabProvider.select(
-          (values) => values[tab.id]?.opening?.from,
-        ),
+      final opening = ref.watch(
+        eventPreviewByTabProvider.select((values) => values[tab.id]?.opening),
       );
-      if (waitingFrom != null) return waitingFrom;
+      if (opening != null) {
+        final title = ref.read(eventPreviewByTabProvider)[tab.id]?.card.title;
+        return provisionalEventPath(
+          groupId: opening.groupId,
+          title: title == null || title.isEmpty ? tab.title : title,
+          section: opening.section,
+          round: opening.round,
+        );
+      }
       final location = ref.watch(
         eventLocationByTabProvider.select((values) => values[tab.id]),
       );

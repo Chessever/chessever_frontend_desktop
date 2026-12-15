@@ -147,8 +147,23 @@ DesktopAttachment? _attachmentLocation(Uri original) {
         ? local('players')
         : handoff();
   }
-  if (page == 'settings/board') {
-    return local('broadcast/settings', {'section': 'board'});
+  // Settings is the phone's /app/settings[/<section>] on every host.
+  if (root == 'settings' &&
+      (path.length == 1 ||
+          path.length == 2 &&
+              const {
+                'board',
+                'engine',
+                'botvinnik',
+                'notifications',
+                'customization',
+              }.contains(sub))) {
+    return local(
+      path.length == 1 && query['section'] == 'board'
+          ? 'app/settings/board'
+          : 'app/$page',
+      const {},
+    );
   }
   if (page == 'favorites/players') return local('rankings');
   if (page == 'library/database' && query.isEmpty) {
