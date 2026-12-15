@@ -3,7 +3,7 @@ import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
-import { isApexAppPage, isPremiumPath } from './public_routes.js';
+import { isApexAppPage } from './public_routes.js';
 
 const SITE = 'https://chessever.com';
 const PUBLIC = new Map([
@@ -11,7 +11,7 @@ const PUBLIC = new Map([
   ['/privacy-policy', 'Privacy policy'], ['/terms-of-use', 'Terms of use'], ['/apps', 'ChessEver Apps'],
   ['/followchess-alternative', 'Followchess alternative'], ['/chessbase-alternative', 'ChessBase alternative'],
   ['/watch', 'Watch Chess Live'], ['/watch/about', 'About ChessEver Watch'], ['/watch/creators', 'Chess Creators'],
-  ['/learn', 'Learn chess'], ['/gift', 'Give ChessEver Premium'],
+  ['/learn', 'Learn chess'], ['/premium', 'ChessEver Premium'], ['/gift', 'Give ChessEver Premium'],
   ['/desktop', 'ChessEver Desktop'], ['/mobile', 'ChessEver Mobile'], ['/download', 'Download ChessEver'],
   ['/download/app', 'Download ChessEver'], ['/fide-chess-player-profiles', 'FIDE chess player profiles'],
   ['/use-cases/chess-opening-training', 'Chess opening training'], ['/use-cases/game-analysis', 'Chess game analysis'],
@@ -226,9 +226,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema) {
       if (content.links.size >= 120 || content.links.has(path)) return;
       const request = new Request(SITE + path);
       const url = new URL(request.url);
-      if (isPremiumPath(path) || pageDocument(request, url)?.source || eventDocument(request, url)) {
-        content.links.set(path, label);
-      }
+      if (pageDocument(request, url)?.source || eventDocument(request, url)) content.links.set(path, label);
     });
   }
   collect('script[type="application/ld+json"]', 128_000, onSchema ??

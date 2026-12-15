@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -7,6 +8,7 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -14,6 +16,7 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 part 'site_download_pages.dart';
+part 'site_premium_sections.dart';
 
 typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
 
@@ -33,6 +36,19 @@ List<SiteMarketingSection> siteMarketingSections(
   }
   final layout = _MarketingLayout(document, onLink);
   return switch ((document.page, copy)) {
+    (
+      SitePage.premium,
+      [
+        _,
+        final plans,
+        final features,
+        final benefits,
+        final desktop,
+        final faq,
+        final closing,
+      ],
+    ) =>
+      layout.premium(plans, features, benefits, desktop, faq, closing),
     (
       SitePage.mobile,
       [final hero, final boards, final events, final analysis],

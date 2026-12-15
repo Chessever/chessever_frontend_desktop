@@ -4,7 +4,7 @@ import { relayRankings } from './rankings_relay.js';
 import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
-import { isApexAppPage, isDocumentRequest, isPremiumPath, publicRedirect, requiresWebsite } from './public_routes.js';
+import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument } from './page_ssr.js';
@@ -95,9 +95,6 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
-  // Keep the original request (including cookies and attribution) and the
-  // site's complete pricing HTML. Never serve the Flutter shell over it.
-  if (isPremiumPath(path)) return env.RANKINGS_SITE.fetch(request);
   if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
       path.startsWith('/_rankings/') || path === '/_img' ||
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
@@ -159,8 +156,7 @@ async function route(request, url, env, ctx) {
     return relayBroadcastStreams(request, url);
   }
   const path = url.pathname.replace(/\/$/, '');
-  // A legacy /webapp/premium mount also needs to leave the Flutter app.
-  if ((url.hostname !== MOUNT_HOST || isPremiumPath(path)) && isDocumentRequest(request) &&
+  if (url.hostname !== MOUNT_HOST && isDocumentRequest(request) &&
       requiresWebsite(path, url.searchParams)) {
     return Response.redirect(`https://${MOUNT_HOST}${path}${url.search}`, 307);
   }

@@ -26,7 +26,6 @@ import 'package:chessever/desktop/reports/reports_providers.dart'
 import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:chessever/repository/gamebase/gamebase_repository.dart'
     show MiniatureGamesFilter;
@@ -115,7 +114,6 @@ class DesktopAttachmentDelivery {
 Future<bool> openDesktopWebLocation(
   Uri current,
   ProviderContainer container, {
-  bool isWeb = kIsWeb,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   // Mirror the Worker for in-app history and restored browser links.
@@ -145,7 +143,6 @@ Future<bool> openDesktopWebLocation(
         fragment: current.hasFragment ? current.fragment : null,
       ),
     ),
-    isWeb: isWeb,
   );
   if (attachment != null) {
     return _openLocation(attachment, container, true, openWebsite);
