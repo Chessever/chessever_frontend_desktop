@@ -31,6 +31,7 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_calendar_directory_provider.dart';
 import 'package:chessever/desktop/state/desktop_calendar_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/screens/calendar/calendar_screen.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
@@ -397,7 +398,23 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       return switch (database.source) {
         DatabaseWorkspaceSource.folder =>
           '/databases/${Uri.encodeComponent(database.folderId)}',
-        DatabaseWorkspaceSource.twic => '/databases/twic',
+        DatabaseWorkspaceSource.twic => () {
+          // The advanced search travels with the address so it can be
+          // shared and reopened; the name search box does not.
+          final query =
+              ref
+                  .watch(
+                    databaseGameSearchByTabIdProvider.select(
+                      (searches) => searches[tab.id],
+                    ),
+                  )
+                  ?.toQueryParameters() ??
+              const <String, String>{};
+          return Uri(
+            path: '/databases/twic',
+            queryParameters: query.isEmpty ? null : query,
+          ).toString();
+        }(),
         DatabaseWorkspaceSource.local => '/databases?source=local',
       };
     case TabKind.likes:
@@ -465,6 +482,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final siteLocations = container.read(desktopSitePageLocationByTabIdProvider);
   final eventLocations = container.read(eventLocationByTabProvider);
   final eventPreviews = container.read(eventPreviewByTabProvider);
+  final databaseSearches = container.read(databaseGameSearchByTabIdProvider);
   final event = tab == null ? null : events[tab.id];
   final combined =
       event != null &&
@@ -561,6 +579,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(eventDirectoryByTabProvider, directorySelections);
     restore(eventLocationByTabProvider, eventLocations);
     restore(eventPreviewByTabProvider, eventPreviews);
+    restore(databaseGameSearchByTabIdProvider, databaseSearches);
     restore(rankingsLocationByTabProvider, rankings);
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
