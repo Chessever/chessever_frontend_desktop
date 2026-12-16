@@ -383,7 +383,7 @@ eventRailRoundSegmentsForTesting(
       for (final segment in group.displaySegments)
         (
           title: segment.title,
-          score: segment.score,
+          score: segment.scoreLabel,
           gameIds: [for (final game in segment.games) game.id],
         ),
   ];
@@ -433,7 +433,7 @@ eventRailMatchPlaySegmentsForTesting(
           final anchors = segment.matchPlayAnchors;
           return (
             title: segment.title,
-            score: segment.score,
+            score: segment.scoreLabel,
             gameIds: [for (final game in shown) game.id],
             topIsWhite:
                 anchors == null
@@ -5254,7 +5254,9 @@ class _EventRoundSegment {
 
   final String id;
   final String? title;
-  final String? score;
+  final _MatchScore? score;
+  String? get scoreLabel =>
+      title == null ? null : score?.span.toPlainText() ?? '';
   final List<TournamentGameSummary> games;
 
   /// Match-play knockout matches only (`lib/desktop/knockout/match_play.dart`):
@@ -5592,9 +5594,8 @@ _EventRoundGroup? _matchPlayEventRoundGroup(
             '${_compactPlayerName(match.firstFacts.blackName)}',
         score:
             match.hasReportedScore
-                ? '${_formatMatchPoints(match.aPoints)}–'
-                    '${_formatMatchPoints(match.bPoints)}'
-                : '',
+                ? _MatchScore(match.aPoints, match.bPoints)
+                : null,
         games: match.displayGames,
         matchPlayAnchors: match.anchorIsWhiteById,
         matchPlayChronology: match.chronologicalFacts,
@@ -5864,7 +5865,7 @@ int _compareMatchGameSlugs(String a, String b) {
   return (999, 0, 0);
 }
 
-String _matchupScoreDisplay(
+_MatchScore? _matchupScoreDisplay(
   List<TournamentGameSummary> games, {
   required bool Function(TournamentGameSummary game) isLeftSideWhite,
 }) {
@@ -5890,8 +5891,31 @@ String _matchupScoreDisplay(
     right += leftIsWhite ? black : white;
     finished++;
   }
-  if (finished == 0) return '';
-  return '${_formatMatchPoints(left)}–${_formatMatchPoints(right)}';
+  if (finished == 0) return null;
+  return _MatchScore(left, right);
+}
+
+class _MatchScore {
+  const _MatchScore(this.left, this.right);
+
+  final double left;
+  final double right;
+
+  TextSpan _side(double points, double opponent) {
+    final color = points > opponent ? kPrimaryColor : kRedColor;
+    return TextSpan(
+      text: _formatMatchPoints(points),
+      style: points == opponent ? null : TextStyle(color: color),
+    );
+  }
+
+  TextSpan get span => TextSpan(
+    children: [
+      _side(left, right),
+      const TextSpan(text: '–'),
+      _side(right, left),
+    ],
+  );
 }
 
 String _formatMatchPoints(double value) {
@@ -8942,7 +8966,7 @@ class _EventMatchupHeader extends StatefulWidget {
   });
 
   final String title;
-  final String? score;
+  final _MatchScore? score;
   final bool expanded;
   final VoidCallback onToggle;
 
@@ -8956,7 +8980,7 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final scoreText = widget.score?.trim() ?? '';
+    final score = widget.score;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
       child: Semantics(
@@ -9037,10 +9061,10 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                           ),
                         ),
                       ),
-                      if (scoreText.isNotEmpty) ...[
+                      if (score != null) ...[
                         const SizedBox(width: 8),
-                        Text(
-                          scoreText,
+                        Text.rich(
+                          score.span,
                           maxLines: 1,
                           style: const TextStyle(
                             color: kWhiteColor,
