@@ -234,7 +234,7 @@ Final operator checklist and proof required before submitting the draft:
   screenshots were visually confirmed correct during remediation; the audit
   cannot re-verify their pixels or independently prove those review assertions.
 
-The production store provisioning profile is `WR4MCF5FY6`. Renew it when needed;
+The production store provisioning profile is `3XGBPXS7KL`. Renew it when needed;
 do not substitute the direct-download profile. Store certificates are separate
 from Developer ID certificates. The protected environment contains:
 

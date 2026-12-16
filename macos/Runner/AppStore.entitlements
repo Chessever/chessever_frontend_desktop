@@ -12,7 +12,7 @@
 	<key>com.apple.security.network.server</key>
 	<true/>
 	<!-- Native Sign in with Apple sheet (App Review guideline 4). The store
-	     profile WR4MCF5FY6 grants it; the website editions do not use it. -->
+	     profile 3XGBPXS7KL grants it; the website editions do not use it. -->
 	<key>com.apple.developer.applesignin</key>
 	<array>
 		<string>Default</string>
