@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
@@ -62,70 +63,123 @@ class CreatorAccounts {
 }
 
 class CreatorDirectoryData {
-  const CreatorDirectoryData(
-    this.rows,
-    this.linkedChannels,
-    this.liveCount,
-    this.partial,
-  );
+  const CreatorDirectoryData(this.rows, this.partial);
 
   final List<CreatorRow> rows;
-  final String? linkedChannels, liveCount;
   final bool partial;
 }
 
+/// How long a directory stays in memory after its page closes, so going back
+/// to Creators (or between its filters) shows the rows at once. The relay's
+/// edge copy is refreshed every 30 s, so this is never far behind it.
+const kCreatorDirectoryMemory = Duration(minutes: 10);
+
+/// A kept directory older than this is read again (behind its rows) when its
+/// page opens, so live marks stay current.
+const kCreatorDirectoryRefresh = Duration(minutes: 1);
+
+/// The clock [kCreatorDirectoryRefresh] is measured on; tests replace it.
+@visibleForTesting
+DateTime Function() creatorDirectoryClock = DateTime.now;
+
+/// Keeps [ref]'s value for [kCreatorDirectoryMemory] after its last listener
+/// leaves. A failed read is let go at once, so returning retries it.
+Future<T> _kept<T>(Ref ref, Future<T> Function() read) async {
+  final link = ref.keepAlive();
+  Timer? release;
+  DateTime? loadedAt;
+  var disposed = false;
+  ref.onCancel(() {
+    release?.cancel();
+    release = Timer(kCreatorDirectoryMemory, link.close);
+  });
+  ref.onResume(() {
+    release?.cancel();
+    final loaded = loadedAt;
+    if (loaded != null &&
+        creatorDirectoryClock().difference(loaded) > kCreatorDirectoryRefresh) {
+      // Not during the listener's build.
+      Timer.run(() {
+        if (!disposed) ref.invalidateSelf();
+      });
+    }
+  });
+  ref.onDispose(() {
+    disposed = true;
+    release?.cancel();
+  });
+  try {
+    final value = await read();
+    loadedAt = creatorDirectoryClock();
+    return value;
+  } catch (_) {
+    link.close();
+    rethrow;
+  }
+}
+
+/// Rows whose name holds [query], case-insensitive: the website's own search
+/// (`filterStreamers`), run here so typing never waits for the network.
+List<CreatorRow> searchCreators(List<CreatorRow> rows, String query) {
+  final needle = query.trim().toLowerCase();
+  if (needle.isEmpty) return rows;
+  return [
+    for (final row in rows)
+      if (row.name.toLowerCase().contains(needle)) row,
+  ];
+}
+
+/// The whole directory for one filter. Search is applied by the caller
+/// ([searchCreators]), so a search reuses the list that is already loaded.
 final siteCreatorsData = FutureProvider.autoDispose
-    .family<CreatorDirectoryData, ({CreatorFilter filter, String query})>((
-      ref,
-      request,
-    ) async {
+    .family<CreatorDirectoryData, CreatorFilter>((ref, filter) async {
       final client = http.Client();
       ref.onDispose(client.close);
-      final directory = await _readCreators(
-        client,
-        request.filter,
-        query: request.query,
-      );
-      final rows = [
-        for (final entry in directory.querySelectorAll('.sr-row'))
-          if (_creatorRow(entry) case final row?) row,
-      ];
-      if (rows.isEmpty && directory.querySelector('.wh-empty') == null) {
-        throw const FormatException('Creator profiles are unavailable');
-      }
-      final stats = {
-        for (final node in directory.querySelectorAll('.sr-stat'))
-          node.querySelector('dt')?.text.trim():
-              node.querySelector('dd')?.text.trim(),
-      };
-      return CreatorDirectoryData(
-        rows,
-        stats['Linked channels'],
-        stats['Live now'],
-        directory
-            .querySelectorAll('.wh-scope-note')
-            .any((node) => node.text.contains('Some event coverage')),
+      return _kept(
+        ref,
+        () async => parseCreatorDirectory(await _readCreators(client, filter)),
       );
     });
 
+/// The `.sr-directory` section of a website Creators page, as rows.
+CreatorDirectoryData parseCreatorDirectory(Element directory) {
+  final rows = [
+    for (final entry in directory.querySelectorAll('.sr-row'))
+      if (_creatorRow(entry) case final row?) row,
+  ];
+  if (rows.isEmpty && directory.querySelector('.wh-empty') == null) {
+    throw const FormatException('Creator profiles are unavailable');
+  }
+  return CreatorDirectoryData(
+    rows,
+    directory
+        .querySelectorAll('.wh-scope-note')
+        .any((node) => node.text.contains('Some event coverage')),
+  );
+}
+
+// The website lists one creator's accounts only when the creator opens the
+// list, so a creator without them is read once by name.
 final siteCreatorAccounts = FutureProvider.autoDispose.family<
   CreatorAccounts?,
   ({CreatorFilter filter, String name, String path})
 >((ref, request) async {
   final client = http.Client();
   ref.onDispose(client.close);
-  final directory = await _readCreators(
-    client,
-    request.filter,
-    query: request.name,
-  );
-  for (final entry in directory.querySelectorAll('.sr-row')) {
-    if (entry.querySelector('a.sr-player')?.attributes['href'] ==
-        request.path) {
-      return _creatorAccounts(entry.parent?.querySelector('.sr-details'));
+  return _kept(ref, () async {
+    final directory = await _readCreators(
+      client,
+      request.filter,
+      query: request.name,
+    );
+    for (final entry in directory.querySelectorAll('.sr-row')) {
+      if (entry.querySelector('a.sr-player')?.attributes['href'] ==
+          request.path) {
+        return _creatorAccounts(entry.parent?.querySelector('.sr-details'));
+      }
     }
-  }
-  return null;
+    return null;
+  });
 });
 
 Future<Element> _readCreators(

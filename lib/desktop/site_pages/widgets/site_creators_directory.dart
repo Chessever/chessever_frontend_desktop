@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -7,7 +5,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/site_pages/content/directories.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_creators_data.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_frame.dart';
@@ -121,7 +118,6 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     final showFilters = useState(false);
     final details = useState(false);
     final query = useState(initialQuery);
-    final serverQuery = useState(initialQuery);
     final expanded = useState(<String>{});
     final limit = useState(40);
     final filter = (
@@ -129,33 +125,30 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       gender: gender.value,
       all: all.value,
     );
-    useEffect(() {
-      final timer = Timer(const Duration(milliseconds: 350), () {
-        serverQuery.value = query.value.characters.take(160).toString();
-        limit.value = 40;
-      });
-      return timer.cancel;
-    }, [query.value]);
-    final provider = siteCreatorsData((
-      filter: filter,
-      query: serverQuery.value,
-    ));
+    final provider = siteCreatorsData(filter);
     final result = ref.watch(provider);
-    final rows = [...?result.valueOrNull?.rows]..sort((a, b) {
-      if (liveFirst.value && a.live.isNotEmpty != b.live.isNotEmpty) {
-        return a.live.isNotEmpty ? -1 : 1;
-      }
-      final key = sort.value.metric;
-      final left = a.metrics[key]?.value;
-      final right = b.metrics[key]?.value;
-      if (left == null || right == null) {
-        if (left != right) return left == null ? 1 : -1;
-      } else {
-        final order = left.compareTo(right);
-        if (order != 0) return sort.value.ascending ? order : -order;
-      }
-      return a.name.compareTo(b.name);
-    });
+    // A new filter keeps the rows on screen, dimmed, until its own arrive.
+    final shown = useRef<CreatorDirectoryData?>(null);
+    if (result.valueOrNull case final loaded?) shown.value = loaded;
+    final directory =
+        result.valueOrNull ?? (result.hasError ? null : shown.value);
+    final updating = result.valueOrNull == null && directory != null;
+    final rows = [...searchCreators(directory?.rows ?? const [], query.value)]
+      ..sort((a, b) {
+        if (liveFirst.value && a.live.isNotEmpty != b.live.isNotEmpty) {
+          return a.live.isNotEmpty ? -1 : 1;
+        }
+        final key = sort.value.metric;
+        final left = a.metrics[key]?.value;
+        final right = b.metrics[key]?.value;
+        if (left == null || right == null) {
+          if (left != right) return left == null ? 1 : -1;
+        } else {
+          final order = left.compareTo(right);
+          if (order != 0) return sort.value.ascending ? order : -order;
+        }
+        return a.name.compareTo(b.name);
+      });
     final openRows = expanded.value;
     void changeSort(CreatorMetric metric) {
       sort.value = (
@@ -174,21 +167,9 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                 language.value == 'Language unknown'
             ? 'Chess Creators'
             : '${language.value}-speaking Chess Creators';
-    final directory = result.valueOrNull;
-    final summary =
-        directory == null
-            ? kCreatorsPage.description
-            : [
-              '${directory.rows.length} ${directory.rows.length == 1 ? 'creator' : 'creators'}',
-              if (directory.linkedChannels case final count?)
-                '$count ${count == '1' ? 'channel' : 'channels'}',
-              if (directory.liveCount case final count? when count != '0')
-                '$count live now',
-            ].join(' · ');
 
     return SitePageFrame(
       title: heading,
-      subtitle: summary,
       tabs: tabs,
       scroll: scroll,
       searchFocus: searchFocus,
@@ -208,7 +189,10 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
             gender: gender.value,
             all: all.value,
             liveFirst: liveFirst.value,
-            onSearch: (value) => query.value = value.trim(),
+            onSearch: (value) {
+              query.value = value.trim().characters.take(160).toString();
+              limit.value = 40;
+            },
             onLanguage: (value) {
               if (location != null) {
                 final languagePath =
@@ -269,21 +253,25 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
               onRetry: () => ref.invalidate(provider),
               onOpenWebsite: onOpenWebsite,
             )
-          else if (result.isLoading)
+          else if (directory == null)
             const Text('Loading creator profiles…', style: kSiteBodyStyle)
           else ...[
-            _CreatorTable(
-              rows: rows.take(limit.value).toList(),
-              filter: filter,
-              sort: sort.value,
-              expanded: openRows,
-              onSort: changeSort,
-              onExpand: (row) {
-                final next = {...openRows};
-                if (!next.remove(row.path)) next.add(row.path);
-                expanded.value = next;
-              },
-              onLink: onLink,
+            AnimatedOpacity(
+              opacity: updating ? .5 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: _CreatorTable(
+                rows: rows.take(limit.value).toList(),
+                filter: filter,
+                sort: sort.value,
+                expanded: openRows,
+                onSort: changeSort,
+                onExpand: (row) {
+                  final next = {...openRows};
+                  if (!next.remove(row.path)) next.add(row.path);
+                  expanded.value = next;
+                },
+                onLink: onLink,
+              ),
             ),
             if (rows.length > limit.value)
               Padding(
@@ -298,7 +286,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                 ),
               ),
             const SizedBox(height: PageGrid.space4),
-            if (result.valueOrNull?.partial ?? false)
+            if (directory.partial)
               const Text(
                 'Some event coverage could not be loaded. Languages, audience counts and live actions may be unavailable.',
                 style: _caption,
