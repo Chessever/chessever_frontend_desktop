@@ -445,22 +445,65 @@
         } catch (e) {}
         return null;
       }
-      function initialEventResponse(raw, method) {
-        if (!raw || (method && method.toUpperCase() !== "GET")) return null;
-        var preload = document.getElementById?.("events-bootstrap");
-        if (!preload) return null;
+      var usedInitialEvent = false;
+      function initialEventResponse(raw, input, init) {
+        if (usedInitialEvent || typeof raw !== "string" || !raw.includes("events/")) return null;
+        var method = init?.method ?? input?.method;
+        var signal = init?.signal ?? input?.signal;
+        if ((method && method.toUpperCase() !== "GET") || signal?.aborted) return null;
+        var pending = document.readyState === "loading" &&
+          document.getElementById("public-page-preview")?.dataset.directoryApi;
+        var api = pending || document.getElementById?.("events-bootstrap")?.dataset.api;
+        if (!api) return null;
         var target;
         try { target = new URL(raw, location.href); } catch (_) { return null; }
-        var initial = new URL(preload.dataset.api);
+        var initial = new URL(api);
         target.searchParams.sort();
         initial.searchParams.sort();
         if (target.href !== initial.href) return null;
-        preload.remove();
-        // Reuse only the initial public read. A slow HTML response never makes
-        // Flutter wait, and expired data goes through the regular API path.
-        if (Math.abs(Date.now() - Number(preload.dataset.renderedAt)) > 10000) return null;
-        return new Response(preload.textContent, {
-          headers: { "Content-Type": "application/json" }
+        // Claim the snapshot before waiting. A late response must never replace
+        // the next refresh, even if the independent request wins.
+        usedInitialEvent = true;
+        function take() {
+          var preload = document.getElementById("events-bootstrap");
+          if (!preload || preload.dataset.api !== api) return null;
+          preload.remove();
+          var age = Math.abs(Date.now() - Number(preload.dataset.renderedAt));
+          if (!Number.isFinite(age) || age > 10000) return null;
+          return new Response(preload.textContent, {
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (!pending) return take();
+        // The inert JSON ends the streamed document. Read it once parsing
+        // finishes, without waiting for deferred modules, images or fonts.
+        // If the stream stalls, race it against the normal directory request.
+        return new Promise(function (resolve, reject) {
+          var retry;
+          var timer = setTimeout(function () {
+            retry = new AbortController();
+            var combined = signal && AbortSignal.any
+              ? AbortSignal.any([signal, retry.signal]) : signal || retry.signal;
+            nativeFetch(input, { ...init, signal: combined }).then(resolve, reject).finally(stop);
+          }, 1500);
+          function stop() {
+            clearTimeout(timer);
+            document.removeEventListener("readystatechange", ready);
+            signal?.removeEventListener("abort", cancel);
+          }
+          function cancel() {
+            stop();
+            reject(signal.reason);
+          }
+          function ready() {
+            var response = take();
+            if (!response && retry) return;
+            stop();
+            retry?.abort();
+            resolve(response || nativeFetch(input, init));
+          }
+          document.addEventListener("readystatechange", ready);
+          signal?.addEventListener("abort", cancel);
         });
       }
       var nativeFetch = window.fetch.bind(window);
@@ -468,7 +511,7 @@
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
-        var initial = initialEventResponse(raw, init?.method ?? input?.method);
+        var initial = initialEventResponse(raw, input, init);
         if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);
         return nativeFetch(target || input, init);

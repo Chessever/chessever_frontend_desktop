@@ -29,6 +29,9 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_vi
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 
+export 'knockout_tournament_state_provider.dart'
+    show shouldIncludeNamedKnockoutStageTour;
+
 const int kPublishedRoundMissingSnapshotTolerance = 5;
 const Duration kTournamentRoundsRequestTimeout = Duration(seconds: 10);
 const Duration kTournamentRoundSelectionRequestTimeout = Duration(seconds: 2);
@@ -938,20 +941,7 @@ class _GamesAppBarNotifier
             continue;
           }
 
-          final lowerFormat = (tour.info.format ?? '').toLowerCase();
-          final detectedTeamEvent = resolveTeamEventClassification(
-            teamTable: tour.info.teamTable,
-            formatSaysTeam: lowerFormat.contains('team'),
-            formatSaysPlayer: lowerFormat.contains('player'),
-            allPlayersHaveTeam:
-                tour.players.isNotEmpty &&
-                tour.players.every((player) => player.team != null),
-          );
-
-          if (!shouldIncludeNamedKnockoutStageTour(
-            tour,
-            detectedTeamEvent: detectedTeamEvent,
-          )) {
+          if (!shouldIncludeNamedKnockoutStageTour(tour)) {
             print('    ❌ Explicit team/non-knockout stage, skipping');
             continue;
           }
@@ -1693,22 +1683,6 @@ class _GamesAppBarNotifier
     _shouldStreamListener?.close();
     super.dispose();
   }
-}
-
-@visibleForTesting
-bool shouldIncludeNamedKnockoutStageTour(
-  Tour tour, {
-  required bool detectedTeamEvent,
-}) {
-  final format = tour.info.format;
-  final lowerFormat = (format ?? '').toLowerCase();
-  if (detectedTeamEvent ||
-      lowerFormat.contains('team') ||
-      formatRulesOutKnockout(format)) {
-    return false;
-  }
-  return formatSupportsKnockout(format) ||
-      parseKnockoutTourStageDescriptor(tour.name).stage != null;
 }
 
 /// Reconciles a newly fetched round page with rounds already published by this

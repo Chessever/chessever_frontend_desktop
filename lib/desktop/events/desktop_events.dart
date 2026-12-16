@@ -385,10 +385,11 @@ class EventCardData {
         timelineRenderedAt,
         json['openingTourId'],
         json['groupIds'],
+        json.containsKey('openingGroupSize') ? json['openingGroupSize'] : 1,
       )) {
-        (int time, String tour, [String group])
-            when _id.hasMatch(tour) && _id.hasMatch(group) =>
-          (time: time, tour: tour),
+        (int time, String tour, [String group], int size)
+            when size > 0 && _id.hasMatch(tour) && _id.hasMatch(group) =>
+          (time: time, tour: tour, size: size),
         _ => null,
       },
       maxAvgElo = (json['maxAvgElo'] as num?)?.round() ?? 0,
@@ -425,7 +426,10 @@ class EventCardData {
   final String? edition;
   final String? image;
   final List<String> groupIds;
-  final ({int time, String tour})? _opening;
+  final ({int time, String tour, int size})? _opening;
+  // An older server nominates only single-section events. Never infer the
+  // size from the client's group list, which can be stale or incomplete.
+  int? get openingGroupSize => _opening?.size;
   static final _id = RegExp(r'^[a-zA-Z0-9_-]{1,200}$');
 
   // Check at selection time. A directory tab can outlive its server snapshot.
@@ -500,7 +504,7 @@ List<String> localScheduleCells(List<String> cells) {
 }
 
 class EventDirectoryPage {
-  EventDirectoryPage(Map<String, dynamic> json, {int? timelineRenderedAt})
+  EventDirectoryPage(Map<String, dynamic> json, {this.timelineRenderedAt})
     : groups = {
         for (final group in _objects(json['groups']))
           group['title'] as String: [
@@ -512,6 +516,7 @@ class EventDirectoryPage {
 
   final Map<String, List<EventCardData>> groups;
   final int? nextPage;
+  final int? timelineRenderedAt;
 
   // Older deployments return a single combined page. Never leak Upcoming
   // into Current (or present an ongoing event as a future start) on rollout.

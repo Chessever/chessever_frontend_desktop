@@ -13,6 +13,7 @@ import 'package:chessever/repository/supabase/settings/settings_repository.dart'
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_auto_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -227,6 +228,10 @@ void main() {
         contains('knockout-stage-${primary.id}'),
       );
       expect(appBarState.valueOrNull?.gamesAppBarModels, hasLength(21));
+      expect(container.read(pinSiblingStageIdsProvider(primary.id)), {
+        sibling.id,
+        for (final tour in extraTours) tour.id,
+      }, reason: 'Each visible knockout stage must participate in pinning.');
       expect(
         appBarState.requireValue.selectedId,
         'knockout-stage-${primary.id}',

@@ -267,6 +267,31 @@ class _BroadcastPreview {
       );
 }
 
+// The server chooses the live section for this exact URL. A larger sibling
+// rating or a different order in local storage must not change that choice.
+bool _matchesDirectoryOpening(
+  EventCardData card,
+  String tourId,
+  String groupId,
+  List<Tour> members,
+) {
+  if (members.length != card.openingGroupSize) return false;
+  final ids = <String>{};
+  final slugs = <String>{};
+  for (final member in members) {
+    if (member.groupBroadcastId != groupId ||
+        member.isMirror ||
+        member.id.isEmpty ||
+        member.slug.isEmpty ||
+        !ids.add(member.id) ||
+        !slugs.add(member.slug) ||
+        (member.id == tourId) != (member.slug == card.slug)) {
+      return false;
+    }
+  }
+  return ids.contains(tourId);
+}
+
 class DesktopEventDetailPane extends HookConsumerWidget {
   const DesktopEventDetailPane({super.key, required this.tabId});
   final String tabId;
@@ -437,7 +462,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         active && singleGroup != null && singleGroup.isNotEmpty
             ? ref.watch(initialGroupToursProvider(singleGroup)).valueOrNull
             : null;
-    // Multi-section groups and unverified cards can only warm metadata.
+    // Unverified cards can prepare group metadata, never guess a section.
     if (members != null &&
         catalog == null &&
         detail.isLoading &&
@@ -511,14 +536,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       // A fresh server selection and the independent membership lookup must
       // agree. Render the normal Games pane, keeping the bare URL and its
       // original request until the catalog confirms (or corrects) the choice.
-      final onlyTour = members?.singleOrNull;
       if (directoryTour != null &&
-          onlyTour != null &&
-          onlyTour.id == directoryTour &&
-          onlyTour.slug == location.slug &&
-          !onlyTour.isMirror &&
+          card != null &&
           singleGroup != null &&
-          onlyTour.groupBroadcastId == singleGroup) {
+          members != null &&
+          _matchesDirectoryOpening(card, directoryTour, singleGroup, members)) {
         ref.watch(gamesTourProvider(directoryTour).notifier);
         final target = selectEventSection(location, EventSection.games);
         final current = readBroadcast(singleGroup, directoryTour);
@@ -526,7 +548,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           return _EventPage(
             tabId: tabId,
             location: target,
-            details: current.details(card!, target),
+            details: current.details(card, target),
             directoryGroupId: singleGroup,
             broadcast: current,
             provisional: true,

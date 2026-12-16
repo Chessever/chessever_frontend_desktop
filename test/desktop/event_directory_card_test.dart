@@ -39,6 +39,8 @@ void main() {
         ).groups.values.single.single;
 
     final original = parse();
+    expect(original.openingGroupSize, 1);
+    expect(parse(overrides: {'openingGroupSize': 2}).openingGroupSize, 2);
     expect(original.openingTourAt(now), 'open');
     expect(original.openingTourAt(now.add(const Duration(minutes: 1))), 'open');
     expect(
@@ -62,6 +64,8 @@ void main() {
       ),
       parse(overrides: {'openingTourId': '../open'}),
       parse(overrides: {'openingTourId': ''}),
+      for (final malformed in [null, -1, 0, 1.2, '2'])
+        parse(overrides: {'openingGroupSize': malformed}),
     ]) {
       expect(other.openingTourAt(now), isNull);
     }

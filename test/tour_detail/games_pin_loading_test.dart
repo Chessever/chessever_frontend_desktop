@@ -1,9 +1,103 @@
 import 'dart:async';
 
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_auto_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  TourModel section(String id, String group, {String format = 'Swiss'}) =>
+      TourModel(
+        roundStatus: RoundStatus.live,
+        tour: Tour(
+          id: id,
+          name: id,
+          slug: id,
+          info: TourInfo(format: format),
+          createdAt: DateTime.utc(2026),
+          url: '',
+          tier: 1,
+          dates: const [],
+          players: const [],
+          groupBroadcastId: group,
+        ),
+      );
+
+  test(
+    'manual pins keep their source group and never borrow the first tour',
+    () {
+      final selected = section('selected', 'festival');
+      final detail = TourDetailViewModel(
+        aboutTourModel: AboutTourModel.fromTour(selected.tour),
+        liveTourIds: const [],
+        tours: [
+          section('other', 'unrelated'),
+          section('sibling', 'festival'),
+          selected,
+        ],
+      );
+      expect(pinGroupTourIds(detail, 'selected').toList(), [
+        'selected',
+        'sibling',
+      ]);
+      expect(pinGroupTourIds(detail, 'missing'), {'missing'});
+      expect(pinGroupTourIds(null, 'selected'), {'selected'});
+    },
+  );
+
+  test('only related knockout stages participate after detection', () {
+    final detected = StateProvider((_) => false);
+    final container = ProviderContainer(
+      overrides: [
+        knockoutTournamentStateProvider('selected').overrideWith(
+          (ref) => KnockoutTournamentState(
+            isKnockout: ref.watch(detected),
+            isTeamEvent: false,
+            stageName: null,
+            allGames: const [],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final selected = section('selected', 'festival', format: '');
+    final tours = [
+      section('other', 'unrelated', format: 'Knockout'),
+      section('parallel', 'festival'),
+      section('teams', 'festival', format: 'Team Knockout'),
+      section('final', 'festival', format: 'Knockout'),
+      selected,
+    ];
+    void publish(List<TourModel> members) {
+      container
+          .read(tourDetailScreenProvider.notifier)
+          .setDataState(
+            TourDetailViewModel(
+              aboutTourModel: AboutTourModel.fromTour(selected.tour),
+              liveTourIds: const [],
+              tours: members,
+            ),
+          );
+    }
+
+    publish(tours);
+    final stages = container.listen(
+      pinSiblingStageIdsProvider('selected'),
+      (_, _) {},
+    );
+    expect(stages.read(), isEmpty);
+    container.read(detected.notifier).state = true;
+    expect(stages.read(), {'final'});
+    publish(tours.where((item) => item != selected).toList());
+    expect(stages.read(), isEmpty);
+  });
+
   test(
     'pin reload burst is serialized into one load and one catch-up',
     () async {

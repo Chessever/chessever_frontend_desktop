@@ -6,6 +6,7 @@ import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
+import { escape } from './app_shell.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument } from './page_ssr.js';
@@ -253,13 +254,19 @@ async function serveAppDocument(request, url, env) {
   if (request.method === 'HEAD') return asset;
 
   const slot = offset + marker.length;
+  // Tell a fast Flutter startup which public read is already in flight.
+  // Leave the loader in the first chunk, even when the directory is slow.
+  const pending = event?.endpoint.pathname === '/api/events/directory' &&
+    event.endpoint.searchParams.get('status') === 'current';
   const markup = event ? loadEventDocument(env.RANKINGS_SITE, event)
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
       : loadPageDocument(env.RANKINGS_SITE, page);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({
     start(controller) {
-      controller.enqueue(encoder.encode(shell.slice(0, slot)));
+      controller.enqueue(encoder.encode(pending
+        ? shell.slice(0, slot - 1) + ` data-directory-api="${escape(event.endpoint.href)}">`
+        : shell.slice(0, slot)));
     },
     async pull(controller) {
       controller.enqueue(encoder.encode(await markup + shell.slice(slot)));

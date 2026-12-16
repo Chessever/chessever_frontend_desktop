@@ -188,7 +188,8 @@ class _GamesPinController extends StateNotifier<GamesPinState> {
   final Ref ref;
   final String tourId;
   final GamesPinLoadCoordinator _loadCoordinator = GamesPinLoadCoordinator();
-  final Set<String> _stageListeners = <String>{};
+  final _stageListeners =
+      <String, ProviderSubscription<AsyncValue<List<Games>>>>{};
 
   void _listenToFavoritePlayers() {
     // Listen to favorite players changes and recompute auto-pins
@@ -204,56 +205,29 @@ class _GamesPinController extends StateNotifier<GamesPinState> {
   }
 
   void _listenToKnockoutStages() {
-    ref.listen(tourDetailScreenProvider, (previous, next) {
-      final detail = next.valueOrNull;
-      if (detail == null) {
-        return;
+    ref.listen(pinSiblingStageIdsProvider(tourId), (previous, stages) {
+      if (setEquals(previous, stages)) return;
+      final removed = _stageListeners.keys.toSet().difference(stages);
+      for (final stageId in removed) {
+        _stageListeners.remove(stageId)?.close();
       }
-
-      if (detail.tours.isEmpty) {
-        return;
+      for (final stageId in stages) {
+        if (_stageListeners.containsKey(stageId)) continue;
+        _stageListeners[stageId] = ref.listen<AsyncValue<List<Games>>>(
+          gamesTourProvider(stageId),
+          (previous, next) {
+            if (!next.hasValue) return;
+            final nextGames = next.value ?? const <Games>[];
+            final previousGames = previous?.valueOrNull;
+            if (previousGames == null ||
+                _didRawGamesChange(previousGames, nextGames)) {
+              computeAutoPins();
+            }
+          },
+          fireImmediately: true,
+        );
       }
-
-      // Find the current tour to determine its group broadcast
-      var matchingTour = detail.tours.first;
-      for (final tourModel in detail.tours) {
-        if (tourModel.tour.id == tourId) {
-          matchingTour = tourModel;
-          break;
-        }
-      }
-
-      final groupBroadcastId = matchingTour.tour.groupBroadcastId;
-      if (groupBroadcastId == null || groupBroadcastId.isEmpty) {
-        return;
-      }
-
-      final relatedStageIds = detail.tours
-          .where(
-            (tourModel) => tourModel.tour.groupBroadcastId == groupBroadcastId,
-          )
-          .map((tourModel) => tourModel.tour.id);
-
-      for (final stageId in relatedStageIds) {
-        // The selected tour has its own raw-games listener below.
-        if (stageId == tourId) continue;
-        // Avoid wiring duplicate listeners
-        if (_stageListeners.contains(stageId)) continue;
-        _stageListeners.add(stageId);
-
-        ref.listen<AsyncValue<List<Games>>>(gamesTourProvider(stageId), (
-          previous,
-          next,
-        ) {
-          if (!next.hasValue) return;
-          final nextGames = next.value ?? const <Games>[];
-          final previousGames = previous?.valueOrNull;
-          if (previousGames == null ||
-              _didRawGamesChange(previousGames, nextGames)) {
-            computeAutoPins();
-          }
-        }, fireImmediately: true);
-      }
+      if (removed.isNotEmpty) computeAutoPins();
     }, fireImmediately: true);
   }
 
@@ -326,7 +300,10 @@ class _GamesPinController extends StateNotifier<GamesPinState> {
 
   Future<void> loadPinnedGames() async {
     final storage = ref.read(pinGameLocalStorage);
-    final relatedTourIds = _getRelatedTourIds();
+    final relatedTourIds = pinGroupTourIds(
+      ref.read(tourDetailScreenProvider).valueOrNull,
+      tourId,
+    );
     final pinResults = await Future.wait<Object?>([
       Future.wait(
         relatedTourIds.map(
@@ -401,38 +378,5 @@ class _GamesPinController extends StateNotifier<GamesPinState> {
 
   Future<void> computeAutoPins() async {
     await _loadCoordinator.schedule(loadPinnedGames);
-  }
-
-  List<String> _getRelatedTourIds() {
-    final detail = ref.read(tourDetailScreenProvider).valueOrNull;
-    if (detail == null || detail.tours.isEmpty) {
-      return [tourId];
-    }
-
-    final matchingTour =
-        detail.tours
-            .firstWhere(
-              (tourModel) => tourModel.tour.id == tourId,
-              orElse: () => detail.tours.first,
-            )
-            .tour;
-
-    final groupBroadcastId = matchingTour.groupBroadcastId;
-    if (groupBroadcastId == null || groupBroadcastId.isEmpty) {
-      return [tourId];
-    }
-
-    final relatedIds = <String>[tourId];
-    for (final tourModel in detail.tours) {
-      final relatedTourId = tourModel.tour.id;
-      if (relatedTourId == tourId) {
-        continue;
-      }
-      if (tourModel.tour.groupBroadcastId == groupBroadcastId) {
-        relatedIds.add(relatedTourId);
-      }
-    }
-
-    return relatedIds;
   }
 }

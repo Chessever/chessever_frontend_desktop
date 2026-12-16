@@ -215,7 +215,7 @@ test('one participant URL follows the broadcast and only shows matching scores',
 test('keeps the Flutter shell when the event API fails', async () => {
   const { env } = fixture(() => new Response('Unavailable', { status: 503 }));
   const response = await worker.fetch(new Request('https://app.chessever.com/events'), env, ctx);
-  assert.equal(await response.text(), shell);
+  assert.equal((await response.text()).replace(/ data-directory-api="[^"]+"/, ''), shell);
 });
 
 test('streams the Flutter loader while the catalog is still responding', { timeout: 2000 }, async () => {
@@ -260,6 +260,99 @@ test('Flutter can reuse the exact initial public response once', async () => {
   const response = await window.fetch(new Request(`${api.split('?')[0]}?section=games&slug=world-championship`));
   assert.deepEqual(await response.json(), detail);
   assert.equal(window.fetch(api), api);
+});
+
+// Start the real fetch hook using only the first chunk. The second chunk
+// becomes visible to Flutter when the browser finishes parsing the document.
+async function currentDirectory(fetch = async () => Response.json({ source: 'network' })) {
+  const upstream = Promise.withResolvers();
+  const { calls, env } = fixture(() => upstream.promise, true);
+  const location = new URL('https://chessever.com/events?filter=all');
+  const reader = (await worker.fetch(new Request(location), env, ctx)).body.getReader();
+  const decode = new TextDecoder();
+  const first = decode.decode((await reader.read()).value);
+  assert.match(first, /\{\{flutter_bootstrap_js\}\}/);
+  const directoryApi = first.match(/ data-directory-api="([^"]+)"/)[1].replaceAll('&amp;', '&');
+  assert.equal(directoryApi, calls.api[0].url);
+  const bootstrap = [...first.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .find(([, script]) => script.includes('var relayHosts'))[1];
+  const document = new EventTarget();
+  const preview = { dataset: { directoryApi } };
+  let preload, timer;
+  document.readyState = 'loading';
+  document.getElementById = id => id === 'public-page-preview' ? preview : preload;
+  const network = [];
+  const window = { fetch(input, init) { network.push({ input, init }); return fetch(input, init); } };
+  class XMLHttpRequest { open() {} }
+  runInNewContext(bootstrap, { window, location, document, XMLHttpRequest, URL, Response, AbortController, AbortSignal,
+    setTimeout(fn, ms) { assert.ok(ms > 0 && ms <= 2000); timer = fn; },
+    clearTimeout() { timer = null; },
+  });
+  return {
+    api: directoryApi, fetch: window.fetch, network, expire: () => timer(),
+    async finish(response = Response.json({ view: 'timeline', groups: [] })) {
+      upstream.resolve(response);
+      const last = decode.decode((await reader.read()).value);
+      const match = last.match(/id="events-bootstrap" data-api="([^"]+)" data-rendered-at="(\d+)">([^<]+)<\/script>/);
+      if (match) preload = {
+        dataset: { api: match[1].replaceAll('&amp;', '&'), renderedAt: match[2] },
+        textContent: match[3], remove: () => { preload = null; },
+      };
+      document.readyState = 'interactive';
+      document.dispatchEvent(new Event('readystatechange'));
+    },
+  };
+}
+
+test('Current shares the in-flight first page once, without delaying unrelated requests', async () => {
+  const page = await currentDirectory();
+  await page.fetch(page.api + '&q=other');
+  await page.fetch(page.api, { method: 'POST' });
+  await page.fetch('https://chessever.com/api/events/detail?slug=open');
+  assert.equal(page.network.length, 3);
+  const first = page.fetch(new Request('https://chessever.com/api/events/directory?page=0&status=current&view=timeline&filter=all'));
+  assert.equal(page.network.length, 3);
+  await page.finish();
+  assert.deepEqual(await (await first).json(), { view: 'timeline', groups: [] });
+  assert.deepEqual(await (await page.fetch(page.api)).json(), { source: 'network' });
+  assert.equal(page.network.length, 4);
+});
+
+test('an unavailable Current preview falls back as soon as the shell finishes', async () => {
+  const page = await currentDirectory();
+  const first = page.fetch(page.api);
+  await page.finish(new Response(null, { status: 503 }));
+  assert.equal(page.network.length, 1);
+  assert.deepEqual(await (await first).json(), { source: 'network' });
+});
+
+test('a stalled Current preview cannot block the app or shadow a later refresh', async () => {
+  const page = await currentDirectory();
+  const first = page.fetch(page.api);
+  page.expire();
+  assert.deepEqual(await (await first).json(), { source: 'network' });
+  await page.finish();
+  assert.deepEqual(await (await page.fetch(page.api)).json(), { source: 'network' });
+  assert.equal(page.network.length, 2);
+});
+
+test('a pending fallback is cancelled if Current arrives first', async () => {
+  const page = await currentDirectory(() => new Promise(() => {}));
+  const first = page.fetch(new Request(page.api));
+  page.expire();
+  await page.finish();
+  assert.deepEqual(await (await first).json(), { view: 'timeline', groups: [] });
+  assert.equal(page.network[0].init.signal.aborted, true);
+});
+
+test('aborting the first request while parsing does not send a fallback', async () => {
+  const page = await currentDirectory();
+  const controller = new AbortController();
+  const first = page.fetch(page.api, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  await page.finish();
+  assert.equal(page.network.length, 0);
 });
 
 test('renders the same timeline query as Flutter and keeps view out of navigation', async () => {

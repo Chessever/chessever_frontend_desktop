@@ -84,7 +84,7 @@ class DesktopEventsPane extends HookConsumerWidget {
       apply(change(period: selection.period));
     }
 
-    void open(EventCardData card) {
+    void open(EventCardData card, EventCardData? preview) {
       WebEvent.eventSelect.track(WebPlacement.event);
       focus.unfocus();
       final id =
@@ -96,7 +96,7 @@ class DesktopEventsPane extends HookConsumerWidget {
             round: null,
             coverage: null,
             combined: false,
-          ), card: card);
+          ), card: preview);
       ref.read(eventBoardTimingProvider).start(id);
     }
 
@@ -590,6 +590,35 @@ Map<String, List<EventCardData>> _monthSections(
   };
 }
 
+typedef _StoredDirectoryPages =
+    ({
+      EventDirectoryPage latest,
+      EventDirectoryPage visible,
+      List<EventDirectoryPage> more,
+    });
+
+Duration _currentRefreshDelay(EventDirectoryPage page, DateTime? lastRead) {
+  const minute = Duration(minutes: 1);
+  const minimum = Duration(seconds: 30);
+  final now = DateTime.now();
+  final age = Duration(
+    milliseconds: now.millisecondsSinceEpoch - page.timelineRenderedAt!,
+  );
+  if (age.isNegative || page.groups.values.every((cards) => cards.isEmpty)) {
+    return minute;
+  }
+  final hasHints = page.groups.values.any(
+    (cards) => cards.any((card) => card.openingGroupSize != null),
+  );
+  final due = (hasHints ? const Duration(seconds: 45) : minute) - age;
+  // A retained page can refresh immediately on return. Space out actual
+  // reads even if the server keeps returning an old timestamp.
+  final elapsed = lastRead == null ? minimum : now.difference(lastRead);
+  if (elapsed.isNegative) return minute;
+  final wait = due > minimum - elapsed ? due : minimum - elapsed;
+  return wait.isNegative ? Duration.zero : wait;
+}
+
 class _DirectoryResults extends HookConsumerWidget {
   const _DirectoryResults({
     super.key,
@@ -615,7 +644,7 @@ class _DirectoryResults extends HookConsumerWidget {
   final VoidCallback onClearDay;
   final DateTime now;
   final VoidCallback onPrevious;
-  final ValueChanged<EventCardData> onOpen;
+  final void Function(EventCardData card, EventCardData? preview) onOpen;
   final VoidCallback? onSearch;
 
   @override
@@ -627,25 +656,112 @@ class _DirectoryResults extends HookConsumerWidget {
     final loading = useState(false);
     final failed = useState(false);
 
-    // Keep the extra pages alongside the shell's scroll offset. Bound this to
-    // the last selection per period, and discard them on a fresh first page.
+    // Keep the rows a visitor is reading stable, including the loaded pages
+    // behind them. Adopt a new order when they scroll back to the top.
+    final latest = first.valueOrNull;
+    final currentTimeline =
+        selection == defaultEventDirectory &&
+        latest?.timelineRenderedAt != null;
     final storageKey = (tabId, selection.period, 'directoryPages');
-    final more = useState<List<EventDirectoryPage>>(
-      useMemoized(() {
-        final saved = storage?.readState(context, identifier: storageKey);
-        if (saved is (EventDirectoryPage, List<EventDirectoryPage>) &&
-            identical(saved.$1, first.valueOrNull)) {
-          return saved.$2;
-        }
-        return [];
-      }),
+    final saved = useMemoized(() {
+      final value = storage?.readState(context, identifier: storageKey);
+      return value is _StoredDirectoryPages && identical(value.latest, latest)
+          ? value
+          : null;
+    });
+    final more = useState<List<EventDirectoryPage>>(saved?.more ?? const []);
+    final displayed = useRef(saved?.visible ?? latest);
+    final atTop = useListenableSelector(
+      currentTimeline ? scroll : null,
+      () => scroll.hasClients && scroll.offset <= 0,
     );
-    // The minute tick also keeps the first page up to date. Never move
-    // someone reading down the list, or refresh a background workspace.
+    if (!currentTimeline || atTop || displayed.value == null) {
+      displayed.value = latest;
+    }
+    final visible = displayed.value;
+    useEffect(() {
+      if (!preview && latest != null && visible != null) {
+        storage?.writeState(context, (
+          latest: latest,
+          visible: visible,
+          more: more.value,
+        ), identifier: storageKey);
+      }
+      return null;
+    }, [preview, latest, visible, more.value]);
+
+    // While scrolled, a replacement or removed event must not inherit an old
+    // opening hint. Keep the original address even if there is no match.
+    void select(EventCardData card) {
+      final group = card.groupIds.singleOrNull;
+      if (latest == visible || latest == null || group == null) {
+        onOpen(card, card);
+        return;
+      }
+      final match =
+          latest.groups.values
+              .expand((cards) => cards)
+              .where(
+                (candidate) =>
+                    candidate.slug == card.slug &&
+                    candidate.edition == card.edition &&
+                    candidate.groupIds.singleOrNull == group,
+              )
+              .singleOrNull;
+      onOpen(card, match);
+    }
+
+    // Only the unfiltered Current page can carry verified opening hints.
+    // Give its refresh a 15 s head start on expiry, also after a tab switch.
     final active = TickerMode.valuesOf(context).enabled;
+    final lastRead = useRef<DateTime?>(null);
+    useEffect(() {
+      if (first.isLoading) lastRead.value = DateTime.now();
+      if (!currentTimeline ||
+          preview ||
+          !active ||
+          first.isLoading ||
+          loading.value) {
+        return null;
+      }
+      Timer? timer;
+      void schedule() {
+        timer?.cancel();
+        final wait =
+            first.hasError
+                ? const Duration(minutes: 1)
+                : _currentRefreshDelay(latest!, lastRead.value);
+        timer = Timer(wait, () {
+          if (!context.mounted || ref.read(provider).isLoading) return;
+          lastRead.value = DateTime.now();
+          ref.invalidate(provider);
+        });
+      }
+
+      // A hidden browser tab can stop drawing frames before a hook rebuilds.
+      final lifecycle = AppLifecycleListener(
+        onHide: () => timer?.cancel(),
+        onShow: schedule,
+      );
+      if (WidgetsBinding.instance.lifecycleState
+          case null ||
+              AppLifecycleState.resumed ||
+              AppLifecycleState.inactive) {
+        schedule();
+      }
+      return () {
+        lifecycle.dispose();
+        timer?.cancel();
+      };
+    }, [currentTimeline, preview, active, first, loading.value]);
+
+    // Keep the existing cadence for other filters and older servers.
     final lastTick = useRef(now);
     useEffect(() {
-      if (preview || !active || selection.period == EventPeriod.past) {
+      if (currentTimeline ||
+          preview ||
+          !active ||
+          selection.period == EventPeriod.past) {
         return null;
       }
       final changed = lastTick.value != now;
@@ -664,8 +780,8 @@ class _DirectoryResults extends HookConsumerWidget {
         });
       }
       return null;
-    }, [now, active, preview]);
-    final pages = [if (first.valueOrNull case final page?) page, ...more.value];
+    }, [now, active, preview, currentTimeline]);
+    final pages = [if (visible != null) visible, ...more.value];
     final next = pages.lastOrNull?.nextPage;
     Future<void> loadMore() async {
       if (preview || loading.value || next == null || next <= selection.page) {
@@ -684,10 +800,6 @@ class _DirectoryResults extends HookConsumerWidget {
         ));
         if (!context.mounted) return;
         more.value = [...more.value, page];
-        storage?.writeState(context, (
-          pages.first,
-          more.value,
-        ), identifier: storageKey);
       } catch (_) {
         if (context.mounted) failed.value = true;
       } finally {
@@ -828,7 +940,7 @@ class _DirectoryResults extends HookConsumerWidget {
                                           card: value[i],
                                           compact: compact,
                                           now: now,
-                                          onOpen: () => onOpen(value[i]),
+                                          onOpen: () => select(value[i]),
                                         ),
                               ),
                           ],

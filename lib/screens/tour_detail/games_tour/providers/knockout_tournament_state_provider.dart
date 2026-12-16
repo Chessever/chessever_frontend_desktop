@@ -339,6 +339,30 @@ Tour? _findTourById(TourDetailViewModel? viewModel, String tourId) {
   return null;
 }
 
+/// The round picker and pinning must agree on stages without starting a
+/// games download to classify every other tour in the broadcast.
+bool shouldIncludeNamedKnockoutStageTour(Tour tour, {bool? detectedTeamEvent}) {
+  final format = tour.info.format;
+  final lowerFormat = (format ?? '').toLowerCase();
+  final isTeam =
+      detectedTeamEvent ??
+      resolveTeamEventClassification(
+        teamTable: tour.info.teamTable,
+        formatSaysTeam: lowerFormat.contains('team'),
+        formatSaysPlayer: lowerFormat.contains('player'),
+        allPlayersHaveTeam:
+            tour.players.isNotEmpty &&
+            tour.players.every((player) => player.team != null),
+      );
+  if (isTeam ||
+      lowerFormat.contains('team') ||
+      formatRulesOutKnockout(format)) {
+    return false;
+  }
+  return formatSupportsKnockout(format) ||
+      parseKnockoutTourStageDescriptor(tour.name).stage != null;
+}
+
 bool formatSupportsKnockout(String? format) {
   if (format == null || format.isEmpty) return false;
   final lower = format.toLowerCase();

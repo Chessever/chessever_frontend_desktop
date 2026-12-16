@@ -91,6 +91,13 @@ class _Stars extends FavoriteEventsNotifier {
 
 enum _OpeningHint {
   fresh,
+  verifiedSecond,
+  unverifiedSecond,
+  changedSectionCount,
+  duplicateSlug,
+  duplicateId,
+  mixedGroups,
+  mirroredSibling,
   slowGroup,
   selectRound,
   corrected,
@@ -1571,10 +1578,16 @@ void main() {
       name: 'Official',
       search: const [],
     );
-    Tour membership(String id, String groupId) => Tour(
+    Tour membership(String id, String groupId, {bool sibling = false}) => Tour(
       id: id,
-      name: 'League Open',
-      slug: hint == null || hint == _OpeningHint.wrongSlug ? id : 'league',
+      name: sibling ? 'League Masters' : 'League Open',
+      slug:
+          sibling && hint != _OpeningHint.duplicateSlug
+              ? 'league-masters'
+              : hint == null || hint == _OpeningHint.wrongSlug
+              ? id
+              : 'league',
+      avgElo: sibling ? 2600 : 2100,
       info: const TourInfo(format: 'Double round robin', tc: '10+5'),
       createdAt: DateTime.utc(2025),
       url: '',
@@ -1582,8 +1595,19 @@ void main() {
       dates: [DateTime.utc(2025)],
       players: const [],
       groupBroadcastId: groupId,
-      isMirror: hint == _OpeningHint.mirror,
+      isMirror:
+          hint == _OpeningHint.mirror ||
+          (sibling && hint == _OpeningHint.mirroredSibling),
     );
+    final multi = const {
+      _OpeningHint.verifiedSecond,
+      _OpeningHint.unverifiedSecond,
+      _OpeningHint.changedSectionCount,
+      _OpeningHint.duplicateSlug,
+      _OpeningHint.duplicateId,
+      _OpeningHint.mixedGroups,
+      _OpeningHint.mirroredSibling,
+    }.contains(hint);
     final tour = membership('league-open', group.id);
     final correction = hint == _OpeningHint.corrected;
     final selectRound = hint == _OpeningHint.selectRound;
@@ -1654,7 +1678,11 @@ void main() {
                               'groupIds': directoryGroups,
                               if (hint == _OpeningHint.edition)
                                 'editionId': 'old',
-                              if (hint != null)
+                              if (multi &&
+                                  hint != _OpeningHint.unverifiedSecond)
+                                'openingGroupSize': 2,
+                              if (hint != null &&
+                                  hint != _OpeningHint.unverifiedSecond)
                                 'openingTourId': switch (hint) {
                                   _OpeningHint.wrongTour => alternate.id,
                                   _OpeningHint.malformed => [tour.id],
@@ -1708,6 +1736,14 @@ void main() {
           if (id == alternate.id && correction) return [selected];
           if (id != group.id) return <Tour>[];
           return [
+            // A different section leads by rating. Its boards must never
+            // be requested just because it appears first.
+            if (multi && hint != _OpeningHint.changedSectionCount)
+              membership(
+                hint == _OpeningHint.duplicateId ? tour.id : alternate.id,
+                hint == _OpeningHint.mixedGroups ? alternate.id : group.id,
+                sibling: true,
+              ),
             hint == _OpeningHint.wrongGroup
                 ? membership(tour.id, alternate.id)
                 : tour,
@@ -1825,6 +1861,7 @@ void main() {
     if (directory) {
       final early =
           hint == _OpeningHint.fresh ||
+          hint == _OpeningHint.verifiedSecond ||
           hint == _OpeningHint.slowGroup ||
           selectRound ||
           correction;
@@ -1836,6 +1873,7 @@ void main() {
           'initialSection': 'games',
           'tour': selected.id,
           'tours': [
+            if (multi) {'id': alternate.id, 'title': 'League Masters'},
             {'id': selected.id, 'title': selected.name},
           ],
           'rounds': [
@@ -1891,6 +1929,13 @@ void main() {
           'phone: $phone) ${elapsed.inMilliseconds}ms to playable board',
         );
         earlyPane = tester.element(find.byType(TournamentDetailPane));
+        if (shots != null && hint == _OpeningHint.verifiedSecond) {
+          await capturePhoneShot(
+            tester,
+            shots,
+            phone ? 'phone-multi' : 'desktop-multi',
+          );
+        }
         await tester.pump(catalogDelay - elapsed);
         expect(catalog.isCompleted, isFalse);
         expect(board.hitTestable(), findsOneWidget);
@@ -1947,7 +1992,7 @@ void main() {
           await unmountBoards();
           return;
         }
-      } else if (hint != null) {
+      } else if (hint != null && hint != _OpeningHint.unverifiedSecond) {
         // Reject untrusted hints after allowing membership, metadata and
         // rounds to resolve, even when the only available tour is live.
         for (var i = 0; i < 8; i++) {
@@ -1976,7 +2021,7 @@ void main() {
         for (var frame = 0; frame < remaining.inMilliseconds ~/ 16; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
-        expect(rounds.requests, 1);
+        expect(rounds.requests, multi ? 0 : 1);
         expect(groupRequests, [group.id]);
         expect(signals, [WebBoardSignal.start]);
       }
@@ -2038,7 +2083,7 @@ void main() {
       // board, but never an additional serial network stage.
       if (slowCatalog && !early) {
         expect(rounds.requests, 1);
-        expect(elapsed, lessThan(catalogDelay + delay * 2));
+        expect(elapsed, lessThan(catalogDelay + delay * (multi ? 3 : 2)));
         if (catalogDelay < const Duration(seconds: 2)) {
           expect(elapsed, lessThan(const Duration(seconds: 2)));
         }

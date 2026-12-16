@@ -6,8 +6,10 @@ import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/repository/local_storage/auto_pin_preferences/auto_pin_preferences_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:country_code/country_code.dart';
@@ -17,6 +19,47 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 final autoPinLogicProvider = AutoDisposeProvider<_AutoPinLogController>(
   (ref) => _AutoPinLogController(ref),
 );
+
+/// Manual pins and overrides are stored under each source tour in the group.
+/// A retained controller may outlive the selection that created it.
+Set<String> pinGroupTourIds(TourDetailViewModel? detail, String tourId) {
+  final group =
+      detail?.tours
+          .where((item) => item.tour.id == tourId)
+          .firstOrNull
+          ?.tour
+          .groupBroadcastId;
+  return {
+    tourId,
+    if (detail != null && group != null && group.isNotEmpty)
+      for (final item in detail.tours)
+        if (item.tour.groupBroadcastId == group) item.tour.id,
+  };
+}
+
+/// A shared broadcast can contain independent sections. Only knockout stages
+/// eligible for the round picker need their boards loaded for pins.
+final pinSiblingStageIdsProvider = Provider.autoDispose
+    .family<Set<String>, String>((ref, tourId) {
+      final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
+      if (detail == null || detail.aboutTourModel.id != tourId) return const {};
+      final group = pinGroupTourIds(detail, tourId);
+      if (group.length < 2 ||
+          !ref.watch(
+            knockoutTournamentStateProvider(
+              tourId,
+            ).select((state) => state.isKnockout),
+          )) {
+        return const {};
+      }
+      return {
+        for (final item in detail.tours)
+          if (item.tour.id != tourId &&
+              group.contains(item.tour.id) &&
+              shouldIncludeNamedKnockoutStageTour(item.tour))
+            item.tour.id,
+      };
+    });
 
 class _AutoPinLogController {
   _AutoPinLogController(this.ref);
@@ -162,37 +205,8 @@ class _AutoPinLogController {
             .toList();
     allGames.addAll(mainGames);
 
-    // Check if this is a multi-stage knockout tournament
-    final tourDetail = ref.read(tourDetailScreenProvider).valueOrNull;
-    if (tourDetail == null || tourDetail.tours.isEmpty) return allGames;
-
-    // Find the current tour to get its groupBroadcastId
-    final currentTour =
-        tourDetail.tours
-            .firstWhere(
-              (t) => t.tour.id == tourId,
-              orElse: () => tourDetail.tours.first,
-            )
-            .tour;
-
-    final groupBroadcastId = currentTour.groupBroadcastId;
-    if (groupBroadcastId == null || groupBroadcastId.isEmpty) {
-      return allGames; // Not a multi-stage knockout
-    }
-
-    // Get all tours in the group broadcast
-    final allToursInGroup =
-        tourDetail.tours
-            .where((t) => t.tour.groupBroadcastId == groupBroadcastId)
-            .toList();
-
-    if (allToursInGroup.length <= 1) {
-      return allGames; // Not multi-stage
-    }
-
-    debugPrint(
-      '🎯 Auto-pin: Detected ${allToursInGroup.length} stages in multi-stage knockout',
-    );
+    final stages = ref.read(pinSiblingStageIdsProvider(tourId));
+    if (stages.isEmpty) return allGames;
 
     // Collect games from ALL stages
     final stageGamesSet = <String>{}; // Track game IDs to avoid duplicates
@@ -200,10 +214,7 @@ class _AutoPinLogController {
       stageGamesSet.add(game.gameId);
     }
 
-    for (final tourModel in allToursInGroup) {
-      final stageTourId = tourModel.tour.id;
-      if (stageTourId == tourId) continue; // Skip main tour (already added)
-
+    for (final stageTourId in stages) {
       final stageGamesRaw =
           ref.read(gamesTourProvider(stageTourId)).valueOrNull ??
           const <Games>[];

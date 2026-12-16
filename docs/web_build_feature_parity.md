@@ -547,19 +547,33 @@ The Events directory, event details, and legacy resolver read public data from t
 
 On desktop and web, selecting a live card in Current starts the event detail
 request and loads group membership in parallel. The timeline can supply an
-optional `openingTourId` for an unambiguous broadcast. On a bare event link
-from that card, the app accepts it only when the page's `renderedAt` timestamp
-is at most 60 seconds old and the group has exactly one non-mirror tour with
-the same ID, slug and group. That lets the games load alongside the group
+optional `openingTourId` for an unambiguous broadcast and `openingGroupSize`
+for a verified multi-section group. Without a size, only a single tour
+qualifies. On a bare event link from that card, the app accepts the selection
+only when the page's `renderedAt` timestamp is at most 60 seconds old and the
+group size, tour ID, slug and group agree with the local membership lookup.
+Duplicate or mirrored sections disqualify the group. The section at the event
+address wins even when another section has a higher average rating.
+That lets the games load alongside the group
 details and lets visitors use the board while the event description loads.
 The initial address stays unchanged until the catalog selects the final
 section or the visitor navigates. A different selection replaces the
 provisional one. Selecting a known round on an already visible board keeps
 the board mounted while the new address gets its own detail response.
 
-Older servers and stale, conflicting or multi-section entries keep the
+Entries without a verified selection and stale or conflicting entries keep the
 catalog-first selection. The app can still prepare group metadata and rounds.
 Direct links, selected editions and Home use their existing selection rules.
+
+The public first page of Major Events / Current can be reused at the edge
+for ten seconds. Direct browser visits reuse the matching streamed directory
+once. If its delivery stalls for 1.5 seconds after Flutter asks for the list,
+the browser also starts a separate request. Keep the original server time.
+While Current is visible, refresh pages with verified selections at about
+45 seconds of age. Preserve the rows and scroll position while reading
+further down the list. On tap, use fresh data only for the same event,
+edition and group. A hidden directory resumes refresh when visible again.
+Auto-pinning loads sibling games only for eligible knockout stages.
 
 When the initial response selects Games, the pane keeps that response through
 the automatic URL change to Games. A different event, edition, tour, round or
