@@ -1,4 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/theme/app_theme.dart';
 
 /// Cropped avatars use the same license as the original photograph.
 enum PortraitLicense {
@@ -18,7 +26,8 @@ enum PortraitLicense {
 
 /// Only use named FIDE event images, CC0, public domain, CC BY or CC BY-SA.
 /// The exact FIDE ID prevents matches to similarly named or reused profiles.
-/// Framing is applied at display time. Keep the original source and credit.
+/// The stored JPEG is already framed. Apply zoom only to the source fallback.
+/// If replacing an imported photo, update its credit here as well.
 typedef CreatorPortrait =
     ({
       String thumbnail,
@@ -640,3 +649,137 @@ const creatorPortraits = <String, CreatorPortrait>{
     zoom: 1.404,
   ),
 };
+
+const _caption = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.55);
+
+/// Both the shared Storage object and its fallback carry the same credit.
+class CreditedPlayerPortrait extends StatelessWidget {
+  const CreditedPlayerPortrait({
+    super.key,
+    required this.photo,
+    required this.name,
+    required this.storageUrl,
+    required this.size,
+    required this.radius,
+    required this.placeholder,
+    required this.onLink,
+  });
+
+  final CreatorPortrait photo;
+  final String name;
+  final String? storageUrl;
+  final double size;
+  final double radius;
+  final Widget placeholder;
+  final ValueChanged<String> onLink;
+
+  void _showCredit(BuildContext context) {
+    unawaited(
+      showFDialog<void>(
+        context: context,
+        builder: (ctx, _, animation) {
+          void open(String href) {
+            Navigator.of(ctx).pop();
+            onLink(href);
+          }
+
+          return FTheme(
+            data: FThemes.zinc.dark,
+            child: FDialog(
+              animation: animation,
+              constraints: const BoxConstraints(maxWidth: 360),
+              title: Row(
+                children: [
+                  Expanded(child: Text(name, textAlign: TextAlign.start)),
+                  DesktopDialogIconButton(
+                    icon: FIcons.x,
+                    tooltip: 'Close photo credit',
+                    onPress: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Text('Photo by ${photo.credit}', textAlign: TextAlign.start),
+                  if (photo.attribution case final details?) ...[
+                    Text(
+                      details.title,
+                      style: _caption,
+                      textAlign: TextAlign.start,
+                    ),
+                    Text(
+                      'Cropped for display under ${details.license.label}.',
+                      textAlign: TextAlign.start,
+                      style: _caption,
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                DesktopDialogButton(
+                  label: 'Original photo',
+                  icon: FIcons.arrowUpRight,
+                  fillWidth: true,
+                  onPress: () => open(photo.source),
+                ),
+                if (photo.attribution case final details?)
+                  DesktopDialogButton(
+                    label: details.license.label,
+                    icon: FIcons.arrowUpRight,
+                    fillWidth: true,
+                    tone: DesktopDialogButtonTone.ghost,
+                    onPress: () => open(details.license.url),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget load(String url, {required bool original}) => Image.network(
+      url,
+      fit: BoxFit.cover,
+      alignment: original ? photo.alignment : Alignment.center,
+      excludeFromSemantics: true,
+      errorBuilder:
+          (_, _, _) =>
+              original ? placeholder : load(photo.thumbnail, original: true),
+      frameBuilder: (_, image, frame, _) {
+        if (frame == null) return placeholder;
+        return DesktopTooltip(
+          message: 'Photo: ${photo.credit}',
+          child: DesktopKeyboardAction(
+            label: 'Photo of $name by ${photo.credit}. View photo credit',
+            onPress: () => _showCredit(context),
+            focusRingRadius: radius,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: SizedBox.square(
+                dimension: size,
+                child:
+                    original
+                        ? Transform.scale(
+                          scale: photo.zoom,
+                          alignment: photo.alignment,
+                          child: image,
+                        )
+                        : image,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    return SizedBox.square(
+      dimension: size,
+      child: load(storageUrl ?? photo.thumbnail, original: storageUrl == null),
+    );
+  }
+}
