@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/knockout/match_play.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
@@ -953,10 +954,18 @@ void _sortRounds(
   Map<String, _RoundSortMeta> roundSortMeta,
   Map<String, List<GamesTourModel>> gamesByRound,
 ) {
+  final effectiveDates = <String, DateTime?>{
+    for (final round in rounds)
+      round.id: matchPlayEffectiveRoundTime(
+        scheduledStartsAt: _roundEventDateTime(round, roundSortMeta),
+        games: gamesByRound[round.id] ?? const <GamesTourModel>[],
+        factsOf: matchPlayFactsOfTourModel,
+      ),
+  };
   // Only a round with boards can be pinned as the next round.
   final ordered = sortRoundsForDisplay(
     rounds,
-    resolveDate: (round) => _roundEventDateTime(round, roundSortMeta),
+    resolveDate: (round) => effectiveDates[round.id],
     hasGames: (round) => gamesByRound[round.id]?.isNotEmpty ?? false,
   );
   rounds

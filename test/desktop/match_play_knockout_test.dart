@@ -16,6 +16,7 @@ import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -707,6 +708,337 @@ void main() {
         isFalse,
       );
     });
+
+    test(
+      'overlapping match-play stages sort by latest played game activity',
+      () {
+        final dec9 = DateTime.utc(2026, 12, 9, 15, 0);
+        final dec14 = DateTime.utc(2026, 12, 14, 17, 0);
+        final qfStart = DateTime.utc(2026, 12, 16, 15, 33);
+        final qfEnd = DateTime.utc(2026, 12, 16, 17, 20);
+        final r16CaruanaEnd = DateTime.utc(2026, 12, 16, 20, 56);
+        final afterCaruana = DateTime.utc(2026, 12, 16, 20, 57);
+
+        final r16Round = GamesAppBarModel(
+          id: '60IswAYI',
+          name: 'Round of 16',
+          startsAt: dec9,
+          roundStatus: RoundStatus.completed,
+        );
+        final qfRound = GamesAppBarModel(
+          id: 'qhktidXj',
+          name: 'Quarterfinals',
+          startsAt: qfStart,
+          roundStatus: RoundStatus.ongoing,
+        );
+        final sfRound = GamesAppBarModel(
+          id: 'thbREnFa',
+          name: 'Semifinals',
+          startsAt: DateTime.utc(2027, 2, 5, 0, 0),
+          roundStatus: RoundStatus.upcoming,
+        );
+
+        final qfGames = [
+          gamesTourModelFromTournamentSummary(
+            _row(
+              'qf-1',
+              1,
+              'Lazavik, Denis',
+              'Praggnanandhaa R',
+              roundId: 'qhktidXj',
+              roundName: 'Quarterfinals',
+              status: GameStatus.whiteWins,
+              movedAt: qfStart,
+            ),
+          ),
+          gamesTourModelFromTournamentSummary(
+            _row(
+              'qf-2',
+              2,
+              'Praggnanandhaa R',
+              'Lazavik, Denis',
+              roundId: 'qhktidXj',
+              roundName: 'Quarterfinals',
+              status: GameStatus.draw,
+              movedAt: qfEnd,
+            ),
+          ),
+        ];
+
+        // After Caruana vs Sindarov finishes in Round of 16 (20:56), Round of
+        // 16 must outrank Quarterfinals (17:20) even though Round of 16's
+        // scheduled starts_at is Dec 9 and neither stage is flagged live.
+        final r16GamesWithCaruana = [
+          gamesTourModelFromTournamentSummary(
+            _row(
+              'r16-caruana-1',
+              6,
+              'Caruana, Fabiano',
+              'Sindarov, Javokhir',
+              status: GameStatus.draw,
+              movedAt: DateTime.utc(2026, 12, 16, 17, 51),
+            ),
+          ),
+          gamesTourModelFromTournamentSummary(
+            _row(
+              'r16-caruana-2',
+              126,
+              'Sindarov, Javokhir',
+              'Caruana, Fabiano',
+              status: GameStatus.whiteWins,
+              movedAt: r16CaruanaEnd,
+            ),
+          ),
+          // Unplayed 0-move shells must not affect round activity time.
+          gamesTourModelFromTournamentSummary(
+            _row('r16-carlsen-1', 2, 'Carlsen, Magnus', 'Movahed, Sina'),
+          ),
+          gamesTourModelFromTournamentSummary(
+            _row('r16-carlsen-2', 11, 'Movahed, Sina', 'Carlsen, Magnus'),
+          ),
+        ];
+
+        final afterR16 = orderTournamentGamesTabRounds(
+          [sfRound, qfRound, r16Round],
+          gamesByRound: {
+            '60IswAYI': r16GamesWithCaruana,
+            'qhktidXj': qfGames,
+            'thbREnFa': const <GamesTourModel>[],
+          },
+          now: afterCaruana,
+        );
+        expect(
+          [for (final r in afterR16) r.name],
+          ['Round of 16', 'Quarterfinals', 'Semifinals'],
+        );
+
+        // Earlier in the day (before Caruana vs Sindarov started, when Round of
+        // 16's newest match was Dec 14), Quarterfinals (17:20) leads.
+        final r16EarlierOnly = [
+          gamesTourModelFromTournamentSummary(
+            _row(
+              'r16-nihal-1',
+              4,
+              'Nihal Sarin',
+              'Niemann, Hans Moke',
+              status: GameStatus.blackWins,
+              movedAt: dec14,
+            ),
+          ),
+          gamesTourModelFromTournamentSummary(
+            _row(
+              'r16-nihal-2',
+              33,
+              'Niemann, Hans Moke',
+              'Nihal Sarin',
+              status: GameStatus.blackWins,
+              movedAt: dec14.add(const Duration(minutes: 20)),
+            ),
+          ),
+        ];
+        final beforeCaruana = orderTournamentGamesTabRounds(
+          [sfRound, qfRound, r16Round],
+          gamesByRound: {
+            '60IswAYI': r16EarlierOnly,
+            'qhktidXj': qfGames,
+            'thbREnFa': const <GamesTourModel>[],
+          },
+          now: DateTime.utc(2026, 12, 16, 17, 25),
+        );
+        expect(
+          [for (final r in beforeCaruana) r.name],
+          ['Quarterfinals', 'Round of 16', 'Semifinals'],
+        );
+      },
+    );
+  });
+
+  group('event rail shell normalization & smart matchup expansion', () {
+    test(
+      'fresh merge keeps 0-move shells unstarted so live match stays first',
+      () {
+        final dec16Live = DateTime.utc(2026, 12, 16, 20, 55);
+        final dec16Prev = DateTime.utc(2026, 12, 16, 20, 51);
+        final dec14 = DateTime.utc(2026, 12, 14, 15, 14);
+        final nov27 = DateTime.utc(2026, 11, 27, 19, 24);
+        const startFen =
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+        TournamentGameSummary shell(
+          String id,
+          int board,
+          String white,
+          String black,
+        ) => TournamentGameSummary(
+          id: '$_round-$id',
+          name: '$white - $black',
+          whitePlayer: white,
+          blackPlayer: black,
+          whiteFideId: _players[white],
+          blackFideId: _players[black],
+          hasPgn: false,
+          tourId: _tour,
+          roundId: _round,
+          roundSlug: 'round-of-16',
+          roundName: 'Round of 16',
+          boardNumber: board,
+          status: GameStatus.ongoing,
+          hasStarted: false,
+          lastMoveTime: null,
+          fen: startFen,
+        );
+
+        final fresh = <TournamentGameSummary>[
+          shell('src7cv', 2, 'Carlsen, Magnus', 'Movahed, Sina'),
+          shell('1a45jh4', 11, 'Movahed, Sina', 'Carlsen, Magnus'),
+          shell('1iw36s7', 3, 'Abdusattorov, Nodirbek', 'Keymer, Vincent'),
+          shell('w84g18', 15, 'Keymer, Vincent', 'Abdusattorov, Nodirbek'),
+          _row(
+            'ck9pdy',
+            4,
+            'Nihal Sarin',
+            'Niemann, Hans Moke',
+            status: GameStatus.blackWins,
+            movedAt: dec14,
+          ),
+          // Leftover unplayed 0-move shell in an already-played match.
+          shell('67v3yr', 9, 'Niemann, Hans Moke', 'Nihal Sarin'),
+          _row(
+            '78pcxs',
+            5,
+            'Firouzja, Alireza',
+            'Artemiev, Vladislav',
+            status: GameStatus.whiteWins,
+            movedAt: nov27,
+          ),
+          shell('1i7jwd7', 13, 'Artemiev, Vladislav', 'Firouzja, Alireza'),
+          _row(
+            'um9vyy',
+            6,
+            'Caruana, Fabiano',
+            'Sindarov, Javokhir',
+            status: GameStatus.draw,
+            movedAt: dec16Prev,
+          ),
+          _row(
+            'chess.com:189867634532',
+            126,
+            'Sindarov, Javokhir',
+            'Caruana, Fabiano',
+            status: GameStatus.ongoing,
+            movedAt: dec16Live,
+          ),
+        ];
+
+        final merged = eventRailMergeFreshEventGamesForTesting(
+          const <TournamentGameSummary>[],
+          fresh,
+        );
+        expect(
+          merged.singleWhere((g) => g.id == '$_round-src7cv').hasStarted,
+          isFalse,
+        );
+        expect(
+          merged.singleWhere((g) => g.id == '$_round-67v3yr').hasStarted,
+          isFalse,
+        );
+
+        final segments = eventRailMatchPlaySegmentsForTesting(
+          merged,
+          now: dec16Live.add(const Duration(seconds: 30)),
+        );
+        expect(
+          [for (final s in segments) s.title],
+          [
+            'Caruana,F vs Sindarov,J',
+            'Nihal Sarin vs Niemann,H',
+            'Firouzja,A vs Artemiev,V',
+            'Carlsen,M vs Movahed,S',
+            'Abdusattorov,N vs Keymer,V',
+          ],
+        );
+      },
+    );
+
+    test('smart matchup toggle helpers keep per-header overrides clean', () {
+      const initial = (
+        collapseAllOverride: null,
+        manualOverrides: <String, bool>{},
+      );
+      final defaults = <String, bool>{
+        'r16:caruana': true,
+        'r16:nihal': false,
+        'r16:carlsen': false,
+      };
+      expect(
+        eventRailResolveMatchupExpanded(
+          state: initial,
+          matchupId: 'r16:caruana',
+          defaultExpanded: true,
+        ),
+        isTrue,
+      );
+      expect(
+        eventRailResolveMatchupExpanded(
+          state: initial,
+          matchupId: 'r16:nihal',
+          defaultExpanded: false,
+        ),
+        isFalse,
+      );
+
+      final openedNihal = eventRailToggleSingleMatchup(
+        state: initial,
+        matchupId: 'r16:nihal',
+        currentlyExpanded: false,
+      );
+      expect(
+        eventRailResolveMatchupExpanded(
+          state: openedNihal,
+          matchupId: 'r16:nihal',
+          defaultExpanded: false,
+        ),
+        isTrue,
+      );
+      expect(
+        eventRailResolveMatchupExpanded(
+          state: openedNihal,
+          matchupId: 'r16:carlsen',
+          defaultExpanded: false,
+        ),
+        isFalse,
+      );
+
+      // Not all expanded -> toggle-all expands everything.
+      final expandedAll = eventRailToggleAllMatchups(
+        state: openedNihal,
+        defaultExpandedByMatchupId: defaults,
+      );
+      expect(expandedAll.collapseAllOverride, isFalse);
+      expect(
+        eventRailResolveMatchupExpanded(
+          state: expandedAll,
+          matchupId: 'r16:carlsen',
+          defaultExpanded: false,
+        ),
+        isTrue,
+      );
+
+      // All expanded -> toggle-all collapses everything.
+      final collapsedAll = eventRailToggleAllMatchups(
+        state: expandedAll,
+        defaultExpandedByMatchupId: defaults,
+      );
+      expect(collapsedAll.collapseAllOverride, isTrue);
+      expect(
+        eventRailResolveMatchupExpanded(
+          state: collapsedAll,
+          matchupId: 'r16:caruana',
+          defaultExpanded: true,
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('focus follow', () {
@@ -892,6 +1224,209 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'match-play rail collapses inactive matchups by default and scrolls to the selected game',
+      (tester) async {
+        final now = DateTime.now();
+        final dec9 = now.subtract(const Duration(days: 7));
+        final qfStart = now.subtract(const Duration(hours: 4));
+        final sfStart = now.add(const Duration(days: 30));
+        final finalStart = now.add(const Duration(days: 32));
+
+        // Four later/upcoming stages above Round of 16 + a deep Round of 16
+        // match (18 games) alongside an older completed match and an unplayed
+        // future match.
+        final games = <TournamentGameSummary>[
+          TournamentGameSummary(
+            id: 'final-g1',
+            name: 'TBD - TBD',
+            whitePlayer: 'Carlsen, Magnus',
+            blackPlayer: 'Nakamura, Hikaru',
+            hasPgn: false,
+            tourId: _tour,
+            roundId: 'BljVh3AO',
+            roundSlug: 'final',
+            roundName: 'Final',
+            roundStartsAt: finalStart,
+            status: GameStatus.ongoing,
+            hasStarted: false,
+          ),
+          TournamentGameSummary(
+            id: 'sf-g1',
+            name: 'TBD - TBD',
+            whitePlayer: 'Carlsen, Magnus',
+            blackPlayer: 'Firouzja, Alireza',
+            hasPgn: false,
+            tourId: _tour,
+            roundId: 'thbREnFa',
+            roundSlug: 'semifinals',
+            roundName: 'Semifinals',
+            roundStartsAt: sfStart,
+            status: GameStatus.ongoing,
+            hasStarted: false,
+          ),
+          _row(
+            'qf-1',
+            1,
+            'Lazavik, Denis',
+            'Praggnanandhaa R',
+            roundId: 'qhktidXj',
+            roundName: 'Quarterfinals',
+            status: GameStatus.whiteWins,
+            movedAt: qfStart,
+          ).copyWith(),
+          _row(
+            'qf-2',
+            2,
+            'Praggnanandhaa R',
+            'Lazavik, Denis',
+            roundId: 'qhktidXj',
+            roundName: 'Quarterfinals',
+            status: GameStatus.draw,
+            movedAt: qfStart.add(const Duration(minutes: 20)),
+          ),
+          // Unplayed future match in Round of 16.
+          _row('src7cv', 2, 'Carlsen, Magnus', 'Movahed, Sina'),
+          _row('1a45jh4', 11, 'Movahed, Sina', 'Carlsen, Magnus'),
+          // Completed older match in Round of 16.
+          _row(
+            'nihal-1',
+            4,
+            'Nihal Sarin',
+            'Niemann, Hans Moke',
+            status: GameStatus.whiteWins,
+            movedAt: now.subtract(const Duration(days: 2, minutes: 30)),
+          ),
+          _row(
+            'nihal-2',
+            33,
+            'Niemann, Hans Moke',
+            'Nihal Sarin',
+            status: GameStatus.blackWins,
+            movedAt: now.subtract(const Duration(days: 2)),
+          ),
+          // Active live match in Round of 16 with 16 games; select game #10
+          // (index ~6 from the top of the match).
+          for (var g = 1; g <= 15; g++)
+            _row(
+              'caruana-$g',
+              20 + g,
+              g.isOdd ? 'Caruana, Fabiano' : 'Sindarov, Javokhir',
+              g.isOdd ? 'Sindarov, Javokhir' : 'Caruana, Fabiano',
+              status: g.isOdd ? GameStatus.whiteWins : GameStatus.draw,
+              movedAt: now.subtract(Duration(minutes: 30 - g)),
+            ),
+          _row(
+            'caruana-live',
+            126,
+            'Sindarov, Javokhir',
+            'Caruana, Fabiano',
+            status: GameStatus.ongoing,
+            movedAt: now.subtract(const Duration(seconds: 20)),
+          ),
+        ];
+
+        final stampedGames = [
+          for (final g in games)
+            TournamentGameSummary(
+              id: g.id,
+              name: g.name,
+              whitePlayer: g.whitePlayer,
+              blackPlayer: g.blackPlayer,
+              whiteFideId: g.whiteFideId,
+              blackFideId: g.blackFideId,
+              hasPgn: g.hasPgn,
+              tourId: g.tourId,
+              roundId: g.roundId,
+              roundSlug: g.roundSlug,
+              roundName: g.roundName,
+              boardNumber: g.boardNumber,
+              status: g.status,
+              hasStarted: g.hasStarted,
+              lastMoveTime: g.lastMoveTime,
+              fen: g.fen,
+              roundStartsAt:
+                  g.roundId == _round
+                      ? dec9
+                      : g.roundId == 'qhktidXj'
+                      ? qfStart
+                      : g.roundStartsAt,
+            ),
+        ];
+
+        const selectedId = '$_round-caruana-6';
+        await tester.pumpWidget(
+          _railHarness(
+            knockout: true,
+            games: stampedGames,
+            selectedGameId: selectedId,
+            height: 360,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pump(const Duration(milliseconds: 220));
+
+        // The active/selected match is expanded and scrolled straight to the
+        // selected game inside the 360px viewport (past the collapsed rounds
+        // and earlier rows of the match).
+        final selectedRow = find.byKey(
+          const Key('event-game-$selectedId-white-line'),
+        );
+        expect(selectedRow, findsOneWidget);
+        final railScroll = find.descendant(
+          of: find.byType(EventGamesTable),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          ),
+        );
+        final scrollableState = tester.state<ScrollableState>(railScroll.first);
+        expect(scrollableState.position.pixels, greaterThan(400));
+
+        // Past & future matchups are collapsed by default (their game rows are
+        // not mounted).
+        expect(
+          find.byKey(const Key('event-game-$_round-nihal-1-white-line')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('event-game-$_round-src7cv-white-line')),
+          findsNothing,
+        );
+
+        // Scroll up to confirm the Caruana vs Sindarov header is at the top of
+        // Round of 16 (ahead of past matches and unplayed shells).
+        await tester.scrollUntilVisible(
+          find.text('Caruana,F vs Sindarov,J'),
+          -200,
+          scrollable: railScroll.first,
+        );
+        await tester.pump();
+        expect(find.text('Caruana,F vs Sindarov,J'), findsOneWidget);
+
+        // Scroll down to see the collapsed past matchup header, then tap it
+        // to expand only that matchup.
+        await tester.scrollUntilVisible(
+          find.text('Nihal Sarin vs Niemann,H'),
+          200,
+          scrollable: railScroll.first,
+        );
+        await tester.pump();
+        await tester.tap(find.text('Nihal Sarin vs Niemann,H'));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('event-game-$_round-nihal-2-white-line')),
+          findsOneWidget,
+        );
+        // Unplayed matchup stays collapsed.
+        expect(
+          find.byKey(const Key('event-game-$_round-src7cv-white-line')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('a non-knockout event keeps White on top and no marks', (
       tester,
     ) async {
@@ -1013,8 +1548,14 @@ TournamentGameSummary _renumbered(TournamentGameSummary game, int board) =>
       fen: game.fen,
     );
 
-Widget _railHarness({required bool knockout}) {
-  final games = _fixture();
+Widget _railHarness({
+  required bool knockout,
+  List<TournamentGameSummary>? games,
+  String? selectedGameId,
+  double? height,
+}) {
+  final railGames = games ?? _fixture();
+  final activeId = selectedGameId ?? '$_round-1md2dlh';
   return ProviderScope(
     overrides: [
       currentBroadcastGames,
@@ -1032,14 +1573,14 @@ Widget _railHarness({required bool knockout}) {
       boardTabGameArgsByTabIdProvider.overrideWith(
         (ref) => {
           'fixture-board': BoardTabGameArgs(
-            gameId: '$_round-1md2dlh',
+            gameId: activeId,
             pgn: '1. e4 e5 *',
             label: 'Speed Chess Championship',
             whiteName: 'Erdogmus, Yagiz Kaan',
             blackName: 'Nakamura, Hikaru',
             tournamentTitle: 'Speed Chess Championship',
-            eventGames: games,
-            gameListSelectedId: '$_round-1md2dlh',
+            eventGames: railGames,
+            gameListSelectedId: activeId,
           ),
         },
       ),
@@ -1051,11 +1592,12 @@ Widget _railHarness({required bool knockout}) {
       ),
       dateTimeProvider.overrideWith((ref) => Stream.value(DateTime.now())),
     ],
-    child: const MaterialApp(
+    child: MaterialApp(
       home: Scaffold(
         body: SizedBox(
           width: EventGamesTable.width,
-          child: EventGamesTable(tabId: 'fixture-board'),
+          height: height,
+          child: const EventGamesTable(tabId: 'fixture-board'),
         ),
       ),
     ),

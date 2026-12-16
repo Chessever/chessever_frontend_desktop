@@ -102,19 +102,31 @@ final _eventRoundExpandedProvider = StateProvider.autoDispose
 final _eventRailExpandedRoundsProvider = StateProvider.autoDispose
     .family<Set<String>?, String>((ref, scope) => null);
 
-/// Matchup sections collapsed inside an expanded event-rail round.
-///
-/// The scope includes the Board tab and event identity, so two open broadcasts
-/// keep independent disclosure state. [collapseNewMatchups] is the important
-/// default for matchup rows that arrive after the user presses collapse-all;
-/// [exceptions] holds individual sections toggled away from that default.
+/// Legacy matchup disclosure state (retained for unit-test coverage of
+/// collapse-all semantics on newly arriving matchups).
 typedef EventRailMatchupExpansionState =
     ({bool collapseNewMatchups, Set<String> exceptions});
 
+/// Per-tab, per-event matchup disclosure state in the event rail.
+///
+/// While [collapseAllOverride] is `null`, each matchup uses its smart default
+/// (team matchups expand by default; match-play and knockout player matchups
+/// expand only when they hold the selected game, are live, or are the first
+/// matchup of a round with neither). Individual header toggles live in
+/// [manualOverrides] so toggling one matchup never disturbs smart defaults for
+/// other matchups.
+typedef EventRailSmartMatchupExpansionState =
+    ({bool? collapseAllOverride, Map<String, bool> manualOverrides});
+
 final _eventRailMatchupExpansionProvider = StateProvider.autoDispose.family<
-  EventRailMatchupExpansionState,
+  EventRailSmartMatchupExpansionState,
   String
->((ref, scope) => (collapseNewMatchups: false, exceptions: const <String>{}));
+>(
+  (ref, scope) => (
+    collapseAllOverride: null,
+    manualOverrides: const <String, bool>{},
+  ),
+);
 
 Set<String> _resolveExpandedEventRoundIds({
   required Set<String>? stored,
@@ -155,6 +167,99 @@ EventRailMatchupExpansionState eventRailMatchupStateAfterToggleAll({
     (id) => eventRailMatchupIsExpanded(state: state, matchupId: id),
   );
   return (collapseNewMatchups: allExpanded, exceptions: const <String>{});
+}
+
+@visibleForTesting
+bool eventRailResolveMatchupExpanded({
+  required EventRailSmartMatchupExpansionState state,
+  required String matchupId,
+  required bool defaultExpanded,
+}) {
+  final manual = state.manualOverrides[matchupId];
+  if (manual != null) return manual;
+  final override = state.collapseAllOverride;
+  if (override != null) return !override;
+  return defaultExpanded;
+}
+
+@visibleForTesting
+EventRailSmartMatchupExpansionState eventRailToggleSingleMatchup({
+  required EventRailSmartMatchupExpansionState state,
+  required String matchupId,
+  required bool currentlyExpanded,
+}) {
+  return (
+    collapseAllOverride: state.collapseAllOverride,
+    manualOverrides: Map<String, bool>.unmodifiable({
+      ...state.manualOverrides,
+      matchupId: !currentlyExpanded,
+    }),
+  );
+}
+
+@visibleForTesting
+EventRailSmartMatchupExpansionState eventRailToggleAllMatchups({
+  required EventRailSmartMatchupExpansionState state,
+  required Map<String, bool> defaultExpandedByMatchupId,
+}) {
+  final allExpanded = defaultExpandedByMatchupId.entries.every(
+    (entry) => eventRailResolveMatchupExpanded(
+      state: state,
+      matchupId: entry.key,
+      defaultExpanded: entry.value,
+    ),
+  );
+  return (
+    collapseAllOverride: allExpanded,
+    manualOverrides: const <String, bool>{},
+  );
+}
+
+bool _eventRailSegmentDefaultExpanded({
+  required _EventRoundGroup group,
+  required _EventRoundSegment segment,
+  required String? selectedGameId,
+}) {
+  if (segment.title == null || !segment.collapseInactiveByDefault) {
+    return true;
+  }
+  if (segment.isLive) return true;
+  final selected = selectedGameId?.trim();
+  if (selected != null &&
+      selected.isNotEmpty &&
+      segment.games.any((game) => game.id == selected)) {
+    return true;
+  }
+  final collapsible = <_EventRoundSegment>[
+    for (final candidate in group.displaySegments)
+      if (candidate.title != null && candidate.collapseInactiveByDefault)
+        candidate,
+  ];
+  if (collapsible.isEmpty) return true;
+  final hasActive = collapsible.any(
+    (candidate) =>
+        candidate.isLive ||
+        (selected != null &&
+            selected.isNotEmpty &&
+            candidate.games.any((game) => game.id == selected)),
+  );
+  return !hasActive && identical(segment, collapsible.first);
+}
+
+Map<String, bool> _eventRailDefaultExpandedByMatchupId({
+  required List<_EventRoundGroup> roundGroups,
+  required String? selectedGameId,
+}) {
+  return <String, bool>{
+    for (final group in roundGroups)
+      for (final segment in group.displaySegments)
+        if (segment.title != null)
+          _eventRailMatchupId(group, segment): _eventRailSegmentDefaultExpanded(
+            group: group,
+            segment: segment,
+            selectedGameId: selectedGameId,
+          ),
+  };
 }
 
 @visibleForTesting
@@ -590,6 +695,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     setState(() {
       _search = EventRailSearch(query);
       _lastScrollSignature = null;
+      _userScrolledSelectionKey = null;
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
@@ -597,6 +703,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
   final Map<String, int> _continuationVisibleLimits = <String, int>{};
   String? _lastScrollSignature;
+  String? _lastScrollSelectionKey;
+  String? _userScrolledSelectionKey;
+  String? _lastAutoExpandedMatchupSelectionKey;
   String? _loadingDatabaseTabId;
   String? _databaseLoadErrorTabId;
   String? _highlightedGameId;
@@ -1291,26 +1400,28 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
 
   void _scheduleSelectedScroll({
     required String? selectedGameId,
+    required String selectionKey,
     required String signature,
-    required List<_EventRoundGroup> visibleGroups,
+    required double? estimatedOffset,
   }) {
     if (selectedGameId == null || selectedGameId.isEmpty) return;
+    if (estimatedOffset == null) return;
+    if (_userScrolledSelectionKey == selectionKey) return;
     if (_lastScrollSignature == signature) return;
+    _lastScrollSelectionKey = selectionKey;
     _lastScrollSignature = signature;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || _userScrolledSelectionKey == selectionKey) return;
       final rowContext = _rowKeys[selectedGameId]?.currentContext;
       if (rowContext != null) {
         _ensureEventRowVisible(rowContext);
         return;
       }
-      if (!_scrollController.hasClients) return;
-      final estimatedOffset = _estimatedEventRowOffset(
-        visibleGroups,
-        selectedGameId,
-      );
-      if (estimatedOffset == null) return;
+      if (!_scrollController.hasClients) {
+        _lastScrollSignature = null;
+        return;
+      }
       final position = _scrollController.position;
       final target =
           (estimatedOffset - position.viewportDimension * 0.34)
@@ -1323,9 +1434,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             curve: Curves.easeOutCubic,
           )
           .whenComplete(() {
-            if (!mounted) return;
+            if (!mounted || _userScrolledSelectionKey == selectionKey) return;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
+              if (!mounted || _userScrolledSelectionKey == selectionKey) return;
               final mountedRow = _rowKeys[selectedGameId]?.currentContext;
               if (mountedRow != null) _ensureEventRowVisible(mountedRow);
             });
@@ -1343,23 +1454,91 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
-  double? _estimatedEventRowOffset(
-    List<_EventRoundGroup> visibleGroups,
-    String selectedGameId,
-  ) {
-    var offset = 0.0;
-    for (final group in visibleGroups) {
-      offset += 34; // round header
-      for (final segment in group.displaySegments) {
-        if (segment.title != null) offset += 24; // label + spacing
-        for (final game in segment.games) {
-          if (game.id == selectedGameId) return offset;
-          offset += 34;
+  double? _estimatedEventRowOffset({
+    required List<_EventRoundGroup> roundGroups,
+    required Map<String, bool> expandedByGroup,
+    required bool Function(_EventRoundGroup group, _EventRoundSegment segment)
+    isMatchupExpanded,
+    required String? selectedGameId,
+    required bool liveFirst,
+    required bool isEventRail,
+  }) {
+    if (selectedGameId == null || selectedGameId.isEmpty) return null;
+    // Matches ListView.builder top padding and item heights in
+    // _buildRoundGroupsList, including collapsed rounds and collapsed matchup
+    // headers above the selected row.
+    var offset = 6.0;
+    for (final group in roundGroups) {
+      offset += 44.0;
+      if (expandedByGroup[group.id] == true) {
+        if (isEventRail && group.games.isEmpty) {
+          offset += 40.0;
+        }
+        for (final segment in group.displaySegments) {
+          if (segment.title != null) offset += 27.0;
+          if (!isMatchupExpanded(group, segment)) continue;
+          offset += 5.0;
+          final segmentGames = _segmentGamesForDisplay(
+            segment,
+            liveFirst: liveFirst,
+          );
+          for (final game in segmentGames) {
+            if (game.id == selectedGameId) return offset;
+            offset += 57.0;
+          }
         }
       }
-      offset += 8;
+      offset += 5.0;
     }
     return null;
+  }
+
+  void _ensureSelectedMatchupExpanded({
+    required String scope,
+    required String? selectedGameId,
+    required List<_EventRoundGroup> roundGroups,
+    required EventRailSmartMatchupExpansionState state,
+    required Map<String, bool> defaultExpandedByMatchupId,
+  }) {
+    final selected = selectedGameId?.trim();
+    if (selected == null || selected.isEmpty) return;
+    String? targetMatchupId;
+    for (final group in roundGroups) {
+      for (final segment in group.displaySegments) {
+        if (segment.title == null) continue;
+        if (segment.games.any((game) => game.id == selected)) {
+          targetMatchupId = _eventRailMatchupId(group, segment);
+          break;
+        }
+      }
+      if (targetMatchupId != null) break;
+    }
+    if (targetMatchupId == null) return;
+    final selectionKey = '$scope|$selected';
+    if (_lastAutoExpandedMatchupSelectionKey == selectionKey) return;
+    _lastAutoExpandedMatchupSelectionKey = selectionKey;
+    final expanded = eventRailResolveMatchupExpanded(
+      state: state,
+      matchupId: targetMatchupId,
+      defaultExpanded: defaultExpandedByMatchupId[targetMatchupId] ?? true,
+    );
+    if (expanded) return;
+    final matchupToOpen = targetMatchupId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(
+        _eventRailMatchupExpansionProvider(scope).notifier,
+      );
+      final current = notifier.state;
+      notifier.state = (
+        collapseAllOverride: current.collapseAllOverride,
+        manualOverrides: Map<String, bool>.unmodifiable({
+          ...current.manualOverrides,
+          matchupToOpen: true,
+        }),
+      );
+      _lastScrollSignature = null;
+    });
   }
 
   void _scheduleDatabaseSelectedScroll({
@@ -2572,24 +2751,27 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             )
             : combinedEventRail
             ? _roundGroupsInWindow(allRoundGroups, eventPage.games)
-            : _withFullRailMatchPlayGroups(
-              _buildRoundGroups(
-                eventPage.games,
-                groupByRound: true,
-                preserveInputOrder: preserveEventInputOrder,
-                combinedSources: hasCombinedTournamentSources(
-                  resolved.games.map((game) => game.tourId),
+            : _withCompleteRailMatchPlayGroups(
+              _withFullRailMatchPlayGroups(
+                _buildRoundGroups(
+                  eventPage.games,
+                  groupByRound: true,
+                  preserveInputOrder: preserveEventInputOrder,
+                  combinedSources: hasCombinedTournamentSources(
+                    resolved.games.map((game) => game.tourId),
+                  ),
+                  now: referenceNow,
+                  // The catalog has to reach the groups that actually render.
+                  // Without it only rounds holding a game inside the current
+                  // window got a heading, so a 9-round event listed 9, 7, 5, 4
+                  // and simply dropped 8, 6, 3, 2 and 1.
+                  roundCatalog: eventRoundCatalog,
+                  knockoutEvent: knockoutEvent,
                 ),
-                now: referenceNow,
-                // The catalog has to reach the groups that actually render.
-                // Without it only rounds holding a game inside the current
-                // window got a heading, so a 9-round event listed 9, 7, 5, 4
-                // and simply dropped 8, 6, 3, 2 and 1.
-                roundCatalog: eventRoundCatalog,
-                knockoutEvent: knockoutEvent,
+                allRoundGroups,
+                eventPage.games,
               ),
               allRoundGroups,
-              eventPage.games,
             );
     final expansionKeys = <String, _EventRoundExpansionKey>{
       for (final group in roundGroups)
@@ -2606,7 +2788,36 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final matchupExpansionState =
         isEventRail && !searchingGames
             ? ref.watch(_eventRailMatchupExpansionProvider(expandedRoundScope))
-            : (collapseNewMatchups: false, exceptions: const <String>{});
+            : (
+              collapseAllOverride: false,
+              manualOverrides: const <String, bool>{},
+            );
+    final defaultExpandedByMatchupId = _eventRailDefaultExpandedByMatchupId(
+      roundGroups: roundGroups,
+      selectedGameId: activeSelectedGameId,
+    );
+    bool isSegmentExpanded(
+      _EventRoundGroup group,
+      _EventRoundSegment segment,
+    ) {
+      if (segment.title == null) return true;
+      final matchupId = _eventRailMatchupId(group, segment);
+      return eventRailResolveMatchupExpanded(
+        state: matchupExpansionState,
+        matchupId: matchupId,
+        defaultExpanded: defaultExpandedByMatchupId[matchupId] ?? true,
+      );
+    }
+
+    if (isEventRail && !searchingGames) {
+      _ensureSelectedMatchupExpanded(
+        scope: expandedRoundScope,
+        selectedGameId: activeSelectedGameId,
+        roundGroups: roundGroups,
+        state: matchupExpansionState,
+        defaultExpandedByMatchupId: defaultExpandedByMatchupId,
+      );
+    }
     final storedExpandedRoundIds =
         isEventRail
             ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
@@ -2669,12 +2880,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             : visibleRoundGroups
                 .expand(
                   (round) => round.displaySegments
-                      .where(
-                        (segment) => eventRailMatchupIsExpanded(
-                          state: matchupExpansionState,
-                          matchupId: _eventRailMatchupId(round, segment),
-                        ),
-                      )
+                      .where((segment) => isSegmentExpanded(round, segment))
                       .expand(
                         (segment) => _segmentGamesForDisplay(
                           segment,
@@ -2701,6 +2907,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       }
     }
 
+    final scrollSelectionKey = [
+      resolved.kind.index,
+      activeSelectionId ?? '',
+      liveFirst,
+    ].join('|');
+    final eventRailCatalogReady =
+        eventRailProviderKey == null || eventRailValue != null;
     final scrollSignature =
         resolved.kind == _GameListKind.database
             ? [
@@ -2710,24 +2923,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
               orderedGames.isEmpty ? '' : orderedGames.first.id,
               orderedGames.isEmpty ? '' : orderedGames.last.id,
             ].join('|')
-            // Only the selection's own context. Two reasons:
-            //   * a signature over every game id rebuilt an O(total games)
-            //     string on every build, and the rail rebuilds each live tick;
-            //   * including row counts made the signature change whenever
-            //     scroll-to-fetch appended rows, which re-fired the
-            //     scroll-to-selection animation and yanked the rail back under
-            //     the user. Rows arriving below the selection must never move
-            //     the viewport.
-            // Selection identity only. Anything that also varies with loaded
-            // rows (row counts, whether the selection's group has resolved yet,
-            // its expansion state) flipped this signature while the user was
-            // scrolling, which re-fired the scroll-to-selection animation and
-            // threw the viewport back to the selected game.
-            : [
-              resolved.kind.index,
-              activeSelectionId ?? '',
-              liveFirst,
-            ].join('|');
+            // Selection identity + one-time catalog-ready flip. Never include
+            // row counts or pagination growth so scroll-to-fetch cannot yank
+            // the viewport back under the user; user scroll also latches off
+            // auto-scroll for the current selection.
+            : '$scrollSelectionKey|$eventRailCatalogReady';
     if (resolved.kind == _GameListKind.database) {
       _scheduleDatabaseSelectedScroll(
         orderedGames: orderedGames,
@@ -2737,8 +2937,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     } else if (!searchingGames) {
       _scheduleSelectedScroll(
         selectedGameId: activeSelectionId,
+        selectionKey: scrollSelectionKey,
         signature: scrollSignature,
-        visibleGroups: visibleRoundGroups,
+        estimatedOffset: _estimatedEventRowOffset(
+          roundGroups: roundGroups,
+          expandedByGroup: expandedByGroup,
+          isMatchupExpanded: isSegmentExpanded,
+          selectedGameId: activeSelectionId,
+          liveFirst: liveFirst,
+          isEventRail: isEventRail,
+        ),
       );
     }
 
@@ -3142,6 +3350,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           expandedRoundScope: expandedRoundScope,
                           expandedRoundIds: expandedRoundIds,
                           matchupExpansionState: matchupExpansionState,
+                          defaultExpandedByMatchupId:
+                              defaultExpandedByMatchupId,
                           eventWindow: eventPage,
                           hasEventRailPagination:
                               resolved.kind == _GameListKind.event &&
@@ -3432,7 +3642,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required bool isEventRail,
     required String expandedRoundScope,
     required Set<String> expandedRoundIds,
-    required EventRailMatchupExpansionState matchupExpansionState,
+    required EventRailSmartMatchupExpansionState matchupExpansionState,
+    required Map<String, bool> defaultExpandedByMatchupId,
     required _EventRailWindow? eventWindow,
     required bool hasEventRailPagination,
     required Set<String> loadingRoundIds,
@@ -3499,12 +3710,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final allMatchupIds = <String>[
       for (final group in roundGroups)
         for (final segment in group.segments ?? const <_EventRoundSegment>[])
-          _eventRailMatchupId(group, segment),
+          if (segment.title != null) _eventRailMatchupId(group, segment),
     ];
     final allMatchupsExpanded = allMatchupIds.every(
-      (id) => eventRailMatchupIsExpanded(
+      (id) => eventRailResolveMatchupExpanded(
         state: matchupExpansionState,
         matchupId: id,
+        defaultExpanded: defaultExpandedByMatchupId[id] ?? true,
       ),
     );
     for (var groupIndex = 0; groupIndex < roundGroups.length; groupIndex++) {
@@ -3530,9 +3742,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                 expandedRoundScope,
                               ).notifier,
                             )
-                            .state = eventRailMatchupStateAfterToggleAll(
+                            .state = eventRailToggleAllMatchups(
                           state: matchupExpansionState,
-                          matchupIds: allMatchupIds,
+                          defaultExpandedByMatchupId:
+                              defaultExpandedByMatchupId,
                         );
                       }
                       : null,
@@ -3605,10 +3818,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         }
         for (final segment in group.displaySegments) {
           final matchupId = _eventRailMatchupId(group, segment);
-          final segmentExpanded = eventRailMatchupIsExpanded(
-            state: matchupExpansionState,
-            matchupId: matchupId,
-          );
+          final segmentExpanded =
+              segment.title == null ||
+              eventRailResolveMatchupExpanded(
+                state: matchupExpansionState,
+                matchupId: matchupId,
+                defaultExpanded: defaultExpandedByMatchupId[matchupId] ?? true,
+              );
           if (segment.title != null) {
             entry(
               id: 'rail-label-$matchupId',
@@ -3620,22 +3836,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                       score: segment.score,
                       expanded: segmentExpanded,
                       onToggle: () {
-                        final nextExceptions = <String>{
-                          ...matchupExpansionState.exceptions,
-                        };
-                        if (!nextExceptions.add(matchupId)) {
-                          nextExceptions.remove(matchupId);
-                        }
                         ref
                             .read(
                               _eventRailMatchupExpansionProvider(
                                 expandedRoundScope,
                               ).notifier,
                             )
-                            .state = (
-                          collapseNewMatchups:
-                              matchupExpansionState.collapseNewMatchups,
-                          exceptions: Set<String>.unmodifiable(nextExceptions),
+                            .state = eventRailToggleSingleMatchup(
+                          state: matchupExpansionState,
+                          matchupId: matchupId,
+                          currentlyExpanded: segmentExpanded,
                         );
                       },
                     ),
@@ -3794,17 +4004,25 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       // scrollbar; without this the rail paints two thumbs on one track.
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: ListView.builder(
-          key: ValueKey<bool>(streamedListIdentity),
-          controller: _scrollController,
-          physics: const DesktopScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          itemCount: entries.length,
-          itemBuilder: (context, index) {
-            // An entry hands back the SAME widget instance while its content
-            // is unchanged, and the delegate's element keeps it.
-            return entries[index].widget;
+        child: NotificationListener<UserScrollNotification>(
+          onNotification: (notification) {
+            if (notification.direction != ScrollDirection.idle) {
+              _userScrolledSelectionKey = _lastScrollSelectionKey;
+            }
+            return false;
           },
+          child: ListView.builder(
+            key: ValueKey<bool>(streamedListIdentity),
+            controller: _scrollController,
+            physics: const DesktopScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+            itemCount: entries.length,
+            itemBuilder: (context, index) {
+              // An entry hands back the SAME widget instance while its content
+              // is unchanged, and the delegate's element keeps it.
+              return entries[index].widget;
+            },
+          ),
         ),
       ),
     );
@@ -4912,7 +5130,7 @@ TournamentGameSummary _normalizeFreshEventGameSummary(
   TournamentGameSummary fresh,
 ) {
   if (fresh.hasStarted || !fresh.status.isOngoing) return fresh;
-  return fresh.copyWith(hasStarted: true);
+  return _hasPlayedPosition(fresh) ? fresh.copyWith(hasStarted: true) : fresh;
 }
 
 TournamentGameSummary _mergeFreshEventGameSummary(
@@ -5175,6 +5393,9 @@ List<_EventRoundGroup> _roundGroupsInWindow(
                           score: segment.score,
                           games: visible(segment.games),
                           matchPlayAnchors: segment.matchPlayAnchors,
+                          isLive: segment.isLive,
+                          collapseInactiveByDefault:
+                              segment.collapseInactiveByDefault,
                         ),
                   ],
         ),
@@ -5209,6 +5430,26 @@ List<_EventRoundGroup> _withFullRailMatchPlayGroups(
   ];
 }
 
+/// Keeps every match header and game of a loaded match-play round visible in
+/// the rail. Match-play rounds are already bounded to
+/// [kEventRailMatchPlayRoundLimit] and collapse inactive matchups by default;
+/// cutting them by the 64-row window hid later matches (and made them
+/// unreachable when the active match was collapsed).
+List<_EventRoundGroup> _withCompleteRailMatchPlayGroups(
+  List<_EventRoundGroup> windowGroups,
+  List<_EventRoundGroup> fullGroups,
+) {
+  final fullById = <String, _EventRoundGroup>{
+    for (final group in fullGroups)
+      if (group.segments?.any((segment) => segment.isMatchPlay) ?? false)
+        group.id: group,
+  };
+  if (fullById.isEmpty) return windowGroups;
+  return [
+    for (final group in windowGroups) fullById[group.id] ?? group,
+  ];
+}
+
 _EventRoundGroup _matchPlayGroupInWindow(
   _EventRoundGroup full,
   Set<String> windowIds,
@@ -5225,6 +5466,8 @@ _EventRoundGroup _matchPlayGroupInWindow(
               if (windowIds.contains(game.id)) game,
           ],
           matchPlayAnchors: segment.matchPlayAnchors,
+          isLive: segment.isLive,
+          collapseInactiveByDefault: segment.collapseInactiveByDefault,
         ),
   ];
   return _EventRoundGroup(
@@ -5250,6 +5493,8 @@ class _EventRoundSegment {
     required this.games,
     this.matchPlayAnchors,
     this.matchPlayChronology,
+    this.isLive = false,
+    this.collapseInactiveByDefault = false,
   });
 
   final String id;
@@ -5268,6 +5513,14 @@ class _EventRoundSegment {
   /// The match's games, game 1 first, for focus-follow. Null outside match
   /// play, and in a render window (the full rail keeps it).
   final List<MatchPlayGameFacts>? matchPlayChronology;
+
+  /// True when this matchup currently has a game in play.
+  final bool isLive;
+
+  /// True for multi-game player matchups (match-play & knockout stages), so
+  /// inactive/past matchups collapse by default while live and selected
+  /// matchups stay expanded. Team matchups stay expanded by default.
+  final bool collapseInactiveByDefault;
 
   bool get isMatchPlay => matchPlayAnchors != null;
 }
@@ -5599,6 +5852,8 @@ _EventRoundGroup? _matchPlayEventRoundGroup(
         games: match.displayGames,
         matchPlayAnchors: match.anchorIsWhiteById,
         matchPlayChronology: match.chronologicalFacts,
+        isLive: match.isLive,
+        collapseInactiveByDefault: true,
       ),
     if (round.looseGames.isNotEmpty)
       _EventRoundSegment(
@@ -5717,6 +5972,7 @@ List<_EventRoundSegment>? _buildEventRoundSegments(
       leftLabelOf: (game) => game.whitePlayer,
       rightLabelOf: (game) => game.blackPlayer,
       compactLabels: true,
+      collapseInactiveByDefault: true,
     );
     for (final segment in segments) {
       segment.games.sort(
@@ -5799,6 +6055,7 @@ List<_EventRoundSegment> _matchupSegments(
   required String Function(TournamentGameSummary game) leftLabelOf,
   required String Function(TournamentGameSummary game) rightLabelOf,
   bool compactLabels = false,
+  bool collapseInactiveByDefault = false,
 }) {
   final buckets = <String, List<TournamentGameSummary>>{};
   final labels = <String, (String, String)>{};
@@ -5825,6 +6082,14 @@ List<_EventRoundSegment> _matchupSegments(
                   labels[entry.key]!.$1.toLowerCase(),
         ),
         games: entry.value,
+        isLive: entry.value.any(
+          (game) => _isActualLiveGame(
+            status: game.status,
+            hasStarted: game.hasStarted,
+            lastMoveTime: game.lastMoveTime,
+          ),
+        ),
+        collapseInactiveByDefault: collapseInactiveByDefault,
       ),
   ];
 }

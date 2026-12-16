@@ -159,11 +159,21 @@ List<GamesAppBarModel> orderTournamentGamesTabRounds(
   Set<String> upcomingPairingRoundIds = const <String>{},
   DateTime? now,
 }) {
+  final effectiveNow = now ?? DateTime.now();
   bool hasRoundGames(GamesAppBarModel model) =>
       (gamesByRound[model.id] ?? const <GamesTourModel>[]).isNotEmpty;
+  final effectiveDates = <String, DateTime?>{
+    for (final round in rounds)
+      round.id: matchPlayEffectiveRoundTime(
+        scheduledStartsAt: round.startsAt,
+        games: gamesByRound[round.id] ?? const <GamesTourModel>[],
+        factsOf: matchPlayFactsOfTourModel,
+        now: effectiveNow,
+      ),
+  };
   return sortRoundsForDisplay(
     rounds,
-    resolveDate: (model) => model.startsAt,
+    resolveDate: (model) => effectiveDates[model.id],
     hasGames: hasRoundGames,
     isRoundFullyPlayed: (model) {
       final games = gamesByRound[model.id] ?? const <GamesTourModel>[];
@@ -174,7 +184,7 @@ List<GamesAppBarModel> orderTournamentGamesTabRounds(
     hasStartedActivity:
         (model) =>
             !upcomingPairingRoundIds.contains(model.id) && hasRoundGames(model),
-    now: now,
+    now: effectiveNow,
   );
 }
 

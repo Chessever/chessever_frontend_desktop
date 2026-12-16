@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
+import 'package:chessever/desktop/knockout/match_play.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
@@ -1331,19 +1332,64 @@ class _GamesAppBarNotifier
     return meta?.startsAt ?? model.startsAt ?? meta?.createdAt;
   }
 
+  /// Latest played-game move time per match-play round. Non-match-play rounds
+  /// (and non-knockout events) return empty so their scheduled dates stay
+  /// authoritative.
+  Map<String, DateTime> _buildRoundMatchPlayLatestActivity(
+    List<GamesAppBarModel> models,
+  ) {
+    if (tourId == null) return const <String, DateTime>{};
+    final isKnockout =
+        ref.read(knockoutTournamentStateProvider(tourId!)).isKnockout;
+    if (!isKnockout) return const <String, DateTime>{};
+    final rawGames = ref.read(gamesTourProvider(tourId!)).valueOrNull;
+    if (rawGames == null || rawGames.isEmpty) return const <String, DateTime>{};
+
+    final gamesBySourceRound = <String, List<Games>>{};
+    for (final game in rawGames) {
+      gamesBySourceRound
+          .putIfAbsent(game.roundId, () => <Games>[])
+          .add(game);
+    }
+
+    final result = <String, DateTime>{};
+    for (final model in models) {
+      final roundGames = <Games>[
+        for (final sourceId in _representedRoundIds(model))
+          ...?gamesBySourceRound[sourceId],
+      ];
+      final latest = matchPlayRoundLatestActivity(
+        roundGames,
+        matchPlayFactsOfRawGame,
+      );
+      if (latest != null) {
+        result[model.id] = latest;
+      }
+    }
+    return result;
+  }
+
   /// [roundEventDate] for this event's rows: a stray round the feed added
   /// with no start and no boards must not read as started when it was
   /// created and sit above the round being played (Turkish Championship 2026,
-  /// "Tiebreak 1 | Game 2").
-  RoundDateResolver _eventDateResolver(Map<String, int> counts) {
+  /// "Tiebreak 1 | Game 2"). Match-play stages spanning multiple days use the
+  /// later of their scheduled time and their latest played move time.
+  RoundDateResolver _eventDateResolver(
+    Map<String, int> counts, {
+    Map<String, DateTime> matchPlayActivity = const <String, DateTime>{},
+  }) {
     return (model) {
       final meta = _roundSortMeta[model.id];
-      return roundEventDate(
+      final base = roundEventDate(
         model,
         metaStartsAt: meta?.startsAt,
         createdAt: meta?.createdAt,
         hasGames: _hasGames(model.id, counts),
       );
+      final latest = matchPlayActivity[model.id];
+      if (latest == null) return base;
+      if (base == null || latest.isAfter(base)) return latest;
+      return base;
     };
   }
 
@@ -1357,9 +1403,13 @@ class _GamesAppBarNotifier
     Map<String, int> counts,
   ) {
     final progress = _buildRoundProgress(models);
+    final matchPlayActivity = _buildRoundMatchPlayLatestActivity(models);
     return pickPreferredRoundForSelection(
       models,
-      resolveDate: _eventDateResolver(counts),
+      resolveDate: _eventDateResolver(
+        counts,
+        matchPlayActivity: matchPlayActivity,
+      ),
       hasGames: (model) => _hasGames(model.id, counts),
       isRoundFullyPlayed: (model) => progress.completion[model.id] ?? false,
       hasStartedActivity: (model) => progress.activity[model.id] ?? false,
@@ -1369,9 +1419,13 @@ class _GamesAppBarNotifier
   void _sortRounds(List<GamesAppBarModel> models) {
     final counts = _buildRoundGameCounts(models);
     final progress = _buildRoundProgress(models);
+    final matchPlayActivity = _buildRoundMatchPlayLatestActivity(models);
     final sorted = sortRoundsForDisplay(
       models,
-      resolveDate: _eventDateResolver(counts),
+      resolveDate: _eventDateResolver(
+        counts,
+        matchPlayActivity: matchPlayActivity,
+      ),
       hasGames: (model) => _hasGames(model.id, counts),
       isRoundFullyPlayed: (model) => progress.completion[model.id] ?? false,
       hasStartedActivity: (model) => progress.activity[model.id] ?? false,
@@ -1401,16 +1455,22 @@ class _GamesAppBarNotifier
       // The first boards can arrive before a linked or live round. Apply
       // the usual selection rules again when its boards join the list.
       final sticky = ref.read(userSelectedRoundProvider);
+      final models = current.gamesAppBarModels.toList();
+      final counts = _buildRoundGameCounts(models);
+      final preferredId =
+          sticky?.userSelected == true
+              ? sticky?.id
+              : _selectAutoRound(models, counts)?.id;
       final awaitingRound =
           sticky?.userSelected == true
               ? sticky?.id != current.selectedId
-              : current.gamesAppBarModels.any(
-                (m) =>
-                    m.roundStatus == RoundStatus.live &&
-                    m.id != current.selectedId,
-              );
+              : (preferredId != null && preferredId != current.selectedId) ||
+                  current.gamesAppBarModels.any(
+                    (m) =>
+                        m.roundStatus == RoundStatus.live &&
+                        m.id != current.selectedId,
+                  );
       if (current.selectedId.isEmpty || awaitingRound) {
-        final models = current.gamesAppBarModels.toList();
         _sortRounds(models);
         await _applySelectionFrom(models, tourId!, scrollSelection: false);
       }
@@ -1498,13 +1558,17 @@ class _GamesAppBarNotifier
     _knownRoundModels = List<GamesAppBarModel>.unmodifiable(updated);
 
     final sticky = ref.read(userSelectedRoundProvider);
-    final counts = _buildRoundGameCounts();
+    final counts = _buildRoundGameCounts(updated);
+    final matchPlayActivity = _buildRoundMatchPlayLatestActivity(updated);
     final nextSelected = selectRoundIdAfterLiveRoundsChanged(
       models: updated,
       currentSelectedId: current.selectedId,
       stickySelection: sticky,
       hasGames: (roundId) => _hasGames(roundId, counts),
-      resolveDate: _eventDateResolver(counts),
+      resolveDate: _eventDateResolver(
+        counts,
+        matchPlayActivity: matchPlayActivity,
+      ),
     );
     final selectedIsSticky =
         sticky?.userSelected == true &&
@@ -1574,7 +1638,11 @@ class _GamesAppBarNotifier
     // The next round, once every started round is played out and its boards
     // are published, sits on top of the list; land on it whether or not the
     // rounds carry start times ("start after previous" rounds have none).
-    final resolveDate = _eventDateResolver(counts);
+    final matchPlayActivity = _buildRoundMatchPlayLatestActivity(models);
+    final resolveDate = _eventDateResolver(
+      counts,
+      matchPlayActivity: matchPlayActivity,
+    );
     final allHaveStartTimes = models
         .where((m) => _hasGames(m.id, counts))
         .every((m) => resolveDate(m) != null);

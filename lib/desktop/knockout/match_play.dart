@@ -35,6 +35,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart'
     show pgnHasMoves;
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -170,6 +171,82 @@ MatchPlayGameFacts matchPlayIdentityOfTourModel(GamesTourModel game) =>
       isFinished: false,
       hasMoves: false,
     );
+
+/// Facts of a raw Supabase [Games] row for round-level match-play checks
+/// where only raw `Games` rows are loaded.
+MatchPlayGameFacts matchPlayFactsOfRawGame(Games game) {
+  final players = game.players ?? const <Player>[];
+  final white = players.isNotEmpty ? players[0] : null;
+  final black = players.length >= 2 ? players[1] : null;
+  final status = GameStatus.fromString(game.status);
+  final finished = status.isFinished;
+  return MatchPlayGameFacts(
+    id: game.id,
+    roundId: game.roundId,
+    whiteName: white?.name ?? '',
+    blackName: black?.name ?? '',
+    whiteFideId: white?.fideId,
+    blackFideId: black?.fideId,
+    boardNumber: game.boardNr,
+    isFinished: finished,
+    hasMoves:
+        (game.lastMove?.trim().isNotEmpty ?? false) || _isPlayedFen(game.fen),
+    lastMoveTime: game.lastMoveTime,
+  );
+}
+
+/// Latest played-game move time in a match-play round, or null when [games]
+/// is not a match-play round or carries no played move timestamps.
+///
+/// A match-play stage (e.g. Speed Chess Championship) holds matches played
+/// days or weeks apart inside ONE source round whose `rounds.starts_at`
+/// reflects only one match. When a later stage starts before an earlier stage
+/// finishes (Quarterfinals played earlier than the remaining Round of 16
+/// matches), using the latest played move time keeps the stage with newer
+/// play on top even when neither stage is currently flagged live.
+DateTime? matchPlayRoundLatestActivity<T>(
+  Iterable<T> games,
+  MatchPlayGameFacts Function(T game) factsOf, {
+  DateTime? now,
+}) {
+  final facts = [for (final game in games) factsOf(game)];
+  if (facts.length < 2) return null;
+  if (!isMatchPlayRound<MatchPlayGameFacts>(facts, (fact) => fact)) {
+    return null;
+  }
+  final ceiling = (now ?? DateTime.now()).add(const Duration(minutes: 5));
+  DateTime? latest;
+  for (final fact in facts) {
+    if (!fact.isFinished && !fact.hasMoves) continue;
+    final at = fact.lastMoveTime;
+    if (at == null || at.isAfter(ceiling)) continue;
+    if (latest == null || at.isAfter(latest)) {
+      latest = at;
+    }
+  }
+  return latest;
+}
+
+/// Effective sort time for an event's round list: for a match-play round,
+/// the later of [scheduledStartsAt] and its latest played game activity; for
+/// every other round, [scheduledStartsAt].
+DateTime? matchPlayEffectiveRoundTime<T>({
+  required DateTime? scheduledStartsAt,
+  required Iterable<T> games,
+  required MatchPlayGameFacts Function(T game) factsOf,
+  DateTime? now,
+}) {
+  final latestActivity = matchPlayRoundLatestActivity(
+    games,
+    factsOf,
+    now: now,
+  );
+  if (latestActivity == null) return scheduledStartsAt;
+  if (scheduledStartsAt == null || latestActivity.isAfter(scheduledStartsAt)) {
+    return latestActivity;
+  }
+  return scheduledStartsAt;
+}
 
 bool _summaryHasMoves(TournamentGameSummary game, {required DateTime now}) {
   if (game.hasStarted) return true;
