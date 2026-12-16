@@ -117,10 +117,20 @@ final queriedLiveGameEventIdsProvider = AutoDisposeFutureProvider<Set<String>>((
   ref.onDispose(refresh.cancel);
 
   final category = ref.watch(selectedGroupCategoryProvider);
-  final visibleIds = <String>{
-    for (final event in ref.watch(forYouEventsProvider).events)
-      if (event.id.isNotEmpty) event.id,
-  };
+  // Only the loaded ids matter. Watching the whole state re-ran both RPCs on
+  // every emission (each `isLoading` flip, page, hydration and error), so
+  // one refresh() cost two extra query pairs and every loadMore another.
+  final visibleIds =
+      ref
+          .watch(
+            forYouEventsProvider.select(
+              (state) => LiveEventIdSet(<String>{
+                for (final event in state.events)
+                  if (event.id.isNotEmpty) event.id,
+              }),
+            ),
+          )
+          .ids;
   final repository = ref.watch(gameRepositoryProvider);
 
   final ids = <String>{};
@@ -157,9 +167,21 @@ final queriedLiveGameEventIdsProvider = AutoDisposeFutureProvider<Set<String>>((
 /// Supabase again rather than promoting the card locally — so what the user
 /// sees is always an ordering the server produced.
 final tournamentLiveEventPrefetchProvider = Provider.autoDispose<void>((ref) {
-  final liveIds = ref.watch(tournamentLiveGameEventIdsProvider);
+  // Keyed by the ids, not the Set instance. The union is rebuilt (a new Set)
+  // whenever any input republishes, above all the snapshot cache, which is
+  // replaced on every realtime move in a displayed event; without this every
+  // live move re-ran hydration and, with Live first on, a ranking refresh.
+  final liveIds =
+      ref
+          .watch(tournamentLiveGameEventIdsProvider.select(LiveEventIdSet.new))
+          .ids;
   if (liveIds.isEmpty) return;
 
+  // Also re-run when the feed publishes rows (a page fetch re-derives each
+  // row's category from its own live ids, and hydration restores the wider
+  // signal) or a filter change replaces the notifier. A publish is a new
+  // events list; loading flips and snapshot ticks keep the same list.
+  ref.watch(forYouEventsProvider.select((state) => state.events));
   final notifier = ref.read(forYouEventsProvider.notifier);
   // Off the build phase: this provider is read during a widget build and
   // `hydrateEvents` publishes new feed state. Pass every live id, not only
@@ -215,6 +237,22 @@ final tournamentLiveGameEventIdsProvider = Provider.autoDispose<Set<String>>((
     ),
   );
 });
+
+/// A set of event ids compared by content, so a provider can be selected on
+/// the ids it carries rather than on the identity of a freshly built Set.
+@immutable
+class LiveEventIdSet {
+  const LiveEventIdSet(this.ids);
+
+  final Set<String> ids;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveEventIdSet && setEquals(other.ids, ids);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(ids);
+}
 
 /// Combines Live-filter IDs, settings IDs, and live-game queries.
 @visibleForTesting

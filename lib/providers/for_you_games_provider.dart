@@ -175,6 +175,10 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // In-flight `hydrateEvents` ids, so repeated live-first recomputes cannot
   // stack duplicate fetches for the same event.
   final Set<String> _hydratingEventIds = <String>{};
+  // Events whose top-game preview fetch is in flight, so a top-up pass
+  // ([_ensureTopGameSnapshotsForEvents]) never stacks a second request for
+  // an event a fetch is already answering.
+  final Set<String> _inFlightTopGameEventIds = <String>{};
   // Live first is a query parameter, not a paint-time reshuffle: when it is
   // on, every page fetch also asks Supabase for the ranked `live` slice and
   // publishes the two merged in server order. `_liveCohortIds` is the ranking
@@ -182,6 +186,10 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // ranked and trigger a re-query instead of a local promotion.
   bool _liveFirst = false;
   List<String> _liveCohortIds = const <String>[];
+  // The unranked live ids the last re-query was made for. The ranking query
+  // already answered for exactly these; asking again with the same ids only
+  // returns the same cohort (an id outside the filters never enters it).
+  Set<String> _requeriedUnrankedLiveIds = const <String>{};
 
   ForYouNotifier(this.ref) : super(const ForYouState(isLoading: true)) {
     _liveFirst = ref.read(liveFirstOrderingProvider);
@@ -304,6 +312,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     if (_liveFirst == value) return;
     _liveFirst = value;
     _liveCohortIds = const <String>[];
+    _requeriedUnrankedLiveIds = const <String>{};
     _sessionEventOrder.clear();
     _nextSessionEventOrder = 0;
     await refresh();
@@ -317,10 +326,13 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Future<void> refreshLiveFirstOrder(Iterable<String> liveIds) async {
     if (!_liveFirst || _isFetching || state.isLoading) return;
     final ranked = _liveCohortIds.toSet();
-    final hasUnranked = liveIds.any(
-      (id) => id.trim().isNotEmpty && !ranked.contains(id.trim()),
-    );
-    if (!hasUnranked) return;
+    final unranked = <String>{
+      for (final id in liveIds)
+        if (id.trim().isNotEmpty && !ranked.contains(id.trim())) id.trim(),
+    };
+    if (unranked.isEmpty) return;
+    if (setEquals(unranked, _requeriedUnrankedLiveIds)) return;
+    _requeriedUnrankedLiveIds = unranked;
     await refresh();
   }
 
@@ -651,6 +663,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     final missing = <GroupEventCardModel>[
       for (final event in events)
         if (event.id.isNotEmpty &&
+            !_inFlightTopGameEventIds.contains(event.id) &&
             (!cache.containsKey(event.id) ||
                 _unresolvedTopGameEventIds.contains(event.id)))
           event,
@@ -717,6 +730,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       return;
     }
 
+    _inFlightTopGameEventIds.addAll(eventIds);
     try {
       final gameRepository = ref.read(gameRepositoryProvider);
       // Kick off both reads together, then await them independently so a games
@@ -763,6 +777,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         replace: replace,
       );
       _markTopGameSnapshotsUnresolved(eventIds);
+    } finally {
+      _inFlightTopGameEventIds.removeAll(eventIds);
     }
   }
 
