@@ -116,6 +116,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
+import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
@@ -1247,6 +1248,7 @@ class _ShellWorkspaces extends ConsumerWidget {
               (context, split) => DesktopWorkspaceStack(
                 tabs: tabs.tabs,
                 activeId: tabs.activeId,
+                arrivalPending: ref.watch(webArrivalPendingProvider),
                 feedbackScreenshotKey: feedbackScreenshotKey,
                 split: compact ? null : split,
                 onActivateCell: onActivate,
@@ -1420,7 +1422,12 @@ class DesktopWorkspaceStack extends StatelessWidget {
     this.contentBuilder,
     this.split,
     this.onActivateCell,
+    this.arrivalPending = false,
   });
+
+  /// The browser has not routed the address it opened yet: no page is shown,
+  /// so the default (Home) never builds behind the page the visitor asked for.
+  final bool arrivalPending;
   final List<DesktopTab> tabs;
   final String? activeId;
   final GlobalKey feedbackScreenshotKey;
@@ -1458,7 +1465,12 @@ class DesktopWorkspaceStack extends StatelessWidget {
             ? candidate
             : null;
     return DesktopWorkspaceSlots(
-      activeIndex: activeIndex < 0 ? 0 : activeIndex + 1,
+      activeIndex:
+          arrivalPending
+              ? -1
+              : activeIndex < 0
+              ? 0
+              : activeIndex + 1,
       split: visibleSplit,
       onActivateCell: onActivateCell,
       pages: [
@@ -1466,6 +1478,7 @@ class DesktopWorkspaceStack extends StatelessWidget {
           DesktopWorkspacePage(
             slotId: 'desktop-tab:${tab.id}:${tab.kind.name}',
             tabId: tab.id,
+            lazy: identical(tab, home),
             child: PaneKeyboardScroll(
               // In a split several panes run tickers at once; only the
               // focused one keeps the keyboard scroll fallback.

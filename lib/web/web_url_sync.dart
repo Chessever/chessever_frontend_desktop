@@ -5,6 +5,7 @@ import 'dart:ui' show Size;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_analytics_navigation.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -308,6 +309,8 @@ class WebUrlSync {
       }
     } finally {
       _restoring = false;
+      // The arrival is routed: the shell may show its page now.
+      container.read(webArrivalPendingProvider.notifier).state = false;
     }
     if (generation != _generation) return;
     _container = container;

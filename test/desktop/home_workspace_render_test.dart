@@ -53,4 +53,78 @@ void main() {
     },
   );
 
+  // A visit that starts on another page never builds Home's feed behind it:
+  // Home builds the first time it is shown, then stays like every slot.
+  testWidgets('Home builds only once it is shown', (tester) async {
+    final tabs = DesktopTabsNotifier();
+    addTearDown(tabs.dispose);
+    final library = tabs.open(TabKind.library);
+    var homeBuilds = 0;
+    Future<void> render({bool arrivalPending = false}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DesktopWorkspaceStack(
+            tabs: tabs.state.tabs,
+            activeId: tabs.state.activeId,
+            arrivalPending: arrivalPending,
+            feedbackScreenshotKey: GlobalKey(),
+            contentBuilder: (tab) {
+              if (tab.id == 'tournaments-default') homeBuilds++;
+              return Text('page:${tab.id}');
+            },
+          ),
+        ),
+      ),
+    );
+    await render();
+    expect(find.text('page:$library'), findsOneWidget);
+    expect(
+      find.text('page:tournaments-default', skipOffstage: false),
+      findsNothing,
+    );
+    tabs.showHome();
+    await render();
+    expect(find.text('page:tournaments-default'), findsOneWidget);
+    tabs.activate(library);
+    await render();
+    // Kept once built.
+    expect(
+      find.text('page:tournaments-default', skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(homeBuilds, greaterThan(0));
+  });
+
+  testWidgets('no page shows until the browser address is routed', (
+    tester,
+  ) async {
+    final tabs = DesktopTabsNotifier();
+    addTearDown(tabs.dispose);
+    Future<void> render({required bool pending}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DesktopWorkspaceStack(
+            tabs: tabs.state.tabs,
+            activeId: tabs.state.activeId,
+            arrivalPending: pending,
+            feedbackScreenshotKey: GlobalKey(),
+            contentBuilder: (tab) => Text('page:${tab.id}'),
+          ),
+        ),
+      ),
+    );
+    await render(pending: true);
+    expect(
+      find.text('page:tournaments-default', skipOffstage: false),
+      findsNothing,
+    );
+    // The address routed to another page: Home is still never built.
+    final events = tabs.open(TabKind.events);
+    await render(pending: false);
+    expect(find.text('page:$events'), findsOneWidget);
+    expect(
+      find.text('page:tournaments-default', skipOffstage: false),
+      findsNothing,
+    );
+  });
 }

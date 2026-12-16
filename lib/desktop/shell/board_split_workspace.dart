@@ -173,11 +173,17 @@ class DesktopWorkspacePage {
     required this.slotId,
     required this.tabId,
     required this.child,
+    this.lazy = false,
   });
 
   final String slotId;
   final String tabId;
   final Widget child;
+
+  /// Built only once it has been shown, then kept like every other slot.
+  /// Home is lazy: a visit that starts on another page never builds Home's
+  /// feed (its live games, evaluations and photos) behind it.
+  final bool lazy;
 }
 
 /// One persistent slot per Board pane. Only the main pane paints; the other
@@ -231,13 +237,43 @@ class DesktopWorkspaceSlots extends StatelessWidget {
             frozen: !visible,
             child: ExcludeFocus(
               excluding: !visible,
-              child: RepaintBoundary(child: page.child),
+              child: RepaintBoundary(
+                child:
+                    page.lazy
+                        ? _BuiltOnceShown(visible: visible, child: page.child)
+                        : page.child,
+              ),
             ),
           ),
         ),
       ),
     ),
   );
+}
+
+/// Builds [child] the first time [visible] is true and keeps it from then on.
+class _BuiltOnceShown extends StatefulWidget {
+  const _BuiltOnceShown({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  State<_BuiltOnceShown> createState() => _BuiltOnceShownState();
+}
+
+class _BuiltOnceShownState extends State<_BuiltOnceShown> {
+  late bool _shown = widget.visible;
+
+  @override
+  void didUpdateWidget(_BuiltOnceShown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _shown = _shown || widget.visible;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _shown ? widget.child : const SizedBox.shrink();
 }
 
 const _wallSlot = 'round-wall';
