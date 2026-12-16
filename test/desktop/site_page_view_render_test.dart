@@ -16,6 +16,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_creator_portraits.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 
 const _doc = SitePageDocument(
@@ -473,6 +474,159 @@ void main() {
         );
       }),
     );
+  });
+
+  testWidgets('creator portraits link to their credit only for the matching FIDE ID', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    final photo = creatorPortraits['32009232']!;
+    final key = NetworkImage(photo.thumbnail);
+    final image =
+        (await tester.runAsync(() => createTestImage(width: 32, height: 24)))!;
+    imageCache.putIfAbsent(
+      key,
+      () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+    );
+    addTearDown(() => imageCache.evict(key));
+    final unavailable = Completer<ImageInfo>();
+    final otherKey = NetworkImage(creatorPortraits['659487']!.thumbnail);
+    imageCache.putIfAbsent(
+      otherKey,
+      () => OneFrameImageStreamCompleter(unavailable.future),
+    );
+    addTearDown(() => imageCache.evict(otherKey));
+    await http.runWithClient(
+      () async {
+        await _pump(
+          tester,
+          SitePageView(document: sitePageDocument(SitePage.creators)),
+          opened,
+        );
+        await tester.pumpAndSettle();
+        unavailable.completeError(StateError('Photo is unavailable'));
+        await tester.pumpAndSettle();
+        expect(find.text('JS'), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('Photo of Julien')), findsNothing);
+        final source = find.bySemanticsLabel(
+          'Photo of Anna Cramling Bellon by ${photo.credit}. View photo credit',
+        );
+        expect(source, findsWidgets);
+        final rendered = find.descendant(
+          of: source.first,
+          matching: find.byType(RawImage),
+        );
+        expect(tester.getSize(rendered.first), const Size.square(40));
+        expect(find.bySemanticsLabel(RegExp('Photo of Reused')), findsNothing);
+        await tester.tap(source.first);
+        await tester.pumpAndSettle();
+        expect(find.text('Photo by ${photo.credit}'), findsOneWidget);
+        await tester.tap(find.text('Original photo'));
+        await tester.pumpAndSettle();
+        expect(opened, [Uri.parse(photo.source)]);
+        await tester.tap(find.text('Anna Cramling Bellon'));
+        await tester.pumpAndSettle();
+        expect(opened.last.path, '/player/anna-cramling-bellon/32009232');
+      },
+      () => MockClient(
+        (_) async => http.Response(
+          '<section class="sr-directory">'
+          '<div class="sr-row"><a class="sr-player" title="Anna Cramling Bellon" href="/player/anna-cramling-bellon/32009232">Anna</a></div>'
+          '<div class="sr-row"><a class="sr-player" title="Reused ID" href="/player/reused/32009232-reused">Other</a></div>'
+          '<div class="sr-row"><a class="sr-player" title="Julien Song" href="/player/julien-song/659487">Julien</a></div>'
+          '</section>',
+          200,
+        ),
+      ),
+    );
+  });
+
+  testWidgets(
+    'phone portrait opens the credited license without expanding the row',
+    (tester) async {
+      final opened = <Uri>[];
+      final photo = creatorPortraits['2614324']!;
+      final key = NetworkImage(photo.thumbnail);
+      final image =
+          (await tester.runAsync(
+            () => createTestImage(width: 36, height: 60),
+          ))!;
+      imageCache.putIfAbsent(
+        key,
+        () =>
+            OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+      );
+      addTearDown(() => imageCache.evict(key));
+      await http.runWithClient(
+        () async {
+          await _pump(
+            tester,
+            SitePageView(document: sitePageDocument(SitePage.creators)),
+            opened,
+            size: const Size(320, 700),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.bySemanticsLabel(RegExp('Photo of Andrea Botez')).first,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Photo by MattKC'), findsOneWidget);
+          expect(find.text('AndreaBotezTwitchcon2022.jpg'), findsOneWidget);
+          await tester.tap(find.text('CC BY-SA 4.0'));
+          await tester.pumpAndSettle();
+          expect(opened, [
+            Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/'),
+          ]);
+          expect(find.text('Linked accounts'), findsNothing);
+        },
+        () => MockClient(
+          (_) async => http.Response(
+            '<section class="sr-directory">'
+            '<div class="sr-row"><a class="sr-player" title="Andrea Botez" href="/player/andrea-botez/2614324">Andrea</a></div>'
+            '</section>',
+            200,
+          ),
+        ),
+      );
+    },
+  );
+
+  test('each creator portrait has a source and a valid crop', () {
+    for (final entry in creatorPortraits.entries) {
+      expect(entry.key, matches(RegExp(r'^\d{4,12}$')));
+      final photo = entry.value;
+      final source = Uri.parse(photo.source);
+      final thumbnail = Uri.parse(photo.thumbnail);
+      expect(source.scheme, 'https');
+      expect(thumbnail.scheme, 'https');
+      expect(photo.credit, isNotEmpty);
+      expect(photo.zoom, greaterThanOrEqualTo(1));
+      expect(photo.alignment.x.abs(), lessThanOrEqualTo(1));
+      expect(photo.alignment.y.abs(), lessThanOrEqualTo(1));
+      if (source.host == 'www.flickr.com') {
+        if (!source.path.startsWith('/photos/fide/')) {
+          expect(photo.attribution, isNotNull);
+        }
+        expect(thumbnail.host, 'live.staticflickr.com');
+        expect(
+          thumbnail.pathSegments.last,
+          startsWith('${source.pathSegments.last}_'),
+        );
+      } else {
+        expect(source.host, 'commons.wikimedia.org');
+        expect(thumbnail.host, 'thumb.wikimedia.org');
+        if (photo.attribution == null) {
+          expect(photo.credit, matches(RegExp('CC0|Public domain')));
+        }
+      }
+      if (photo.attribution case final details?) {
+        expect(details.title, isNotEmpty);
+        expect(
+          details.license.url,
+          startsWith('https://creativecommons.org/licenses/by'),
+        );
+      }
+    }
   });
 
   testWidgets('Chess Creators loads the website directory through the app relay', (

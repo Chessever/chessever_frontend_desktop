@@ -7,6 +7,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_creator_portraits.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_creators_data.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
@@ -750,11 +751,26 @@ class _CreatorIdentity extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, bounds) {
         final narrow = bounds.maxWidth < 225;
+        final smallPhone = compact && bounds.maxWidth < 175;
         return Row(
-          spacing: compact ? 8 : 12,
+          spacing:
+              smallPhone
+                  ? 5
+                  : compact
+                  ? 8
+                  : 12,
           children: [
-            if (bounds.maxWidth >= 175)
-              _Portrait(row: row, size: compact ? 34 : 40),
+            if (bounds.maxWidth >= (compact ? 140 : 175))
+              _Portrait(
+                row: row,
+                size:
+                    smallPhone
+                        ? 28
+                        : compact
+                        ? 34
+                        : 40,
+                onLink: onLink,
+              ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -870,36 +886,142 @@ class _CreatorIdentity extends StatelessWidget {
 }
 
 class _Portrait extends StatelessWidget {
-  const _Portrait({required this.row, required this.size});
+  const _Portrait({
+    required this.row,
+    required this.size,
+    required this.onLink,
+  });
+
   final CreatorRow row;
   final double size;
+  final SiteHrefHandler onLink;
+
+  void _showCredit(BuildContext context, CreatorPortrait photo) {
+    unawaited(
+      showFDialog<void>(
+        context: context,
+        builder: (ctx, _, animation) {
+          void open(String href) {
+            Navigator.of(ctx).pop();
+            onLink(href);
+          }
+
+          return FTheme(
+            data: FThemes.zinc.dark,
+            child: FDialog(
+              animation: animation,
+              constraints: const BoxConstraints(maxWidth: 360),
+              title: Row(
+                children: [
+                  Expanded(child: Text(row.name, textAlign: TextAlign.start)),
+                  DesktopDialogIconButton(
+                    icon: FIcons.x,
+                    tooltip: 'Close photo credit',
+                    onPress: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Text('Photo by ${photo.credit}', textAlign: TextAlign.start),
+                  if (photo.attribution case final details?) ...[
+                    Text(
+                      details.title,
+                      style: _caption,
+                      textAlign: TextAlign.start,
+                    ),
+                    Text(
+                      'Cropped for display under ${details.license.label}.',
+                      textAlign: TextAlign.start,
+                      style: _caption,
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                DesktopDialogButton(
+                  label: 'Original photo',
+                  icon: FIcons.arrowUpRight,
+                  fillWidth: true,
+                  onPress: () => open(photo.source),
+                ),
+                if (photo.attribution case final details?)
+                  DesktopDialogButton(
+                    label: details.license.label,
+                    icon: FIcons.arrowUpRight,
+                    fillWidth: true,
+                    tone: DesktopDialogButtonTone.ghost,
+                    onPress: () => open(details.license.url),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final id = row.path.split('/').last;
     final base = DesktopEnv.maybeGet('SUPABASE_URL') ?? '';
-    final initials = Center(
-      child: Text(getPlayerInitials(row.name), style: _label),
+    final initials = ExcludeSemantics(
+      child: Center(child: Text(getPlayerInitials(row.name), style: _label)),
     );
-    return ExcludeSemantics(
-      child: ClipOval(
-        child: Container(
-          width: size,
-          height: size,
-          color: kBlack3Color,
-          child:
-              base.isEmpty || !RegExp(r'^\d{4,12}$').hasMatch(id)
-                  ? initials
-                  : Image.network(
-                    '$base/storage/v1/render/image/public/player-photos/fide/$id.jpg?width=88&height=88&resize=cover&quality=80',
-                    fit: BoxFit.cover,
-                    frameBuilder:
-                        (_, image, frame, _) =>
-                            frame == null ? initials : image,
-                    errorBuilder: (_, _, _) => initials,
-                  ),
-        ),
+
+    Widget fallback() {
+      final photo = creatorPortraits[id];
+      if (photo == null) return initials;
+      return Image.network(
+        photo.thumbnail,
+        fit: BoxFit.cover,
+        alignment: photo.alignment,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => initials,
+        frameBuilder: (_, image, frame, _) {
+          if (frame == null) return initials;
+          return DesktopTooltip(
+            message: 'Photo: ${photo.credit}',
+            child: DesktopKeyboardAction(
+              label:
+                  'Photo of ${row.name} by ${photo.credit}. View photo credit',
+              onPress: () => _showCredit(context, photo),
+              focusRingRadius: size / 2,
+              child: ClipOval(
+                child: Transform.scale(
+                  scale: photo.zoom,
+                  alignment: photo.alignment,
+                  child: SizedBox.square(dimension: size, child: image),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: const BoxDecoration(
+        color: kBlack3Color,
+        shape: BoxShape.circle,
       ),
+      child:
+          base.isEmpty || !RegExp(r'^\d{4,12}$').hasMatch(id)
+              ? fallback()
+              : Image.network(
+                '$base/storage/v1/render/image/public/player-photos/fide/$id.jpg?width=88&height=88&resize=cover&quality=80',
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                frameBuilder:
+                    (_, image, frame, _) =>
+                        frame == null ? initials : ClipOval(child: image),
+                errorBuilder: (_, _, _) => fallback(),
+              ),
     );
   }
 }
