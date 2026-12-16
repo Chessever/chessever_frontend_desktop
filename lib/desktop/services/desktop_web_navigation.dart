@@ -64,6 +64,7 @@ import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
@@ -708,9 +709,40 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   if (current.path == '/databases/twic') {
-    openDatabaseWorkspaceTabForContainer(
+    final tabId = openDatabaseWorkspaceTabForContainer(
       container,
       const DatabaseWorkspaceArgs.twic(),
+    );
+    // `?player=…&opponent=…&from=…` reopens an advanced search; a bare
+    // address returns the tab to searching by name. Names already known
+    // for the same ids are kept, so Back never flashes "Player".
+    final search = DatabaseGameSearch.fromQueryParameters(
+      current.queryParameters,
+    );
+    final previous = container.read(databaseGameSearchByTabIdProvider)[tabId];
+    setDatabaseGameSearch(
+      container.read,
+      tabId,
+      search.isActive
+          ? DatabaseGameSearch(
+            player:
+                previous?.player?.id == search.player!.id
+                    ? previous!.player
+                    : search.player,
+            opponent:
+                search.opponent != null &&
+                        previous?.opponent?.id == search.opponent!.id
+                    ? previous!.opponent
+                    : search.opponent,
+            color: search.color,
+            yearFrom: search.yearFrom,
+            yearTo: search.yearTo,
+            event: search.event,
+            result: search.result,
+            eco: search.eco,
+            timeControl: search.timeControl,
+          )
+          : search,
     );
     return true;
   }

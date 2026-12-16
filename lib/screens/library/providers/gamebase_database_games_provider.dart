@@ -401,213 +401,7 @@ class DatabaseGamesPaginationNotifier
       );
     }
 
-    final playerIdsForEnrichment = <String>{};
-    final fideIdsForEnrichment = <int>{};
-    for (final row in rawRows) {
-      final whitePlayerId = row['whitePlayerId']?.toString().trim();
-      final blackPlayerId = row['blackPlayerId']?.toString().trim();
-      if (whitePlayerId != null && whitePlayerId.isNotEmpty) {
-        playerIdsForEnrichment.add(whitePlayerId);
-      }
-      if (blackPlayerId != null && blackPlayerId.isNotEmpty) {
-        playerIdsForEnrichment.add(blackPlayerId);
-      }
-      final whiteFideId = parseFideIdFromRaw(row['whiteFideId']);
-      final blackFideId = parseFideIdFromRaw(row['blackFideId']);
-      if (whiteFideId != null) fideIdsForEnrichment.add(whiteFideId);
-      if (blackFideId != null) fideIdsForEnrichment.add(blackFideId);
-    }
-    final gamebasePlayersById = <String, GamebasePlayer>{};
-    if (playerIdsForEnrichment.isNotEmpty) {
-      final players = await Future.wait(
-        playerIdsForEnrichment.map(repo.getPlayerById),
-        eagerError: false,
-      );
-      for (final player in players.whereType<GamebasePlayer>()) {
-        gamebasePlayersById[player.id] = player;
-        final parsedFide = int.tryParse(player.fideId);
-        if (parsedFide != null && parsedFide > 0) {
-          fideIdsForEnrichment.add(parsedFide);
-        }
-      }
-    }
-    final chessPlayersByFideId =
-        fideIdsForEnrichment.isEmpty
-            ? const <int, ChessPlayer>{}
-            : await _ref
-                .read(chessPlayerRepositoryProvider)
-                .getPlayersByFideIds(fideIdsForEnrichment);
-
-    int ratingFor(GamebasePlayer? player, String? timeControl) {
-      if (player == null) return 0;
-      final tc = (timeControl ?? '').toUpperCase();
-      switch (tc) {
-        case 'RAPID':
-          return player.ratingRapid ?? player.highestRating ?? 0;
-        case 'BLITZ':
-          return player.ratingBlitz ?? player.highestRating ?? 0;
-        case 'CLASSICAL':
-        default:
-          return player.ratingClassical ?? player.highestRating ?? 0;
-      }
-    }
-
-    final games = rawRows
-        .map((preview) {
-          final id = (preview['id']?.toString() ?? '').trim();
-          final safeId = id.isNotEmpty ? id : 'unknown';
-
-          final timeControl = preview['timeControl']?.toString();
-          final date = _parseDate(preview['date']);
-          final resultStr = preview['result']?.toString() ?? '*';
-
-          final whiteName = coalesceName(preview, 'white', 'whiteName');
-          final blackName = coalesceName(preview, 'black', 'blackName');
-
-          final eco = preview['eco']?.toString() ?? '';
-          final opening = preview['opening']?.toString() ?? '';
-          final variation = preview['variation']?.toString() ?? '';
-          final site = preview['site']?.toString();
-          final event = twicDisplayEventTitleForDatabaseGameRow(preview);
-
-          final pgn = buildHeaderOnlyPgn(
-            whiteName: whiteName.isNotEmpty ? whiteName : 'White',
-            blackName: blackName.isNotEmpty ? blackName : 'Black',
-            result: resultStr,
-            event: event,
-            site: site,
-            date: date,
-            eco: eco,
-            opening: opening,
-            variation: variation,
-          );
-
-          final whitePlayerId = preview['whitePlayerId']?.toString().trim();
-          final blackPlayerId = preview['blackPlayerId']?.toString().trim();
-          final whitePlayer =
-              (whitePlayerId != null && whitePlayerId.isNotEmpty)
-                  ? gamebasePlayersById[whitePlayerId]
-                  : null;
-          final blackPlayer =
-              (blackPlayerId != null && blackPlayerId.isNotEmpty)
-                  ? gamebasePlayersById[blackPlayerId]
-                  : null;
-          final whiteEloRaw = (preview['whiteElo'] as num?)?.toInt() ?? 0;
-          final blackEloRaw = (preview['blackElo'] as num?)?.toInt() ?? 0;
-          final whiteElo =
-              whiteEloRaw > 0
-                  ? whiteEloRaw
-                  : ratingFor(whitePlayer, timeControl);
-          final blackElo =
-              blackEloRaw > 0
-                  ? blackEloRaw
-                  : ratingFor(blackPlayer, timeControl);
-          final whiteFed =
-              (preview['whiteFed']?.toString().trim().isNotEmpty ?? false)
-                  ? preview['whiteFed'].toString().trim()
-                  : (whitePlayer?.fed ?? '');
-          final blackFed =
-              (preview['blackFed']?.toString().trim().isNotEmpty ?? false)
-                  ? preview['blackFed'].toString().trim()
-                  : (blackPlayer?.fed ?? '');
-          // Titles as held when the game was played; today's only when the
-          // row settles neither side (ChessTitleUtils.listRowTitle).
-          final whiteTitle = ChessTitleUtils.listRowTitle(
-            preview,
-            isWhite: true,
-            fallback: whitePlayer?.title,
-          );
-          final blackTitle = ChessTitleUtils.listRowTitle(
-            preview,
-            isWhite: false,
-            fallback: blackPlayer?.title,
-          );
-          final whiteFideId =
-              int.tryParse(preview['whiteFideId']?.toString() ?? '') ??
-              int.tryParse(whitePlayer?.fideId ?? '');
-          final blackFideId =
-              int.tryParse(preview['blackFideId']?.toString() ?? '') ??
-              int.tryParse(blackPlayer?.fideId ?? '');
-          final rowFen =
-              preview['fen']?.toString() ??
-              preview['finalFen']?.toString() ??
-              preview['positionFen']?.toString();
-          final rowLastMove = preview['lastMove']?.toString();
-
-          final whiteCard = enrichPlayerCardFromChessPlayers(
-            PlayerCard(
-              name: whiteName.isNotEmpty ? whiteName : 'White',
-              federation: whiteFed,
-              title: whiteTitle,
-              rating: whiteElo,
-              countryCode: whiteFed,
-              team: null,
-              fideId: whiteFideId,
-              gamebasePlayerId:
-                  (whitePlayerId != null && whitePlayerId.isNotEmpty)
-                      ? whitePlayerId
-                      : whitePlayer?.id,
-              canonicalName: gamebaseRowCanonicalPlayerName(
-                preview,
-                isWhite: true,
-              ),
-            ),
-            chessPlayersByFideId,
-          );
-
-          final blackCard = enrichPlayerCardFromChessPlayers(
-            PlayerCard(
-              name: blackName.isNotEmpty ? blackName : 'Black',
-              federation: blackFed,
-              title: blackTitle,
-              rating: blackElo,
-              countryCode: blackFed,
-              team: null,
-              fideId: blackFideId,
-              gamebasePlayerId:
-                  (blackPlayerId != null && blackPlayerId.isNotEmpty)
-                      ? blackPlayerId
-                      : blackPlayer?.id,
-              canonicalName: gamebaseRowCanonicalPlayerName(
-                preview,
-                isWhite: false,
-              ),
-            ),
-            chessPlayersByFideId,
-          );
-
-          final formatCode =
-              (eco.trim().isNotEmpty) ? eco.trim() : (timeControl ?? '');
-
-          final tourId = event.trim();
-
-          return GamesTourModel(
-            gameId: safeId,
-            source: GameSource.gamebase,
-            whitePlayer: whiteCard,
-            blackPlayer: blackCard,
-            whiteTimeDisplay: '--:--',
-            blackTimeDisplay: '--:--',
-            whiteClockCentiseconds: 0,
-            blackClockCentiseconds: 0,
-            gameStatus: GameStatus.fromString(resultStr),
-            roundId: 'gamebase_search',
-            roundSlug: formatCode.isNotEmpty ? formatCode : null,
-            tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
-            timeControl: timeControl,
-            isOnline: preview['isOnline'] == true,
-            lastMove: rowLastMove,
-            fen: rowFen,
-            pgn: pgn,
-            lastMoveTime: date,
-            eco: eco.trim().isNotEmpty ? eco.trim() : null,
-            openingName:
-                (preview['opening']?.toString() ?? '').trim().isNotEmpty
-                    ? preview['opening'].toString().trim()
-                    : null,
-          );
-        })
-        .toList(growable: false);
+    final games = await gamebaseRowsToTourModels(_ref, rawRows);
 
     return _PageResult(
       games: games,
@@ -616,18 +410,237 @@ class DatabaseGamesPaginationNotifier
       hasMore: hasMore,
     );
   }
+}
 
-  String coalesceName(Map<String, dynamic> row, String keyA, String keyB) {
-    final a = (row[keyA]?.toString() ?? '').trim();
-    if (a.isNotEmpty) return a;
-    final b = (row[keyB]?.toString() ?? '').trim();
-    return b.isNotEmpty ? b : (keyA.startsWith('white') ? 'White' : 'Black');
+/// Maps Gamebase game rows (from `/api/search`, `/api/search/query` or
+/// `/api/player/{id}/games`) to list models.
+///
+/// With [resolveGamebasePlayers] off, no `/api/player/{id}` request is made
+/// for the rows' players: rows that already carry Elo, federation and
+/// title (the player games endpoint) need none, and Gamebase is spared one
+/// request per player per page.
+Future<List<GamesTourModel>> gamebaseRowsToTourModels(
+  Ref ref,
+  List<Map<String, dynamic>> rawRows, {
+  bool resolveGamebasePlayers = true,
+}) async {
+  final repo = ref.read(gamebaseRepositoryProvider);
+  final playerIdsForEnrichment = <String>{};
+  final fideIdsForEnrichment = <int>{};
+  for (final row in rawRows) {
+    final whitePlayerId = row['whitePlayerId']?.toString().trim();
+    final blackPlayerId = row['blackPlayerId']?.toString().trim();
+    if (whitePlayerId != null && whitePlayerId.isNotEmpty) {
+      playerIdsForEnrichment.add(whitePlayerId);
+    }
+    if (blackPlayerId != null && blackPlayerId.isNotEmpty) {
+      playerIdsForEnrichment.add(blackPlayerId);
+    }
+    final whiteFideId = parseFideIdFromRaw(row['whiteFideId']);
+    final blackFideId = parseFideIdFromRaw(row['blackFideId']);
+    if (whiteFideId != null) fideIdsForEnrichment.add(whiteFideId);
+    if (blackFideId != null) fideIdsForEnrichment.add(blackFideId);
+  }
+  final gamebasePlayersById = <String, GamebasePlayer>{};
+  if (resolveGamebasePlayers && playerIdsForEnrichment.isNotEmpty) {
+    final players = await Future.wait(
+      playerIdsForEnrichment.map(repo.getPlayerById),
+      eagerError: false,
+    );
+    for (final player in players.whereType<GamebasePlayer>()) {
+      gamebasePlayersById[player.id] = player;
+      final parsedFide = int.tryParse(player.fideId);
+      if (parsedFide != null && parsedFide > 0) {
+        fideIdsForEnrichment.add(parsedFide);
+      }
+    }
+  }
+  final chessPlayersByFideId =
+      fideIdsForEnrichment.isEmpty
+          ? const <int, ChessPlayer>{}
+          : await ref
+              .read(chessPlayerRepositoryProvider)
+              .getPlayersByFideIds(fideIdsForEnrichment);
+
+  int ratingFor(GamebasePlayer? player, String? timeControl) {
+    if (player == null) return 0;
+    final tc = (timeControl ?? '').toUpperCase();
+    switch (tc) {
+      case 'RAPID':
+        return player.ratingRapid ?? player.highestRating ?? 0;
+      case 'BLITZ':
+        return player.ratingBlitz ?? player.highestRating ?? 0;
+      case 'CLASSICAL':
+      default:
+        return player.ratingClassical ?? player.highestRating ?? 0;
+    }
   }
 
-  static DateTime? _parseDate(Object? raw) {
-    if (raw == null) return null;
-    return DateTime.tryParse(raw.toString());
-  }
+  final games = rawRows
+      .map((preview) {
+        final id = (preview['id']?.toString() ?? '').trim();
+        final safeId = id.isNotEmpty ? id : 'unknown';
+
+        final timeControl = preview['timeControl']?.toString();
+        final date = _parseRowDate(preview['date']);
+        final resultStr = preview['result']?.toString() ?? '*';
+
+        final whiteName = _coalesceRowName(preview, 'white', 'whiteName');
+        final blackName = _coalesceRowName(preview, 'black', 'blackName');
+
+        final eco = preview['eco']?.toString() ?? '';
+        final opening = preview['opening']?.toString() ?? '';
+        final variation = preview['variation']?.toString() ?? '';
+        final site = preview['site']?.toString();
+        final event = twicDisplayEventTitleForDatabaseGameRow(preview);
+
+        final pgn = buildHeaderOnlyPgn(
+          whiteName: whiteName.isNotEmpty ? whiteName : 'White',
+          blackName: blackName.isNotEmpty ? blackName : 'Black',
+          result: resultStr,
+          event: event,
+          site: site,
+          date: date,
+          eco: eco,
+          opening: opening,
+          variation: variation,
+        );
+
+        final whitePlayerId = preview['whitePlayerId']?.toString().trim();
+        final blackPlayerId = preview['blackPlayerId']?.toString().trim();
+        final whitePlayer =
+            (whitePlayerId != null && whitePlayerId.isNotEmpty)
+                ? gamebasePlayersById[whitePlayerId]
+                : null;
+        final blackPlayer =
+            (blackPlayerId != null && blackPlayerId.isNotEmpty)
+                ? gamebasePlayersById[blackPlayerId]
+                : null;
+        final whiteEloRaw = (preview['whiteElo'] as num?)?.toInt() ?? 0;
+        final blackEloRaw = (preview['blackElo'] as num?)?.toInt() ?? 0;
+        final whiteElo =
+            whiteEloRaw > 0 ? whiteEloRaw : ratingFor(whitePlayer, timeControl);
+        final blackElo =
+            blackEloRaw > 0 ? blackEloRaw : ratingFor(blackPlayer, timeControl);
+        final whiteFed =
+            (preview['whiteFed']?.toString().trim().isNotEmpty ?? false)
+                ? preview['whiteFed'].toString().trim()
+                : (whitePlayer?.fed ?? '');
+        final blackFed =
+            (preview['blackFed']?.toString().trim().isNotEmpty ?? false)
+                ? preview['blackFed'].toString().trim()
+                : (blackPlayer?.fed ?? '');
+        // Titles as held when the game was played; today's only when the
+        // row settles neither side (ChessTitleUtils.listRowTitle).
+        final whiteTitle = ChessTitleUtils.listRowTitle(
+          preview,
+          isWhite: true,
+          fallback: whitePlayer?.title,
+        );
+        final blackTitle = ChessTitleUtils.listRowTitle(
+          preview,
+          isWhite: false,
+          fallback: blackPlayer?.title,
+        );
+        final whiteFideId =
+            int.tryParse(preview['whiteFideId']?.toString() ?? '') ??
+            int.tryParse(whitePlayer?.fideId ?? '');
+        final blackFideId =
+            int.tryParse(preview['blackFideId']?.toString() ?? '') ??
+            int.tryParse(blackPlayer?.fideId ?? '');
+        final rowFen =
+            preview['fen']?.toString() ??
+            preview['finalFen']?.toString() ??
+            preview['positionFen']?.toString();
+        final rowLastMove = preview['lastMove']?.toString();
+
+        final whiteCard = enrichPlayerCardFromChessPlayers(
+          PlayerCard(
+            name: whiteName.isNotEmpty ? whiteName : 'White',
+            federation: whiteFed,
+            title: whiteTitle,
+            rating: whiteElo,
+            countryCode: whiteFed,
+            team: null,
+            fideId: whiteFideId,
+            gamebasePlayerId:
+                (whitePlayerId != null && whitePlayerId.isNotEmpty)
+                    ? whitePlayerId
+                    : whitePlayer?.id,
+            canonicalName: gamebaseRowCanonicalPlayerName(
+              preview,
+              isWhite: true,
+            ),
+          ),
+          chessPlayersByFideId,
+        );
+
+        final blackCard = enrichPlayerCardFromChessPlayers(
+          PlayerCard(
+            name: blackName.isNotEmpty ? blackName : 'Black',
+            federation: blackFed,
+            title: blackTitle,
+            rating: blackElo,
+            countryCode: blackFed,
+            team: null,
+            fideId: blackFideId,
+            gamebasePlayerId:
+                (blackPlayerId != null && blackPlayerId.isNotEmpty)
+                    ? blackPlayerId
+                    : blackPlayer?.id,
+            canonicalName: gamebaseRowCanonicalPlayerName(
+              preview,
+              isWhite: false,
+            ),
+          ),
+          chessPlayersByFideId,
+        );
+
+        final formatCode =
+            (eco.trim().isNotEmpty) ? eco.trim() : (timeControl ?? '');
+
+        final tourId = event.trim();
+
+        return GamesTourModel(
+          gameId: safeId,
+          source: GameSource.gamebase,
+          whitePlayer: whiteCard,
+          blackPlayer: blackCard,
+          whiteTimeDisplay: '--:--',
+          blackTimeDisplay: '--:--',
+          whiteClockCentiseconds: 0,
+          blackClockCentiseconds: 0,
+          gameStatus: GameStatus.fromString(resultStr),
+          roundId: 'gamebase_search',
+          roundSlug: formatCode.isNotEmpty ? formatCode : null,
+          tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
+          timeControl: timeControl,
+          isOnline: preview['isOnline'] == true,
+          lastMove: rowLastMove,
+          fen: rowFen,
+          pgn: pgn,
+          lastMoveTime: date,
+          eco: eco.trim().isNotEmpty ? eco.trim() : null,
+          openingName:
+              (preview['opening']?.toString() ?? '').trim().isNotEmpty
+                  ? preview['opening'].toString().trim()
+                  : null,
+        );
+      })
+      .toList(growable: false);
+  return games;
+}
+
+String _coalesceRowName(Map<String, dynamic> row, String keyA, String keyB) {
+  final a = (row[keyA]?.toString() ?? '').trim();
+  if (a.isNotEmpty) return a;
+  final b = (row[keyB]?.toString() ?? '').trim();
+  return b.isNotEmpty ? b : (keyA.startsWith('white') ? 'White' : 'Black');
+}
+
+DateTime? _parseRowDate(Object? raw) {
+  if (raw == null) return null;
+  return DateTime.tryParse(raw.toString());
 }
 
 class _PageResult {

@@ -111,6 +111,19 @@ a detail tab names lives in `desktopWebRoundByTabIdProvider`
 (active_tournament.dart) and is written by both link openers (router and
 browser navigation) through the same sticky userSelectedRoundProvider.
 
+### ChessEver database search
+
+`/databases/twic` carries the tab's advanced search
+(`databaseGameSearchByTabIdProvider`, `lib/desktop/state/database_game_search.dart`)
+as `player=<gamebase uuid>`, `opponent=<uuid>`, `color=white|black`,
+`from=<year>`, `to=<year>`, `event=<text>`, `result=win|loss|draw|decisive`
+(Player A's side), `eco=<code or opening name>` and
+`tc=classical|rapid|blitz|online`. Reopening it restores the search in the
+same tab and looks the player names up by id; the bare address ends it.
+The plain name box is not part of the address. Each search pushes; the
+names arriving change nothing in the address. Tests:
+`test/desktop/database_game_search_test.dart`.
+
 ## The address follows the click (browser)
 
 `WebUrlSync` (lib/web/web_url_sync.dart) writes the address in the

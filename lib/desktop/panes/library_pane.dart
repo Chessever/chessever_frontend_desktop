@@ -73,6 +73,8 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_database_workspace_paste.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/cloud_library_refresh.dart';
+import 'package:chessever/desktop/state/database_game_search.dart';
+import 'package:chessever/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever/screens/library/providers/library_cloud_changes_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/library_import_buffer.dart';
@@ -119,6 +121,7 @@ import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart'
     show BoardMoveNavigationStrip;
+import 'package:chessever/desktop/widgets/library/database_game_search_controls.dart';
 import 'package:chessever/desktop/widgets/library/folder_drop_target.dart';
 import 'package:chessever/desktop/widgets/library/library_actions_toolbar.dart';
 import 'package:chessever/desktop/widgets/library/library_chrome_bar.dart';
@@ -10954,10 +10957,13 @@ BoardTabGameArgs _buildTwicBoardArgs(
   WidgetRef ref,
   GamesTourModel game, {
   String? initialFen,
+  List<GamesTourModel>? listGames,
 }) {
+  // An advanced search's list is not the shared archive pager, so the
+  // board gets its rows and no continuation from that pager.
   final summaries = _twicBoardContextGames(
     game,
-    ref.read(gamebaseDatabaseGamesPaginatedProvider).games,
+    listGames ?? ref.read(gamebaseDatabaseGamesPaginatedProvider).games,
   ).map(TournamentGameSummary.fromGamesTourModel).toList(growable: false);
   return BoardTabGameArgs(
     accessContext: _twicAccessContext,
@@ -10979,7 +10985,10 @@ BoardTabGameArgs _buildTwicBoardArgs(
     sourceGame: game,
     databaseTitle: 'ChessEver',
     databaseGames: summaries,
-    databaseGamesContinuation: const BoardTabGamesContinuation.twicDatabase(),
+    databaseGamesContinuation:
+        listGames == null
+            ? const BoardTabGamesContinuation.twicDatabase()
+            : null,
     gameListSelectedId: game.gameId,
   );
 }
@@ -11026,6 +11035,7 @@ Future<void> _showTwicGameContextMenu({
   required WidgetRef ref,
   required Offset position,
   required GamesTourModel game,
+  List<GamesTourModel>? listGames,
 }) async {
   final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
   final picked = await showDesktopContextMenu<_TwicGameContextAction>(
@@ -11098,6 +11108,7 @@ Future<void> _showTwicGameContextMenu({
     ref: ref,
     game: game,
     picked: picked,
+    listGames: listGames,
   );
 }
 
@@ -11106,6 +11117,7 @@ Future<void> _performTwicGameAction({
   required WidgetRef ref,
   required GamesTourModel game,
   required _TwicGameContextAction picked,
+  List<GamesTourModel>? listGames,
 }) async {
   // Opens admit through the board. Save, share and the share link are content
   // actions on TWIC provenance; the saved-game quota is the save flow's.
@@ -11132,7 +11144,7 @@ Future<void> _performTwicGameAction({
     case _TwicGameContextAction.open:
       openBoardGameTab(
         ref,
-        _buildTwicBoardArgs(ref, game),
+        _buildTwicBoardArgs(ref, game, listGames: listGames),
         focus: true,
         reuseExisting: true,
         replaceActive: true,
@@ -11140,17 +11152,20 @@ Future<void> _performTwicGameAction({
     case _TwicGameContextAction.openNewTab:
       openBoardGameTab(
         ref,
-        _buildTwicBoardArgs(ref, game),
+        _buildTwicBoardArgs(ref, game, listGames: listGames),
         focus: true,
         reuseExisting: false,
         replaceActive: false,
       );
     case _TwicGameContextAction.openNewWindow:
-      await openBoardGameWindow(ref, _buildTwicBoardArgs(ref, game));
+      await openBoardGameWindow(
+        ref,
+        _buildTwicBoardArgs(ref, game, listGames: listGames),
+      );
     case _TwicGameContextAction.openBackground:
       openBoardGameTab(
         ref,
-        _buildTwicBoardArgs(ref, game),
+        _buildTwicBoardArgs(ref, game, listGames: listGames),
         focus: false,
         reuseExisting: false,
         replaceActive: false,
@@ -11849,6 +11864,7 @@ class _TwicGamesTable extends StatelessWidget {
     required this.onContextMenuGame,
     this.onOpenGame,
     this.onRangeSelect,
+    this.endRow,
   });
 
   final DatabaseGamesPaginationState state;
@@ -11860,9 +11876,14 @@ class _TwicGamesTable extends StatelessWidget {
   final ValueChanged<int>? onRangeSelect;
   final void Function(GamesTourModel game, Offset position) onContextMenuGame;
 
+  /// Replaces the loading row at the end of the list (a Retry or a "Search
+  /// older games" button); shown even when [state] has no more pages.
+  final Widget? endRow;
+
   @override
   Widget build(BuildContext context) {
-    final itemCount = state.games.length + (state.hasMore ? 1 : 0);
+    final itemCount =
+        state.games.length + (state.hasMore || endRow != null ? 1 : 0);
     return LayoutBuilder(
       // A phone-width table needs its gutter for the player names.
       builder:
@@ -11910,7 +11931,7 @@ class _TwicGamesTable extends StatelessWidget {
                             if (i >= state.games.length) {
                               return SizedBox(
                                 height: _kDatabaseWorkspaceTwicRowExtent + 16,
-                                child: const _TwicLoadingMoreRow(),
+                                child: endRow ?? const _TwicLoadingMoreRow(),
                               );
                             }
                             final game = state.games[i];
@@ -13431,12 +13452,24 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
     );
     final searchQuery = useState<String>('');
     final filter = useState<GamebaseFilter>(GamebaseFilter());
+    // The advanced search (player, opponent, years…) lives per tab so the
+    // browser address can carry it; while it is active it replaces the
+    // name search below.
+    final advanced = ref.watch(
+      databaseGameSearchByTabIdProvider.select(
+        (searches) => searches[tabId] ?? DatabaseGameSearch.empty,
+      ),
+    );
+    final advancedKey = advanced.isActive ? advanced.queryKey : null;
 
     final gamesQuery = _TwicWorkspaceGamesQuery(
       searchQuery: searchQuery.value.trim(),
       filter: filter.value,
     );
-    final paginationState = ref.watch(_twicWorkspaceGamesProvider(gamesQuery));
+    final paginationState =
+        advancedKey != null
+            ? ref.watch(databaseGameSearchResultsProvider(advancedKey))
+            : ref.watch(_twicWorkspaceGamesProvider(gamesQuery));
     final filterCount = filter.value.activeFilterCount;
     final rootTotalAsync = ref.watch(twicDatabaseTotalGamesProvider);
 
@@ -13453,24 +13486,48 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
       return () => debounce.value?.cancel();
     }, const []);
 
+    void loadMore() {
+      if (advancedKey != null) {
+        unawaited(
+          ref
+              .read(databaseGameSearchResultsProvider(advancedKey).notifier)
+              .loadNextPage(),
+        );
+        return;
+      }
+      final s = ref.read(_twicWorkspaceGamesProvider(gamesQuery));
+      if (!s.isLoading && s.hasMore) {
+        ref
+            .read(_twicWorkspaceGamesProvider(gamesQuery).notifier)
+            .loadNextPage();
+      }
+    }
+
     useEffect(() {
       void onScroll() {
         final pos = scrollController.position;
-        if (pos.pixels >= pos.maxScrollExtent - 240) {
-          final s = ref.read(_twicWorkspaceGamesProvider(gamesQuery));
-          if (!s.isLoading && s.hasMore) {
-            ref
-                .read(_twicWorkspaceGamesProvider(gamesQuery).notifier)
-                .loadNextPage();
-          }
-        }
+        if (pos.pixels >= pos.maxScrollExtent - 240) loadMore();
       }
 
       scrollController.addListener(onScroll);
       return () => scrollController.removeListener(onScroll);
-    }, [scrollController, gamesQuery]);
+    }, [scrollController, gamesQuery, advancedKey]);
 
     final games = paginationState.games;
+    // Client-side filters can leave an advanced page shorter than the
+    // table; a list that does not scroll would never ask for more.
+    // A search filtered here (event, opening, decisive) reads 2,000 games
+    // per load; it continues on scroll or on "Search older games", never on
+    // its own, so a sparse search cannot chain requests.
+    useEffect(() {
+      if (advancedKey == null || advanced.filtersOnClient) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!scrollController.hasClients) return;
+        final pos = scrollController.position;
+        if (pos.pixels >= pos.maxScrollExtent - 240) loadMore();
+      });
+      return null;
+    }, [games.length, advancedKey]);
     useEffect(() {
       if (games.isEmpty) {
         selectedId.value = null;
@@ -13487,11 +13544,29 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
     }, const []);
 
     void onSearchChanged(String value) {
+      // Typing goes back to searching by name.
+      if (advanced.isActive && value.trim().isNotEmpty) {
+        setDatabaseGameSearch(ref.read, tabId, DatabaseGameSearch.empty);
+      }
       debounce.value?.cancel();
       debounce.value = Timer(const Duration(milliseconds: 280), () {
         searchQuery.value = value.trim();
       });
     }
+
+    void applyAdvanced(DatabaseGameSearch next) {
+      if (next.isActive) {
+        debounce.value?.cancel();
+        searchController.clear();
+        searchQuery.value = '';
+      }
+      setDatabaseGameSearch(ref.read, tabId, next);
+      if (scrollController.hasClients) scrollController.jumpTo(0);
+    }
+
+    void showPlayerGames(GamebasePlayer player) => applyAdvanced(
+      DatabaseGameSearch(player: DatabaseSearchPlayer.fromGamebase(player)),
+    );
 
     Future<void> openFilters() async {
       final next = await showTwicFilterDialog(
@@ -13502,6 +13577,8 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
         filter.value = next;
       }
     }
+
+    final listGames = advancedKey != null ? games : null;
 
     final selected = games.firstWhereOrNull(
       (g) => g.gameId == selectedId.value,
@@ -13611,6 +13688,7 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
             selectedPreviewGame,
             plyIndex.value,
           ),
+          listGames: listGames,
         ),
       );
       return true;
@@ -13618,11 +13696,54 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
 
     final totalCount = rootTotalAsync.valueOrNull;
     final subtitle =
-        totalCount == null
+        advancedKey != null
+            ? (paginationState.isLoading && games.isEmpty
+                ? 'Searching…'
+                : '${formatCompactCount(games.length)}'
+                    '${paginationState.hasMore ? '+' : ''} '
+                    'game${games.length == 1 && !paginationState.hasMore ? '' : 's'} found'
+                    '${paginationState.totalCountIsEstimate ? ' in the newest 6,000 · add years to look further back' : ''}')
+            : totalCount == null
             ? (paginationState.isLoading && games.isEmpty
                 ? 'Loading games…'
                 : 'System database')
             : '${formatCompactCount(totalCount)} games';
+    // The end of an advanced list: Retry after a failed page, or a button
+    // for the next batch of a search filtered here.
+    final Widget? advancedEndRow =
+        advancedKey == null || paginationState.isLoading
+            ? null
+            : paginationState.error != null
+            ? Center(
+              child: DesktopToolbarPillButton(
+                label: 'Retry',
+                icon: Icons.refresh_rounded,
+                onPress:
+                    () => unawaited(
+                      ref
+                          .read(
+                            databaseGameSearchResultsProvider(
+                              advancedKey,
+                            ).notifier,
+                          )
+                          .retry(),
+                    ),
+              ),
+            )
+            : paginationState.hasMore && advanced.filtersOnClient
+            ? Center(
+              child: DesktopToolbarPillButton(
+                key: const ValueKey('database-search-older'),
+                label: 'Search older games',
+                icon: Icons.history_rounded,
+                onPress: loadMore,
+              ),
+            )
+            : null;
+    final advancedButton = DatabaseAdvancedSearchButton(
+      search: advanced,
+      onApply: applyAdvanced,
+    );
 
     // The header's Filters button, and a second instance for the bar the
     // header folds into (which also shows how many are active).
@@ -13703,7 +13824,9 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
             horizontalPadding: 18,
-            trailing: [filtersButton(compact: true)],
+            trailing: [
+              advanced.isActive ? advancedButton : filtersButton(compact: true),
+            ],
           ),
           header: Column(
             mainAxisSize: MainAxisSize.min,
@@ -13719,41 +13842,134 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                 controller: searchController,
                 focusNode: searchFocusNode,
                 hintText: 'Players, events, openings, ECO',
+                searchMaxWidth: kDatabaseSearchFieldWidth,
                 onSearchChanged: onSearchChanged,
                 onSearchClear: () {
                   debounce.value?.cancel();
                   searchQuery.value = '';
                 },
-                trailing: filtersButton(),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    advancedButton,
+                    if (!advanced.isActive) ...[
+                      const SizedBox(width: 8),
+                      filtersButton(),
+                    ],
+                  ],
+                ),
               ),
+              if (advanced.isActive)
+                DatabaseGameSearchSummary(
+                  search: advanced,
+                  onChanged: applyAdvanced,
+                  onNamesResolved:
+                      (next) => setDatabaseGameSearch(ref.read, tabId, next),
+                  score:
+                      advanced.hasOpponent
+                          ? databaseSearchScore(advanced.player!.id, games)
+                          : null,
+                  scoreIsPartial: paginationState.hasMore,
+                )
+              else if (searchQuery.value.isNotEmpty)
+                DatabasePlayerChips(
+                  query: searchQuery.value,
+                  onSelect: showPlayerGames,
+                ),
               const FDivider(),
             ],
           ),
-          body: _TwicGamesTable(
-            state: paginationState,
-            scrollController: scrollController,
-            selectedGameId: selectedId.value,
-            selectedGameIds: clampedSelectedIds,
-            onRangeSelect: rangeSelectTwicIndex,
-            onTapGame: (game) {
-              final index = games.indexWhere(
-                (row) => row.gameId == game.gameId,
-              );
-              if (index >= 0) selectTwicIndex(index);
-            },
-            onOpenGame:
-                (game) => openBoardGameTab(ref, _buildTwicBoardArgs(ref, game)),
-            onContextMenuGame:
-                (game, position) => unawaited(
-                  _showTwicGameContextMenu(
-                    context: context,
-                    ref: ref,
-                    position: position,
-                    game: game,
+          body:
+              advancedKey != null &&
+                      games.isEmpty &&
+                      !paginationState.isLoading &&
+                      (!paginationState.hasMore ||
+                          paginationState.error != null)
+                  ? _DatabaseSearchEmpty(
+                    error: paginationState.error != null,
+                    onRetry:
+                        () => unawaited(
+                          ref
+                              .read(
+                                databaseGameSearchResultsProvider(
+                                  advancedKey,
+                                ).notifier,
+                              )
+                              .retry(),
+                        ),
+                  )
+                  : _TwicGamesTable(
+                    state: paginationState,
+                    endRow: advancedEndRow,
+                    scrollController: scrollController,
+                    selectedGameId: selectedId.value,
+                    selectedGameIds: clampedSelectedIds,
+                    onRangeSelect: rangeSelectTwicIndex,
+                    onTapGame: (game) {
+                      final index = games.indexWhere(
+                        (row) => row.gameId == game.gameId,
+                      );
+                      if (index >= 0) selectTwicIndex(index);
+                    },
+                    onOpenGame:
+                        (game) => openBoardGameTab(
+                          ref,
+                          _buildTwicBoardArgs(ref, game, listGames: listGames),
+                        ),
+                    onContextMenuGame:
+                        (game, position) => unawaited(
+                          _showTwicGameContextMenu(
+                            context: context,
+                            ref: ref,
+                            position: position,
+                            game: game,
+                            listGames: listGames,
+                          ),
+                        ),
                   ),
-                ),
-          ),
         ),
+      ),
+    );
+  }
+}
+
+/// An advanced search with no games, or whose first page failed.
+class _DatabaseSearchEmpty extends StatelessWidget {
+  const _DatabaseSearchEmpty({required this.error, required this.onRetry});
+
+  final bool error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            error ? 'The games could not be loaded' : 'No games found',
+            style: const TextStyle(
+              color: kWhiteColor,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            error
+                ? 'Check your connection and try again.'
+                : 'Remove a filter to see more games.',
+            style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+          ),
+          if (error) ...[
+            const SizedBox(height: 14),
+            DesktopToolbarPillButton(
+              label: 'Retry',
+              icon: Icons.refresh_rounded,
+              onPress: onRetry,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -13857,6 +14073,7 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
     required this.onSearchClear,
     this.trailing,
     this.focusNode,
+    this.searchMaxWidth,
   });
 
   final TextEditingController controller;
@@ -13868,22 +14085,35 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
   /// The search field's focus, so a folded header's bar can bring it back.
   final FocusNode? focusNode;
 
+  /// With a width, the field keeps it and the controls follow it on the
+  /// left instead of the field filling the row.
+  final double? searchMaxWidth;
+
   @override
   Widget build(BuildContext context) {
+    final field = DesktopSearchField(
+      controller: controller,
+      focusNode: focusNode,
+      hintText: hintText,
+      onChanged: onSearchChanged,
+      onClear: onSearchClear,
+    );
+    final maxWidth = searchMaxWidth;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
       child: Row(
         children: [
-          Expanded(
-            child: DesktopSearchField(
-              controller: controller,
-              focusNode: focusNode,
-              hintText: hintText,
-              onChanged: onSearchChanged,
-              onClear: onSearchClear,
+          if (maxWidth == null)
+            Expanded(child: field)
+          else
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: field,
+              ),
             ),
-          ),
           if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          if (maxWidth != null) const Spacer(),
         ],
       ),
     );

@@ -13,16 +13,31 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
     final filter = ref.watch(gamebaseFilterProvider);
     final event = ref.watch(twicSelectedEventProvider);
     final hasFilters = query.isNotEmpty || filter.hasActiveFilters;
-    final games = ref.watch(gamebaseDatabaseGamesPaginatedProvider);
+    // The advanced search replaces the archive pager while it is active.
+    final advanced = ref.watch(
+      databaseGameSearchByTabIdProvider.select(
+        (searches) => searches[tabId] ?? DatabaseGameSearch.empty,
+      ),
+    );
+    final advancedKey = advanced.isActive ? advanced.queryKey : null;
+    final games =
+        advancedKey != null
+            ? ref.watch(databaseGameSearchResultsProvider(advancedKey))
+            : ref.watch(gamebaseDatabaseGamesPaginatedProvider);
     final events =
-        hasFilters ? ref.watch(twicEventAggregatesPaginatedProvider) : null;
+        hasFilters && advancedKey == null
+            ? ref.watch(twicEventAggregatesPaginatedProvider)
+            : null;
     // Only the unfiltered archive has an exact opening-root count.
     final searching = hasFilters || event != null;
     final count =
-        searching
+        advancedKey != null
+            ? games.games.length
+            : searching
             ? games.totalCount
             : ref.watch(twicDatabaseTotalGamesProvider).valueOrNull ?? 0;
-    final estimate = searching && games.totalCountIsEstimate;
+    final estimate =
+        advancedKey == null && searching && games.totalCountIsEstimate;
     final search = useTextEditingController(text: query);
     final delay = useRef<Timer?>(null);
     final scroll = useDesktopScrollController(keepScrollOffset: false);
@@ -49,6 +64,10 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
     void changeSearch(String raw) {
       delay.value?.cancel();
       final next = raw.trim();
+      // Typing goes back to searching by name.
+      if (advanced.isActive && next.isNotEmpty) {
+        setDatabaseGameSearch(ref.read, tabId, DatabaseGameSearch.empty);
+      }
       void apply() {
         if (!context.mounted || ref.read(librarySearchQueryProvider) == next) {
           return;
@@ -76,8 +95,28 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
       ref.read(gamebaseFilterProvider.notifier).state = next;
     }
 
-    void open(GamesTourModel game) =>
-        openBoardGameTab(ref, _buildTwicBoardArgs(ref, game));
+    void applyAdvanced(DatabaseGameSearch next) {
+      if (next.isActive) {
+        delay.value?.cancel();
+        search.clear();
+        ref.read(librarySearchQueryProvider.notifier).state = '';
+      }
+      reset();
+      setDatabaseGameSearch(ref.read, tabId, next);
+    }
+
+    void showPlayerGames(GamebasePlayer player) => applyAdvanced(
+      DatabaseGameSearch(player: DatabaseSearchPlayer.fromGamebase(player)),
+    );
+
+    void open(GamesTourModel game) => openBoardGameTab(
+      ref,
+      _buildTwicBoardArgs(
+        ref,
+        game,
+        listGames: advancedKey != null ? games.games : null,
+      ),
+    );
 
     void more(GamesTourModel game) {
       void action(_TwicGameContextAction value) {
@@ -87,6 +126,7 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
             ref: ref,
             game: game,
             picked: value,
+            listGames: advancedKey != null ? games.games : null,
           ),
         );
       }
@@ -143,9 +183,13 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
     }
 
     Future<void> loadMore() =>
-        ref
-            .read(gamebaseDatabaseGamesPaginatedProvider.notifier)
-            .loadNextPage();
+        advancedKey != null
+            ? ref
+                .read(databaseGameSearchResultsProvider(advancedKey).notifier)
+                .loadNextPage()
+            : ref
+                .read(gamebaseDatabaseGamesPaginatedProvider.notifier)
+                .loadNextPage();
 
     Widget? endOfList() {
       if (games.isLoading) {
@@ -160,7 +204,17 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
           label: retry ? 'Retry' : 'Show more games',
           icon: retry ? FIcons.refreshCw : FIcons.chevronDown,
           onPress:
-              games.games.isEmpty && retry
+              advancedKey != null && retry
+                  ? () => unawaited(
+                    ref
+                        .read(
+                          databaseGameSearchResultsProvider(
+                            advancedKey,
+                          ).notifier,
+                        )
+                        .retry(),
+                  )
+                  : games.games.isEmpty && retry
                   ? () => ref.invalidate(gamebaseDatabaseGamesPaginatedProvider)
                   : loadMore,
         );
@@ -177,31 +231,62 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
     return PhoneDiscoveryPage(
       title: 'ChessEver Database',
       trailing: const _PhoneLibraryBoardButton(),
-      controls: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 8, 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: DesktopSearchField(
-                controller: search,
-                hintText: 'Search player, event or opening',
-                onChanged: changeSearch,
-              ),
+      controls: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 8, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DesktopSearchField(
+                    controller: search,
+                    hintText: 'Search player, event or opening',
+                    onChanged: changeSearch,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                DatabaseAdvancedSearchButton(
+                  search: advanced,
+                  onApply: applyAdvanced,
+                  compact: true,
+                ),
+                if (!advanced.isActive)
+                  PhoneEventButton(
+                    label: 'Filter games',
+                    icon: Badge.count(
+                      count: filter.activeFilterCount,
+                      isLabelVisible: filter.hasActiveFilters,
+                      backgroundColor: kPrimaryColor,
+                      textColor: kBackgroundColor,
+                      child: const Icon(FIcons.slidersHorizontal),
+                    ),
+                    onPress: filters,
+                  ),
+              ],
             ),
-            const SizedBox(width: 4),
-            PhoneEventButton(
-              label: 'Filter games',
-              icon: Badge.count(
-                count: filter.activeFilterCount,
-                isLabelVisible: filter.hasActiveFilters,
-                backgroundColor: kPrimaryColor,
-                textColor: kBackgroundColor,
-                child: const Icon(FIcons.slidersHorizontal),
-              ),
-              onPress: filters,
+          ),
+          if (advanced.isActive)
+            DatabaseGameSearchSummary(
+              search: advanced,
+              onChanged: applyAdvanced,
+              onNamesResolved:
+                  (next) => setDatabaseGameSearch(ref.read, tabId, next),
+              score:
+                  advanced.hasOpponent
+                      ? databaseSearchScore(advanced.player!.id, games.games)
+                      : null,
+              scoreIsPartial: games.hasMore,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            )
+          else if (query.isNotEmpty)
+            DatabasePlayerChips(
+              query: query,
+              onSelect: showPlayerGames,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             ),
-          ],
-        ),
+        ],
       ),
       pageBuilder:
           (context, _) => NotificationListener<ScrollUpdateNotification>(
@@ -236,7 +321,11 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: Text(
-                        '${estimate ? '~' : ''}${formatCompactCount(count)} games',
+                        advancedKey != null
+                            ? '${formatCompactCount(count)}'
+                                '${games.hasMore ? '+' : ''} games found'
+                                '${games.totalCountIsEstimate ? ' in the newest 6,000' : ''}'
+                            : '${estimate ? '~' : ''}${formatCompactCount(count)} games',
                         style: const TextStyle(
                           color: kWhiteColor70,
                           fontSize: 12,
