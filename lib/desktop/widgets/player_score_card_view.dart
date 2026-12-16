@@ -886,7 +886,9 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     );
     final officialTourIds = <String>{
       if (tabContext?.tourId case final tourId?) tourId,
-      if (hasEventContext && (selectedBroadcast?.id ?? '').isNotEmpty)
+      if (hasEventContext &&
+          tabContext?.tourId == null &&
+          (selectedBroadcast?.id ?? '').isNotEmpty)
         selectedBroadcast!.id,
       if (hasEventContext)
         ...games.games.map((game) => game.tourId).where((id) => id.isNotEmpty),

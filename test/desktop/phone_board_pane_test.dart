@@ -21,6 +21,8 @@ import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView;
 import 'package:chessever/desktop/state/phone_recent_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_rail_games.dart';
@@ -174,6 +176,7 @@ Future<void> _pumpBoard(
   Size size, {
   String pgn = _pgn,
   bool withEvent = false,
+  ChessboardView source = ChessboardView.tour,
   bool phone = true,
   bool live = false,
   Future<bool>? classification,
@@ -185,6 +188,7 @@ Future<void> _pumpBoard(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   final args = BoardTabGameArgs(
+    viewSource: source,
     gameId: 'phone-game',
     pgn: pgn,
     label: 'Carlsen – Nakamura',
@@ -720,6 +724,39 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final phone in [true, false]) {
+    testWidgets(
+      'Home board opens the section card for both players (phone=$phone)',
+      (tester) async {
+        await _pumpBoard(
+          tester,
+          phone ? const Size(390, 664) : const Size(1536, 864),
+          phone: phone,
+          source: ChessboardView.forYou,
+          withEvent: true,
+        );
+        final headers = find.byType(DesktopBoardPlayerHeader);
+        final container = ProviderScope.containerOf(
+          tester.element(headers.first),
+          listen: false,
+        );
+        for (final header in [headers.first, headers.last]) {
+          await tester.tap(header);
+          await tester.pump();
+          final active = container.read(desktopTabsProvider).active!;
+          expect(active.kind, TabKind.playerScoreCard);
+          expect(
+            container
+                .read(playerScoreCardContextByTabIdProvider)[active.id]
+                ?.tourId,
+            'phone-tour',
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   for (final inEvent in [true, false]) {
     testWidgets('board player tap follows event context ($inEvent)', (

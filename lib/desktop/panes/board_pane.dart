@@ -13341,7 +13341,6 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             () => _openPlayer(
               ref,
               showEventScoreCard:
-                  viewSource == ChessboardView.tour &&
                   _canOpenEventPlayerGames &&
                   (boardArgs?.eventBroadcastId != null ||
                       boardArgs?.eventGamesKey != null ||
@@ -13727,9 +13726,10 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     }
 
     ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
+    // Home and Countrymen can open the same broadcast as the event page.
+    // Use the board's section, regardless of the launching surface.
     if (eventGame.source == GameSource.supabase &&
-        eventGame.tourId.trim().isNotEmpty &&
-        viewSource == ChessboardView.tour) {
+        eventGame.tourId.trim().isNotEmpty) {
       final selected = ref.read(selectedBroadcastModelProvider);
       openEventPlayerScoreCard(
         ref,

@@ -413,7 +413,9 @@ tiebreaks. Horizontal drags there scroll the table.
 
 Player search, rankings, Favorites and Countrymen open full profiles.
 An event's Players, Standings and game names open performance cards scoped
-to that tournament section. Published rosters use the verified FIDE link
+to that tournament section. Standings use the displayed section even when
+the parent festival has several draws. Board headers use the game's section
+when opened from Home or Countrymen too. Published rosters use the verified FIDE link
 and fall back to the profile for upcoming events or unavailable results.
 The compact card puts the summary and round results in one scroll view
 with Back and a link to the profile. In profile Overview, a recent

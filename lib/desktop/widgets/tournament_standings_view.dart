@@ -679,6 +679,12 @@ class TournamentStandingsView extends HookConsumerWidget {
             skipLoadingOnRefresh: true,
             skipLoadingOnReload: true,
             data: (snapshot) {
+              // The enclosing tournament ID can be the whole festival. Keep
+              // the section attached to the displayed rows during refreshes.
+              final sectionId =
+                  snapshot.selectedTourId.trim().isNotEmpty
+                      ? snapshot.selectedTourId
+                      : snapshot.tourIds.singleOrNull;
               // Pagination categories ("Boards 1-66" + "Boards 67-126") carry
               // independent 1..n tables; concatenating them interleaves
               // duplicate ranks, so they use the combined snapshot instead.
@@ -738,7 +744,8 @@ class TournamentStandingsView extends HookConsumerWidget {
                       player: player,
                       rank: player.overallRank ?? original + 1,
                       photoResolver: photoResolver,
-                      onOpenScoreCard: () => _openScoreCard(ref, player),
+                      onOpenScoreCard:
+                          () => _openScoreCard(ref, player, sectionId),
                     );
                   },
                 );
@@ -837,7 +844,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                           photoResolver ??
                           (fideId) =>
                               FidePhotoService.getPhotoUrlOrNull(fideId),
-                      onOpenScoreCard: () => _openScoreCard(ref, p),
+                      onOpenScoreCard: () => _openScoreCard(ref, p, sectionId),
                       onOpenGame:
                           (game) =>
                               _openGame(ref, game, scopedGames, openGeneration),
@@ -913,11 +920,15 @@ class TournamentStandingsView extends HookConsumerWidget {
     return rawFed.isNotEmpty ? rawFed : mappedFed;
   }
 
-  void _openScoreCard(WidgetRef ref, PlayerStandingModel player) {
+  void _openScoreCard(
+    WidgetRef ref,
+    PlayerStandingModel player, [
+    String? sectionId,
+  ]) {
     openEventPlayerScoreCard(
       ref,
       player,
-      tourId: tournamentId,
+      tourId: sectionId ?? tournamentId,
       broadcast: ref.read(selectedBroadcastModelProvider),
     );
   }

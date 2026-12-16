@@ -1003,51 +1003,61 @@ void main() {
     },
   );
 
-  testWidgets('tapping a standings player name opens a score card tab', (
-    tester,
-  ) async {
-    final container = ProviderContainer(
-      overrides: [
-        playerTourStandingsSnapshotProvider.overrideWith(
-          _FakeStandingsNotifier.new,
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+  for (final phone in [false, true]) {
+    testWidgets(
+      'standings score card uses the displayed section, not the festival (phone=$phone)',
+      (tester) async {
+        final container = ProviderContainer(
+          overrides: [
+            playerTourStandingsSnapshotProvider.overrideWith(
+              _FakeStandingsNotifier.new,
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 720,
-              height: 480,
-              child: TournamentStandingsView(
-                tabId: 'test-tab',
-                tournamentId: 'event-1',
-                photoResolver: (_) async => null,
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 720,
+                  height: 480,
+                  child: TournamentStandingsView(
+                    tabId: 'test-tab',
+                    tournamentId: 'festival',
+                    phoneQuery: phone ? '' : null,
+                    photoResolver: (_) async => null,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Carlsen, Magnus'));
-    await tester.pump();
+        await tester.tap(find.text('Carlsen, Magnus'));
+        await tester.pump(const Duration(milliseconds: 250));
 
-    final tabs = container.read(desktopTabsProvider);
-    final activeId = tabs.activeId;
-    expect(tabs.active?.kind, TabKind.playerScoreCard);
-    expect(container.read(selectedPlayerProvider)?.name, 'Carlsen, Magnus');
-    expect(container.read(scoreCardHasEventContextProvider), isTrue);
-    expect(
-      container.read(playerScoreCardByTabIdProvider)[activeId]?.name,
-      'Carlsen, Magnus',
+        final tabs = container.read(desktopTabsProvider);
+        final activeId = tabs.activeId;
+        expect(tabs.active?.kind, TabKind.playerScoreCard);
+        expect(
+          container
+              .read(playerScoreCardContextByTabIdProvider)[activeId]
+              ?.tourId,
+          'event-1',
+        );
+        expect(container.read(selectedPlayerProvider)?.name, 'Carlsen, Magnus');
+        expect(container.read(scoreCardHasEventContextProvider), isTrue);
+        expect(
+          container.read(playerScoreCardByTabIdProvider)[activeId]?.name,
+          'Carlsen, Magnus',
+        );
+      },
     );
-  });
+  }
 }
 
 void _setStandingsDetail(ProviderContainer container, String selectedId) {
@@ -1197,6 +1207,8 @@ class _FakeStandingsNotifier extends PlayerTourScreenNotifier {
   @override
   Future<PlayerTourStandingsSnapshot> build() async {
     return const PlayerTourStandingsSnapshot(
+      broadcastId: 'festival',
+      selectedTourId: 'event-1',
       tourIds: {'event-1'},
       standings: [
         PlayerStandingModel(
