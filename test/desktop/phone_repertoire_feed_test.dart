@@ -137,6 +137,7 @@ class _Feed extends RepertoireFeedNotifier {
   int reads = 0;
   int refreshes = 0;
   int older = 0;
+  RepertoireFeedDay? nextDay;
 
   @override
   RepertoireFeedState build(RepertoireFeedKey arg) {
@@ -152,6 +153,9 @@ class _Feed extends RepertoireFeedNotifier {
   @override
   Future<void> loadOlder() async {
     older++;
+    if (nextDay case final day?) {
+      state = state.copyWith(days: [...state.days, day], hasMore: false);
+    }
   }
 }
 
@@ -164,6 +168,7 @@ Future<_Feed> _pump(
   GamesListViewMode mode = GamesListViewMode.gamesCard,
   GameFilter? filters,
   RepertoireFeedState? data,
+  RepertoireFeedDay? nextDay,
   VoidCallback? onRemove,
   VoidCallback? onSaved,
   _History? history,
@@ -189,7 +194,7 @@ Future<_Feed> _pump(
             ),
           ],
         ),
-  );
+  )..nextDay = nextDay;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -251,6 +256,27 @@ Future<_Feed> _pump(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('desktop loads older days when one game cannot scroll', (
+    tester,
+  ) async {
+    final feed = await _pump(
+      tester,
+      size: const Size(1400, 1000),
+      nextDay: (day: DateTime(2026, 11, 20), games: [_game('previous')]),
+      active: true,
+      detail: true,
+      data: RepertoireFeedState(
+        loaded: true,
+        hasMore: true,
+        days: [
+          (day: DateTime(2026, 11, 21), games: [_game('only')]),
+        ],
+      ),
+    );
+    expect(feed.older, 1);
+    expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
+  });
 
   testWidgets(
     'Live first promotes in-play games and swipes omit folded dates',
