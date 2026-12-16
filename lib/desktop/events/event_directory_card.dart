@@ -37,20 +37,23 @@ class EventDirectoryCard extends StatelessWidget {
     final status = _roundLine(card, now);
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final titleSize = compact ? 14.0 : 16.0;
-    const radius = BorderRadius.all(Radius.circular(8));
+    // Home's event card chrome: the card surface, a quiet resting edge and
+    // an edge-only hover, so a card reads the same in both lists.
+    const radius = BorderRadius.all(Radius.circular(12));
     return FButton.raw(
       onPress: onOpen,
       style: FButtonStyle.ghost(
         (style) => style.copyWith(
           decoration: FWidgetStateMap({
             WidgetState.hovered | WidgetState.focused: BoxDecoration(
-              color: kBlack3Color,
-              borderRadius: radius,
-              border: Border.all(color: kPrimaryColor.withValues(alpha: .5)),
-            ),
-            WidgetState.any: const BoxDecoration(
               color: kBlack2Color,
               borderRadius: radius,
+              border: Border.all(color: kPrimaryColor.withValues(alpha: .45)),
+            ),
+            WidgetState.any: BoxDecoration(
+              color: kBlack2Color,
+              borderRadius: radius,
+              border: Border.all(color: kEventCardEdgeColor),
             ),
           }),
         ),
@@ -231,7 +234,7 @@ class _EventCover extends StatelessWidget {
             .join();
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFF0C0C0E),
+        color: kPopUpColor,
         border: Border.all(color: kWhiteColor.withValues(alpha: .06)),
         borderRadius: BorderRadius.circular(6),
       ),

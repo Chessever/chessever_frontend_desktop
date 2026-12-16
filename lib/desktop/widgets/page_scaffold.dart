@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -91,6 +92,16 @@ class PageScaffold extends StatelessWidget {
     this.foldEnabled = true,
     this.resetKey,
     this.maxContentWidth = PageGrid.maxContentWidth,
+    this.toolbar,
+    this.collapsedTrailing = const [],
+    this.collapsedTrailingMinWidth = 0,
+    this.searchFocus,
+    this.searchTooltip = 'Search',
+    this.revealLabel = 'Show full header',
+    this.background = kBackgroundColor,
+    this.showTitleWhenCompact = false,
+    this.controller,
+    this.stackTabsBelow = PageGrid.stackTabsBelow,
   });
 
   final String title;
@@ -117,6 +128,36 @@ class PageScaffold extends StatelessWidget {
   final Object? resetKey;
   final double maxContentWidth;
 
+  /// A second header row under the title row (filters, a search field).
+  /// It folds away with the title row.
+  final WidgetBuilder? toolbar;
+
+  /// Controls the folded bar keeps besides the tabs (a toggle, a count),
+  /// shown once the bar is at least [collapsedTrailingMinWidth] wide.
+  final List<Widget> collapsedTrailing;
+  final double collapsedTrailingMinWidth;
+
+  /// A search field in the header: the folded bar gets a search button that
+  /// brings the header back with it focused.
+  final FocusNode? searchFocus;
+  final String searchTooltip;
+  final String revealLabel;
+
+  /// The page background. Every page uses the app's; callers no longer
+  /// wrap their own.
+  final Color background;
+
+  /// On phone widths the shell's top bar already names the page, so the
+  /// title row drops its title (keeping the subtitle and tabs) unless this
+  /// is set.
+  final bool showTitleWhenCompact;
+
+  final CollapsingHeaderController? controller;
+
+  /// Below this content width the tabs and actions go under the title.
+  /// Pages with wide end controls raise it so they never squeeze the title.
+  final double stackTabsBelow;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -125,19 +166,32 @@ class PageScaffold extends StatelessWidget {
           constraints.maxWidth,
           max: maxContentWidth,
         );
+        final compact = isCompactWebLayout(context);
+        final titled = !compact || showTitleWhenCompact;
         final header = Padding(
           padding: EdgeInsets.fromLTRB(
             inset,
-            PageGrid.headerTop,
+            compact ? PageGrid.space4 : PageGrid.headerTop,
             inset,
-            PageGrid.headerBottom,
+            compact ? PageGrid.space4 : PageGrid.headerBottom,
           ),
-          child: PageTitleRow(
-            title: title,
-            subtitle: subtitle,
-            leading: leading,
-            tabs: tabs?.call(context),
-            actions: actions,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PageTitleRow(
+                title: titled ? title : null,
+                subtitle: subtitle,
+                leading: titled ? leading : null,
+                tabs: tabs?.call(context),
+                actions: actions,
+                stackBelow: stackTabsBelow,
+              ),
+              if (toolbar case final toolbar?) ...[
+                const SizedBox(height: PageGrid.space3),
+                toolbar(context),
+              ],
+            ],
           ),
         );
         final content = PageInset(
@@ -150,24 +204,34 @@ class PageScaffold extends StatelessWidget {
                   )
                   : body,
         );
+        final Widget page;
         if (!collapsible) {
-          return Column(
+          page = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [header, Expanded(child: content)],
           );
+        } else {
+          page = CollapsingHeaderLayout(
+            controller: controller,
+            enabled: foldEnabled,
+            resetKey: resetKey,
+            backgroundColor: background,
+            header: header,
+            collapsedBar: CollapsedHeaderBar(
+              title: title,
+              leading: leading,
+              horizontalPadding: inset,
+              navigation: tabs?.call(context),
+              trailing: collapsedTrailing,
+              trailingMinWidth: collapsedTrailingMinWidth,
+              searchFocus: searchFocus,
+              searchTooltip: searchTooltip,
+              revealLabel: revealLabel,
+            ),
+            body: content,
+          );
         }
-        return CollapsingHeaderLayout(
-          enabled: foldEnabled,
-          resetKey: resetKey,
-          header: header,
-          collapsedBar: CollapsedHeaderBar(
-            title: title,
-            leading: leading,
-            horizontalPadding: inset,
-            navigation: tabs?.call(context),
-          ),
-          body: content,
-        );
+        return ColoredBox(color: background, child: page);
       },
     );
   }
@@ -179,14 +243,18 @@ class PageScaffold extends StatelessWidget {
 class PageTitleRow extends StatelessWidget {
   const PageTitleRow({
     super.key,
-    required this.title,
+    this.title,
     this.subtitle,
     this.leading,
     this.tabs,
     this.actions = const [],
+    this.stackBelow = PageGrid.stackTabsBelow,
   });
 
-  final String title;
+  final double stackBelow;
+
+  /// Null on phone pages whose shell bar already names the page.
+  final String? title;
   final String? subtitle;
   final Widget? leading;
   final Widget? tabs;
@@ -198,6 +266,15 @@ class PageTitleRow extends StatelessWidget {
     fontWeight: FontWeight.w700,
     letterSpacing: -0.3,
     height: 1.15,
+  );
+
+  /// Headings inside a page's body (a month, a group, a section). One
+  /// size everywhere, under the page title.
+  static const TextStyle sectionStyle = TextStyle(
+    color: kWhiteColor,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
   );
 
   static const TextStyle subtitleStyle = TextStyle(
@@ -212,14 +289,15 @@ class PageTitleRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: titleStyle,
-        ),
+        if (title case final title?)
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
+          ),
         if (subtitle case final subtitle?) ...[
-          const SizedBox(height: 6),
+          if (title != null) const SizedBox(height: 6),
           // One line, so the title row keeps one height whatever the
           // subtitle: tabs beside or under it never move between pages.
           Text(
@@ -250,13 +328,22 @@ class PageTitleRow extends StatelessWidget {
     if (end.isEmpty) return identity;
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < PageGrid.stackTabsBelow) {
+        if (constraints.maxWidth < stackBelow) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               identity,
               const SizedBox(height: PageGrid.space4),
-              Row(children: [for (final w in end) Flexible(child: w)]),
+              // Wraps rather than squeezing: each control keeps its size.
+              Wrap(
+                spacing: PageGrid.space2,
+                runSpacing: PageGrid.space2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final w in end)
+                    if (w is! SizedBox || w.child != null) w,
+                ],
+              ),
             ],
           );
         }

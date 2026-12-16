@@ -28,6 +28,7 @@ class DesktopSearchField extends StatefulWidget {
     this.focusNode,
     this.onEditingComplete,
     this.onDismissEmpty,
+    this.inputFormatters,
   });
 
   final TextEditingController controller;
@@ -50,6 +51,9 @@ class DesktopSearchField extends StatefulWidget {
   final FocusNode? focusNode;
   final VoidCallback? onEditingComplete;
   final VoidCallback? onDismissEmpty;
+
+  /// Limits what can be typed (a length cap the query also applies).
+  final List<TextInputFormatter>? inputFormatters;
 
   @override
   State<DesktopSearchField> createState() => _DesktopSearchFieldState();
@@ -174,6 +178,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                       focusNode: _focusNode,
                       autofocus: widget.autofocus,
                       onEditingComplete: widget.onEditingComplete,
+                      inputFormatters: widget.inputFormatters,
                       onChanged: (v) {
                         widget.onChanged(v);
                         // Keep clear button in sync with text changes.
