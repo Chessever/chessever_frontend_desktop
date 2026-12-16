@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
+import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/services/fide_photo_service.dart';
@@ -146,7 +147,10 @@ class PhoneStandingRow extends HookWidget {
             child: Stack(
               children: [
                 PlayerInitialsAvatar(
-                  photoUrl: photo.data,
+                  photoUrl: fidePhotoRendition(
+                    photo.data,
+                    (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                  ),
                   initials: getPlayerInitials(player.name),
                   size: size,
                   borderRadius: 8,

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever/desktop/widgets/player_standing_section_select.dart';
@@ -1658,7 +1659,8 @@ class _StandingsPlayerAvatarState extends State<_StandingsPlayerAvatar> {
                     key: Key(
                       'standings-player-photo-${_standingWidgetKey(widget.player)}',
                     ),
-                    imageUrl: photoUrl,
+                    // The photo at the avatar's size, not the 300 px source.
+                    imageUrl: fidePhotoRendition(photoUrl, cachePx)!,
                     width: widget.size,
                     height: widget.size,
                     fit: BoxFit.cover,
@@ -1883,7 +1885,8 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
             if (!scrollHoverSuppressed) runAfterPointerEvent(_show);
           },
           onHover: (_) {
-            if (!scrollHoverSuppressed && !_controller.status.isForwardOrCompleted) {
+            if (!scrollHoverSuppressed &&
+                !_controller.status.isForwardOrCompleted) {
               runAfterPointerEvent(_show);
             }
           },
