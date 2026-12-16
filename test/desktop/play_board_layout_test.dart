@@ -49,7 +49,7 @@ void main() {
         width: _wideColumnWidth,
         height: 700,
       );
-      expect(metrics.boardSize, 700 - (52 * 2) - (10 * 2));
+      expect(metrics.boardSize, 700 - (48 * 2) - (4 * 2));
     });
 
     test('honours an explicit board-size preference within bounds', () {
@@ -81,8 +81,9 @@ void main() {
         height: 500,
         boardSizePreference: 1100,
       );
-      // Two 52px player rows plus two 10px gaps come off the height first.
-      expect(short.boardSize, 376);
+      // Two 48px player rows plus two 4px gaps (the watching board's)
+      // come off the height first.
+      expect(short.boardSize, 396);
     });
 
     test('grip may grow past the current column width, bounded vertically', () {
@@ -96,7 +97,7 @@ void main() {
       // to it — the split view widens the column to follow the new size.
       expect(metrics.boardSize, 420);
       expect(metrics.growLimit, greaterThan(metrics.boardSize));
-      expect(metrics.growLimit, 876);
+      expect(metrics.growLimit, 896);
     });
 
     test('collapses to nothing rather than overflowing a tiny column', () {

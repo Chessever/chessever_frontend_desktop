@@ -158,7 +158,6 @@ import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
 import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
@@ -204,6 +203,7 @@ import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/web/text_download.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/board_clock_capsule.dart';
 
 // The corner grip and its drag maths now live with the Play pane's board too.
 // Re-exported so existing board-pane callers and tests keep their entry point.
@@ -14229,6 +14229,13 @@ String _desktopBoardResultLabel(DesktopBoardPlayerResult result) {
   };
 }
 
+/// A finished game's result segment as the watching board's clock capsule
+/// draws it (WON / LOST / DRAW). The play board shows the same.
+BoardClockResult boardClockResultFor(DesktopBoardPlayerResult result) => (
+  label: _desktopBoardResultLabel(result),
+  color: _desktopBoardResultColor(result),
+);
+
 Color _desktopBoardResultColor(DesktopBoardPlayerResult result) {
   return switch (result) {
     DesktopBoardPlayerResult.won => kPrimaryColor.withValues(alpha: 0.78),
@@ -14275,6 +14282,7 @@ class _PlayerClock extends StatelessWidget {
     // all (an empty PGN clock with no live snapshot hides it).
     // A move timestamp alone is not a clock reading. Keep a recorded zero,
     // but never invent 00:00 or display missing-clock sentinels.
+    final result = this.result;
     final hasLive = liveClockSeconds != null && liveClockSeconds! >= 0;
     final fallbackText =
         hasLive
@@ -14289,96 +14297,29 @@ class _PlayerClock extends StatelessWidget {
     final countdownActive =
         hasLive && liveCountdownActive && liveLastMoveTime != null;
 
-    return RepaintBoundary(
-      child: SingleMotionBuilder(
-        value: isToMove && result == null ? 1.0 : 0.0,
-        motion: DesktopMotion.layout,
-        builder: (context, t, _) {
-          final bg = Color.lerp(
-            const Color(0xFF24262A),
-            const Color(0xFF153A46),
-            t,
-          );
-          final borderColor =
-              result == null
-                  ? Color.lerp(kDividerColor, kPrimaryColor, t)!
-                  : kDividerColor;
-          final textColor =
-              result != null
-                  ? kWhiteColor.withValues(alpha: 0.92)
-                  : Color.lerp(
-                    const Color(0xFFC7CBD3),
-                    const Color(0xFF9BEAFF),
-                    t,
-                  );
-          final textStyle = TextStyle(
-            color: textColor,
-            fontSize: compact ? 14 : 18,
-            fontWeight: compact ? FontWeight.w700 : FontWeight.w600,
-            letterSpacing: compact ? null : -0.3,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            height: 1.0,
-          );
-          final clockText = _ClockText(
-            countdownActive: countdownActive,
-            liveClockSeconds: liveClockSeconds,
-            liveLastMoveTime: liveLastMoveTime,
-            fallbackText: fallbackText,
-            style: textStyle,
-          );
-          return Container(
-            key: const Key('desktop-board-result-clock-capsule'),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: borderColor),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (result != null)
-                  Container(
-                    key: const Key('desktop-board-result-status'),
-                    width: compact ? 42 : 52,
-                    height: compact ? 28 : 32,
-                    color: _desktopBoardResultColor(result!),
-                    alignment: Alignment.center,
-                    child: Text(
-                      parseAwardedPoints(customPoints) == null
-                          ? _desktopBoardResultLabel(result!)
-                          : formatAwardedPoints(customPoints!),
-                      style: TextStyle(
-                        color: kWhiteColor,
-                        fontSize: compact ? 10 : 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.15,
-                        height: 1,
-                      ),
-                    ),
-                  ),
-                if (fallbackText.isNotEmpty)
-                  Container(
-                    key: const Key('desktop-board-clock-segment'),
-                    height: compact ? 28 : 32,
-                    constraints:
-                        compact
-                            ? const BoxConstraints(minWidth: 54, maxWidth: 66)
-                            : const BoxConstraints.tightFor(width: 88),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    color: bg,
-                    alignment: Alignment.center,
-                    // Plain Text — a clock face should count down in place, not
-                    // slide+fade every second. The badge background/border still
-                    // springs when the side-to-move flips; only the digits stay
-                    // calm. (#461 feedback: "Clock movement in the live game
-                    // should be like a normal one.")
-                    child: FittedBox(fit: BoxFit.scaleDown, child: clockText),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
+    return BoardClockCapsule(
+      isToMove: isToMove,
+      compact: compact,
+      result:
+          result == null
+              ? null
+              : (
+                label:
+                    parseAwardedPoints(customPoints) == null
+                        ? _desktopBoardResultLabel(result)
+                        : formatAwardedPoints(customPoints!),
+                color: _desktopBoardResultColor(result),
+              ),
+      clockBuilder:
+          fallbackText.isEmpty
+              ? null
+              : (style) => _ClockText(
+                countdownActive: countdownActive,
+                liveClockSeconds: liveClockSeconds,
+                liveLastMoveTime: liveLastMoveTime,
+                fallbackText: fallbackText,
+                style: style,
+              ),
     );
   }
 }
