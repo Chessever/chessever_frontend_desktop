@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 
@@ -8,30 +8,20 @@ import 'package:chessever/desktop/site_pages/widgets/site_creators_directory.dar
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_playback.dart';
-import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/site_pages/content/directories.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_page_frame.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
-
-final _watchTheme = FThemeData(
-  colors: FThemes.zinc.dark.colors,
-  typography: FThemes.zinc.dark.typography,
-  style: FThemes.zinc.dark.style.copyWith(borderRadius: BorderRadius.zero),
-).copyWith(
-  textFieldStyle: _watchFieldStyle,
-  selectStyle: (style) => style.copyWith(selectFieldStyle: _watchFieldStyle),
-);
-
-FTextFieldStyle _watchFieldStyle(FTextFieldStyle style) => style.copyWith(
-  filled: true,
-  fillColor: kBlack2Color,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-);
 
 bool isSiteWatchPage(SitePage page) =>
     page == SitePage.watch ||
     page == SitePage.watchAbout ||
     page == SitePage.creators;
 
+/// Watch, About and Creators: one app page each, with the three as the
+/// app's segmented tabs on the title row.
 class SiteWatchPage extends HookWidget {
   const SiteWatchPage({
     super.key,
@@ -39,12 +29,16 @@ class SiteWatchPage extends HookWidget {
     required this.onLink,
     required this.onOpenWebsite,
     this.location,
+    this.scroll,
   });
 
   final SitePage page;
   final Uri? location;
   final SiteHrefHandler onLink;
   final VoidCallback onOpenWebsite;
+
+  /// The site page's scroll controller, for the page shown.
+  final ScrollController? scroll;
 
   @override
   Widget build(BuildContext context) {
@@ -61,145 +55,70 @@ class SiteWatchPage extends HookWidget {
       }
     }
 
-    return LayoutBuilder(
-      builder:
-          (context, constraints) => Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1504),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  constraints.maxWidth < 600 ? 16 : 40,
-                  constraints.maxWidth < 600 ? 18 : 32,
-                  constraints.maxWidth < 600 ? 16 : 40,
-                  64,
-                ),
-                child: FTheme(
-                  data: _watchTheme,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Semantics(
-                        header: showAbout || page == SitePage.watch,
-                        label:
-                            showAbout
-                                ? 'About ChessEver Watch'
-                                : page == SitePage.watch
-                                ? 'Watch'
-                                : null,
-                        child: const Text(
-                          'CHESSEVER WATCH',
-                          style: TextStyle(
-                            color: kPrimaryColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.65,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      DecoratedBox(
-                        decoration: const BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: kDividerColor),
-                          ),
-                        ),
-                        child: Wrap(
-                          spacing: constraints.maxWidth < 600 ? 16 : 28,
-                          children: [
-                            for (final (label, selected, onPress) in [
-                              (
-                                'About',
-                                showAbout,
-                                () => select(SitePage.watchAbout),
-                              ),
-                              (
-                                'Streams',
-                                !showAbout && page == SitePage.watch,
-                                () => select(SitePage.watch),
-                              ),
-                              (
-                                'Creators',
-                                !showAbout && page == SitePage.creators,
-                                () => select(SitePage.creators),
-                              ),
-                            ])
-                              Semantics(
-                                selected: selected,
-                                child: DesktopKeyboardAction(
-                                  onPress: onPress,
-                                  focusRingRadius: 0,
-                                  label: label,
-                                  child: Container(
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      border: Border(
-                                        bottom: BorderSide(
-                                          color:
-                                              selected
-                                                  ? kPrimaryColor
-                                                  : const Color(0x00000000),
-                                          width: 2,
-                                        ),
-                                      ),
-                                    ),
-                                    child: Center(
-                                      widthFactor: 1,
-                                      child: Text(
-                                        label,
-                                        style: TextStyle(
-                                          color:
-                                              selected
-                                                  ? kPrimaryColor
-                                                  : kWhiteColor70,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (playback != null)
-                        SiteWatchPlayback(
-                          key: ValueKey(playback.source),
-                          location: playback,
-                          onLink: onLink,
-                        )
-                      else if (page == SitePage.watch)
-                        Visibility(
-                          visible: !showAbout,
-                          maintainState: true,
-                          child: SiteWatchDirectory(
-                            onLink: onLink,
-                            onOpenWebsite: onOpenWebsite,
-                          ),
-                        ),
-                      if (page == SitePage.creators)
-                        Visibility(
-                          visible: !showAbout,
-                          maintainState: true,
-                          child: SiteCreatorsDirectory(
-                            key: ValueKey(location),
-                            location: location,
-                            onLink: onLink,
-                            onOpenWebsite: onOpenWebsite,
-                          ),
-                        ),
-                      if (showAbout)
-                        _WatchAbout(
-                          onStreams: () => select(SitePage.watch),
-                          onCreators: () => select(SitePage.creators),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+    Widget tabs(BuildContext context) => SitePageTabs<SitePage>(
+      tabs: const [
+        DesktopSegmentedTab(value: SitePage.watchAbout, label: 'About'),
+        DesktopSegmentedTab(value: SitePage.watch, label: 'Streams'),
+        DesktopSegmentedTab(value: SitePage.creators, label: 'Creators'),
+      ],
+      selected: showAbout ? SitePage.watchAbout : page,
+      onChanged: select,
+    );
+
+    // A directory kept alive under About scrolls on its own controller, so
+    // the site page's controller only ever drives the page on screen.
+    final shownScroll = showAbout ? null : scroll;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (playback != null)
+          SitePageFrame(
+            title: 'Watch',
+            tabs: tabs,
+            scroll: shownScroll,
+            resetKey: location,
+            body: SiteWatchPlayback(
+              key: ValueKey(playback.source),
+              location: playback,
+              onLink: onLink,
+            ),
+          )
+        else if (page == SitePage.watch)
+          Visibility(
+            visible: !showAbout,
+            maintainState: true,
+            child: SiteWatchDirectory(
+              tabs: tabs,
+              scroll: shownScroll,
+              onLink: onLink,
+              onOpenWebsite: onOpenWebsite,
             ),
           ),
+        if (page == SitePage.creators)
+          Visibility(
+            visible: !showAbout,
+            maintainState: true,
+            child: SiteCreatorsDirectory(
+              key: ValueKey(location),
+              location: location,
+              tabs: tabs,
+              scroll: shownScroll,
+              onLink: onLink,
+              onOpenWebsite: onOpenWebsite,
+            ),
+          ),
+        if (showAbout)
+          SitePageFrame(
+            title: 'Watch',
+            subtitle: kWatchAboutPage.description,
+            tabs: tabs,
+            scroll: scroll,
+            body: _WatchAbout(
+              onStreams: () => select(SitePage.watch),
+              onCreators: () => select(SitePage.creators),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -239,27 +158,28 @@ class _WatchAbout extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 30),
               const Text(
                 'Browse chess event videos, choose your commentary language, and watch with associated boards where available.',
                 style: TextStyle(
                   color: kWhiteColor,
-                  fontSize: 24,
-                  height: 1.45,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 17,
+                  height: 1.55,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: PageGrid.space6),
               for (final (heading, body) in _sections)
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: PageGrid.space5,
+                  ),
                   decoration: const BoxDecoration(
                     border: Border(top: BorderSide(color: kDividerColor)),
                   ),
                   child: Flex(
                     direction: compact ? Axis.vertical : Axis.horizontal,
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: compact ? 8 : 28,
+                    spacing: compact ? PageGrid.space2 : PageGrid.space6,
                     children: [
                       SizedBox(
                         width: compact ? null : 220,
@@ -267,11 +187,7 @@ class _WatchAbout extends StatelessWidget {
                           header: true,
                           child: Text(
                             heading,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              height: 1.45,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: PageTitleRow.sectionStyle,
                           ),
                         ),
                       ),
@@ -285,23 +201,25 @@ class _WatchAbout extends StatelessWidget {
                     ],
                   ),
                 ),
-              const SizedBox(height: 10),
+              const SizedBox(height: PageGrid.space2),
               Wrap(
-                spacing: 10,
-                runSpacing: 10,
+                spacing: PageGrid.space2,
+                runSpacing: PageGrid.space2,
                 children: [
-                  DesktopDialogButton(
+                  sitePagePill(
                     label: 'Explore streams',
-                    tone: DesktopDialogButtonTone.primary,
+                    icon: FIcons.tvMinimalPlay,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress: onStreams,
                   ),
-                  DesktopDialogButton(
+                  sitePagePill(
                     label: 'Browse creators',
+                    icon: FIcons.users,
                     onPress: onCreators,
                   ),
                 ],
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: PageGrid.space6),
               const Text(
                 'Videos remain on their original channels. Availability depends on the provider.',
                 style: TextStyle(fontSize: 12, color: kWhiteColor70),

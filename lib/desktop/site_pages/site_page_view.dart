@@ -135,10 +135,15 @@ class _Entry {
 /// so its start is known for the table of contents without building the
 /// section's text.
 class _Section {
-  _Section(this.heading, {this.marketing});
+  _Section(this.heading, {this.marketing, this.page});
 
   final SiteHeading? heading;
   final WidgetBuilder? marketing;
+
+  /// An app page with its own header and list (Watch, Creators, the
+  /// Chess.com archive). It scrolls on the site page's controller and
+  /// replaces the reading column.
+  final WidgetBuilder? page;
 
   /// Space above the heading, inside the section's sliver.
   double get headingGap => switch (marketing == null ? heading?.level : null) {
@@ -413,7 +418,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       return [
         _Section(
           null,
-          marketing:
+          page:
               (_) => Consumer(
                 builder: (context, ref, child) {
                   final location = _siteLocation(ref);
@@ -426,6 +431,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     key: ValueKey(document.page),
                     page: document.page,
                     location: location,
+                    scroll: _scroll,
                     onLink: _openHref,
                     onOpenWebsite:
                         () => unawaited(
@@ -441,6 +447,24 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                         ),
                   );
                 },
+              ),
+        ),
+      ];
+    }
+    if (document.page == SitePage.chesscomEvents) {
+      return [
+        _Section(
+          null,
+          page:
+              (_) => Consumer(
+                builder:
+                    (context, ref, _) => SiteChesscomArchive(
+                      uri:
+                          _siteLocation(ref) ??
+                          SitePage.chesscomEvents.websiteUri,
+                      onLink: _openHref,
+                      scroll: _scroll,
+                    ),
               ),
         ),
       ];
@@ -855,111 +879,105 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   Widget _buildPage(BuildContext context) => Focus(
     focusNode: _focus,
     onKeyEvent: _onKey,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final marketing = _sections.first.marketing != null;
-        final toc =
-            !marketing &&
-            _headings.length >= kSitePageTocMinHeadings &&
-            width >= kSitePageTocBreakpoint;
-        if (toc != _tocVisible) {
-          _tocVisible = toc;
-          if (toc) {
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _syncCurrentHeading(),
-            );
-          }
+    child: switch (_sections.first.page) {
+      final page? => Builder(builder: page),
+      null => _buildReadingPage(),
+    },
+  );
+
+  Widget _buildReadingPage() => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final marketing = _sections.first.marketing != null;
+      final toc =
+          !marketing &&
+          _headings.length >= kSitePageTocMinHeadings &&
+          width >= kSitePageTocBreakpoint;
+      if (toc != _tocVisible) {
+        _tocVisible = toc;
+        if (toc) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _syncCurrentHeading(),
+          );
         }
-        // The column starts on the page grid's edge, like every page's
-        // title and content; the contents sit beside it, inside the grid.
-        final left = PageGrid.inset(width);
-        final grid = math.max(0.0, width - 2 * left);
-        final aside = toc ? _tocGap + _tocWidth : 0.0;
-        final column = math.max(
-          0.0,
-          math.min(kSitePageReadingWidth, grid - aside),
-        );
-        final right = math.max(0.0, width - left - column);
+      }
+      // The column starts on the page grid's edge, like every page's
+      // title and content; the contents sit beside it, inside the grid.
+      final left = PageGrid.inset(width);
+      final grid = math.max(0.0, width - 2 * left);
+      final aside = toc ? _tocGap + _tocWidth : 0.0;
+      final column = math.max(
+        0.0,
+        math.min(kSitePageReadingWidth, grid - aside),
+      );
+      final right = math.max(0.0, width - left - column);
 
-        final body = SelectionArea(
-          child: CustomScrollView(
-            controller: _scroll,
-            physics: const DesktopScrollPhysics(),
-            slivers: [
-              for (var s = 0; s < _sections.length; s++)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    marketing ? 0 : left,
-                    0,
-                    marketing ? 0 : right,
-                    !marketing &&
-                            s == _sections.length - 1 &&
-                            !hasPublicSiteDirectory(widget.document.page)
-                        ? _pageEnd
-                        : 0,
-                  ),
-                  sliver: _sectionSliver(s),
+      final body = SelectionArea(
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const DesktopScrollPhysics(),
+          slivers: [
+            for (var s = 0; s < _sections.length; s++)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  marketing ? 0 : left,
+                  0,
+                  marketing ? 0 : right,
+                  !marketing &&
+                          s == _sections.length - 1 &&
+                          !hasPublicSiteDirectory(widget.document.page)
+                      ? _pageEnd
+                      : 0,
                 ),
-              if (hasPublicSiteDirectory(widget.document.page))
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    left,
-                    PageGrid.space6,
-                    right,
-                    _pageEnd,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child:
-                        widget.document.page == SitePage.chesscomEvents
-                            ? Consumer(
-                              builder:
-                                  (context, ref, _) => SiteChesscomArchive(
-                                    uri:
-                                        _siteLocation(ref) ??
-                                        SitePage.chesscomEvents.websiteUri,
-                                    onLink: _openHref,
-                                  ),
-                            )
-                            : SitePublicDirectory(
-                              key: ValueKey(widget.document.page),
-                              onLink: _openHref,
-                            ),
+                sliver: _sectionSliver(s),
+              ),
+            if (hasPublicSiteDirectory(widget.document.page))
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  left,
+                  PageGrid.space6,
+                  right,
+                  _pageEnd,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: SitePublicDirectory(
+                    key: ValueKey(widget.document.page),
+                    onLink: _openHref,
                   ),
                 ),
-            ],
-          ),
-        );
+              ),
+          ],
+        ),
+      );
 
-        return ColoredBox(
-          color: kBackgroundColor,
-          child:
-              toc
-                  ? Stack(
-                    children: [
-                      Positioned.fill(child: body),
-                      Positioned(
-                        // On the grid's end edge, where a title row's
-                        // controls sit. Entries pad their text by 10, so
-                        // the text ends on that edge.
-                        right: left - 10,
-                        width: _tocWidth,
-                        top: PageGrid.headerTop,
-                        bottom: 0,
-                        child: _tocScrollsPage(
-                          SitePageToc(
-                            headings: _headings,
-                            current: _currentHeading,
-                            onSelect: _jumpToHeading,
-                          ),
+      return ColoredBox(
+        color: kBackgroundColor,
+        child:
+            toc
+                ? Stack(
+                  children: [
+                    Positioned.fill(child: body),
+                    Positioned(
+                      // On the grid's end edge, where a title row's
+                      // controls sit. Entries pad their text by 10, so
+                      // the text ends on that edge.
+                      right: left - 10,
+                      width: _tocWidth,
+                      top: PageGrid.headerTop,
+                      bottom: 0,
+                      child: _tocScrollsPage(
+                        SitePageToc(
+                          headings: _headings,
+                          current: _currentHeading,
+                          onSelect: _jumpToHeading,
                         ),
                       ),
-                    ],
-                  )
-                  : body,
-        );
-      },
-    ),
+                    ),
+                  ],
+                )
+                : body,
+      );
+    },
   );
 
   Widget _sectionSliver(int index) {

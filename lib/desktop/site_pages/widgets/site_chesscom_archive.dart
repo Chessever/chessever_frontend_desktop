@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -9,10 +10,15 @@ import 'package:intl/intl.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/site_pages/content/directories.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_page_frame.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/theme/app_theme.dart';
 
 final _archive = FutureProvider.autoDispose<ChesscomArchiveData>((ref) async {
   final refresh = Timer(
@@ -33,68 +39,273 @@ String _awardText(ChesscomAward award) => [
   if (award.derived) 'Schedule-derived',
 ].join(' · ');
 
-class SiteChesscomArchive extends HookConsumerWidget {
+/// chessever.com/events/chesscom as an app page: "Chess.com Events" with
+/// Overview, All results and Player earnings as the app's tabs, search and
+/// the Competition and Year selects on the toolbar, and the archive on the
+/// page grid.
+class SiteChesscomArchive extends ConsumerWidget {
   const SiteChesscomArchive({
     super.key,
     required this.uri,
     required this.onLink,
+    this.scroll,
   });
   final Uri uri;
   final SiteHrefHandler onLink;
 
+  /// The site page's scroll controller.
+  final ScrollController? scroll;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final location = chesscomArchiveLocation(uri)!;
-    final data = ref.watch(_archive);
-    return data.when(
-      loading: () => const Text('Loading the archive…', style: kSiteBodyStyle),
-      error:
-          (_, _) => DesktopDialogButton(
-            label: 'Retry loading the archive',
-            onPress: () => ref.invalidate(_archive),
-          ),
-      data: (archive) {
-        final editions = archive.editions;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            if (archive.fallback)
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Some updates are unavailable. Latest saved result: ${_date(editions.first.date)}.',
-                    style: kSiteBodyStyle,
-                  ),
-                  DesktopDialogButton(
-                    label: 'Retry',
-                    onPress: () => ref.invalidate(_archive),
-                  ),
-                ],
-              ),
-            switch (location.view) {
-              ChesscomArchiveView.edition => _editionPage(
-                editions
-                    .where((edition) => edition.id == location.detail)
-                    .firstOrNull,
-              ),
-              ChesscomArchiveView.player => _playerPage(
-                chesscomEarnings(editions)[location.detail],
-              ),
-              _ => _ArchiveList(
-                key: ValueKey(uri),
-                location: location,
-                uri: uri,
-                editions: editions,
-                onLink: onLink,
-              ),
-            },
-          ],
-        );
+  Widget build(BuildContext context, WidgetRef ref) => _ArchivePage(
+    // A new address is a new page: its search, year and list length start
+    // from the address.
+    key: ValueKey(uri),
+    uri: uri,
+    location: chesscomArchiveLocation(uri)!,
+    data: ref.watch(_archive),
+    onRetry: () => ref.invalidate(_archive),
+    onLink: onLink,
+    scroll: scroll,
+  );
+}
+
+class _ArchivePage extends HookWidget {
+  const _ArchivePage({
+    super.key,
+    required this.uri,
+    required this.location,
+    required this.data,
+    required this.onRetry,
+    required this.onLink,
+    required this.scroll,
+  });
+
+  final Uri uri;
+  final ChesscomArchiveLocation location;
+  final AsyncValue<ChesscomArchiveData> data;
+  final VoidCallback onRetry;
+  final SiteHrefHandler onLink;
+  final ScrollController? scroll;
+
+  static const _lists = {
+    ChesscomArchiveView.overview,
+    ChesscomArchiveView.results,
+    ChesscomArchiveView.earnings,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final search = useTextEditingController(text: uri.queryParameters['q']);
+    final searchFocus = useFocusNode(debugLabel: 'chesscom-search');
+    useListenable(search);
+    final yearChoice = useState(uri.queryParameters['year']);
+    final limit = useState(20);
+    final metric = useState(_Metric.amount);
+    final view = location.view;
+    final series = location.series;
+    final list = _lists.contains(view);
+    final archive = data.valueOrNull;
+    final editions = archive?.editions ?? const <ChesscomEdition>[];
+    final years = {
+      'all',
+      '2026',
+      for (final edition in editions) '${edition.date.year}',
+    };
+    final defaultYear =
+        editions.isEmpty ? '2026' : '${editions.first.date.year}';
+    final year =
+        years.contains(yearChoice.value) ? yearChoice.value! : defaultYear;
+
+    void navigate(ChesscomArchiveView next, String? competition) {
+      final params = {
+        if (list && year != defaultYear) 'year': year,
+        if (list && search.text.trim().isNotEmpty) 'q': search.text.trim(),
+      };
+      onLink(
+        Uri(
+          path: chesscomArchivePath(next, competition),
+          queryParameters: params.isEmpty ? null : params,
+        ).toString(),
+      );
+    }
+
+    final edition =
+        view == ChesscomArchiveView.edition
+            ? editions.where((item) => item.id == location.detail).firstOrNull
+            : null;
+    final subtitle = switch (view) {
+      ChesscomArchiveView.edition => switch (edition) {
+        final edition? => _series(edition.series),
+        null => null,
       },
+      ChesscomArchiveView.player => 'Player earnings',
+      _ => switch (series) {
+        final series? => _series(series),
+        null => null,
+      },
+    };
+
+    Widget toolbar(BuildContext context) => FTheme(
+      data: sitePageControlsTheme,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final field = Semantics(
+            container: true,
+            label: 'Search players or editions',
+            child: DesktopSearchField(
+              controller: search,
+              focusNode: searchFocus,
+              hintText: 'Search players or editions',
+              inputFormatters: [LengthLimitingTextInputFormatter(100)],
+              onChanged: (_) => limit.value = 20,
+              onClear: () => limit.value = 20,
+            ),
+          );
+          final competition = Semantics(
+            container: true,
+            label: 'Competition',
+            child: FSelect<String>(
+              initialValue: series ?? 'all',
+              items: {
+                'All competitions': 'all',
+                for (final entry in chesscomCompetitions.entries)
+                  entry.value: entry.key,
+              },
+              onChange: (choice) {
+                if (choice != null) {
+                  navigate(view, choice == 'all' ? null : choice);
+                }
+              },
+            ),
+          );
+          final yearSelect = Semantics(
+            container: true,
+            label: 'Year',
+            child: FSelect<String>(
+              key: ValueKey(years.length),
+              initialValue: year,
+              items: {
+                for (final item in years)
+                  (item == 'all' ? 'Since 2026' : item): item,
+              },
+              onChange: (value) {
+                yearChoice.value = value ?? defaultYear;
+                limit.value = 20;
+              },
+            ),
+          );
+          if (bounds.maxWidth < 640) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: PageGrid.space2,
+              children: [
+                field,
+                Row(
+                  spacing: PageGrid.space2,
+                  children: [
+                    Expanded(flex: 3, child: competition),
+                    Expanded(flex: 2, child: yearSelect),
+                  ],
+                ),
+              ],
+            );
+          }
+          return Row(
+            spacing: PageGrid.space2,
+            children: [
+              SizedBox(width: 300, child: field),
+              SizedBox(width: 220, child: competition),
+              SizedBox(width: 150, child: yearSelect),
+            ],
+          );
+        },
+      ),
+    );
+
+    final Widget body = switch (data) {
+      AsyncValue(:final value?) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: PageGrid.space3,
+        children: [
+          if (value.fallback)
+            Wrap(
+              spacing: PageGrid.space3,
+              runSpacing: PageGrid.space2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Some updates are unavailable. Latest saved result: ${_date(value.editions.first.date)}.',
+                  style: kSiteBodyStyle,
+                ),
+                sitePagePill(
+                  label: 'Retry',
+                  icon: FIcons.refreshCw,
+                  onPress: onRetry,
+                ),
+              ],
+            ),
+          switch (view) {
+            ChesscomArchiveView.edition => _editionPage(edition),
+            ChesscomArchiveView.player => _playerPage(
+              chesscomEarnings(value.editions)[location.detail],
+            ),
+            _ => _ArchiveList(
+              view: view,
+              series: series,
+              editions: value.editions,
+              year: year,
+              query: search.text.trim().toLowerCase(),
+              limit: limit,
+              metric: metric,
+              navigate: navigate,
+              onLink: onLink,
+            ),
+          },
+        ],
+      ),
+      AsyncValue(hasError: true) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: sitePagePill(
+          label: 'Retry loading the archive',
+          icon: FIcons.refreshCw,
+          onPress: onRetry,
+        ),
+      ),
+      _ => const Text('Loading the archive…', style: kSiteBodyStyle),
+    };
+
+    return SitePageFrame(
+      title: 'Chess.com Events',
+      subtitle: subtitle,
+      scroll: scroll,
+      resetKey: uri,
+      tabs:
+          (_) => SitePageTabs<ChesscomArchiveView>(
+            tabs: const [
+              DesktopSegmentedTab(
+                value: ChesscomArchiveView.overview,
+                label: 'Overview',
+              ),
+              DesktopSegmentedTab(
+                value: ChesscomArchiveView.results,
+                label: 'All results',
+              ),
+              DesktopSegmentedTab(
+                value: ChesscomArchiveView.earnings,
+                label: 'Player earnings',
+              ),
+            ],
+            selected: view,
+            onChanged: (tab) {
+              if (tab != view) navigate(tab, list ? series : null);
+            },
+          ),
+      toolbar: list && archive != null ? toolbar : null,
+      searchFocus: list && archive != null ? searchFocus : null,
+      searchTooltip: 'Search players or editions',
+      revealLabel: 'Show archive filters',
+      body: body,
     );
   }
 
@@ -107,7 +318,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
     });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 14,
+      spacing: PageGrid.space3,
       children: [
         _links([
           const SiteLink(label: 'Chess.com Events', href: chesscomArchiveRoot),
@@ -119,7 +330,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
             ),
           ),
         ], onLink),
-        SiteHeadingText(text: edition.name),
+        _heading(edition.name, lead: true),
         Text(
           '${_date(edition.date)}${edition.dateVerified ? '' : ' · Date under review'}',
           style: kSiteBodyStyle,
@@ -134,7 +345,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
         if (edition.winningAward?.name ?? edition.resultWinner
             case final winner?)
           Text('Winner: $winner', style: kSiteBodyStyle),
-        const SiteHeadingText(text: 'Prize recipients'),
+        _heading('Prize recipients'),
         if (edition.awards.isEmpty)
           const Text('No monetary awards verified.', style: kSiteBodyStyle)
         else
@@ -160,7 +371,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
             onLink: onLink,
           ),
         if (edition.games.isNotEmpty) ...[
-          const SiteHeadingText(text: 'Games'),
+          _heading('Games'),
           _links([
             for (final archive in edition.games)
               SiteLink(
@@ -170,7 +381,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
               ),
           ], onLink),
         ],
-        const SiteHeadingText(text: 'Sources'),
+        _heading('Sources'),
         if (sources.isEmpty)
           const Text(
             'No official source link is available for this historical record.',
@@ -199,7 +410,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
     final player = entry.player;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 14,
+      spacing: PageGrid.space3,
       children: [
         _links([
           const SiteLink(
@@ -212,7 +423,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
               href: desktopWebPlayerPath(player.name, id),
             ),
         ], onLink),
-        SiteHeadingText(text: '${player.displayName} prize money'),
+        _heading('${player.displayName} prize money', lead: true),
         Text(player.ratingDetails, style: kSiteBodyStyle),
         Text(
           '${_money(entry.cents)} · ${entry.editions.length} prize editions · ${entry.wins.length} wins',
@@ -222,7 +433,7 @@ class SiteChesscomArchive extends HookConsumerWidget {
           'Recorded awards across covered competitions.',
           style: kSiteBodyStyle,
         ),
-        const SiteHeadingText(text: 'Prize history'),
+        _heading('Prize history'),
         SiteTableView(
           table: SiteTable(
             columns: const ['Event', 'Award', 'Amount'],
@@ -252,9 +463,9 @@ class SiteChesscomArchive extends HookConsumerWidget {
 
   Widget _missing(String title) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 12,
+    spacing: PageGrid.space3,
     children: [
-      SiteHeadingText(text: title),
+      _heading(title, lead: true),
       _links([
         const SiteLink(
           label: 'Browse Chess.com Events',
@@ -271,45 +482,53 @@ Widget _links(List<SiteLink> links, SiteHrefHandler onLink) => SiteInlineLinks(
   onLink: onLink,
 );
 
+/// A heading in the archive's body: the app's section style, a little
+/// larger for the record a detail page is about ([lead]).
+Widget _heading(String text, {bool lead = false}) => Padding(
+  padding: const EdgeInsets.only(top: PageGrid.space3),
+  child: Semantics(
+    header: true,
+    child: Text(
+      text,
+      style:
+          lead
+              ? PageTitleRow.sectionStyle.copyWith(fontSize: 20)
+              : PageTitleRow.sectionStyle,
+    ),
+  ),
+);
+
 enum _Metric { amount, wins, podiums }
 
-class _ArchiveList extends HookWidget {
+class _ArchiveList extends StatelessWidget {
   const _ArchiveList({
-    super.key,
-    required this.location,
-    required this.uri,
+    required this.view,
+    required this.series,
     required this.editions,
+    required this.year,
+    required this.query,
+    required this.limit,
+    required this.metric,
+    required this.navigate,
     required this.onLink,
   });
 
-  final ChesscomArchiveLocation location;
-  final Uri uri;
+  final ChesscomArchiveView view;
+  final String? series;
   final List<ChesscomEdition> editions;
+  final String year;
+  final String query;
+  final ValueNotifier<int> limit;
+  final ValueNotifier<_Metric> metric;
+  final void Function(ChesscomArchiveView view, String? series) navigate;
   final SiteHrefHandler onLink;
 
   @override
   Widget build(BuildContext context) {
-    final years = {
-      'all',
-      '2026',
-      for (final edition in editions) '${edition.date.year}',
-    };
-    final initialYear = uri.queryParameters['year'];
-    final defaultYear = '${editions.first.date.year}';
-    final year = useState(
-      years.contains(initialYear) ? initialYear! : defaultYear,
-    );
-    final search = useTextEditingController(text: uri.queryParameters['q']);
-    useListenable(search);
-    final query = search.text.trim().toLowerCase();
-    final limit = useState(20);
-    final metric = useState(_Metric.amount);
-    final view = location.view;
-    final series = location.series;
     final selected = [
       for (final edition in editions)
         if ((series == null || edition.series == series) &&
-            (year.value == 'all' || '${edition.date.year}' == year.value))
+            (year == 'all' || '${edition.date.year}' == year))
           edition,
     ];
     final players = chesscomEarnings(selected);
@@ -339,89 +558,27 @@ class _ArchiveList extends HookWidget {
                 ? amount
                 : a.player.name.compareTo(b.player.name);
           });
-    void navigate(ChesscomArchiveView next, String? competition) {
-      final params = {
-        if (year.value != defaultYear) 'year': year.value,
-        if (search.text.trim().isNotEmpty) 'q': search.text.trim(),
-      };
-      onLink(
-        Uri(
-          path: chesscomArchivePath(next, competition),
-          queryParameters: params.isEmpty ? null : params,
-        ).toString(),
-      );
-    }
+    final overview = view == ChesscomArchiveView.overview;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
+      spacing: PageGrid.space3,
       children: [
-        if (series != null) SiteHeadingText(text: _series(series)),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (tab, label) in const [
-              (ChesscomArchiveView.overview, 'Overview'),
-              (ChesscomArchiveView.results, 'All results'),
-              (ChesscomArchiveView.earnings, 'Player earnings'),
-            ])
-              DesktopDialogButton(
-                label: label,
-                tone:
-                    view == tab
-                        ? DesktopDialogButtonTone.primary
-                        : DesktopDialogButtonTone.secondary,
-                onPress: view == tab ? null : () => navigate(tab, series),
-              ),
-          ],
-        ),
+        if (overview && series == null)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Text(
+              kChesscomEventsPage.description,
+              style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+            ),
+          ),
         Text(
           '${selected.length} recorded editions · ${players.length} prize recipients · '
           '${_money(players.values.fold(0, (total, row) => total + row.cents))} USD in documented awards',
           style: kSiteBodyStyle,
         ),
-        FTheme(
-          data: FThemes.zinc.dark,
-          child: Column(
-            spacing: 12,
-            children: [
-              FTextField(
-                controller: search,
-                label: const Text('Search players or editions'),
-                onChange: (_) => limit.value = 20,
-              ),
-              FSelect<String>(
-                label: const Text('Competition'),
-                initialValue: series ?? 'all',
-                items: {
-                  'All competitions': 'all',
-                  for (final entry in chesscomCompetitions.entries)
-                    entry.value: entry.key,
-                },
-                onChange: (choice) {
-                  if (choice != null) {
-                    navigate(view, choice == 'all' ? null : choice);
-                  }
-                },
-              ),
-              FSelect<String>(
-                label: const Text('Year'),
-                initialValue: year.value,
-                items: {
-                  for (final item in years)
-                    (item == 'all' ? 'Since 2026' : item): item,
-                },
-                onChange: (value) {
-                  year.value = value ?? defaultYear;
-                  limit.value = 20;
-                },
-              ),
-            ],
-          ),
-        ),
-        if (view == ChesscomArchiveView.overview && query.isEmpty) ...[
-          const SiteHeadingText(text: 'Explore competitions'),
+        if (overview && query.isEmpty) ...[
+          _heading('Explore competitions'),
           _links([
             for (final entry in chesscomCompetitions.entries)
               SiteLink(
@@ -431,30 +588,46 @@ class _ArchiveList extends HookWidget {
                   entry.key,
                 ),
               ),
+            if (series == null)
+              const SiteLink(label: 'All ChessEver events', href: '/events'),
           ], onLink),
         ],
         if (view != ChesscomArchiveView.results) ...[
-          const SiteHeadingText(text: 'Player earnings'),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final (sort, label) in const [
-                (_Metric.amount, 'Prize money'),
-                (_Metric.wins, 'Wins'),
-                (_Metric.podiums, 'Podiums'),
-              ])
-                DesktopDialogButton(
-                  label: label,
-                  tone:
-                      metric.value == sort
-                          ? DesktopDialogButtonTone.primary
-                          : DesktopDialogButtonTone.secondary,
-                  onPress: () {
+          Padding(
+            padding: const EdgeInsets.only(top: PageGrid.space3),
+            child: Wrap(
+              spacing: PageGrid.space4,
+              runSpacing: PageGrid.space2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Semantics(
+                  header: true,
+                  child: const Text(
+                    'Player earnings',
+                    style: PageTitleRow.sectionStyle,
+                  ),
+                ),
+                DesktopSegmentedTabs<_Metric>(
+                  tabs: const [
+                    DesktopSegmentedTab(
+                      value: _Metric.amount,
+                      label: 'Prize money',
+                    ),
+                    DesktopSegmentedTab(value: _Metric.wins, label: 'Wins'),
+                    DesktopSegmentedTab(
+                      value: _Metric.podiums,
+                      label: 'Podiums',
+                    ),
+                  ],
+                  selected: metric.value,
+                  onChanged: (sort) {
                     metric.value = sort;
                     limit.value = 20;
                   },
                 ),
-            ],
+              ],
+            ),
           ),
           if (leaders.isEmpty)
             const Text(
@@ -462,67 +635,50 @@ class _ArchiveList extends HookWidget {
               style: kSiteBodyStyle,
             )
           else
-            _earningsTable(
-              leaders
-                  .take(view == ChesscomArchiveView.overview ? 7 : limit.value)
-                  .toList(),
-            ),
-          if (view == ChesscomArchiveView.overview)
-            DesktopDialogButton(
-              label: 'Full earnings list',
-              onPress: () => navigate(ChesscomArchiveView.earnings, series),
+            _earningsTable(leaders.take(overview ? 7 : limit.value).toList()),
+          if (overview)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: sitePagePill(
+                label: 'Full earnings list',
+                icon: FIcons.arrowRight,
+                onPress: () => navigate(ChesscomArchiveView.earnings, series),
+              ),
             ),
         ],
         if (view != ChesscomArchiveView.earnings) ...[
-          SiteHeadingText(
-            text:
-                view == ChesscomArchiveView.overview
-                    ? 'Recent results'
-                    : 'All results',
-          ),
+          _heading(overview ? 'Recent results' : 'All results'),
           if (results.isEmpty)
             const Text(
               'No matching editions. Try another player or clear your search.',
               style: kSiteBodyStyle,
             ),
-          for (final edition in results.take(
-            view == ChesscomArchiveView.overview ? 5 : limit.value,
-          )) ...[
-            SiteHeadingText(text: edition.name, level: 3),
-            Text(
-              [
-                _date(edition.date),
-                if (!edition.dateVerified) 'Date under review',
-                _series(edition.series),
-                if (edition.winningAward?.name ?? edition.resultWinner
-                    case final winner?)
-                  'Winner: $winner',
-              ].join(' · '),
-              style: kSiteBodyStyle,
-            ),
-            _links([
-              SiteLink(
-                label: 'Sources and event details',
-                href: chesscomEditionPath(edition.id),
+          for (final edition in results.take(overview ? 5 : limit.value))
+            _EditionResult(edition: edition, onLink: onLink),
+          if (overview)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: sitePagePill(
+                label: 'Full results list',
+                icon: FIcons.arrowRight,
+                onPress: () => navigate(ChesscomArchiveView.results, series),
               ),
-            ], onLink),
-          ],
-          if (view == ChesscomArchiveView.overview)
-            DesktopDialogButton(
-              label: 'Full results list',
-              onPress: () => navigate(ChesscomArchiveView.results, series),
             ),
         ],
-        if (view != ChesscomArchiveView.overview &&
+        if (!overview &&
             (view == ChesscomArchiveView.earnings
                     ? leaders.length
                     : results.length) >
                 limit.value)
-          DesktopDialogButton(
-            label: 'Show more',
-            onPress: () => limit.value += 20,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: sitePagePill(
+              label: 'Show more',
+              icon: FIcons.chevronDown,
+              onPress: () => limit.value += 20,
+            ),
           ),
-        const SiteHeadingText(text: 'Coverage & sources'),
+        _heading('Coverage & sources'),
         const Text(
           'The archive records reported awards and fixed prizes calculated from official results and prize rules. '
           'Coverage starts in 2026. Recorded amounts are gross USD figures.',
@@ -572,5 +728,63 @@ class _ArchiveList extends HookWidget {
       },
     ),
     onLink: onLink,
+  );
+}
+
+/// One edition in a results list: its name, date, competition and winner,
+/// and the link to its sources.
+class _EditionResult extends StatelessWidget {
+  const _EditionResult({required this.edition, required this.onLink});
+
+  final ChesscomEdition edition;
+  final SiteHrefHandler onLink;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    decoration: BoxDecoration(
+      color: kBlack2Color,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: kDividerColor),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: PageGrid.space1,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            edition.name,
+            style: const TextStyle(
+              color: kWhiteColor,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
+        ),
+        Text(
+          [
+            _date(edition.date),
+            if (!edition.dateVerified) 'Date under review',
+            _series(edition.series),
+            if (edition.winningAward?.name ?? edition.resultWinner
+                case final winner?)
+              'Winner: $winner',
+          ].join(' · '),
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 13,
+            height: 1.5,
+          ),
+        ),
+        _links([
+          SiteLink(
+            label: 'Sources and event details',
+            href: chesscomEditionPath(edition.id),
+          ),
+        ], onLink),
+      ],
+    ),
   );
 }
