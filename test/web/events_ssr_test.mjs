@@ -232,6 +232,28 @@ test('streams the Flutter loader while the catalog is still responding', { timeo
   assert.equal((await reader.read()).done, true);
 });
 
+// Home's largest text needs no data: it ships with the loader, and only the
+// event cards wait for the directory (Lighthouse LCP 8.6 s while it waited).
+test('Home streams its heading and description before the event cards', { timeout: 2000 }, async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const { env } = fixture(() => promise, true);
+  const response = await worker.fetch(new Request('https://chessever.com/'), env, ctx);
+  const reader = response.body.getReader();
+  const decode = new TextDecoder();
+  const first = decode.decode((await reader.read()).value);
+  assert.match(first, /\{\{flutter_bootstrap_js\}\}/);
+  assert.match(first, /<div id="public-page-preview"><main>/);
+  assert.match(first, /<h1>Live Chess, Tournaments &amp; Results<\/h1><p>Watch live chess games/);
+  assert.doesNotMatch(first, /<\/main>/);
+  resolve(new Response('Unavailable', { status: 503 }));
+  let rest = '';
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    rest += decode.decode(chunk.value);
+  }
+  assert.match(rest, /<p><a href="events">Browse chess events<\/a><\/p><\/div><\/div><\/main><\/div>/);
+  assert.match(rest, /<\/html>/);
+});
+
 test('ignores background API requests, website-only archives and unsupported routes', () => {
   for (const [path, init] of [
     ['/events', { headers: { Accept: 'application/json' } }],

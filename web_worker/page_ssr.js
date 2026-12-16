@@ -335,6 +335,21 @@ function homePage(page, cards) {
     (cards || '<p><a href="events">Browse chess events</a></p>'));
 }
 
+// Home's preview in two parts: the heading, description and tabs need no
+// data, so the Worker sends them in the first chunk and the page paints its
+// largest text at once; the event cards follow when the directory answers
+// (about 3 s from the backend), filling the slot between the parts.
+export function homePageParts(page) {
+  const slot = '\u0000home-cards\u0000';
+  const [before, after] = homePage(page, slot).split(slot);
+  return { before, after };
+}
+
+export async function loadHomeCards(site, page) {
+  return (site ? await homeCards(site, page).catch(() => '') : '') ||
+    '<p><a href="events">Browse chess events</a></p>';
+}
+
 export async function loadPageDocument(site, page) {
   if (page.period) return homePage(page, site ? await homeCards(site, page).catch(() => '') : '');
   if (!site || !page.source) return preview(page);

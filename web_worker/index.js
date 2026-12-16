@@ -9,7 +9,7 @@ import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } fro
 import { escape } from './app_shell.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
-import { pageDocument, loadPageDocument } from './page_ssr.js';
+import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -260,18 +260,22 @@ async function serveAppDocument(request, url, env) {
   // Leave the loader in the first chunk, even when the directory is slow.
   const pending = event?.endpoint.pathname === '/api/events/directory' &&
     event.endpoint.searchParams.get('status') === 'current';
+  // Home sends its heading and description with the loader; only the event
+  // cards wait for the directory.
+  const home = page?.period ? homePageParts(page) : null;
   const markup = event ? loadEventDocument(env.RANKINGS_SITE, event)
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
-      : loadPageDocument(env.RANKINGS_SITE, page);
+      : home ? loadHomeCards(env.RANKINGS_SITE, page)
+        : loadPageDocument(env.RANKINGS_SITE, page);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({
     start(controller) {
       controller.enqueue(encoder.encode(pending
         ? shell.slice(0, slot - 1) + ` data-directory-api="${escape(event.endpoint.href)}">`
-        : shell.slice(0, slot)));
+        : shell.slice(0, slot) + (home?.before ?? '')));
     },
     async pull(controller) {
-      controller.enqueue(encoder.encode(await markup + shell.slice(slot)));
+      controller.enqueue(encoder.encode(await markup + (home?.after ?? '') + shell.slice(slot)));
       controller.close();
     },
   }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' });
