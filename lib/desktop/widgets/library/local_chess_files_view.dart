@@ -912,8 +912,7 @@ class LocalChessFilesView extends ConsumerWidget {
                   child: DesktopSearchField(
                     controller: searchController,
                     focusNode: searchFocusNode,
-                    hintText:
-                        'Search this database — players, events, openings, ECO',
+                    hintText: 'Players, events, openings, ECO',
                     onChanged: (value) => query.value = value,
                     onClear: () => query.value = '',
                   ),

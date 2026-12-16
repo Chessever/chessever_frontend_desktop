@@ -220,6 +220,7 @@ void main() {
   });
 
   for (final size in const [
+    Size(1920, 1000),
     Size(1280, 860),
     Size(980, 860),
     Size(768, 900),

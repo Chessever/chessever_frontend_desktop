@@ -277,8 +277,7 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
                               child: DesktopSearchField(
                                 controller: _searchController,
                                 focusNode: _searchFocus,
-                                hintText:
-                                    'Search miniatures: player, event, opening or ECO',
+                                hintText: 'Player, event, opening or ECO',
                                 onChanged:
                                     (value) => _onSearchChanged(type, value),
                               ),
@@ -293,8 +292,7 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
                               child: DesktopSearchField(
                                 controller: _searchController,
                                 focusNode: _searchFocus,
-                                hintText:
-                                    'Search games — player, event, opening, ECO…',
+                                hintText: 'Player, event, opening, ECO',
                                 onChanged:
                                     (value) => _onSearchChanged(type, value),
                                 onClear: () {

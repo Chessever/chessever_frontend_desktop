@@ -106,7 +106,12 @@ void main() {
 
   setUpAll(loadPhoneFonts);
 
-  for (final size in const [Size(1280, 820), Size(768, 900), Size(375, 760)]) {
+  for (final size in const [
+    Size(1920, 1000),
+    Size(1280, 820),
+    Size(768, 900),
+    Size(375, 760),
+  ]) {
     testWidgets(
       'Events list sits on the page grid at ${size.width.toInt()}px',
       (tester) async {
@@ -128,7 +133,7 @@ void main() {
             final card = tester.getRect(find.byType(EventDirectoryCard).first);
             // The title and the cards start on the same edge, the page grid's.
             expect(title.left, closeTo(card.left, 0.5));
-            expect(card.left, closeTo(24, 0.5));
+            expect(card.left, closeTo(PageGrid.inset(size.width), 0.5));
             expect(
               find.byType(DesktopSegmentedTabs<EventPeriod>),
               findsOneWidget,
@@ -210,8 +215,8 @@ void main() {
       find.byType(DesktopSegmentedTabs<EventPeriod>),
     );
     final search = tester.getRect(find.byType(DesktopSearchField));
-    final controls = [scope, archive, live, lists, search];
-    for (final rect in controls) {
+    final controls = [scope, archive, live, lists];
+    for (final rect in [...controls, search]) {
       expect(rect.height, closeTo(PageGrid.controlHeight, 0.5));
       expect(rect.center.dy, closeTo(scope.center.dy, 0.5));
     }
@@ -225,9 +230,11 @@ void main() {
         closeTo(PageGrid.space2, 0.5),
       );
     }
-    // Search fills the row to the grid's end edge.
+    // Search keeps its own width on the grid's end edge; nothing stretches
+    // to fill the row, so the space before it stays empty.
     expect(search.right, closeTo(1280 - 24, 0.5));
-    expect(search.width, greaterThan(PageGrid.searchMinWidth));
+    expect(search.width, closeTo(PageGrid.searchFieldWidth, 0.5));
+    expect(search.left, greaterThan(lists.right + PageGrid.space2));
     expect(
       tester.allRenderObjects
           .whereType<RenderPageToolbar>()
@@ -236,6 +243,16 @@ void main() {
           .lineCount,
       1,
     );
+  });
+
+  // Berkay: a desktop page never stretches search across a wide row.
+  testWidgets('search keeps its width on a very wide page', (tester) async {
+    await _mount(tester, const Size(1920, 1000));
+    final search = tester.getRect(find.byType(DesktopSearchField));
+    expect(search.width, closeTo(PageGrid.searchFieldWidth, 0.5));
+    final inset = PageGrid.inset(1920);
+    expect(search.right, closeTo(1920 - inset, 0.5));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the toolbar row wraps as a whole on a narrow pane', (

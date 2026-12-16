@@ -1067,7 +1067,7 @@ void main() {
     final shots = Platform.environment['WAVE2_SHOTS_DIR'];
     final before = Platform.environment['WAVE2_BEFORE'] == '1';
     setUpAll(loadPhoneFonts);
-    for (final width in const [1280.0, 1000.0, 768.0, 375.0]) {
+    for (final width in const [1920.0, 1280.0, 1000.0, 768.0, 375.0]) {
       testWidgets('Likes sits on the page grid at ${width.toInt()}px', (
         tester,
       ) async {

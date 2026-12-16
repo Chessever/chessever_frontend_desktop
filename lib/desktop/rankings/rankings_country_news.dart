@@ -65,74 +65,78 @@ class _FederationNewsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _RankingPageFrame(
     header: header,
-    child: ListView(
-      padding: _pageInsets(context, bottom: PageGrid.space6),
-      children: [
-        _PageContent(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: heading,
-          ),
-        ),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 16,
-          runSpacing: 4,
-          children: [
-            _Title('News connected to $countryName', small: true),
-            if (news.valueOrNull?.totalCount case final count?)
-              _BodyCopy(
-                "${NumberFormat.decimalPattern('en').format(count)} "
-                "${count == 1 ? 'story' : 'stories'}",
+    child: Builder(
+      // Under the page scaffold, so PageInset is the page's.
+      builder:
+          (context) => ListView(
+            padding: _pageInsets(context, bottom: PageGrid.space6),
+            children: [
+              _PageContent(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: heading,
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        const _BodyCopy(
-          'Published stories connected through represented players, teams, '
-          'event hosts, organizers, or direct country context.',
-        ),
-        const SizedBox(height: 12),
-        news.when(
-          loading: () => const _Loading(),
-          error:
-              (_, _) => _Message(
-                'Could not load federation news.',
-                action: _Action('Retry', onRetry),
-              ),
-          data:
-              (result) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 16,
+                runSpacing: 4,
                 children: [
-                  if (result.items.isEmpty)
-                    const _Message('No stories on this page.'),
-                  for (final story in result.items)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _FederationStoryRow(story),
-                    ),
-                  if (page > 1 || result.totalCount > result.pageSize)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (page > 1)
-                            _Action('Previous', () => onPage(page - 1)),
-                          _BodyCopy('Page $page'),
-                          if (page < 9999 &&
-                              page * result.pageSize < result.totalCount)
-                            _Action('Next', () => onPage(page + 1)),
-                        ],
-                      ),
+                  _Title('News connected to $countryName', small: true),
+                  if (news.valueOrNull?.totalCount case final count?)
+                    _BodyCopy(
+                      "${NumberFormat.decimalPattern('en').format(count)} "
+                      "${count == 1 ? 'story' : 'stories'}",
                     ),
                 ],
               ),
-        ),
-        if (isCompactWebLayout(context)) _rankingSearchClearance,
-      ],
+              const SizedBox(height: 4),
+              const _BodyCopy(
+                'Published stories connected through represented players, teams, '
+                'event hosts, organizers, or direct country context.',
+              ),
+              const SizedBox(height: 12),
+              news.when(
+                loading: () => const _Loading(),
+                error:
+                    (_, _) => _Message(
+                      'Could not load federation news.',
+                      action: _Action('Retry', onRetry),
+                    ),
+                data:
+                    (result) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (result.items.isEmpty)
+                          const _Message('No stories on this page.'),
+                        for (final story in result.items)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _FederationStoryRow(story),
+                          ),
+                        if (page > 1 || result.totalCount > result.pageSize)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (page > 1)
+                                  _Action('Previous', () => onPage(page - 1)),
+                                _BodyCopy('Page $page'),
+                                if (page < 9999 &&
+                                    page * result.pageSize < result.totalCount)
+                                  _Action('Next', () => onPage(page + 1)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+              ),
+              if (isCompactWebLayout(context)) _rankingSearchClearance,
+            ],
+          ),
     ),
   );
 }

@@ -167,6 +167,7 @@ void main() {
 
   for (final (name, page, location, title) in pages) {
     for (final size in const [
+      Size(1920, 1000),
       Size(1280, 820),
       Size(1040, 820),
       Size(768, 900),

@@ -340,6 +340,8 @@ class _OpeningMenuState extends State<_OpeningMenu> {
             DesktopSearchField(
               controller: _controller,
               autofocus: true,
+              // Fills the picker, as wide as the options under it.
+              maxWidth: double.infinity,
               hintText: 'Opening name, ECO code or moves',
               onChanged: (value) => setState(() => _query = value),
               onClear: () {

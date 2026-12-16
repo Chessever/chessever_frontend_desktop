@@ -41,7 +41,6 @@ class SiteFidePlayerSearch extends HookConsumerWidget {
           controller: controller,
           onChanged: (_) {},
           hintText: 'Search by player name or FIDE ID',
-          maxWidth: 420,
         ),
         if (results != null)
           results.when(

@@ -1076,7 +1076,6 @@ class _CollectionsBar extends StatelessWidget {
                     child: DesktopSearchField(
                       controller: searchController,
                       hintText: 'Search collections',
-                      maxWidth: 260,
                       onChanged: onQueryChanged,
                       onClear: () {
                         searchController.clear();

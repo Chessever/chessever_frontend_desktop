@@ -388,7 +388,6 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                     child: DesktopSearchField(
                       controller: _searchController,
                       focusNode: _searchFocus,
-                      maxWidth: 300,
                       hintText: 'Search players, events, openings',
                       onChanged: _onSearchChanged,
                       onClear: _clearSearch,

@@ -259,7 +259,6 @@ class MyLikesView extends HookConsumerWidget {
                       alignment: Alignment.centerRight,
                       child: DesktopSearchField(
                         controller: searchController,
-                        maxWidth: 280,
                         hintText: 'Search player, event or title',
                         onChanged: onSearchChanged,
                         onClear: () {

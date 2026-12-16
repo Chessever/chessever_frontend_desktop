@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
@@ -22,7 +24,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/phone_screenshots.dart' show loadPhoneFonts;
+import 'support/phone_screenshots.dart'
+    show capturePhoneShot, loadPhoneFonts, phoneShotKey;
 
 final _date = DateTime.utc(2026, 10, 14);
 const _prepPath = '/example/ManagedPlayer.pgn';
@@ -163,10 +166,13 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 300));
 }
 
-Future<_Cloud> _home(WidgetTester tester) async {
+Future<_Cloud> _home(
+  WidgetTester tester, {
+  Size size = const Size(1440, 890),
+}) async {
   final repo = _Cloud();
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1440, 890);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
@@ -207,7 +213,10 @@ Future<_Cloud> _home(WidgetTester tester) async {
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
-            return const LibraryPane();
+            return RepaintBoundary(
+              key: phoneShotKey,
+              child: const LibraryPane(),
+            );
           },
         ),
       ),
@@ -526,4 +535,31 @@ void main() {
     expect(find.textContaining('ManagedPlayer'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  // The header's search keeps the app's one search width on every pane
+  // width (DesktopButtonMetrics.searchFieldWidth). `LIBRARY_SHOTS_DIR=<dir>`
+  // writes Library Home at 1920, 1280 and 768 px.
+  for (final size in const [
+    Size(1920, 1000),
+    Size(1280, 820),
+    Size(768, 900),
+  ]) {
+    testWidgets(
+      'Library header search keeps its width at ${size.width.toInt()}px',
+      (tester) async {
+        await _home(tester, size: size);
+        final shots = Platform.environment['LIBRARY_SHOTS_DIR'];
+        if (shots != null) {
+          await capturePhoneShot(
+            tester,
+            shots,
+            'library-${size.width.toInt()}',
+          );
+        }
+        final field = find.byType(EditableText).first;
+        expect(tester.getSize(field).width, lessThan(320));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

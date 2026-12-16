@@ -2447,7 +2447,6 @@ class _MyDatabasesHeader extends StatelessWidget {
                       focusNode: searchFocusNode,
                       onEditingComplete: onSearchSubmit,
                       hintText: 'Search library',
-                      maxWidth: 365,
                       onChanged: onQueryChanged,
                       onDismissEmpty: searchFocusNode.unfocus,
                     ),
@@ -8018,7 +8017,7 @@ class _ContentToolbar extends StatelessWidget {
             Expanded(
               child: DesktopSearchField(
                 controller: searchController,
-                hintText: 'Search games — names, event, opening, ECO',
+                hintText: 'Names, event, opening, ECO',
                 onChanged: onSearchChanged,
                 onClear: onSearchClear,
               ),
@@ -13339,8 +13338,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
               _DatabaseWorkspaceToolbar(
                 controller: searchController,
                 focusNode: searchFocusNode,
-                hintText:
-                    'Search this database — players, events, openings, ECO',
+                hintText: 'Players, events, openings, ECO',
                 onSearchChanged: (v) => query.value = v,
                 onSearchClear: () => query.value = '',
               ),
@@ -13720,7 +13718,7 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
               _DatabaseWorkspaceToolbar(
                 controller: searchController,
                 focusNode: searchFocusNode,
-                hintText: 'Search this database — players, events, openings…',
+                hintText: 'Players, events, openings, ECO',
                 onSearchChanged: onSearchChanged,
                 onSearchClear: () {
                   debounce.value?.cancel();
