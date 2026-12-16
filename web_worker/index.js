@@ -206,7 +206,7 @@ async function route(request, url, env, ctx) {
   }
   if (url.pathname === '/_rankings/app-ratings') return appRatings(request, ctx);
   if (url.pathname.startsWith('/_rankings/')) {
-    return relayRankings(request, url, env.RANKINGS_SITE, env.RANKING_SEARCH_LIMITER);
+    return relayRankings(request, url, env.RANKINGS_SITE, env.RANKING_SEARCH_LIMITER, ctx);
   }
   if (url.pathname === '/_img') return relayImage(request, url, ctx);
   if (url.pathname.startsWith(BROADCAST_RELAY_PREFIX)) {
