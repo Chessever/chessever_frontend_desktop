@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
-import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart';
@@ -34,6 +33,7 @@ import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
     show kMyLikesDestinationId;
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard;
@@ -203,79 +203,95 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
       if (section != current) _showSection(section);
     }
 
-    return ColoredBox(
-      color: kBackgroundColor,
-      // The section tabs, period and actions fold into one bar while a
-      // ranking scrolls; About has nothing long enough to need it.
-      child: CollapsingHeaderLayout(
-        enabled: browsing,
-        resetKey: (current, query, _player?.key),
-        collapsedBar:
-            browsing
-                ? CollapsedHeaderBar(
-                  title: 'Likes',
-                  revealLabel: 'Show all likes controls',
-                  trailingMinWidth: 640,
-                  navigation: _LikesSectionTabs(
-                    current: current,
-                    onChanged: selectSection,
-                  ),
-                  trailing: [
-                    _PeriodSteps(query: query, now: now, onStep: _step),
-                  ],
-                )
-                : null,
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  _LikesSectionTabs(current: current, onChanged: selectSection),
-                  const SizedBox(width: 10),
-                  _LikesActionButton(
-                    label: 'My Likes',
-                    icon: Icons.favorite_rounded,
-                    tooltip: 'Open the games you liked',
-                    height: 38,
-                    onPress: _openMyLikes,
-                  ),
-                  const Spacer(),
-                  if (current == _LikesSection.games) ...[
-                    const GameViewModeToggle(buttonSize: 38),
-                    const SizedBox(width: 8),
-                  ],
-                  if (browsing)
-                    _StepButton(
-                      icon: Icons.refresh_rounded,
-                      tooltip: 'Refresh',
-                      onPress: () => _refresh(query),
-                      iconSize: 18,
-                    ),
-                ],
-              ),
-              if (browsing) ...[
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _PeriodControl(
-                    query: query,
-                    now: now,
-                    onPeriod: _setPeriod,
-                    onStep: _step,
-                    compact: false,
-                  ),
-                ),
-              ],
-            ],
-          ),
+    // The app's page: the "Likes" title with its sections as tabs and My
+    // Likes on its row, the ranking's period, view and refresh under it, the
+    // ranking on the page grid. The title row never changes between
+    // sections, so the tabs stay put. It folds into one bar while a ranking
+    // scrolls; About has nothing long enough to need it.
+    return PageScaffold(
+      title: 'Likes',
+      collapsible: true,
+      foldEnabled: browsing,
+      resetKey: (current, query, _player?.key),
+      padBody: false,
+      tabs:
+          (_) => _LikesSectionTabs(current: current, onChanged: selectSection),
+      actions: [
+        _LikesActionButton(
+          label: 'My Likes',
+          icon: Icons.favorite_rounded,
+          tooltip: 'Open the games you liked',
+          height: 38,
+          onPress: _openMyLikes,
         ),
-        body: page(current),
-      ),
+      ],
+      toolbar:
+          browsing
+              ? (_) => _RankingToolbar(
+                period: _PeriodControl(
+                  query: query,
+                  now: now,
+                  onPeriod: _setPeriod,
+                  onStep: _step,
+                  compact: false,
+                ),
+                controls: [
+                  if (current == _LikesSection.games)
+                    const GameViewModeToggle(buttonSize: 38),
+                  _StepButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: 'Refresh',
+                    onPress: () => _refresh(query),
+                    iconSize: 18,
+                  ),
+                ],
+              )
+              : null,
+      revealLabel: 'Show all likes controls',
+      collapsedTrailingMinWidth: 640,
+      collapsedTrailing: [_PeriodSteps(query: query, now: now, onStep: _step)],
+      body: page(current),
     );
   }
 }
+
+/// The ranking's period on the start edge, its view and refresh on the end
+/// edge; a narrow page puts them on their own row under the period.
+class _RankingToolbar extends StatelessWidget {
+  const _RankingToolbar({required this.period, required this.controls});
+
+  final Widget period;
+  final List<Widget> controls;
+
+  @override
+  Widget build(BuildContext context) {
+    final end = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: PageGrid.space2,
+      children: controls,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < PageGrid.stackTabsBelow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(alignment: AlignmentDirectional.centerStart, child: period),
+              const SizedBox(height: PageGrid.space2),
+              Align(alignment: AlignmentDirectional.centerEnd, child: end),
+            ],
+          );
+        }
+        return Row(children: [period, const Spacer(), end]);
+      },
+    );
+  }
+}
+
+/// The page's horizontal inset: the page grid's on wide pages, the phone
+/// Discovery page's own 20 px on phones.
+double _likesInset(BuildContext context) =>
+    isCompactWebLayout(context) ? 20 : PageInset.of(context);
 
 /// About / Games / Players. The full header and its folded bar each build
 /// their own copy.
@@ -783,8 +799,9 @@ class _DesktopRankingGrid extends StatelessWidget {
       childCount: itemCount,
       addAutomaticKeepAlives: false,
     );
+    final inset = PageInset.of(context);
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space4),
       sliver: SliverLayoutBuilder(
         builder: (context, constraints) {
           final columns = DesktopGameCardsFlow.columnCountForWidth(
@@ -926,8 +943,9 @@ class _PlayerFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inset = _likesInset(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
       child: Row(
         children: [
           Flexible(
@@ -1025,7 +1043,14 @@ class _RankedPlayersView extends ConsumerWidget {
         padding:
             phone
                 ? const EdgeInsets.only(bottom: 24)
-                : const EdgeInsets.fromLTRB(17, 0, 20, 24),
+                // The rank column's text sits 3 px in from the rows, so
+                // the header's "#" and the ranks share the grid's edge.
+                : EdgeInsets.fromLTRB(
+                  PageInset.of(context) - 3,
+                  0,
+                  PageInset.of(context),
+                  24,
+                ),
         addAutomaticKeepAlives: false,
         itemCount: players.length + 2,
         itemBuilder: (context, index) {
@@ -1390,7 +1415,12 @@ class _LikesAboutView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return DesktopScrollHost(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        padding: EdgeInsets.fromLTRB(
+          _likesInset(context),
+          isCompactWebLayout(context) ? 12 : 0,
+          _likesInset(context),
+          32,
+        ),
         child: Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(
@@ -1438,12 +1468,7 @@ class _LikesAboutView extends ConsumerWidget {
                 ],
                 const Text(
                   'Games the community loves.',
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    height: 1.3,
-                  ),
+                  style: PageTitleRow.sectionStyle,
                 ),
                 const SizedBox(height: 10),
                 const Text(

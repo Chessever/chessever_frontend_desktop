@@ -14,8 +14,6 @@ import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
-import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -27,6 +25,7 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
@@ -46,6 +45,9 @@ const double _kLoadAheadExtent = 900;
 /// The day heading's fixed height, so a fold never shifts anything but the
 /// cards under it.
 const double _kDayHeaderHeight = 44;
+
+/// How far a day heading's hover fill reaches past the page grid.
+const double _kDayHeaderBleed = 6;
 
 /// Discovery › Reports: games with a published, move-by-move ChessEver game
 /// report, the phone's Reports screen on desktop and in the browser build.
@@ -304,40 +306,55 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
         ),
       );
     }
-    return ColoredBox(
-      color: kBackgroundColor,
-      // The report types wrap to two or three rows; they fold into one bar
-      // while the list scrolls and come back at its top. A new type, day or
-      // an empty list (no scroll to unfold with) opens them again.
-      child: CollapsingHeaderLayout(
-        resetKey: (gameType, pinnedDay, days.isEmpty),
-        header: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _ReportsToolbar(
-              selected: gameType,
-              onSelect: _selectType,
-              search: _search,
-              searchFocus: _searchFocus,
-              onSearch: _searchFor,
-              onClearSearch: _clearSearch,
-              onRefresh:
-                  () => unawaited(
-                    ref.read(reportsPaginationProvider.notifier).refresh(),
-                  ),
-            ),
-            if (dateFilter != null) dateFilter,
-          ],
+    void clearDay() => ref.read(reportsDateProvider.notifier).state = null;
+    // The app's page: one title with the search, layout and refresh on its
+    // row, the report types under it, the days on the page grid. The header
+    // folds into one bar while the list scrolls and comes back at its top;
+    // a new type, day or an empty list (no scroll to unfold with) opens it.
+    return PageScaffold(
+      title: 'Reports',
+      collapsible: true,
+      resetKey: (gameType, pinnedDay, days.isEmpty),
+      padBody: false,
+      actions: [
+        SizedBox(
+          width: 240,
+          child: DesktopSearchField(
+            controller: _search,
+            focusNode: _searchFocus,
+            onChanged: _searchFor,
+            hintText: 'Search players',
+            onClear: _clearSearch,
+          ),
         ),
-        collapsedBar: _ReportsCollapsedBar(
-          type: gameType,
-          pinnedDay: pinnedDay,
-          searchFocus: _searchFocus,
-          onClearDay: () => ref.read(reportsDateProvider.notifier).state = null,
+        const GameViewModeToggle(buttonSize: 38),
+        _RefreshButton(
+          onPress:
+              () => unawaited(
+                ref.read(reportsPaginationProvider.notifier).refresh(),
+              ),
         ),
-        body: body,
-      ),
+      ],
+      toolbar:
+          (_) => _ReportTypeTabs(selected: gameType, onSelect: _selectType),
+      searchFocus: _searchFocus,
+      searchTooltip: 'Search players',
+      revealLabel: 'Show report types',
+      // The folded bar keeps the chosen type and the pinned day.
+      collapsedTrailing: [
+        _CollapsedReportType(type: gameType),
+        if (pinnedDay != null)
+          DesktopToolbarPillButton(
+            key: const ValueKey('reports_clear_date_collapsed'),
+            label: DateFormat.yMMMd('en_US').format(pinnedDay.toUtc()),
+            tooltip: 'Show all dates',
+            icon: FIcons.x,
+            tone: DesktopToolbarPillTone.primary,
+            height: 34,
+            onPress: clearDay,
+          ),
+      ],
+      body: body,
     );
   }
 
@@ -352,6 +369,36 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
   }) {
     final notifier = ref.read(reportsPaginationProvider.notifier);
     final searching = _query.isNotEmpty;
+    final inset = phone ? 0.0 : PageInset.of(context);
+    // A shared day still filters the server query when it has no games: on
+    // wide pages its way back to all dates leads the list and its empty
+    // state (the phone keeps it under its type chips).
+    final pinnedDay = ref.watch(reportsDateProvider);
+    final pinned =
+        phone || pinnedDay == null
+            ? null
+            : Padding(
+              padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space2),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: DesktopKeyboardAction(
+                  label: 'Show all dates',
+                  onPress:
+                      () => ref.read(reportsDateProvider.notifier).state = null,
+                  child: DesktopToolbarPillButton(
+                    key: const ValueKey('reports_clear_date'),
+                    label: DateFormat.yMMMd('en_US').format(pinnedDay.toUtc()),
+                    tooltip: 'Show all dates',
+                    icon: FIcons.x,
+                    tone: DesktopToolbarPillTone.primary,
+                    height: 34,
+                    onPress:
+                        () =>
+                            ref.read(reportsDateProvider.notifier).state = null,
+                  ),
+                ),
+              ),
+            );
     Widget emptyState() {
       if (reports.error != null) {
         // Retrying a type filter the backend cannot run would fail the same
@@ -403,7 +450,13 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     }
 
     if (days.isEmpty) {
-      if (!phone) return emptyState();
+      if (!phone) {
+        if (pinned == null) return emptyState();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [pinned, Expanded(child: emptyState())],
+        );
+      }
       return CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -473,7 +526,12 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                 key: key,
                 layout: layout,
                 itemCount: day.games.length,
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  PageGrid.space1,
+                  inset,
+                  PageGrid.space5,
+                ),
                 onColumnsResolved: columns,
                 itemBuilder: item,
               );
@@ -488,7 +546,8 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                   )
                   : const DesktopScrollPhysics(),
           slivers: [
-            SliverToBoxAdapter(child: SizedBox(height: phone ? 12 : 4)),
+            SliverToBoxAdapter(child: SizedBox(height: phone ? 12 : 0)),
+            if (pinned != null) SliverToBoxAdapter(child: pinned),
             for (final day in days) ...[
               SliverToBoxAdapter(
                 key: ValueKey('reports_day_${day.key}'),
@@ -501,8 +560,12 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                           expanded: !folds.contains(day.key),
                           onToggle: () => _toggleDay(day.key),
                         )
+                        // The heading's hover fill bleeds past the grid so
+                        // its chevron lines up with the cards' edge.
                         : Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: inset - _kDayHeaderBleed,
+                          ),
                           child: _DayHeader(
                             label: _dayLabel(day.date, now),
                             count: day.games.length,
@@ -548,135 +611,83 @@ class _ReportDay {
   final List<GamesTourModel> games;
 }
 
-/// Report types on the left, the search, layout and refresh on the right,
-/// and one quiet line saying what the chosen type means.
-class _ReportsToolbar extends StatelessWidget {
-  const _ReportsToolbar({
-    required this.selected,
-    required this.onSelect,
-    required this.search,
-    required this.searchFocus,
-    required this.onSearch,
-    required this.onClearSearch,
-    required this.onRefresh,
-  });
+/// The report types as the app's segmented tabs, wrapping onto a second
+/// row on narrow pages.
+class _ReportTypeTabs extends StatelessWidget {
+  const _ReportTypeTabs({required this.selected, required this.onSelect});
 
   final ReportGameType? selected;
   final ValueChanged<ReportGameType?> onSelect;
-  final TextEditingController search;
-  final FocusNode searchFocus;
-  final ValueChanged<String> onSearch;
-  final VoidCallback onClearSearch;
-  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: DesktopSegmentedTabs<ReportGameType?>(
-                wrap: true,
-                selected: selected,
-                onChanged: onSelect,
-                tabs: [
-                  for (final type in kReportGameTypeOrder)
-                    DesktopSegmentedTab(
-                      value: type,
-                      label: reportGameTypeLabel(type),
-                      icon: reportGameTypeIcon(type),
-                    ),
-                ],
-              ),
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: DesktopSegmentedTabs<ReportGameType?>(
+        wrap: true,
+        selected: selected,
+        onChanged: onSelect,
+        tabs: [
+          for (final type in kReportGameTypeOrder)
+            DesktopSegmentedTab(
+              value: type,
+              label: reportGameTypeLabel(type),
+              icon: reportGameTypeIcon(type),
             ),
-          ),
-          const SizedBox(width: 16),
-          SizedBox(
-            width: 220,
-            child: DesktopSearchField(
-              controller: search,
-              focusNode: searchFocus,
-              onChanged: onSearch,
-              hintText: 'Search players',
-              onClear: onClearSearch,
-            ),
-          ),
-          const SizedBox(width: 8),
-          const GameViewModeToggle(buttonSize: 38),
-          const SizedBox(width: 4),
-          DesktopTooltip(
-            message: 'Refresh',
-            child: FTheme(
-              data: FThemes.zinc.dark,
-              child: FButton.icon(
-                style: FButtonStyle.ghost(),
-                onPress: onRefresh,
-                child: const Icon(Icons.refresh_rounded, size: 18),
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// What the folded toolbar keeps: the page, the chosen report type, the
-/// pinned day (if any) and a search button that brings the field back.
-class _ReportsCollapsedBar extends StatelessWidget {
-  const _ReportsCollapsedBar({
-    required this.type,
-    required this.pinnedDay,
-    required this.searchFocus,
-    required this.onClearDay,
-  });
+class _RefreshButton extends StatelessWidget {
+  const _RefreshButton({required this.onPress});
 
-  final ReportGameType? type;
-  final DateTime? pinnedDay;
-  final FocusNode searchFocus;
-  final VoidCallback onClearDay;
+  final VoidCallback onPress;
 
   @override
   Widget build(BuildContext context) {
-    final day = pinnedDay;
-    return CollapsedHeaderBar(
-      title: 'Reports',
-      revealLabel: 'Show report types',
-      horizontalPadding: 20,
-      searchFocus: searchFocus,
-      searchTooltip: 'Search players',
-      navigation: Row(
-        key: const ValueKey('reports_collapsed_type'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(reportGameTypeIcon(type), size: 16, color: kWhiteColor70),
-          const SizedBox(width: 6),
-          Text(
-            reportGameTypeLabel(type),
-            maxLines: 1,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
+    return DesktopTooltip(
+      message: 'Refresh',
+      child: FTheme(
+        data: FThemes.zinc.dark,
+        child: FButton.icon(
+          style: FButtonStyle.ghost(),
+          onPress: onPress,
+          child: const Icon(
+            Icons.refresh_rounded,
+            size: 18,
+            semanticLabel: 'Refresh',
           ),
-        ],
+        ),
       ),
-      trailing: [
-        if (day != null)
-          DesktopToolbarPillButton(
-            key: const ValueKey('reports_clear_date_collapsed'),
-            label: DateFormat.yMMMd('en_US').format(day.toUtc()),
-            tooltip: 'Show all dates',
-            icon: FIcons.x,
-            tone: DesktopToolbarPillTone.primary,
-            height: 34,
-            onPress: onClearDay,
+    );
+  }
+}
+
+/// The chosen report type, as the folded header bar names it.
+class _CollapsedReportType extends StatelessWidget {
+  const _CollapsedReportType({required this.type});
+
+  final ReportGameType? type;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      key: const ValueKey('reports_collapsed_type'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(reportGameTypeIcon(type), size: 16, color: kWhiteColor70),
+        const SizedBox(width: 6),
+        Text(
+          reportGameTypeLabel(type),
+          maxLines: 1,
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
           ),
+        ),
       ],
     );
   }
@@ -734,7 +745,7 @@ class _DayHeaderState extends State<_DayHeader> {
           focusRingRadius: 8,
           child: Container(
             height: _kDayHeaderHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: _kDayHeaderBleed),
             decoration: BoxDecoration(
               color: _hovered ? kBlack3Color : const Color(0x00000000),
               borderRadius: BorderRadius.circular(8),
@@ -748,14 +759,7 @@ class _DayHeaderState extends State<_DayHeader> {
                   child: Icon(Icons.expand_more_rounded, size: 18, color: fg),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  widget.label,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                Text(widget.label, style: PageTitleRow.sectionStyle),
                 const SizedBox(width: 10),
                 Text(
                   count,

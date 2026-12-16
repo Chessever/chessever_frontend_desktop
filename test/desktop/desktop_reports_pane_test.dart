@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart' show FTheme, FThemes, FToaster;
@@ -23,6 +25,8 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 
 import 'support/collections_fakes.dart';
@@ -192,6 +196,79 @@ Future<(_FakeReportsRepository, ProviderContainer)> _pumpWith(
     tester.element(find.byType(DesktopReportsPane)),
   );
   return (repository, container);
+}
+
+/// The pane at [width] inside the shot boundary, compact below 600 px.
+Future<ProviderContainer> _pumpGrid(
+  WidgetTester tester,
+  double width,
+  Map<ReportGameType?, ReportsPage> pages,
+) async {
+  final phone = width < 600;
+  tester.view.physicalSize = Size(width, phone ? 760 : 860);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        reportsRepositoryProvider.overrideWithValue(
+          _FakeReportsRepository(pages),
+        ),
+        subscriptionProvider.overrideWith(
+          (ref) => FakeSubscription(SubscriptionState()),
+        ),
+        gameStreamRepositoryProvider.overrideWithValue(_FakeGameStream()),
+        boardSettingsProviderNew.overrideWith(
+          () => _NoEvalBoardSettings(GamesListViewMode.chessBoardGrid),
+        ),
+        engineSettingsProviderNew.overrideWith(_NoGaugeEngineSettings.new),
+      ],
+      child: MaterialApp(
+        theme: ThemeData.dark(),
+        builder:
+            (_, child) => RepaintBoundary(
+              key: phoneShotKey,
+              child: FTheme(
+                data: FThemes.zinc.dark,
+                child: FToaster(child: child!),
+              ),
+            ),
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(
+              backgroundColor: kBackgroundColor,
+              body: CompactWebLayout(
+                enabled: phone,
+                child: const DesktopReportsPane(tabId: 'reports-1'),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  return ProviderScope.containerOf(
+    tester.element(find.byType(DesktopReportsPane)),
+  );
+}
+
+/// [capturePhoneShot] without its image precache, which waits on network
+/// images a test never resolves.
+Future<void> _shot(WidgetTester tester, String dir, String name) async {
+  await tester.pump(const Duration(milliseconds: 175));
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(phoneShotKey),
+  );
+  final image = await tester.runAsync(() => boundary.toImage());
+  final bytes = await tester.runAsync(
+    () => image!.toByteData(format: ui.ImageByteFormat.png),
+  );
+  image!.dispose();
+  Directory(dir).createSync(recursive: true);
+  File('$dir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -663,6 +740,65 @@ void main() {
     expect(reveal, findsNothing);
     expect(tester.takeException(), isNull);
     await _settle(tester);
+  });
+
+  // Reports sits on the app's page grid: the app background, one
+  // "Reports" title, the types under it and the cards on the title's edge.
+  // `WAVE2_SHOTS_DIR=<dir>` writes the page at 1280, 768 and 375 px.
+  group('page grid', () {
+    final shots = Platform.environment['WAVE2_SHOTS_DIR'];
+    final before = Platform.environment['WAVE2_BEFORE'] == '1';
+    setUpAll(loadPhoneFonts);
+    for (final width in const [1280.0, 1000.0, 768.0, 375.0]) {
+      testWidgets('Reports sits on the page grid at ${width.toInt()}px', (
+        tester,
+      ) async {
+        final phone = width < 600;
+        final container = await _pumpGrid(tester, width, {
+          null: ReportsPage(
+            items: [
+              for (var i = 0; i < 6; i++) _game('t$i', today),
+              for (var i = 0; i < 6; i++) _game('y$i', yesterday),
+            ],
+          ),
+        });
+        container.read(reportsDateProvider.notifier).state = DateTime.utc(
+          today.year,
+          today.month,
+          today.day,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        final name = '${width.toInt()}';
+        if (shots != null) await _shot(tester, '$shots/reports', name);
+        expect(tester.takeException(), isNull);
+        if (!before) {
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is ColoredBox && w.color == kBlackColor,
+            ),
+            findsNothing,
+          );
+          if (!phone) {
+            final inset = PageGrid.inset(width);
+            final title = tester.getRect(find.text('Reports').first);
+            final card = tester.getRect(find.byType(LiveDesktopGameCard).first);
+            final pinned = tester.getRect(
+              find.byKey(const ValueKey('reports_clear_date')),
+            );
+            expect(title.left, closeTo(inset, 0.5));
+            expect(card.left, closeTo(inset, 0.5));
+            expect(pinned.left, closeTo(inset, 0.5));
+            // The pinned day sits in the body, under the header's types.
+            final brilliant = tester.getRect(
+              find.text(reportGameTypeLabel(ReportGameType.brilliant)),
+            );
+            expect(pinned.top, greaterThan(brilliant.bottom));
+          }
+        }
+        await _settle(tester);
+      });
+    }
   });
 
   testWidgets('an empty type says so', (tester) async {
