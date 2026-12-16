@@ -6,6 +6,7 @@ import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
@@ -171,21 +172,24 @@ void main() {
     },
   );
 
-  testWidgets('game tab eval strip never starts Stockfish fallback', (
+  testWidgets('game tab eval strip reads the server eval provider', (
     tester,
   ) async {
-    var fallbackCalls = 0;
-    var cacheOnlyCalls = 0;
+    var serverCalls = 0;
+    var localOnlyCalls = 0;
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          gameCardEvalWithStockfishFallbackProvider.overrideWith((ref, fen) {
-            fallbackCalls++;
+          // The strip only shows with the engine gauge on; without this the
+          // strip never builds and the test asserts nothing.
+          engineSettingsProviderNew.overrideWith(_EngineGaugeOnNotifier.new),
+          gameCardEvalProvider.overrideWith((ref, fen) {
+            serverCalls++;
             return _cloudEval(120);
           }),
-          gameCardEvalCacheOnlyProvider.overrideWith((ref, fen) {
-            cacheOnlyCalls++;
+          gameCardEvalLocalOnlyProvider.overrideWith((ref, fen) {
+            localOnlyCalls++;
             return _cloudEval(80);
           }),
         ],
@@ -223,8 +227,10 @@ void main() {
     await tester.tap(find.text('seed-eval'));
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(cacheOnlyCalls, greaterThan(0));
-    expect(fallbackCalls, 0);
+    // A tab chip never scrolls: it asks the cache and server straight away.
+    // Neither provider can start Stockfish.
+    expect(serverCalls, greaterThan(0));
+    expect(localOnlyCalls, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -367,4 +373,13 @@ Future<CloudEval> _cloudEval(int cp) async {
     pvs: [Pv(moves: 'e7e5', cp: cp)],
     requestedMultiPv: 1,
   );
+}
+
+class _EngineGaugeOnNotifier extends EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async {
+    const settings = EngineSettings(showEngineGauge: true);
+    state = const AsyncValue.data(settings);
+    return settings;
+  }
 }

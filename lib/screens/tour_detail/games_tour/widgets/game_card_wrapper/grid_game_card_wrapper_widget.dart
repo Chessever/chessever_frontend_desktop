@@ -20,7 +20,7 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
   final List<String> pinnedIds;
   final void Function(GamesTourModel game) onPinToggle;
   final Side? fixedBottomSide;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final bool streamEnabled;
   final LiveGamesBatchKey? liveBatchKey;
 
@@ -33,7 +33,7 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
     required this.pinnedIds,
     required this.onPinToggle,
     this.fixedBottomSide,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     this.streamEnabled = true,
     this.liveBatchKey,
   });
@@ -55,9 +55,9 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamEnabled,
     );
-    final effectiveAllowStockfishFallback =
+    final effectiveFetchEvalFromServer =
         streamEnabled &&
-        allowStockfishFallback &&
+        fetchEvalFromServer &&
         !ref.watch(liveGameCardsPausedProvider) &&
         ref.watch(shouldStreamProvider);
 
@@ -77,7 +77,7 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
       pinnedIds: pinnedIds,
       onPinToggle: onPinToggle,
       fixedBottomSide: fixedBottomSide,
-      allowStockfishFallback: effectiveAllowStockfishFallback,
+      fetchEvalFromServer: effectiveFetchEvalFromServer,
       liveBatchKey: effectiveLiveBatchKey,
     );
   }

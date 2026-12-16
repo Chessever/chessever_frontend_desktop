@@ -7,10 +7,15 @@ import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 const _reason = 'Locked in this test.';
+
+CloudEval _noEval(String fen) =>
+    CloudEval(fen: fen, knodes: 0, depth: 0, pvs: const []);
 
 const _finished = GameCardData(
   id: 'mini-1',
@@ -58,6 +63,12 @@ Future<void> _pump(
       overrides: [
         boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
         engineSettingsProviderNew.overrideWith(_TestEngineSettingsNotifier.new),
+        // Card evals read the local cache and the server; keep both out of a
+        // layout test.
+        gameCardEvalProvider.overrideWith((ref, fen) async => _noEval(fen)),
+        gameCardEvalLocalOnlyProvider.overrideWith(
+          (ref, fen) async => _noEval(fen),
+        ),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -71,7 +82,6 @@ Future<void> _pump(
                 onTap: () {},
                 selected: selected,
                 lockedReason: lockedReason,
-                allowStockfishFallback: false,
               ),
             ),
           ),

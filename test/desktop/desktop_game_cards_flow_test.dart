@@ -120,7 +120,6 @@ void main() {
                             data: _data,
                             layout: layout,
                             onTap: () => opened = index,
-                            allowStockfishFallback: false,
                           ),
                     ),
                   ),

@@ -393,7 +393,7 @@ class ChessBoardFromFENNew extends ConsumerWidget {
     required this.pinnedIds,
     required this.onPinToggle,
     this.fixedBottomSide,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     this.liveBatchKey,
   });
 
@@ -402,7 +402,7 @@ class ChessBoardFromFENNew extends ConsumerWidget {
   final List<String> pinnedIds;
   final void Function(GamesTourModel game) onPinToggle;
   final Side? fixedBottomSide;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final LiveGamesBatchKey? liveBatchKey;
 
   bool get isPinned => pinnedIds.contains(gamesTourModel.gameId);
@@ -455,7 +455,7 @@ class ChessBoardFromFENNew extends ConsumerWidget {
                     boardSize: boardSize,
                     isPinned: isPinned,
                     fixedBottomSide: fixedBottomSide,
-                    allowStockfishFallback: allowStockfishFallback,
+                    fetchEvalFromServer: fetchEvalFromServer,
                     liveBatchKey: liveBatchKey,
                   ),
                 ),
@@ -522,7 +522,7 @@ class ChessBoardFromFENNew extends ConsumerWidget {
               isPinned: isPinned,
               showEvalBar: showEvalBar,
               fixedBottomSide: fixedBottomSide,
-              allowStockfishFallback: allowStockfishFallback,
+              fetchEvalFromServer: fetchEvalFromServer,
               liveBatchKey: liveBatchKey,
             ),
           );
@@ -540,7 +540,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
     required this.pinnedIds,
     required this.onPinToggle,
     this.fixedBottomSide,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     this.liveBatchKey,
   });
 
@@ -549,7 +549,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
   final List<String> pinnedIds;
   final void Function(GamesTourModel game) onPinToggle;
   final Side? fixedBottomSide;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final LiveGamesBatchKey? liveBatchKey;
 
   bool get isPinned => pinnedIds.contains(gamesTourModel.gameId);
@@ -640,7 +640,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
                           showEvalBar: showEvalBar,
                           showCoordinates: false,
                           orientation: bottomSide,
-                          allowStockfishFallback: allowStockfishFallback,
+                          fetchEvalFromServer: fetchEvalFromServer,
                         ),
                       ),
                       SizedBox(height: 4.h),
@@ -739,7 +739,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
                 showEvalBar: showEvalBar,
                 showCoordinates: false,
                 orientation: bottomSide,
-                allowStockfishFallback: allowStockfishFallback,
+                fetchEvalFromServer: fetchEvalFromServer,
               ),
               SizedBox(height: 4.h),
               _PlayerRow(
@@ -800,7 +800,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
                 showEvalBar: showEvalBar,
                 showCoordinates: false,
                 orientation: bottomSide,
-                allowStockfishFallback: allowStockfishFallback,
+                fetchEvalFromServer: fetchEvalFromServer,
               ),
               SizedBox(height: 4.h),
               _PlayerRow(
@@ -859,7 +859,7 @@ class _ChessBoardLayout extends ConsumerWidget {
     required this.isPinned,
     required this.showEvalBar,
     required this.fixedBottomSide,
-    required this.allowStockfishFallback,
+    required this.fetchEvalFromServer,
     required this.liveBatchKey,
   });
 
@@ -870,7 +870,7 @@ class _ChessBoardLayout extends ConsumerWidget {
   final bool isPinned;
   final bool showEvalBar;
   final Side? fixedBottomSide;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final LiveGamesBatchKey? liveBatchKey;
 
   @override
@@ -898,7 +898,7 @@ class _ChessBoardLayout extends ConsumerWidget {
           showEvalBar: showEvalBar,
           showCoordinates: false,
           orientation: bottomSide,
-          allowStockfishFallback: allowStockfishFallback,
+          fetchEvalFromServer: fetchEvalFromServer,
         ),
         SizedBox(height: 4.h),
         _PlayerRow(
@@ -921,7 +921,7 @@ class _ChessBoardContent extends ConsumerWidget {
     required this.boardSize,
     required this.isPinned,
     required this.fixedBottomSide,
-    required this.allowStockfishFallback,
+    required this.fetchEvalFromServer,
     required this.liveBatchKey,
   });
 
@@ -930,7 +930,7 @@ class _ChessBoardContent extends ConsumerWidget {
   final Size boardSize;
   final bool isPinned;
   final Side? fixedBottomSide;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final LiveGamesBatchKey? liveBatchKey;
 
   @override
@@ -972,7 +972,7 @@ class _ChessBoardContent extends ConsumerWidget {
                   showEvalBar: showEvalBar,
                   showCoordinates: false,
                   orientation: bottomSide,
-                  allowStockfishFallback: allowStockfishFallback,
+                  fetchEvalFromServer: fetchEvalFromServer,
                 ),
                 SizedBox(height: 4.h),
                 _PlayerRow(
@@ -1033,7 +1033,7 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
     required this.showEvalBar,
     required this.orientation,
     this.showCoordinates = true,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
   });
 
   final GamesTourModel gamesTourModel;
@@ -1044,7 +1044,7 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
   final bool showEvalBar;
   final Side orientation;
   final bool showCoordinates;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1073,7 +1073,7 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
           fen: resolvedFen,
           playerView: playerView,
           isFlipped: orientation == Side.black,
-          allowStockfishFallback: allowStockfishFallback,
+          fetchEvalFromServer: fetchEvalFromServer,
         ),
         _ChessBoardWidget(
           fen: resolvedFen,

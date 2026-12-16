@@ -98,7 +98,6 @@ class DesktopGameCard extends ConsumerWidget {
     this.selected = false,
     this.dragPayload,
     this.onContextMenu,
-    this.allowStockfishFallback = true,
     this.lockedReason,
     this.visualPreviewOnly = false,
   });
@@ -120,12 +119,6 @@ class DesktopGameCard extends ConsumerWidget {
   final bool selected;
   final ValueChanged<Offset>? onContextMenu;
 
-  /// When false, the eval bar inside this card will only display cached or
-  /// server-resolved evaluations and skip the local Stockfish fallback path.
-  /// Set to false while a feed is actively scrolling so the user's main
-  /// thread isn't competing with engine evaluations they can't see settle.
-  final bool allowStockfishFallback;
-
   /// Public sign-in backdrop: real card paint, no gesture/drag dispatch or
   /// evaluation work. This never grants feature access.
   final bool visualPreviewOnly;
@@ -141,10 +134,13 @@ class DesktopGameCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Retained tabs keep their widget state, but invisible cards must not
-    // submit new local engine requests while the foreground board is in use.
-    final allowStockfishFallback =
-        this.allowStockfishFallback && TickerMode.valuesOf(context).enabled;
+    // Cards never run Stockfish: their evals come from the local cache and
+    // the server. Retained tabs keep their widget state, but a card in a
+    // hidden tab stays on the local cache instead of making requests nobody
+    // can see; it fetches when its tab is shown again. A visual preview (the
+    // sign-in backdrop) does no evaluation I/O at all.
+    final mayFetchEval =
+        !visualPreviewOnly && TickerMode.valuesOf(context).enabled;
     // Scope each watch to the single derived bool the card needs so unrelated
     // settings churn (board colour, piece set, engine depth/time) doesn't
     // rebuild every live card in the grid.
@@ -172,7 +168,7 @@ class DesktopGameCard extends ConsumerWidget {
         card = _GridLayout(
           data: data,
           selected: selected,
-          allowStockfishFallback: allowStockfishFallback,
+          mayFetchEval: mayFetchEval,
           showEvaluationBar: showEvaluationBar,
           lockedReason: lockedReason,
         );
@@ -180,7 +176,7 @@ class DesktopGameCard extends ConsumerWidget {
         card = _CompactLayout(
           data: data,
           selected: selected,
-          allowStockfishFallback: allowStockfishFallback,
+          mayFetchEval: mayFetchEval,
           showEvaluationBar: showEvaluationBar,
           lockedReason: lockedReason,
         );
@@ -188,7 +184,7 @@ class DesktopGameCard extends ConsumerWidget {
         card = _ListLayout(
           data: data,
           selected: selected,
-          allowStockfishFallback: allowStockfishFallback,
+          mayFetchEval: mayFetchEval,
           showEvaluationBar: showEvaluationBar,
         );
     }
@@ -383,12 +379,12 @@ class _ListLayout extends StatefulWidget {
   const _ListLayout({
     required this.data,
     required this.selected,
-    required this.allowStockfishFallback,
+    required this.mayFetchEval,
     required this.showEvaluationBar,
   });
   final GameCardData data;
   final bool selected;
-  final bool allowStockfishFallback;
+  final bool mayFetchEval;
   final bool showEvaluationBar;
 
   @override
@@ -505,7 +501,7 @@ class _ListLayoutState extends State<_ListLayout>
                       child: _HorizontalEvalBar(
                         fen: widget.data.fen,
                         height: 3,
-                        allowStockfishFallback: widget.allowStockfishFallback,
+                        mayFetchEval: widget.mayFetchEval,
                       ),
                     ),
                   Positioned(
@@ -518,7 +514,7 @@ class _ListLayoutState extends State<_ListLayout>
                         const SizedBox(width: 6),
                         _LiveEvalScoreText(
                           fen: widget.data.fen,
-                          allowStockfishFallback: widget.allowStockfishFallback,
+                          mayFetchEval: widget.mayFetchEval,
                         ),
                       ],
                     ),
@@ -808,17 +804,17 @@ class _ScorePlate extends StatelessWidget {
 
 /// Passive lightweight eval readout shown next to the live pulse:
 /// e.g. "+0.34", "-1.2", or "M5". Watches the same provider chain as
-/// [_HorizontalEvalBar] so there is no second engine call; loading /
+/// [_HorizontalEvalBar] so there is no second request; loading /
 /// error states collapse to an empty box (the pulse alone carries
 /// the "this game is live" signal in that case).
 class _LiveEvalScoreText extends ConsumerWidget {
   const _LiveEvalScoreText({
     required this.fen,
-    this.allowStockfishFallback = true,
+    this.mayFetchEval = true,
   });
 
   final String? fen;
-  final bool allowStockfishFallback;
+  final bool mayFetchEval;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -826,16 +822,16 @@ class _LiveEvalScoreText extends ConsumerWidget {
     if (f == null || f.isEmpty) return const SizedBox.shrink();
     return _ScrollGatedEvalFallback(
       fen: f,
-      allowed: allowStockfishFallback,
-      builder: (context, allowFallback) => _score(ref, f, allowFallback),
+      allowed: mayFetchEval,
+      builder: (context, fetchFromServer) => _score(ref, f, fetchFromServer),
     );
   }
 
-  Widget _score(WidgetRef ref, String f, bool allowFallback) {
+  Widget _score(WidgetRef ref, String f, bool fetchFromServer) {
     final async =
-        allowFallback
-            ? ref.watch(gameCardEvalWithStockfishFallbackProvider(f))
-            : ref.watch(gameCardEvalCacheOnlyProvider(f));
+        fetchFromServer
+            ? ref.watch(gameCardEvalProvider(f))
+            : ref.watch(gameCardEvalLocalOnlyProvider(f));
     return async.maybeWhen(
       data: (cloud) {
         final pv = cloud.pvs.firstOrNull;
@@ -865,11 +861,11 @@ class _LiveEvalScoreText extends ConsumerWidget {
 class _LiveTopInfoStrip extends StatelessWidget {
   const _LiveTopInfoStrip({
     required this.fen,
-    this.allowStockfishFallback = true,
+    this.mayFetchEval = true,
   });
 
   final String? fen;
-  final bool allowStockfishFallback;
+  final bool mayFetchEval;
 
   @override
   Widget build(BuildContext context) {
@@ -878,7 +874,7 @@ class _LiveTopInfoStrip extends StatelessWidget {
       child: Center(
         child: _LiveEvalScoreText(
           fen: fen,
-          allowStockfishFallback: allowStockfishFallback,
+          mayFetchEval: mayFetchEval,
         ),
       ),
     );
@@ -967,18 +963,18 @@ String _lastMoveNotation(String uci, String? fenAfter) {
 /// Horizontal evaluation bar. Used at the bottom of list-tile board
 /// columns and across the top edge of compact tiles. Implemented by
 /// rotating the canonical [EvaluationBarWidgetForGames] 90° so the
-/// engine-cached / Stockfish-fallback math reuses the same provider
+/// cache / server eval math reuses the same provider
 /// path as the vertical rail — no parallel display logic to drift.
 class _HorizontalEvalBar extends StatelessWidget {
   const _HorizontalEvalBar({
     required this.fen,
     required this.height,
-    this.allowStockfishFallback = true,
+    this.mayFetchEval = true,
   });
 
   final String? fen;
   final double height;
-  final bool allowStockfishFallback;
+  final bool mayFetchEval;
 
   @override
   Widget build(BuildContext context) {
@@ -1008,14 +1004,14 @@ class _HorizontalEvalBar extends StatelessWidget {
             child: DesktopEvalMidpoint(
               child: _ScrollGatedEvalFallback(
                 fen: f,
-                allowed: allowStockfishFallback,
+                allowed: mayFetchEval,
                 builder:
-                    (context, allowFallback) => EvaluationBarWidgetForGames(
+                    (context, fetchFromServer) => EvaluationBarWidgetForGames(
                       width: h,
                       height: w,
                       fen: f,
                       playerView: PlayerView.gridView,
-                      allowStockfishFallback: allowFallback,
+                      fetchEvalFromServer: fetchFromServer,
                       showText: false,
                     ),
               ),
@@ -1036,13 +1032,13 @@ class _CompactLayout extends StatefulWidget {
   const _CompactLayout({
     required this.data,
     required this.selected,
-    required this.allowStockfishFallback,
+    required this.mayFetchEval,
     required this.showEvaluationBar,
     this.lockedReason,
   });
   final GameCardData data;
   final bool selected;
-  final bool allowStockfishFallback;
+  final bool mayFetchEval;
   final bool showEvaluationBar;
   final String? lockedReason;
 
@@ -1169,7 +1165,7 @@ class _CompactLayoutState extends State<_CompactLayout>
                       child: _HorizontalEvalBar(
                         fen: widget.data.fen,
                         height: 3,
-                        allowStockfishFallback: widget.allowStockfishFallback,
+                        mayFetchEval: widget.mayFetchEval,
                       ),
                     ),
                   Positioned(
@@ -1178,7 +1174,7 @@ class _CompactLayoutState extends State<_CompactLayout>
                     right: 12,
                     child: _LiveTopInfoStrip(
                       fen: widget.data.fen,
-                      allowStockfishFallback: widget.allowStockfishFallback,
+                      mayFetchEval: widget.mayFetchEval,
                     ),
                   ),
                   Positioned(
@@ -1216,13 +1212,13 @@ class _GridLayout extends StatefulWidget {
   const _GridLayout({
     required this.data,
     required this.selected,
-    required this.allowStockfishFallback,
+    required this.mayFetchEval,
     required this.showEvaluationBar,
     this.lockedReason,
   });
   final GameCardData data;
   final bool selected;
-  final bool allowStockfishFallback;
+  final bool mayFetchEval;
   final bool showEvaluationBar;
   final String? lockedReason;
 
@@ -1368,8 +1364,8 @@ class _GridLayoutState extends State<_GridLayout>
                                       width: railWidth,
                                       height: boardSide,
                                       view: PlayerView.gridView,
-                                      allowStockfishFallback:
-                                          widget.allowStockfishFallback,
+                                      mayFetchEval:
+                                          widget.mayFetchEval,
                                     ),
                                   ),
                                 Expanded(
@@ -1444,7 +1440,7 @@ class _EvalRail extends StatelessWidget {
     required this.width,
     required this.height,
     required this.view,
-    this.allowStockfishFallback = true,
+    this.mayFetchEval = true,
   });
 
   final String? fen;
@@ -1452,10 +1448,9 @@ class _EvalRail extends StatelessWidget {
   final double height;
   final PlayerView view;
 
-  /// When false, the evaluation bar suppresses local Stockfish fallback while
-  /// keeping cached / server-resolved evaluations. Used to avoid kicking off
-  /// engine analyses for cards the user is rapidly scrolling past.
-  final bool allowStockfishFallback;
+  /// When false (a hidden tab), the bar shows only locally cached evals and
+  /// sends no server request.
+  final bool mayFetchEval;
 
   @override
   Widget build(BuildContext context) {
@@ -1470,14 +1465,14 @@ class _EvalRail extends StatelessWidget {
     }
     return _ScrollGatedEvalFallback(
       fen: f,
-      allowed: allowStockfishFallback,
+      allowed: mayFetchEval,
       builder:
-          (context, allowFallback) => EvaluationBarWidgetForGames(
+          (context, fetchFromServer) => EvaluationBarWidgetForGames(
             width: width,
             height: height,
             fen: f,
             playerView: view,
-            allowStockfishFallback: allowFallback,
+            fetchEvalFromServer: fetchFromServer,
             railDecorationBuilder: DesktopEvalMidpoint.behindLabel,
           ),
     );
@@ -1486,19 +1481,22 @@ class _EvalRail extends StatelessWidget {
 
 /// Applies the app-wide "a feed is scrolling" pause to one eval leaf.
 ///
-/// Feeds pause live cards while they scroll so cards flying past do not start
-/// local Stockfish work. That pause used to be part of every card's build
+/// Card evals come from the local cache and the server, never Stockfish.
+/// Feeds pause live cards while they scroll so cards flying past do not each
+/// send a server request. That pause used to be part of every card's build
 /// input, so each scroll start and stop rebuilt every mounted card in the
 /// grid: players, clocks, mini board and all. It is read here instead, at the
 /// eval leaf, and only changes what this leaf shows when it matters:
 ///
-///  * an eval that already resolved through the Stockfish fallback keeps
-///    showing it while scrolling, so the bar neither flickers nor rebuilds;
-///  * a position with no eval yet waits for the scroll to settle before it
-///    may start the engine, then this leaf alone rebuilds.
+///  * an eval that already resolved from the server keeps showing while
+///    scrolling, so the bar neither flickers nor rebuilds;
+///  * a position the local cache does not have waits for the scroll to settle
+///    before it is requested, then this leaf alone rebuilds. Switching to
+///    [gameCardEvalProvider] is what makes that request: a card that mounted
+///    mid-fling still gets its eval once the feed stops.
 ///
-/// [allowed] is the card's own permission (visible tab, streaming on, not a
-/// static preview); the pause can only narrow it.
+/// [allowed] is the card's own permission (its tab is visible); the pause can
+/// only narrow it.
 class _ScrollGatedEvalFallback extends ConsumerStatefulWidget {
   const _ScrollGatedEvalFallback({
     required this.fen,
@@ -1508,7 +1506,7 @@ class _ScrollGatedEvalFallback extends ConsumerStatefulWidget {
 
   final String fen;
   final bool allowed;
-  final Widget Function(BuildContext context, bool allowFallback) builder;
+  final Widget Function(BuildContext context, bool fetchFromServer) builder;
 
   @override
   ConsumerState<_ScrollGatedEvalFallback> createState() =>
@@ -1517,24 +1515,24 @@ class _ScrollGatedEvalFallback extends ConsumerStatefulWidget {
 
 class _ScrollGatedEvalFallbackState
     extends ConsumerState<_ScrollGatedEvalFallback> {
-  bool _allowFallback = false;
+  bool _fetchFromServer = false;
 
   bool _decide({required bool paused}) {
     if (!widget.allowed) return false;
     if (!paused) return true;
-    final provider = gameCardEvalWithStockfishFallbackProvider(widget.fen);
-    // Only look at a fallback eval that already exists; reading one that
-    // does not would create it and start the engine mid-scroll.
+    final provider = gameCardEvalProvider(widget.fen);
+    // Only look at a server eval that already exists; reading one that does
+    // not would create it and send a request mid-scroll.
     return ref.exists(provider) && ref.read(provider).hasValue;
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(liveGameCardsPausedProvider, (_, paused) {
-      if (_decide(paused: paused) != _allowFallback) setState(() {});
+      if (_decide(paused: paused) != _fetchFromServer) setState(() {});
     });
-    _allowFallback = _decide(paused: ref.read(liveGameCardsPausedProvider));
-    return widget.builder(context, _allowFallback);
+    _fetchFromServer = _decide(paused: ref.read(liveGameCardsPausedProvider));
+    return widget.builder(context, _fetchFromServer);
   }
 }
 

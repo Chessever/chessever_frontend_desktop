@@ -883,7 +883,7 @@ class _TabletGameCard extends ConsumerWidget {
       orderedGames: orderedGames,
       gameIndex: index,
       liveBatchKey: liveBatchKey,
-      allowStockfishFallback: !isScrolling,
+      fetchEvalFromServer: !isScrolling,
       onChangedWithLiveGames:
           (updatedGames) => ref
               .read(gameCardWrapperProvider)
@@ -1033,7 +1033,7 @@ class _ForYouEventGames extends ConsumerWidget {
                     orderedGames: orderedGames,
                     gameIndex: i,
                     liveBatchKey: liveBatchKey,
-                    allowStockfishFallback: !isScrolling,
+                    fetchEvalFromServer: !isScrolling,
                     onChangedWithLiveGames:
                         (updatedGames) => ref
                             .read(gameCardWrapperProvider)
@@ -1069,7 +1069,7 @@ class _ForYouEventGames extends ConsumerWidget {
                             orderedGames: orderedGames,
                             gameIndex: i + 1,
                             liveBatchKey: liveBatchKey,
-                            allowStockfishFallback: !isScrolling,
+                            fetchEvalFromServer: !isScrolling,
                             onChangedWithLiveGames:
                                 (updatedGames) => ref
                                     .read(gameCardWrapperProvider)
@@ -1220,7 +1220,7 @@ class _ForYouGameCard extends ConsumerWidget {
         isChessBoardVisible: isChessBoardVisible,
         viewSource: ChessboardView.forYou,
         liveBatchKey: liveBatchKey,
-        allowStockfishFallback: !isScrolling,
+        fetchEvalFromServer: !isScrolling,
         onPinToggle:
             (_) => ref
                 .read(forYouPinActionProvider)

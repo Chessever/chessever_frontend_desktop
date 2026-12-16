@@ -1693,7 +1693,6 @@ class _GameList extends ConsumerWidget {
         return DesktopGameCard(
           data: _gameCardData(game),
           layout: DesktopCardLayout.list,
-          allowStockfishFallback: false,
           onTap:
               () => openDetachedPgnTab(
                 ref,

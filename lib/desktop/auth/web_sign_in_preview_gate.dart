@@ -556,7 +556,6 @@ class _GamesPreview extends StatelessWidget {
               onTap: null,
               layout: DesktopCardLayout.grid,
               selected: i == 0,
-              allowStockfishFallback: false,
               visualPreviewOnly: true,
             );
             return showLikes
@@ -758,7 +757,6 @@ class _BoardPreview extends StatelessWidget {
                                 data: games.first.card,
                                 onTap: null,
                                 layout: DesktopCardLayout.grid,
-                                allowStockfishFallback: false,
                                 visualPreviewOnly: true,
                               ),
                             ),

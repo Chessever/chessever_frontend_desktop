@@ -93,11 +93,19 @@ Fix, round 1:
   in `tournament_games_view.dart`): while the values the card actually renders
   are unchanged, the same instance is handed back;
 * **`RepaintBoundary` per card**;
-* a **scroll-time eval gate** (`gameCardEvalScrollGate` in
-  `current_eval_provider.dart`, set by `_markLiveCardsScrolling` /
-  `_markLiveCardsIdle` in `tournament_games_view.dart`): while the surface is
-  scrolling, a card whose evaluation is not in the local cache returns without
-  fanning out to Gamebase/engine;
+* **cards never run Stockfish** (2026-11-14): a card reads the local eval
+  cache and Gamebase `GET /api/eval` only (`gameCardEvalProvider` in
+  `current_eval_provider.dart`, one in-flight request per position, a miss
+  re-asked every 90 s while its card stays on screen, since the server may
+  analyse a live position a little after it is played). While a surface
+  scrolls (`liveGameCardsPausedProvider`, set by `_markLiveCardsScrolling` /
+  `_markLiveCardsIdle`), the eval leaf
+  `_ScrollGatedEvalFallback` stays on `gameCardEvalLocalOnlyProvider`, and
+  switching to the server provider when the feed settles is what fetches a
+  card that mounted mid-fling. Local Stockfish runs only in interactive
+  boards (analysis board, board editor, explorer, Play). The old global
+  `gameCardEvalScrollGate` was removed: it could stay stuck at true when the
+  view was disposed mid-scroll, silently disabling server evals app-wide;
 * **per-card eval tracing made opt-in** (`CHESSEVER_EVAL_TRACE`): the
   unconditional "GAMEBASE MISS" `debugPrint` was producing more than 1,300
   synchronous console writes per minute during a scroll;
@@ -328,9 +336,9 @@ strip loop (section 3, item 5).
 | File | Carries |
 |---|---|
 | `lib/desktop/widgets/event_games_table.dart` | rail entry cache, lazy content-keyed entries, invoke-time inputs, scroll carry-over, clock `RepaintBoundary`, rail test counter |
-| `lib/desktop/widgets/tournament_games_view.dart` | per-card `RepaintBoundary` + memo, scroll-time eval gate, sliver/card keys, `findChildIndexCallback` |
+| `lib/desktop/widgets/tournament_games_view.dart` | per-card `RepaintBoundary` + memo, scroll pause for eval leaves, sliver/card keys, `findChildIndexCallback` |
 | `lib/desktop/widgets/tournament_standings_view.dart` | keyed standings rows |
-| `lib/screens/chessboard/provider/current_eval_provider.dart` | `gameCardEvalScrollGate`, opt-in `CHESSEVER_EVAL_TRACE` |
+| `lib/screens/chessboard/provider/current_eval_provider.dart` | `gameCardEvalProvider` (cache + server, no Stockfish), opt-in `CHESSEVER_EVAL_TRACE` |
 | `lib/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart` | select-scoped live watch + `liveGameCardContentKey` |
 | `test/desktop/event_rail_row_reuse_test.dart` (new) | rail row-reuse contract |
 | `test/desktop/tournament_games_view_performance_test.dart` | reordered-round element-survival case |

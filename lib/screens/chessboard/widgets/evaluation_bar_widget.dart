@@ -253,16 +253,17 @@ final _checkmateCacheProvider = Provider.autoDispose.family<bool?, String>((
   }
 });
 
-/// Evaluation widget used on game cards.
-/// Uses depth-aware local/Gamebase reuse first, then low-priority Stockfish.
-/// Auto-disposes when card scrolls out of view (only evaluates visible boards).
+/// Evaluation widget used on game cards and previews.
+/// Reads the local eval cache and the server (Gamebase /api/eval); it never
+/// starts Stockfish. With [fetchEvalFromServer] false it stays on the local
+/// cache, for a feed that is scrolling or a tab that is hidden.
 class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
   final double width;
   final double height;
   final String fen;
   final PlayerView playerView;
   final bool isFlipped;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final bool showText;
 
   /// Optional rail decoration painted after the fills, before the opaque label.
@@ -275,7 +276,7 @@ class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
     required this.fen,
     required this.playerView,
     this.isFlipped = false,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     this.showText = true,
     this.railDecorationBuilder,
     super.key,
@@ -289,6 +290,7 @@ class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
 class _EvaluationBarWidgetForGamesState
     extends ConsumerState<EvaluationBarWidgetForGames> {
   _EvalBarDisplay? _lastDisplay;
+  String? _lastDisplayFen;
 
   @override
   Widget build(BuildContext context) {
@@ -313,12 +315,11 @@ class _EvaluationBarWidgetForGamesState
       return _EvalBarDisplay.neutral(hasEvaluationData: false).build(widget);
     }
 
-    // Uses depth-aware cache/server reuse first, then low-priority Stockfish.
-    // Auto-disposes when card scrolls out of view.
+    // Cache and server only; auto-disposes when the card scrolls away.
     final evalAsync =
-        widget.allowStockfishFallback
-            ? ref.watch(gameCardEvalWithStockfishFallbackProvider(widget.fen))
-            : ref.watch(gameCardEvalCacheOnlyProvider(widget.fen));
+        widget.fetchEvalFromServer
+            ? ref.watch(gameCardEvalProvider(widget.fen))
+            : ref.watch(gameCardEvalLocalOnlyProvider(widget.fen));
 
     final display = evalAsync.when(
       loading:
@@ -330,11 +331,15 @@ class _EvaluationBarWidgetForGamesState
               ),
       error:
           (_, __) =>
-              _lastDisplay ?? _EvalBarDisplay.neutral(hasEvaluationData: false),
+              _lastDisplayForThisFen ??
+              _EvalBarDisplay.neutral(hasEvaluationData: false),
       data: (cloud) {
         final pv = cloud.pvs.firstOrNull;
         if (pv == null) {
-          return _lastDisplay ??
+          // No eval for this position (the server has not analysed it). Keep
+          // a score only if it was for this same position; a live game that
+          // moved on must not keep showing the previous position's score.
+          return _lastDisplayForThisFen ??
               _EvalBarDisplay.neutral(hasEvaluationData: false);
         }
 
@@ -355,8 +360,15 @@ class _EvaluationBarWidgetForGamesState
 
   _EvalBarDisplay _remember(_EvalBarDisplay display) {
     _lastDisplay = display;
+    _lastDisplayFen = widget.fen;
     return display;
   }
+
+  /// The last score shown, if it was for the position shown now. While a new
+  /// position loads the previous score stays (no flicker); once it resolves
+  /// without an eval, the bar goes neutral instead of keeping a stale score.
+  _EvalBarDisplay? get _lastDisplayForThisFen =>
+      _lastDisplayFen == widget.fen ? _lastDisplay : null;
 }
 
 class _EvalBarDisplay {

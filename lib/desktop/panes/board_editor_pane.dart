@@ -903,9 +903,9 @@ class _BoardWithEvalBar extends ConsumerWidget {
     final fen = editorState.fullFen;
 
     if (showEvalBar && editorState.isEvaluatable) {
-      final evalAsync = ref.watch(
-        gameCardEvalWithStockfishFallbackProvider(fen),
-      );
+      // The editor is an interactive board, so it may run Stockfish; game
+      // cards never do (see gameCardEvalProvider).
+      final evalAsync = ref.watch(boardEditorEvalProvider(fen));
       evalAsync.when(
         data: (cloud) {
           final pv = cloud.pvs.firstOrNull;

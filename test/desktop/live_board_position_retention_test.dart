@@ -187,7 +187,6 @@ void main() {
                             key: ValueKey(seed.gameId),
                             data: GameCardData.fromGamesTourModel(live),
                             layout: DesktopCardLayout.grid,
-                            allowStockfishFallback: false,
                             onTap: () {},
                           );
                         },

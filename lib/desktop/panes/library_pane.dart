@@ -11283,7 +11283,6 @@ class _TwicGamesCards extends StatelessWidget {
           onTap: () => onTapGame(game),
           onContextMenu: (position) => onContextMenuGame(game, position),
           layout: layout,
-          allowStockfishFallback: false,
         );
       },
     );
@@ -11333,7 +11332,6 @@ class _TwicGamesGrid extends StatelessWidget {
               onTap: () => onTapGame(game),
               onContextMenu: (position) => onContextMenuGame(game, position),
               layout: DesktopCardLayout.grid,
-              allowStockfishFallback: false,
             );
           },
         );

@@ -191,10 +191,10 @@ Future<void> _pumpDesktopGameCard(
       overrides: [
         boardSettingsProviderNew.overrideWith(createNotifier),
         engineSettingsProviderNew.overrideWith(_EngineSettingsOnNotifier.new),
-        gameCardEvalWithStockfishFallbackProvider.overrideWith(
+        gameCardEvalProvider.overrideWith(
           (ref, fen) async => _cloudEval(),
         ),
-        gameCardEvalCacheOnlyProvider.overrideWith(
+        gameCardEvalLocalOnlyProvider.overrideWith(
           (ref, fen) async => _cloudEval(),
         ),
       ],
@@ -210,7 +210,6 @@ Future<void> _pumpDesktopGameCard(
                   child: DesktopGameCard(
                     data: data,
                     layout: DesktopCardLayout.grid,
-                    allowStockfishFallback: false,
                     onTap: () {},
                   ),
                 ),

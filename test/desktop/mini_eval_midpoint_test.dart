@@ -26,7 +26,7 @@ void main() {
               ProviderScope(
                 key: ValueKey('$width/$flipped/$turns/$cp'),
                 overrides: [
-                  gameCardEvalCacheOnlyProvider.overrideWith(
+                  gameCardEvalLocalOnlyProvider.overrideWith(
                     (ref, fen) async => CloudEval(
                       fen: fen,
                       knodes: 0,
@@ -50,7 +50,7 @@ void main() {
                               fen: _fen,
                               playerView: PlayerView.gridView,
                               isFlipped: flipped,
-                              allowStockfishFallback: false,
+                              fetchEvalFromServer: false,
                               showText: false,
                             ),
                           ),

@@ -759,7 +759,6 @@ class _FavoriteLiveGameCard extends ConsumerWidget {
         viewSource: ChessboardView.favScorecard,
         accessContext: desktopFavoritesFeedAccessContext,
         streamingEnabled: streamingEnabled && streamEnabled,
-        allowStockfishFallback: streamEnabled,
       ),
     );
   }

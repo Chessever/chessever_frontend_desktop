@@ -4036,7 +4036,6 @@ class _GamesStrip extends ConsumerWidget {
                   viewSource: ChessboardView.forYou,
                   liveBatchKey: liveBatchKey,
                   streamingEnabled: cardStreamingEnabled,
-                  allowStockfishFallback: true,
                 ),
               ),
         );
@@ -4459,7 +4458,6 @@ class _ForYouGroupedPanelFrame extends StatelessWidget {
                     viewSource: ChessboardView.forYou,
                     liveBatchKey: liveBatchKey,
                     streamingEnabled: streamingEnabled,
-                    allowStockfishFallback: true,
                   ),
                 ),
               ),

@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
-import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/repository/local_storage/local_eval/local_eval_cache.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -9,9 +9,6 @@ import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/evals/persist_cloud_eval.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart' show FutureProvider, Ref;
 import 'stockfish_singleton.dart';
-
-// REMOVED: _LichessRateLimitTracker - Lichess API removed, relying only on Stockfish
-// REMOVED: lichess_eval_repository import - no longer used
 
 /// Parameters for cascade eval with configurable multiPV and priority
 class CascadeEvalParams {
@@ -38,22 +35,16 @@ class CascadeEvalParams {
   int get hashCode => Object.hash(fen, multiPV, isCurrentPosition);
 }
 
-const int _minPersistDepth = 20;
-const int _minPersistFullMoves = 8;
-const int _gameCardFallbackDepth = 12;
+const int _editorEngineDepth = 12;
 const int boardEvalSufficientDepth = 20;
 const Duration _localEvalLookupTimeout = Duration(milliseconds: 120);
 const Duration _gameCardEvalKeepAliveDuration = Duration(seconds: 4);
 
-/// Per-card eval tracing is opt-in: a scrolling card grid produced >1,300
-/// synchronous console writes per minute, which is real cost on the UI
-/// thread in a debug build. Enable with -d CHESSEVER_EVAL_TRACE=true.
+/// Per-position eval tracing is opt-in: a scrolling card grid produced >1,300
+/// synchronous console writes per minute, and `debugPrint` also writes in
+/// release builds (including the web console). Enable with
+/// --dart-define=CHESSEVER_EVAL_TRACE=true.
 const bool _evalTraceEnabled = bool.fromEnvironment('CHESSEVER_EVAL_TRACE');
-
-/// Set by card surfaces while they are actively scrolling. WEB PARITY:
-/// the web grid does no evaluation I/O for a card that is about to leave
-/// the viewport, so a local-cache miss must not fan out to Gamebase here.
-bool gameCardEvalScrollGate = false;
 
 void _keepGameCardEvalAliveBriefly(Ref ref) {
   final link = ref.keepAlive();
@@ -61,15 +52,8 @@ void _keepGameCardEvalAliveBriefly(Ref ref) {
   ref.onDispose(timer.cancel);
 }
 
-bool _shouldPersistCloudEval(CloudEval eval) {
-  return eval.meetsPersistenceThreshold(
-    minDepth: _minPersistDepth,
-    minFullMoves: _minPersistFullMoves,
-  );
-}
-
-bool _shouldPersistGameCardEval(CloudEval eval) {
-  return eval.depth >= _gameCardFallbackDepth && eval.pvs.isNotEmpty;
+bool _shouldPersistEditorEval(CloudEval eval) {
+  return eval.depth >= _editorEngineDepth && eval.pvs.isNotEmpty;
 }
 
 Future<CloudEval?> _readLocalEvalFast({
@@ -86,16 +70,14 @@ Future<CloudEval?> _readLocalEvalFast({
         .timeout(_localEvalLookupTimeout, onTimeout: () => null);
     if (cached != null &&
         _isValidEvaluation(cached, acceptCpOnly: acceptCpOnly)) {
-      final fenParts = fen.split(' ');
-      final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-      final cp = cached.pvs.isNotEmpty ? cached.pvs.first.cp : 0;
-      debugPrint(
-        "🔵 EVAL SOURCE ($sourceTag): LOCAL CACHE - fen=$fen, side=$sideToMove, cp=$cp",
-      );
+      if (_evalTraceEnabled) {
+        final cp = cached.pvs.isNotEmpty ? cached.pvs.first.cp : 0;
+        debugPrint('EVAL SOURCE ($sourceTag): LOCAL CACHE fen=$fen cp=$cp');
+      }
       return cached;
     }
   } catch (e) {
-    debugPrint('⚠️ $sourceTag: Local cache error: $e');
+    if (kDebugMode) debugPrint('$sourceTag: local eval cache error: $e');
   }
   return null;
 }
@@ -121,6 +103,18 @@ bool cloudEvalSkipsBoardStockfish(CloudEval eval) {
   return _isMatePv(eval.pvs.first) || eval.depth >= boardEvalSufficientDepth;
 }
 
+void _saveLocally(LocalEvalCache local, String fen, CloudEval eval) {
+  unawaited(
+    local
+        .save(fen, eval, multiPV: eval.requestedMultiPv ?? eval.pvs.length)
+        .catchError((Object e) {
+          if (kDebugMode) debugPrint('local eval save failed for $fen: $e');
+        }),
+  );
+}
+
+/// Server lookup for interactive boards. It races the board's own engine,
+/// so it gives up after 600 ms; a board that misses runs Stockfish.
 Future<CloudEval?> _readGamebaseEvalFast({
   required GamebaseRepository gamebase,
   required LocalEvalCache local,
@@ -136,209 +130,24 @@ Future<CloudEval?> _readGamebaseEvalFast({
 
     if (gamebaseEval != null &&
         _isValidEvaluation(gamebaseEval, acceptCpOnly: acceptCpOnly)) {
-      final fenParts = fen.split(' ');
-      final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-      final cp = gamebaseEval.pvs.isNotEmpty ? gamebaseEval.pvs.first.cp : 0;
-      debugPrint(
-        "💎 EVAL SOURCE ($sourceTag): GAMEBASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${gamebaseEval.depth}",
-      );
-
-      if (_shouldPersistCloudEval(gamebaseEval)) {
-        // OPTIMIZATION: Save to local cache in background
-        // Supabase persistence disabled as per user request
-        unawaited(
-          local
-              .save(
-                fen,
-                gamebaseEval,
-                multiPV:
-                    gamebaseEval.requestedMultiPv ?? gamebaseEval.pvs.length,
-              )
-              .catchError((e) {
-                debugPrint(
-                  '⚠️ $sourceTag: Background local save failed for $fen: $e',
-                );
-              }),
-        );
-      } else {
-        // Just local cache
-        unawaited(
-          local
-              .save(
-                fen,
-                gamebaseEval,
-                multiPV:
-                    gamebaseEval.requestedMultiPv ?? gamebaseEval.pvs.length,
-              )
-              .catchError((_) => null),
+      if (_evalTraceEnabled) {
+        final cp = gamebaseEval.pvs.isNotEmpty ? gamebaseEval.pvs.first.cp : 0;
+        debugPrint(
+          'EVAL SOURCE ($sourceTag): GAMEBASE fen=$fen cp=$cp '
+          'depth=${gamebaseEval.depth}',
         );
       }
+      _saveLocally(local, fen, gamebaseEval);
       return gamebaseEval;
     }
   } catch (e) {
-    debugPrint('⚠️ $sourceTag: Gamebase error: $e');
+    if (kDebugMode) debugPrint('$sourceTag: Gamebase eval error: $e');
   }
   if (_evalTraceEnabled) {
-    debugPrint("⚪️ EVAL SOURCE ($sourceTag): GAMEBASE MISS - fen=$fen");
+    debugPrint('EVAL SOURCE ($sourceTag): GAMEBASE MISS fen=$fen');
   }
   return null;
 }
-
-/// 1. local → 2. Gamebase → 3. Supabase → 4. Stockfish
-/// Uses autoDispose to cancel evaluations when switching games
-final cascadeEvalProvider = FutureProvider.family.autoDispose<
-  CloudEval,
-  CascadeEvalParams
->((ref, params) async {
-  final fen = params.fen;
-  final multiPV = params.multiPV;
-  final local = ref.watch(localEvalCacheProvider);
-  final persist = ref.watch(persistCloudEvalProvider);
-  final gamebase = ref.read(gamebaseRepositoryProvider);
-
-  if (fen.isEmpty) {
-    return _emptyCloudEval(fen, multiPV: multiPV);
-  }
-
-  // 1️⃣  Local cache (with multiPV in key)
-  final cachedLocal = await _readLocalEvalFast(
-    local: local,
-    fen: fen,
-    multiPV: multiPV,
-    sourceTag: 'cascadeEval',
-  );
-  if (cachedLocal != null) {
-    return cachedLocal;
-  }
-  final gamebaseEval = await _readGamebaseEvalFast(
-    gamebase: gamebase,
-    local: local,
-    persist: persist,
-    fen: fen,
-    sourceTag: 'cascadeEval',
-  );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
-  }
-
-  // 2️⃣  Supabase (DISABLED - using Gamebase + Stockfish only)
-  /*
-  try {
-    final supabaseEval = await evalsRepo
-        .fetchFromSupabase(fen, desiredMultiPv: multiPV)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
-    if (supabaseEval != null) {
-      final cloud = evalsRepo.evalsToCloudEval(fen, supabaseEval);
-      if (_isValidEvaluation(cloud)) {
-        final fenParts = fen.split(' ');
-        final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-        final cp = cloud.pvs.isNotEmpty ? cloud.pvs.first.cp : 0;
-        debugPrint(
-          "🟡 EVAL SOURCE (cascadeEval): SUPABASE - fen=$fen, side=$sideToMove, cp=$cp",
-        );
-        if (_shouldPersistCloudEval(cloud)) {
-          // OPTIMIZATION: Save to local cache in background (unawaited)
-          unawaited(
-            local
-                .save(
-                  fen,
-                  cloud,
-                  multiPV: cloud.requestedMultiPv ?? cloud.pvs.length,
-                )
-                .catchError((e) => null),
-          );
-        }
-        return cloud;
-      }
-    }
-  } catch (e) {
-    debugPrint('⚠️ cascadeEval: Supabase error: $e');
-  }
-  */
-
-  // 3️⃣  Stockfish (primary engine - Lichess removed)
-  final engineSettingsValue = ref.read(engineSettingsProviderNew).value;
-  final resolvedSettings = engineSettingsValue ?? const EngineSettings();
-
-  // Clamp stockfish MultiPV to user preference and request (1-5)
-  final settingsMultiPv = resolvedSettings.multiPvForStockfish();
-  final resolvedMultiPv =
-      multiPV <= settingsMultiPv ? multiPV : settingsMultiPv;
-
-  final searchDuration = resolvedSettings.searchDurationFor(
-    EngineComponent.cascadeEval,
-  );
-  var maxDepthSetting = resolvedSettings.maxDepthFor(
-    EngineComponent.cascadeEval,
-  );
-  if (maxDepthSetting < 1) {
-    maxDepthSetting = 1;
-  } else if (maxDepthSetting > 99) {
-    maxDepthSetting = 99;
-  }
-
-  try {
-    debugPrint(
-      '⚡ cascadeEval: Using Stockfish (depth=$maxDepthSetting, multiPV=$resolvedMultiPv, duration=${searchDuration?.inSeconds}s) for $fen',
-    );
-    final sfEval = await StockfishSingleton().evaluatePosition(
-      fen,
-      depth: maxDepthSetting,
-      maxDepth: maxDepthSetting,
-      multiPV: resolvedMultiPv,
-      searchDuration: searchDuration,
-      isCurrentPosition: params.isCurrentPosition,
-    );
-
-    // Handle cancelled/empty results gracefully - don't throw, return empty
-    if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint(
-        '⚠️ cascadeEval: Stockfish returned empty result for $fen (likely cancelled)',
-      );
-      return _emptyCloudEval(fen, multiPV: resolvedMultiPv);
-    }
-
-    final cloudFromSf = CloudEval(
-      fen: fen,
-      knodes: sfEval.knodes,
-      depth: sfEval.depth,
-      pvs: sfEval.pvs,
-      requestedMultiPv: resolvedMultiPv,
-    );
-
-    final fenParts = fen.split(' ');
-    final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-    final cp = cloudFromSf.pvs.isNotEmpty ? cloudFromSf.pvs.first.cp : 0;
-    debugPrint(
-      "🟢 EVAL SOURCE (cascadeEval): STOCKFISH (depth=${cloudFromSf.depth}) - fen=$fen, side=$sideToMove, cp=$cp",
-    );
-
-    if (_shouldPersistCloudEval(cloudFromSf)) {
-      // Persist Stockfish result asynchronously for future reuse
-      // Supabase persistence disabled as per user request
-      unawaited(
-        local
-            .save(
-              fen,
-              cloudFromSf,
-              multiPV: cloudFromSf.requestedMultiPv ?? cloudFromSf.pvs.length,
-            )
-            .catchError((error) {
-              debugPrint(
-                '⚠️ cascadeEval: Background local save failed for $fen: $error',
-              );
-            }),
-      );
-    }
-
-    return cloudFromSf;
-  } catch (engineError, engineStack) {
-    debugPrint('❌ cascadeEval: Stockfish failed for $fen: $engineError');
-    debugPrint(engineStack.toString());
-    // Return empty result instead of throwing - prevents UI errors on rapid navigation
-    return _emptyCloudEval(fen, multiPV: resolvedMultiPv);
-  }
-});
 
 /// Helper function to validate if an evaluation makes sense.
 ///
@@ -364,7 +173,7 @@ bool _isValidEvaluation(CloudEval cloud, {bool acceptCpOnly = false}) {
   return false;
 }
 
-/// SEQUENTIAL cache-only cascade: local → Gamebase → Supabase.
+/// SEQUENTIAL cache-only cascade: local → Gamebase.
 /// Used for board evaluation - Stockfish is managed by the board notifier.
 /// Uses autoDispose to cancel evaluations when switching games
 final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
@@ -381,7 +190,6 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 
-  // 1️⃣ Check local cache first (instant, with multiPV in key)
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
@@ -402,242 +210,304 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
     return gamebaseEval;
   }
 
-  // 2️⃣ Query Supabase (DISABLED - using Gamebase + Stockfish only)
-  /*
-  try {
-    final supabaseEval = await evalsRepo
-        .fetchFromSupabase(fen, desiredMultiPv: multiPV)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
-    if (supabaseEval != null) {
-      final cloud = evalsRepo.evalsToCloudEval(fen, supabaseEval);
-      if (_isValidEvaluation(cloud)) {
-        final fenParts = fen.split(' ');
-        final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-        final cp = cloud.pvs.isNotEmpty ? cloud.pvs.first.cp : 0;
-        debugPrint(
-          "🟡 EVAL SOURCE (board): SUPABASE - fen=$fen, side=$sideToMove, cp=$cp",
-        );
-        // Background save to local cache when meaningful
-        if (_shouldPersistCloudEval(cloud)) {
-          unawaited(
-            local
-                .save(
-                  fen,
-                  cloud,
-                  multiPV: cloud.requestedMultiPv ?? cloud.pvs.length,
-                )
-                .catchError((e) => null),
-          );
-        }
-        return cloud;
-      }
-    }
-  } catch (e) {
-    debugPrint('⚠️ cascadeEvalForBoard: Supabase error: $e');
-  }
-  */
-
-  // 3️⃣ Return empty - Stockfish is managed by board notifier directly
-  // This provider is for quick cache/Supabase lookups only
-  // The board notifier handles Stockfish evaluation separately to avoid duplicate jobs
-  debugPrint(
-    '⚠️ cascadeEvalForBoard: No cached eval for $fen, board notifier will use Stockfish',
-  );
+  // Empty on a miss: the board notifier runs Stockfish itself, so this
+  // provider never starts a second engine job for the same position.
   return _emptyCloudEval(fen, multiPV: multiPV);
 });
 
-// REMOVED: All background upgrade functions
+// ---------------------------------------------------------------------------
+// Game cards: the local cache and the server, never Stockfish.
 //
-// The progressive depth ladder and background upgrades were causing:
-// - Multiple Stockfish instances running simultaneously
-// - Evaluation gauge showing different depth than PV cards
-// - Stockfish singleton being used incorrectly
-//
-// New approach: PROGRESSIVE DEEPENING (depth 12→50)
-// - Stockfish naturally progresses: 1→2→3→...→12→13→14→...→50
-// - UI displays results starting from depth 12 (via minReportDepth guard)
-// - Each depth update (~0.1s intervals) triggers real-time UI refresh
-// - onDepthUpdate callback in board provider fires at each depth level
-// - PV cards and eval bar update simultaneously as depth increases
-// - Priority: Show depth 12 FAST, then continuously improve to 50
+// Local Stockfish runs only inside interactive boards (the analysis board,
+// the board editor, the explorer, Play). A card that scrolls past must not
+// queue an engine search: on the web that search shares the CPU with
+// scrolling, and on desktop it competes with the board the user is studying.
+// Cards read the local eval cache and Gamebase's GET /api/eval (positions the
+// server has analysed), and show no score when neither has one.
+// ---------------------------------------------------------------------------
 
-/// Evaluation provider for game cards and FEN previews.
-/// Uses local cache → Gamebase → Supabase first and falls back to low-priority
-/// local Stockfish only when no cached/remote eval exists. Any available depth
-/// is accepted for the remote/cache sources on these non-board surfaces.
-final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDispose<
-  CloudEval,
-  String // FEN string
->((ref, fen) async {
-  _keepGameCardEvalAliveBriefly(ref);
-  final local = ref.watch(localEvalCacheProvider);
-  final persist = ref.watch(persistCloudEvalProvider);
-  final gamebase = ref.read(gamebaseRepositoryProvider);
+/// How long a card waits for the server before showing no score. The request
+/// keeps running after that; its answer is kept and the card picks it up.
+const Duration _cardServerWait = Duration(seconds: 5);
 
-  if (fen.isEmpty) {
-    return _emptyCloudEval(fen, multiPV: 1);
+/// A position the server has no eval for is not asked about again for this
+/// long, so cards scrolling back and forth do not re-request every remount.
+/// Failures (offline, timeouts) are remembered the same way: a card retries
+/// after the window instead of hammering a server that is not answering.
+const Duration _cardServerMissTtl = Duration(seconds: 90);
+const int _cardMemoryLimit = 2048;
+
+/// The clock the miss window reads. Tests replace it to move time forward.
+@visibleForTesting
+DateTime Function() gameCardEvalClock = DateTime.now;
+
+/// The server and cache key for a position: board, side to move, castling and
+/// en passant. Move clocks do not change an evaluation.
+String _cardEvalKey(String fen) {
+  final parts = fen.trim().split(RegExp(r'\s+'));
+  return parts.length < 4 ? fen.trim() : parts.take(4).join(' ');
+}
+
+/// Shared by every game-card eval read: one server request per position at a
+/// time, recent answers kept in memory (no SQLite query on remount), recent
+/// misses not re-requested.
+final class _CardServerEvals {
+  final LinkedHashMap<String, CloudEval> _hits = LinkedHashMap();
+  final LinkedHashMap<String, DateTime> _missUntil = LinkedHashMap();
+  final Map<String, Future<CloudEval?>> _inFlight = {};
+
+  CloudEval? remembered(String key) {
+    final hit = _hits.remove(key);
+    if (hit != null) _hits[key] = hit; // most recently used last
+    return hit;
   }
 
-  const multiPV = 1;
-
-  final cachedLocal = await _readLocalEvalFast(
-    local: local,
-    fen: fen,
-    multiPV: multiPV,
-    sourceTag: 'gameCard',
-    acceptCpOnly: true,
-  );
-  if (cachedLocal != null) {
-    return cachedLocal;
-  }
-  final gamebaseEval = await _readGamebaseEvalFast(
-    gamebase: gamebase,
-    local: local,
-    persist: persist,
-    fen: fen,
-    sourceTag: 'gameCard',
-    acceptCpOnly: true,
-  );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+  void remember(String key, CloudEval eval) {
+    _hits.remove(key);
+    _hits[key] = eval;
+    _missUntil.remove(key);
+    if (_hits.length > _cardMemoryLimit) _hits.remove(_hits.keys.first);
   }
 
-  // Supabase lookup (DISABLED - using Gamebase + Stockfish only)
-  /*
-  try {
-    final supabaseEval = await evalsRepo
-        .fetchFromSupabase(fen, desiredMultiPv: multiPV)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
-    if (supabaseEval != null) {
-      final cloud = evalsRepo.evalsToCloudEval(fen, supabaseEval);
-      if (_isValidEvaluation(cloud)) {
-        final fenParts = fen.split(' ');
-        final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-        final cp = cloud.pvs.isNotEmpty ? cloud.pvs.first.cp : 0;
-        debugPrint(
-          "🟡 EVAL SOURCE (gameCard): SUPABASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloud.depth}",
-        );
-        unawaited(
-          local
-              .save(
-                fen,
-                cloud,
-                multiPV: cloud.requestedMultiPv ?? cloud.pvs.length,
-              )
-              .catchError((_) => null),
-        );
-        return cloud;
+  /// How long until [key] may be asked about again, or null if it may now.
+  Duration? missWindowLeft(String key) {
+    final until = _missUntil[key];
+    if (until == null) return null;
+    final left = until.difference(gameCardEvalClock());
+    if (left > Duration.zero) return left;
+    _missUntil.remove(key);
+    return null;
+  }
+
+  /// Joins the request already running for [key], or starts one.
+  Future<CloudEval?> fetch({
+    required String key,
+    required String fen,
+    required GamebaseRepository gamebase,
+    required LocalEvalCache local,
+  }) {
+    final running = _inFlight[key];
+    if (running != null) return running;
+    final request = _request(key, fen, gamebase, local);
+    _inFlight[key] = request;
+    return request.whenComplete(() => _inFlight.remove(key));
+  }
+
+  Future<CloudEval?> _request(
+    String key,
+    String fen,
+    GamebaseRepository gamebase,
+    LocalEvalCache local,
+  ) async {
+    CloudEval? eval;
+    try {
+      // The repository's Dio client bounds the request (connect and receive
+      // timeouts), so a dead connection cannot hold this slot forever.
+      eval = await gamebase.getEvalByFen(fen);
+    } catch (e) {
+      if (kDebugMode) debugPrint('gameCard: Gamebase eval error: $e');
+    }
+    if (eval != null && _isValidEvaluation(eval, acceptCpOnly: true)) {
+      if (_evalTraceEnabled) {
+        debugPrint('EVAL SOURCE (gameCard): GAMEBASE fen=$fen');
       }
+      remember(key, eval);
+      _saveLocally(local, fen, eval);
+      return eval;
     }
-  } catch (e) {
-    debugPrint('⚠️ gameCardEval: Supabase error for $fen: $e');
+    _missUntil.remove(key);
+    _missUntil[key] = gameCardEvalClock().add(_cardServerMissTtl);
+    if (_missUntil.length > _cardMemoryLimit) {
+      _missUntil.remove(_missUntil.keys.first);
+    }
+    return null;
   }
-  */
 
-  try {
-    final sfEval = await StockfishSingleton().evaluatePosition(
-      fen,
-      depth: _gameCardFallbackDepth,
-      multiPV: multiPV,
-      isCurrentPosition: false,
-      allowCache: true,
-    );
-
-    if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint('⚠️ gameCardEval: Stockfish returned empty result for $fen');
-      return _emptyCloudEval(fen, multiPV: multiPV);
-    }
-
-    final cloudFromSf = CloudEval(
-      fen: fen,
-      knodes: sfEval.knodes,
-      depth: sfEval.depth,
-      pvs: sfEval.pvs,
-      requestedMultiPv: multiPV,
-    );
-
-    final fenParts = fen.split(' ');
-    final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-    final cp = cloudFromSf.pvs.isNotEmpty ? cloudFromSf.pvs.first.cp : 0;
-    debugPrint(
-      "🟢 EVAL SOURCE (gameCard): STOCKFISH - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloudFromSf.depth}",
-    );
-
-    if (_shouldPersistGameCardEval(cloudFromSf)) {
-      // Supabase persistence disabled as per user request
-      unawaited(
-        local
-            .save(
-              fen,
-              cloudFromSf,
-              multiPV: cloudFromSf.requestedMultiPv ?? cloudFromSf.pvs.length,
-            )
-            .catchError((error) {
-              debugPrint(
-                '⚠️ gameCardEval: Background local save failed for $fen: $error',
-              );
-            }),
-      );
-    }
-
-    return cloudFromSf;
-  } catch (e) {
-    debugPrint('⚠️ gameCardEval: Stockfish error for $fen: $e');
-    return _emptyCloudEval(fen, multiPV: multiPV);
+  void clear() {
+    _hits.clear();
+    _missUntil.clear();
+    _inFlight.clear();
   }
-});
+}
 
-/// Cache/server-only evaluation provider for scroll surfaces.
+final _CardServerEvals _cardServerEvals = _CardServerEvals();
+
+/// Forgets remembered card evals and misses. Tests only.
+@visibleForTesting
+void resetGameCardEvalMemory() => _cardServerEvals.clear();
+
+Future<CloudEval?> _readCardLocally(
+  LocalEvalCache local,
+  String fen,
+  String key,
+) async {
+  final remembered = _cardServerEvals.remembered(key);
+  if (remembered != null) return remembered;
+  final cached = await _readLocalEvalFast(
+    local: local,
+    fen: fen,
+    multiPV: 1,
+    sourceTag: 'gameCard',
+    acceptCpOnly: true,
+  );
+  if (cached != null) _cardServerEvals.remember(key, cached);
+  return cached;
+}
+
+/// Asks again once [after] has passed, for as long as the card is mounted. The
+/// server may analyse a live position a little after it is played; without
+/// this a card that stays on screen would never show that eval. The timer
+/// belongs to the card and is cancelled when it goes away.
+void _recheckLater(Ref ref, Duration after) {
+  final timer = Timer(after, ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+}
+
+/// Evaluation for a settled, visible game card or preview: memory, then the
+/// local eval cache, then the server. Never starts Stockfish.
 ///
-/// This intentionally avoids starting Stockfish while a feed is actively
-/// scrolling. Callers can switch back to [gameCardEvalWithStockfishFallbackProvider]
-/// as soon as scrolling settles, preserving eval quality without competing with
-/// frame rendering during a fling.
-final gameCardEvalCacheOnlyProvider = FutureProvider.family
+/// Stays alive for a few seconds after its card scrolls away, so scrolling
+/// back does not ask again. A position with no eval is asked about again
+/// every [_cardServerMissTtl] while its card stays on screen.
+final gameCardEvalProvider = FutureProvider.family
     .autoDispose<CloudEval, String>((ref, fen) async {
       _keepGameCardEvalAliveBriefly(ref);
+      if (fen.isEmpty) return _emptyCloudEval(fen, multiPV: 1);
+
+      final local = ref.watch(localEvalCacheProvider);
+      final gamebase = ref.read(gamebaseRepositoryProvider);
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
+
+      final key = _cardEvalKey(fen);
+      final known = await _readCardLocally(local, fen, key);
+      if (known != null) return known;
+      // Gone while reading the cache: schedule nothing on a dead provider.
+      if (disposed) return _emptyCloudEval(fen, multiPV: 1);
+      final missLeft = _cardServerEvals.missWindowLeft(key);
+      if (missLeft != null) {
+        _recheckLater(ref, missLeft);
+        return _emptyCloudEval(fen, multiPV: 1);
+      }
+
+      final request = _cardServerEvals.fetch(
+        key: key,
+        fen: fen,
+        gamebase: gamebase,
+        local: local,
+      );
+      // Wait a while for the server, then show no score. The wait is a timer
+      // owned by this card, cancelled when the card goes away, so a card that
+      // scrolled off leaves nothing scheduled behind it.
+      final answer = Completer<CloudEval?>();
+      final wait = Timer(_cardServerWait, () {
+        if (!answer.isCompleted) answer.complete(null);
+      });
+      ref.onDispose(wait.cancel);
+      unawaited(
+        request.then((value) {
+          if (!answer.isCompleted) {
+            wait.cancel();
+            answer.complete(value);
+          } else if (value != null && !disposed) {
+            // A slow answer is still worth showing: rebuild once it lands
+            // (the next run finds it in memory).
+            ref.invalidateSelf();
+          }
+        }),
+      );
+      final server = await answer.future;
+      if (server != null) return server;
+      if (!disposed) _recheckLater(ref, _cardServerMissTtl);
+      return _emptyCloudEval(fen, multiPV: 1);
+    });
+
+/// Evaluation for a card that may not touch the network right now: a feed
+/// that is scrolling, or a tab that is hidden. Memory and the local eval cache
+/// only. The card switches to [gameCardEvalProvider] once it settles, which is
+/// what fetches a position this one could not find.
+final gameCardEvalLocalOnlyProvider = FutureProvider.family
+    .autoDispose<CloudEval, String>((ref, fen) async {
+      _keepGameCardEvalAliveBriefly(ref);
+      if (fen.isEmpty) return _emptyCloudEval(fen, multiPV: 1);
+      final local = ref.watch(localEvalCacheProvider);
+      final key = _cardEvalKey(fen);
+      return await _readCardLocally(local, fen, key) ??
+          _emptyCloudEval(fen, multiPV: 1);
+    });
+
+// ---------------------------------------------------------------------------
+// Board editor: an interactive board, so it may run the engine.
+// ---------------------------------------------------------------------------
+
+/// Evaluation for the position being set up in the board editor: local cache,
+/// then the server, then a short local Stockfish search at the user's current
+/// position priority. Interactive boards only; cards use [gameCardEvalProvider].
+final boardEditorEvalProvider = FutureProvider.family
+    .autoDispose<CloudEval, String>((ref, fen) async {
+      final local = ref.watch(localEvalCacheProvider);
+      final persist = ref.watch(persistCloudEvalProvider);
+      final gamebase = ref.read(gamebaseRepositoryProvider);
+
       if (fen.isEmpty) {
         return _emptyCloudEval(fen, multiPV: 1);
       }
 
-      final cached = await _readGameCardCacheOrRemoteEval(
-        ref: ref,
+      const multiPV = 1;
+      final cachedLocal = await _readLocalEvalFast(
+        local: local,
         fen: fen,
-        sourceTag: 'gameCardScroll',
+        multiPV: multiPV,
+        sourceTag: 'boardEditor',
+        acceptCpOnly: true,
       );
-      return cached ?? _emptyCloudEval(fen, multiPV: 1);
+      if (cachedLocal != null) {
+        return cachedLocal;
+      }
+      final gamebaseEval = await _readGamebaseEvalFast(
+        gamebase: gamebase,
+        local: local,
+        persist: persist,
+        fen: fen,
+        sourceTag: 'boardEditor',
+        acceptCpOnly: true,
+      );
+      if (gamebaseEval != null) {
+        return gamebaseEval;
+      }
+
+      try {
+        final sfEval = await StockfishSingleton().evaluatePosition(
+          fen,
+          depth: _editorEngineDepth,
+          multiPV: multiPV,
+          isCurrentPosition: true,
+          allowCache: true,
+        );
+
+        if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
+          return _emptyCloudEval(fen, multiPV: multiPV);
+        }
+
+        final cloudFromSf = CloudEval(
+          fen: fen,
+          knodes: sfEval.knodes,
+          depth: sfEval.depth,
+          pvs: sfEval.pvs,
+          requestedMultiPv: multiPV,
+        );
+        if (_evalTraceEnabled) {
+          debugPrint(
+            'EVAL SOURCE (boardEditor): STOCKFISH fen=$fen '
+            'depth=${cloudFromSf.depth}',
+          );
+        }
+        if (_shouldPersistEditorEval(cloudFromSf)) {
+          _saveLocally(local, fen, cloudFromSf);
+        }
+        return cloudFromSf;
+      } catch (e) {
+        if (kDebugMode) debugPrint('boardEditor: Stockfish error for $fen: $e');
+        return _emptyCloudEval(fen, multiPV: multiPV);
+      }
     });
-
-Future<CloudEval?> _readGameCardCacheOrRemoteEval({
-  required Ref ref,
-  required String fen,
-  required String sourceTag,
-}) async {
-  const multiPV = 1;
-  final local = ref.watch(localEvalCacheProvider);
-  final persist = ref.watch(persistCloudEvalProvider);
-  final gamebase = ref.read(gamebaseRepositoryProvider);
-
-  final cachedLocal = await _readLocalEvalFast(
-    local: local,
-    fen: fen,
-    multiPV: multiPV,
-    sourceTag: sourceTag,
-    acceptCpOnly: true,
-  );
-  if (cachedLocal != null) {
-    return cachedLocal;
-  }
-
-  if (gameCardEvalScrollGate) {
-    return null;
-  }
-  return _readGamebaseEvalFast(
-    gamebase: gamebase,
-    local: local,
-    persist: persist,
-    fen: fen,
-    sourceTag: sourceTag,
-    acceptCpOnly: true,
-  );
-}

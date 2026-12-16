@@ -21,7 +21,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
   final void Function(int)? onReturnFromChessboard;
   final ChessboardView viewSource;
   final Side? fixedBottomSide;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
   final bool streamEnabled;
   final LiveGamesBatchKey? liveBatchKey;
 
@@ -35,7 +35,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
     this.onReturnFromChessboard,
     this.viewSource = ChessboardView.tour,
     this.fixedBottomSide,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     this.streamEnabled = true,
     this.liveBatchKey,
   });
@@ -65,9 +65,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
               batchKey: effectiveLiveBatchKey,
               streamEnabled: streamEnabled,
             );
-    final effectiveAllowStockfishFallback =
+    final effectiveFetchEvalFromServer =
         streamEnabled &&
-        allowStockfishFallback &&
+        fetchEvalFromServer &&
         !ref.watch(liveGameCardsPausedProvider) &&
         ref.watch(shouldStreamProvider);
     final keyValue = 'game_${liveGame.gameId}';
@@ -109,7 +109,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
           pinnedIds: gamesData.pinnedGamedIs,
           onPinToggle: handlePinToggle,
           fixedBottomSide: fixedBottomSide,
-          allowStockfishFallback: effectiveAllowStockfishFallback,
+          fetchEvalFromServer: effectiveFetchEvalFromServer,
           liveBatchKey: effectiveLiveBatchKey,
         )
         : GameCard(
@@ -120,7 +120,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
           ),
           pinnedIds: gamesData.pinnedGamedIs,
           onPinToggle: handlePinToggle,
-          allowStockfishFallback: effectiveAllowStockfishFallback,
+          fetchEvalFromServer: effectiveFetchEvalFromServer,
           onTap:
               () => ref
                   .read(gameCardWrapperProvider)

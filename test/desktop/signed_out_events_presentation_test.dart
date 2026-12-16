@@ -174,7 +174,7 @@ void main() {
         tester
             .widgetList<DesktopGameCard>(find.byType(DesktopGameCard))
             .every(
-              (card) => card.visualPreviewOnly && !card.allowStockfishFallback,
+              (card) => card.visualPreviewOnly,
             ),
         isTrue,
       );

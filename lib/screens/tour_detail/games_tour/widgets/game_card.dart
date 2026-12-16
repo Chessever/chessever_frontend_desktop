@@ -24,7 +24,7 @@ class GameCard extends ConsumerWidget {
     required this.onPinToggle,
     required this.pinnedIds,
     required this.onTap,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     super.key,
   });
 
@@ -32,7 +32,7 @@ class GameCard extends ConsumerWidget {
   final void Function(GamesTourModel game) onPinToggle;
   final List<String> pinnedIds;
   final Function() onTap;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   bool get isPinned => pinnedIds.contains(matchComparison.game.gameId);
 
@@ -55,7 +55,7 @@ class GameCard extends ConsumerWidget {
             children: [
               _GameCardContent(
                 matchComparison: matchComparison,
-                allowStockfishFallback: allowStockfishFallback,
+                fetchEvalFromServer: fetchEvalFromServer,
               ),
               if (isPinned) PinIconOverlay(right: 8.sp, top: 2.sp),
             ],
@@ -123,12 +123,12 @@ class _GameCardContent extends ConsumerWidget {
   const _GameCardContent({
     required this.matchComparison,
     this.showClock = true,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
   });
 
   final MatchWithComparison matchComparison;
   final bool showClock;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -136,7 +136,7 @@ class _GameCardContent extends ConsumerWidget {
       children: [
         _TopSection(
           matchComparison: matchComparison,
-          allowStockfishFallback: allowStockfishFallback,
+          fetchEvalFromServer: fetchEvalFromServer,
         ),
         _BottomSection(matchComparison: matchComparison, showClock: showClock),
       ],
@@ -150,14 +150,14 @@ class GamesTourGameCardBody extends ConsumerWidget {
     required this.matchComparison,
     this.eventName,
     this.showClock = true,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     super.key,
   });
 
   final MatchWithComparison matchComparison;
   final String? eventName;
   final bool showClock;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -200,7 +200,7 @@ class GamesTourGameCardBody extends ConsumerWidget {
           child: _GameCardContent(
             matchComparison: matchComparison,
             showClock: showClock,
-            allowStockfishFallback: allowStockfishFallback,
+            fetchEvalFromServer: fetchEvalFromServer,
           ),
         ),
       ],
@@ -211,11 +211,11 @@ class GamesTourGameCardBody extends ConsumerWidget {
 class _TopSection extends ConsumerWidget {
   const _TopSection({
     required this.matchComparison,
-    required this.allowStockfishFallback,
+    required this.fetchEvalFromServer,
   });
 
   final MatchWithComparison matchComparison;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -244,7 +244,7 @@ class _TopSection extends ConsumerWidget {
           Expanded(
             child: _CenterContent(
               matchWithComparison: matchComparison,
-              allowStockfishFallback: allowStockfishFallback,
+              fetchEvalFromServer: fetchEvalFromServer,
             ),
           ),
           Expanded(child: _GamesRound(player: player2)),
@@ -257,11 +257,11 @@ class _TopSection extends ConsumerWidget {
 class _CenterContent extends ConsumerWidget {
   const _CenterContent({
     required this.matchWithComparison,
-    required this.allowStockfishFallback,
+    required this.fetchEvalFromServer,
   });
 
   final MatchWithComparison matchWithComparison;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -298,11 +298,11 @@ class _CenterContent extends ConsumerWidget {
           matchWithComparison.comparison == MatchComparison.sameOrder
               ? ChessProgressBar(
                 gamesTourModel: matchWithComparison.game,
-                allowStockfishFallback: allowStockfishFallback,
+                fetchEvalFromServer: fetchEvalFromServer,
               )
               : ChessProgressBar.reversedMode(
                 gamesTourModel: matchWithComparison.game,
-                allowStockfishFallback: allowStockfishFallback,
+                fetchEvalFromServer: fetchEvalFromServer,
               ),
     );
   }

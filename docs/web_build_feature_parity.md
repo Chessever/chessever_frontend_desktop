@@ -70,7 +70,10 @@ Board-wheel navigation coalesces trackpad bursts without queuing later moves.
 Interrupted piece animations continue from the displayed position, and cancelling
 a drag preserves the board/controller instead of remounting them. Finished game
 previews mount in their settled state and static boards isolate repaint work.
-Hidden tabs stop submitting new preview-engine work. Browser PV formatting yields
+Game cards and previews never start Stockfish (on the web, the engine Worker
+boots only when a board, the editor, the explorer or Play first needs it); they
+read the local eval cache and Gamebase `GET /api/eval`, and hidden tabs and
+scrolling feeds stay on the local cache. Browser PV formatting yields
 between small batches; native formatting keeps its worker isolate.
 
 For an on-device release measurement, enable
@@ -94,7 +97,7 @@ Remove the storage key and reload to disable sampling.
 | Like a game from the board | Same | Heart button first in the board's action row (`board_like_button.dart`): writes the same Liked Games row as the phone and shows the `game_like_count` RPC count. Guests and anonymous accounts get the sign-in prompt first, in both builds |
 | Board, notation, explorer, keyboard shortcuts | Same | Browser-reserved chords (Cmd/Ctrl+W, T, Tab) also answer to Alt (`browser_safe_shortcuts.dart`) |
 | Whole-game native report fallback | Same classifier and bounded confirmation | Shared `GameAnalysisReportController` uses completed effective-depth batches and candidate-only depth18/20 confirmations, with count/time/node/cancellation limits. Browser Worker and native binary can differ; session identity never claims verified Lichess provenance. Unresolved evidence is retained as a diagnostic and withholds unsupported praise. Authoritative server/source reports are not re-run through native confirmation. Unit-tested adapters, not a browser/device runtime acceptance claim |
-| Stockfish analysis and Play | Same | Stockfish 19 lite single-threaded Wasm in a Web Worker (`web/stockfish/`). Play pages and setup dialogs are free to browse and configure; Premium admission happens at game/tournament start |
+| Stockfish analysis and Play | Same | Stockfish 19 lite single-threaded Wasm in a Web Worker (`web/stockfish/`). Interactive boards only: game cards use the local cache and the server eval endpoint, so feed pages never start the Worker. Play pages and setup dialogs are free to browse and configure; Premium admission happens at game/tournament start |
 | Maia bot | Same | onnxruntime-web through `lib/web/onnx_runtime_web.dart` |
 | Leela (lc0) bot | Not available | No browser build of lc0; marked Unavailable and left out of tournament setup |
 | Engine tournaments | Same | Conductor runs in the page; no loopback server |

@@ -25,21 +25,26 @@ CloudEval _cloudEval(int cp, {String fen = _fen, String moves = 'e7e5'}) {
 
 Future<void> _pumpEvalBar(
   WidgetTester tester, {
-  required bool allowStockfishFallback,
-  required Future<CloudEval> Function() cacheOnlyEval,
+  required bool fetchEvalFromServer,
+  required Future<CloudEval> Function() localOnlyEval,
   PlayerView playerView = PlayerView.listView,
   double width = 24,
   double height = 240,
-  CloudEval? fallbackEval,
+  CloudEval? serverEval,
+  String fen = _fen,
+  Set<String> serverMisses = const {},
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        gameCardEvalWithStockfishFallbackProvider.overrideWith(
-          (ref, fen) async => fallbackEval ?? _cloudEval(120, fen: fen),
+        gameCardEvalProvider.overrideWith(
+          (ref, fen) async =>
+              serverMisses.contains(fen)
+                  ? CloudEval(fen: fen, knodes: 0, depth: 0, pvs: const [])
+                  : serverEval ?? _cloudEval(120, fen: fen),
         ),
-        gameCardEvalCacheOnlyProvider.overrideWith(
-          (ref, fen) => cacheOnlyEval(),
+        gameCardEvalLocalOnlyProvider.overrideWith(
+          (ref, fen) => localOnlyEval(),
         ),
       ],
       child: MaterialApp(
@@ -50,9 +55,9 @@ Future<void> _pumpEvalBar(
               body: EvaluationBarWidgetForGames(
                 width: width,
                 height: height,
-                fen: _fen,
+                fen: fen,
                 playerView: playerView,
-                allowStockfishFallback: allowStockfishFallback,
+                fetchEvalFromServer: fetchEvalFromServer,
               ),
             );
           },
@@ -97,15 +102,15 @@ GamesTourModel _game({required String fen, String? pgn, String? lastMove}) {
 }
 
 void main() {
-  testWidgets('retains previous eval while scroll cache-only eval is loading', (
+  testWidgets('retains previous eval while the local-only eval is loading', (
     tester,
   ) async {
-    final pendingCacheOnly = Completer<CloudEval>();
+    final pendingLocalOnly = Completer<CloudEval>();
 
     await _pumpEvalBar(
       tester,
-      allowStockfishFallback: true,
-      cacheOnlyEval: () => pendingCacheOnly.future,
+      fetchEvalFromServer: true,
+      localOnlyEval: () => pendingLocalOnly.future,
     );
     await tester.pump();
 
@@ -113,8 +118,8 @@ void main() {
 
     await _pumpEvalBar(
       tester,
-      allowStockfishFallback: false,
-      cacheOnlyEval: () => pendingCacheOnly.future,
+      fetchEvalFromServer: false,
+      localOnlyEval: () => pendingLocalOnly.future,
     );
     await tester.pump();
 
@@ -122,11 +127,36 @@ void main() {
     expect(find.text('...'), findsNothing);
   });
 
+  testWidgets('a new position without an eval does not keep the old score', (
+    tester,
+  ) async {
+    // A live game moves on to a position the server has not analysed.
+    const next = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    await _pumpEvalBar(
+      tester,
+      fetchEvalFromServer: true,
+      localOnlyEval: () async => _cloudEval(120),
+      serverMisses: {next},
+    );
+    await tester.pump();
+    expect(find.text('+1.2'), findsOneWidget);
+
+    await _pumpEvalBar(
+      tester,
+      fetchEvalFromServer: true,
+      localOnlyEval: () async => _cloudEval(120),
+      serverMisses: {next},
+      fen: next,
+    );
+    await tester.pump();
+    expect(find.text('+1.2'), findsNothing);
+  });
+
   testWidgets('renders readable grid eval labels', (tester) async {
     await _pumpEvalBar(
       tester,
-      allowStockfishFallback: true,
-      cacheOnlyEval: () async => _cloudEval(120),
+      fetchEvalFromServer: true,
+      localOnlyEval: () async => _cloudEval(120),
       playerView: PlayerView.gridView,
       width: 14,
       height: 120,
@@ -143,9 +173,9 @@ void main() {
   ) async {
     await _pumpEvalBar(
       tester,
-      allowStockfishFallback: true,
-      cacheOnlyEval: () async => _cloudEval(75, moves: ''),
-      fallbackEval: _cloudEval(75, moves: ''),
+      fetchEvalFromServer: true,
+      localOnlyEval: () async => _cloudEval(75, moves: ''),
+      serverEval: _cloudEval(75, moves: ''),
       playerView: PlayerView.listView,
       width: 24,
       height: 240,
@@ -156,9 +186,9 @@ void main() {
 
     await _pumpEvalBar(
       tester,
-      allowStockfishFallback: true,
-      cacheOnlyEval: () async => _cloudEval(75, moves: ''),
-      fallbackEval: _cloudEval(75, moves: ''),
+      fetchEvalFromServer: true,
+      localOnlyEval: () async => _cloudEval(75, moves: ''),
+      serverEval: _cloudEval(75, moves: ''),
       playerView: PlayerView.gridView,
       width: 14,
       height: 120,
@@ -184,11 +214,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          gameCardEvalWithStockfishFallbackProvider.overrideWith((ref, fen) {
+          gameCardEvalProvider.overrideWith((ref, fen) {
             requestedFen = fen;
             return Future.value(_cloudEval(75, fen: fen, moves: ''));
           }),
-          gameCardEvalCacheOnlyProvider.overrideWith(
+          gameCardEvalLocalOnlyProvider.overrideWith(
             (ref, fen) => Future.value(_cloudEval(75, fen: fen, moves: '')),
           ),
         ],

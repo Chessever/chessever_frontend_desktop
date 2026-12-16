@@ -21,7 +21,7 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                gameCardEvalCacheOnlyProvider.overrideWith(
+                gameCardEvalLocalOnlyProvider.overrideWith(
                   (ref, fen) async => CloudEval(
                     fen: fen,
                     knodes: 0,
@@ -41,7 +41,7 @@ void main() {
                             fen: fen,
                             playerView: PlayerView.gridView,
                             isFlipped: flipped,
-                            allowStockfishFallback: false,
+                            fetchEvalFromServer: false,
                             railDecorationBuilder:
                                 DesktopEvalMidpoint.behindLabel,
                           )

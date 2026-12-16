@@ -474,7 +474,6 @@ void main() {
               child: DesktopGameCard(
                 data: GameCardData.fromGamesTourModel(game),
                 onTap: null,
-                allowStockfishFallback: false,
               ),
             ),
           ),

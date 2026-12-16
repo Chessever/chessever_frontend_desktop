@@ -42,19 +42,19 @@ String formatPvForProgressLabel(Pv pv) {
 class ChessProgressBar extends ConsumerStatefulWidget {
   const ChessProgressBar({
     required this.gamesTourModel,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     super.key,
   }) : isReversedMode = false;
 
   const ChessProgressBar.reversedMode({
     required this.gamesTourModel,
-    this.allowStockfishFallback = true,
+    this.fetchEvalFromServer = true,
     super.key,
   }) : isReversedMode = true;
 
   final GamesTourModel gamesTourModel;
   final bool isReversedMode;
-  final bool allowStockfishFallback;
+  final bool fetchEvalFromServer;
 
   @override
   ConsumerState<ChessProgressBar> createState() => _ChessProgressBarState();
@@ -75,9 +75,9 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
         ) ??
         '';
     final evalAsync =
-        widget.allowStockfishFallback
-            ? ref.watch(gameCardEvalWithStockfishFallbackProvider(fen))
-            : ref.watch(gameCardEvalCacheOnlyProvider(fen));
+        widget.fetchEvalFromServer
+            ? ref.watch(gameCardEvalProvider(fen))
+            : ref.watch(gameCardEvalLocalOnlyProvider(fen));
 
     final display = evalAsync.when(
       loading:

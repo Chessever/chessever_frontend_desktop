@@ -1417,7 +1417,6 @@ class _RegularTabChipContent extends StatelessWidget {
                       height: 22,
                       fen: boardFen!,
                       playerView: PlayerView.gridView,
-                      allowStockfishFallback: false,
                       showText: false,
                     ),
                   ),
@@ -1483,7 +1482,7 @@ class _HorizontalEvalBar extends ConsumerWidget {
       return const _HorizontalSplit(whiteRatio: 0.5);
     }
     return ref
-        .watch(gameCardEvalCacheOnlyProvider(fen))
+        .watch(gameCardEvalProvider(fen))
         .when(
           loading: () => const _HorizontalSplit(whiteRatio: 0.5),
           error: (_, __) => const _HorizontalSplit(whiteRatio: 0.5),

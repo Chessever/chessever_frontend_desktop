@@ -36,8 +36,6 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/screens/chessboard/provider/current_eval_provider.dart'
-    show gameCardEvalScrollGate;
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -390,9 +388,6 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
   void _markLiveCardsScrolling() {
     _setLiveCardsPausedForScroll(true);
-    // WEB PARITY: while this surface scrolls, a card whose eval is not cached
-    // locally does no evaluation I/O at all.
-    gameCardEvalScrollGate = true;
     _scrollIdleTimer?.cancel();
     _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
   }
@@ -405,7 +400,6 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   void _markLiveCardsIdle() {
     if (!mounted) return;
     _setLiveCardsPausedForScroll(false);
-    gameCardEvalScrollGate = false;
   }
 
   void _setLiveCardsPausedForScroll(bool paused) {
@@ -1507,11 +1501,6 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
                   roundNameById: roundNameById,
                   streamingEnabled:
                       streamingEnabled && !game.gameStatus.isFinished,
-                  // No event-size cap: only mounted (on-screen) cards evaluate,
-                  // fallback pauses while the grid scrolls, and the engine caps
-                  // its own low-priority backlog. Capping by event size left
-                  // every board without an eval in large team events.
-                  allowStockfishFallback: true,
                 ),
               ),
             ),
@@ -2914,7 +2903,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.liveBatchKey,
     this.streamingEnabled = true,
-    this.allowStockfishFallback = true,
     this.federationFallbackForName,
     this.federationFallback,
     this.accessContext,
@@ -2950,10 +2938,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
   final LiveGamesBatchKey? liveBatchKey;
   final bool streamingEnabled;
 
-  /// When false, the eval bar inside this card suppresses Stockfish fallback.
-  /// Pass `false` while the host list is actively scrolling so we don't burn
-  /// CPU evaluating boards that are about to leave the viewport.
-  final bool allowStockfishFallback;
 
   /// Tap handler override. Defaults to the standard
   /// [openTournamentGameTab] flow so callers don't have to repeat the
@@ -2986,7 +2970,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
         onTap: null,
         layout: layout,
         selected: selected,
-        allowStockfishFallback: false,
         visualPreviewOnly: true,
       );
     }
@@ -3017,7 +3000,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
         viewSource == ChessboardView.forYou
             ? forYouEventBroadcastIdFromScopeId(effectiveLiveBatchKey?.scopeId)
             : null;
-    final shouldStream = ref.watch(shouldStreamProvider);
     var data = GameCardData.fromGamesTourModel(displayGame);
     final fallback = federationFallback?.trim();
     final fallbackName = federationFallbackForName?.trim();
@@ -3058,12 +3040,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
       );
     }
 
-    // The feed-scrolling pause is deliberately not part of this value: the
-    // card's eval leaves apply it themselves (`_ScrollGatedEvalFallback` in
-    // desktop_game_card.dart). Folding it in here put it in the memo
-    // signature below, so every scroll start and stop rebuilt every card.
-    final resolvedAllowStockfishFallback =
-        streamingEnabled && allowStockfishFallback && shouldStream;
     // WEB PARITY (RoundGameRow.tsx:294 `railRowEqual`, RoundGamesList.tsx:396):
     // the card subtree is memoized on the exact fields it renders, so a
     // Realtime batch tick that only touches another board (or a flag/clock it
@@ -3073,7 +3049,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
       signature: _liveCardSignature(
         data: data,
         selected: selected,
-        allowStockfishFallback: resolvedAllowStockfishFallback,
         layout: layout,
         lockedReason: lockedReason,
       ),
@@ -3133,7 +3108,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
             layout: layout,
             selected: selected,
             lockedReason: lockedReason,
-            allowStockfishFallback: resolvedAllowStockfishFallback,
           ),
     );
   }
@@ -3144,7 +3118,6 @@ class LiveDesktopGameCard extends ConsumerWidget {
 Object _liveCardSignature({
   required GameCardData data,
   required bool selected,
-  required bool allowStockfishFallback,
   required DesktopCardLayout layout,
   required String? lockedReason,
 }) {
@@ -3177,7 +3150,6 @@ Object _liveCardSignature({
     data.activePlayer,
     data.canResolveRemoteFen,
     selected,
-    allowStockfishFallback,
     layout,
     lockedReason,
   ]);

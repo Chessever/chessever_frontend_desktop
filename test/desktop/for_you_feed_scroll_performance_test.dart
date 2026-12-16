@@ -70,10 +70,10 @@ void main() {
         ),
         boardSettingsProviderNew.overrideWith(_BoardSettings.new),
         engineSettingsProviderNew.overrideWith(_EngineSettings.new),
-        gameCardEvalWithStockfishFallbackProvider.overrideWith(
+        gameCardEvalProvider.overrideWith(
           (ref, fen) async => _eval(fen),
         ),
-        gameCardEvalCacheOnlyProvider.overrideWith(
+        gameCardEvalLocalOnlyProvider.overrideWith(
           (ref, fen) async => _eval(fen),
         ),
         eventArtworkProvider.overrideWith(

@@ -214,8 +214,8 @@ List<Override> _freeOverrides(_CountingGameRepository repository) => [
   gameStreamRepositoryProvider.overrideWithValue(_SilentGameStreamRepository()),
   boardSettingsProviderNew.overrideWith(_QuietBoardSettings.new),
   engineSettingsProviderNew.overrideWith(_QuietEngineSettings.new),
-  gameCardEvalCacheOnlyProvider.overrideWith((ref, fen) async => _cloudEval()),
-  gameCardEvalWithStockfishFallbackProvider.overrideWith(
+  gameCardEvalLocalOnlyProvider.overrideWith((ref, fen) async => _cloudEval()),
+  gameCardEvalProvider.overrideWith(
     (ref, fen) async => _cloudEval(),
   ),
 ];

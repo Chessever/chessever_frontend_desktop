@@ -44,7 +44,6 @@ void main() {
                       data: _identityData,
                       layout: layout,
                       onTap: () {},
-                      allowStockfishFallback: false,
                     ),
                   ),
                 ),

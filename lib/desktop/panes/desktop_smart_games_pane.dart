@@ -823,7 +823,6 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
                                     selection?.gameId == game.gameId,
                                 viewSource: ChessboardView.tour,
                                 streamingEnabled: cardStreamingEnabled,
-                                allowStockfishFallback: true,
                               ),
                             );
                           }, childCount: sections[sectionIndex].games.length),
@@ -1015,7 +1014,6 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList> {
                                 selection?.gameId == game.gameId,
                             viewSource: ChessboardView.tour,
                             streamingEnabled: cardStreamingEnabled,
-                            allowStockfishFallback: true,
                           ),
                         );
                       },
