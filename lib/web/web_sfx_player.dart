@@ -12,9 +12,42 @@ import 'package:web/web.dart' as web;
 class WebSfxPlayer {
   final Map<String, web.HTMLAudioElement> _elements = {};
 
-  /// Starts downloading [assetPaths] so the first move plays without a delay.
+  /// Downloads [assetPaths] at the visitor's first press or key, so the first
+  /// move plays without a delay. A browser plays no sound before that
+  /// gesture anyway, and fetching them at startup (about 650 KB) only slowed
+  /// the first load of every page, most of which show no board.
   void preload(Iterable<String> assetPaths) {
-    assetPaths.forEach(_element);
+    final paths = assetPaths.toList(growable: false);
+    if (_gestured) {
+      paths.forEach(_element);
+      return;
+    }
+    _pending.addAll(paths);
+    if (_onGesture != null) return;
+    final listener =
+        ((web.Event _) {
+          _gestured = true;
+          _stopListening();
+          _pending.forEach(_element);
+          _pending.clear();
+        }).toJS;
+    _onGesture = listener;
+    final options = web.AddEventListenerOptions(capture: true, passive: true);
+    web.window.addEventListener('pointerdown', listener, options);
+    web.window.addEventListener('keydown', listener, options);
+  }
+
+  static bool _gestured = false;
+  final List<String> _pending = [];
+  JSFunction? _onGesture;
+
+  void _stopListening() {
+    final listener = _onGesture;
+    if (listener == null) return;
+    final options = web.EventListenerOptions(capture: true);
+    web.window.removeEventListener('pointerdown', listener, options);
+    web.window.removeEventListener('keydown', listener, options);
+    _onGesture = null;
   }
 
   void play(String assetPath, double volume) {
@@ -27,12 +60,11 @@ class WebSfxPlayer {
     unawaited(element.play().toDart.then((_) {}, onError: (Object _) {}));
   }
 
-  web.HTMLAudioElement _element(String assetPath) =>
-      _elements.putIfAbsent(
-        assetPath,
-        () =>
-            web.HTMLAudioElement()
-              ..preload = 'auto'
-              ..src = ui_web.assetManager.getAssetUrl(assetPath),
-      );
+  web.HTMLAudioElement _element(String assetPath) => _elements.putIfAbsent(
+    assetPath,
+    () =>
+        web.HTMLAudioElement()
+          ..preload = 'auto'
+          ..src = ui_web.assetManager.getAssetUrl(assetPath),
+  );
 }
