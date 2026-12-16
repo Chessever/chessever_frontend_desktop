@@ -235,6 +235,7 @@ void main() {
             ('recap-4', 'az', null, null),
             ('recap-5', null, 'PH', null),
             ('recap-6', null, null, null),
+            ('recap-7', 'en', null, null),
           ])
             BroadcastVideoStream(
               id: id,
@@ -262,7 +263,8 @@ void main() {
             'recap-3': 'TR',
             'recap-4': 'AZ',
             'recap-5': 'PH',
-            'recap-6': 'GB',
+            'recap-6': null,
+            'recap-7': 'GB',
           },
         );
       },

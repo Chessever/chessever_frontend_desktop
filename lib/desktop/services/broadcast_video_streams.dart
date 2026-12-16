@@ -797,15 +797,15 @@ BroadcastStreamLanguage broadcastStreamLanguage(BroadcastVideoStream stream) {
       _knownLanguageFromCode(stream.language ?? '') ??
       _knownLanguageFromCode(stream.publication?.language ?? '');
   if (stream.isAnalysis) {
-    // Keep a separate control for each video and default to English as on
-    // mobile when the analysis has no recognized language or flag.
+    // Keep one control per recap. Without a recognized tag or flag,
+    // leave the country unknown, even if the title names a language.
     return BroadcastStreamLanguage(
       code: 'analysis-${stream.id}',
       label: stream.authorName!,
       countryCode:
           taggedLanguage?.countryCode ??
           (broadcastCountryName(stream.countryCode) == null
-              ? 'GB'
+              ? null
               : stream.countryCode),
     );
   }
