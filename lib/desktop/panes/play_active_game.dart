@@ -7,7 +7,7 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,7 +17,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/panes/board_pane.dart'
-    show boardEnginePvArrowShapes;
+    show
+        DesktopBoardPlayerResult,
+        PhoneBoardResultMark,
+        boardClockResultFor,
+        boardEnginePvArrowShapes;
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
@@ -39,6 +43,7 @@ import 'package:chessever/desktop/widgets/board_move_badge.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_eval_bar.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/board_clock_capsule.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/editable_aware_shortcut_activator.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
@@ -89,6 +94,7 @@ import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/phone_game_layout.dart';
 
 /// Board-size preference for the Play pane, stored separately from the Board
 /// pane's key: the size that feels right for analysing is not necessarily the
@@ -99,8 +105,10 @@ const _playBoardSizePreferenceKey = 'desktop_play_board_size_px_v1';
 /// full width and end in the clock, so both clocks sit flush with the board's
 /// right edge. The resize grip lives in the board's own bottom-right corner
 /// (as on the Board pane), not in the player row.
-const _playHeaderHeight = 52.0;
-const _playHeaderGap = 10.0;
+/// The watching board's player row height and gap ([_BoardArea] in
+/// board_pane.dart), so both boards sit at the same place.
+const _playHeaderHeight = 48.0;
+const _playHeaderGap = 4.0;
 const _playBoardPadding = 16.0;
 const _playResizeGripTarget = 16.0;
 
@@ -108,8 +116,8 @@ const _playResizeGripTarget = 16.0;
 /// shows while the engine is on and its gauge is enabled, and reads the same
 /// search as the engine pane beside it. The board gives up this width when
 /// it shows.
-const _playEvalBarWidth = 22.0;
-const _playEvalBarGap = 10.0;
+const _playEvalBarWidth = 24.0;
+const _playEvalBarGap = 12.0;
 const _playEvalBarReservedWidth = _playEvalBarWidth + _playEvalBarGap;
 
 /// The bars beside the play board, each its own help module: Stockfish's
@@ -122,9 +130,19 @@ const _playEvalBarReservedWidth = _playEvalBarWidth + _playEvalBarGap;
 ({bool eval, bool toby}) _watchPlayBars(WidgetRef ref) =>
     _playBars(ref.watch(playHelpModulesProvider));
 
-double _playBarsReservedWidth(({bool eval, bool toby}) bars) =>
-    (bars.eval ? _playEvalBarReservedWidth : 0.0) +
-    (bars.toby ? _playEvalBarReservedWidth : 0.0);
+/// A phone draws the watching board's phone gauges: narrower, closer.
+double _playBarWidth(bool compact) =>
+    compact ? kPhoneGaugeWidth : _playEvalBarWidth;
+double _playBarGap(bool compact) => compact ? kPhoneGaugeGap : _playEvalBarGap;
+
+double _playBarsReservedWidth(
+  ({bool eval, bool toby}) bars, {
+  bool compact = false,
+}) {
+  final each =
+      compact ? kPhoneGaugeWidth + kPhoneGaugeGap : _playEvalBarReservedWidth;
+  return (bars.eval ? each : 0.0) + (bars.toby ? each : 0.0);
+}
 
 /// The tool rail right of the board (and of Toby's bar).
 const _playToolRailGap = 14.0;
@@ -1206,17 +1224,21 @@ class _PlayBoardColumn extends ConsumerWidget {
     final showEvalBar = bars.eval;
     final evalBarReserved =
         compact
-            ? _playBarsReservedWidth(bars)
+            ? _playBarsReservedWidth(bars, compact: true)
             : _playBoardSideReservedWidth(bars);
     final analysis = this.analysis;
     final review = _playShownSnapshot(state, reviewPly, analysis);
-    final headerHeight = compact ? 44.0 : _playHeaderHeight;
-    final headerGap = compact ? 6.0 : _playHeaderGap;
+    final headerHeight = compact ? kPhoneBoardPlayerHeight : _playHeaderHeight;
+    final headerGap = compact ? kPhoneBoardPlayerGap : _playHeaderGap;
+    final barWidth = _playBarWidth(compact);
+    final barGap = _playBarGap(compact);
 
     return BoardSurfaceLayout(
       compact: compact,
       board: Padding(
-        padding: EdgeInsets.all(compact ? 8 : _playBoardPadding),
+        padding: EdgeInsets.all(
+          compact ? kPhoneBoardPadding : _playBoardPadding,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             // Player rows eat fixed vertical space; the board takes the
@@ -1248,16 +1270,16 @@ class _PlayBoardColumn extends ConsumerWidget {
                           shownBars.eval
                               ? _PlayEvalBar(
                                 fen: review.position.fen,
-                                width: _playEvalBarWidth,
+                                width: barWidth,
                                 height: boardSize,
                                 isFlipped: orientation == Side.black,
                               )
                               : PlayHeldBackBar(
-                                width: _playEvalBarWidth,
+                                width: barWidth,
                                 height: boardSize,
                               ),
                     ),
-                    const SizedBox(width: _playEvalBarGap),
+                    SizedBox(width: barGap),
                   ],
                   SizedBox(
                     width: boardSize,
@@ -1327,16 +1349,16 @@ class _PlayBoardColumn extends ConsumerWidget {
                     ),
                   ),
                   if (bars.toby) ...[
-                    const SizedBox(width: _playEvalBarGap),
+                    SizedBox(width: barGap),
                     Padding(
                       padding: EdgeInsets.only(top: headerHeight + headerGap),
                       child: SizedBox(
-                        width: _playEvalBarWidth,
+                        width: barWidth,
                         height: boardSize,
                         child:
                             !shownBars.toby
                                 ? PlayHeldBackBar(
-                                  width: _playEvalBarWidth,
+                                  width: barWidth,
                                   height: boardSize,
                                 )
                                 : TobyBarSurface(
@@ -1350,7 +1372,7 @@ class _PlayBoardColumn extends ConsumerWidget {
                                   result: _playTobyResult(state, review),
                                   positionKey: review.position.fen,
                                   flipped: orientation == Side.black,
-                                  width: _playEvalBarWidth,
+                                  width: barWidth,
                                   height: boardSize,
                                 ),
                       ),
@@ -1549,6 +1571,12 @@ String _playEvalPositionKey(String fen) {
   return parts.take(4).join(' ');
 }
 
+/// One player's row above or below the play board, drawn as the watching
+/// board draws its player rows ([DesktopBoardPlayerHeader]): avatar, flag,
+/// name and rating, then the clock capsule flush right. Playing adds only
+/// what a player needs: the reader's own profile button as their avatar,
+/// the clock ticking live (red in its last seconds) and the rating change
+/// once a rated game ends.
 class _PlayerRow extends ConsumerWidget {
   const _PlayerRow({
     required this.state,
@@ -1572,22 +1600,26 @@ class _PlayerRow extends ConsumerWidget {
                 ? profile!.displayName.trim()
                 : 'You')
             : state.botIdentity.displayName;
-    final countryCode = isHuman ? null : state.botIdentity.countryCode;
-    // The player's own federation: their Countrymen country.
-    final humanFed = isHuman ? ref.watch(playUserCountryCodeProvider) : null;
-    final ratedTc = toRatedTimeControl(state.config.category);
-    final humanRating =
-        ratedTc != null
-            ? (profile?.statsFor(ratedTc).rating ?? 1200)
-            : (profile?.headlineRating ?? 1200);
-    final ladderSuffix =
-        ratedTc != null ? ratedTc.displayName : 'Custom (unrated)';
-    final eloLabel =
+    // The reader's federation is their Countrymen country.
+    final federation =
         isHuman
-            ? '$humanRating • $ladderSuffix'
+            ? ref.watch(playUserCountryCodeProvider)
+            : state.botIdentity.countryCode;
+    final ratedTc = toRatedTimeControl(state.config.category);
+    final rating =
+        isHuman ? _playHumanRating(state, profile) : state.botIdentity.elo;
+    final detail =
+        isHuman
+            ? (ratedTc != null ? ratedTc.displayName : 'Custom (unrated)')
             : '${playStrengthLabel(state.config.engine, state.botIdentity.elo)}'
                 ' • ${state.botIdentity.profileLine}';
     final score = state.isGameOver ? _scoreForSide(state.outcome, side) : null;
+    final result = switch (score) {
+      1.0 => DesktopBoardPlayerResult.won,
+      0.0 => DesktopBoardPlayerResult.lost,
+      0.5 => DesktopBoardPlayerResult.draw,
+      _ => null,
+    };
     // Taken when the game ended: the saved profile already holds the new
     // rating, so recomputing would read the change from the wrong base.
     final finishedRating = ref.watch(playFinishedRatingProvider(tabId));
@@ -1595,122 +1627,158 @@ class _PlayerRow extends ConsumerWidget {
         (state.isGameOver && isHuman && score != null)
             ? finishedRating?.delta
             : null;
-    return Row(
-      children: [
-        if (isHuman)
-          DesktopUserProfileButton(
-            size: compact ? 26 : 36,
-            tooltip: 'Open my player profile',
-            onPress: () => openCurrentUserProfileTab(ref),
-          )
-        else
-          SizedBox(
-            width: compact ? 30 : 42,
-            height: compact ? 30 : 42,
-            child: Center(
-              child:
-                  countryCode != null
-                      ? RasterCountryFlag(
-                        countryCode,
-                        width: compact ? 28 : 36,
-                        height: compact ? 19 : 24,
-                        borderRadius: BorderRadius.circular(3),
-                      )
-                      : ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: SizedBox(
-                          width: compact ? 28 : 36,
-                          height: compact ? 19 : 24,
-                          child: const ColoredBox(color: kBlack3Color),
-                        ),
-                      ),
-            ),
-          ),
-        SizedBox(width: compact ? 6 : 12),
-        // Expanded, not Flexible + Spacer: two flex-1 children split the free
-        // space in half, which parked the clock mid-row at a name-dependent
-        // offset. The name column takes all of it, so the clock is flush right.
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 5 : 0,
+        vertical: compact ? 1 : 2,
+      ),
+      child: LayoutBuilder(
+        builder: (context, row) {
+          // The watching board's sizes: 14/13 on a wide row, 13/12 below.
+          final wide = !compact && row.maxWidth >= 530;
+          final detailStyle = TextStyle(fontSize: wide ? 13 : 12, height: 1.15);
+          return Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (humanFed != null) ...[
-                    RasterCountryFlag(
-                      humanFed,
-                      width: 20,
-                      height: 14,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                    const SizedBox(width: 7),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+              // A phone shows the result at the far left, as the watching
+              // board does there.
+              if (compact && result != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: PhoneBoardResultMark(result: result),
+                ),
+              if (!compact && row.maxWidth >= (kIsWeb ? 360 : 320)) ...[
+                isHuman
+                    ? DesktopUserProfileButton(
+                      size: 32,
+                      tooltip: 'Open my player profile',
+                      onPress: () => openCurrentUserProfileTab(ref),
+                    )
+                    : _PlayBotAvatar(name: label),
+                const SizedBox(width: 12),
+              ],
+              if (federation != null && federation.isNotEmpty) ...[
+                RasterCountryFlag(
+                  federation,
+                  width: compact ? 20 : 22,
+                  height: compact ? 14 : 15,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+                SizedBox(width: compact ? 5 : 7),
+              ],
+              Expanded(
+                child: DesktopTooltip(
+                  message: detail,
+                  child: LayoutBuilder(
+                    builder:
+                        (context, constraints) => Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: kWhiteColor,
+                                  fontSize: wide ? 14 : 13,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (rating > 0 &&
+                                constraints.maxWidth >=
+                                    (compact ? 118 : 176)) ...[
+                              const SizedBox(width: 5),
+                              Text(
+                                '$rating',
+                                style: detailStyle.copyWith(
+                                  color: kWhiteColor70,
+                                  fontWeight: FontWeight.w500,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            if (eloDelta != null) ...[
+                              const SizedBox(width: 6),
+                              _EloDeltaPill(
+                                key: ValueKey(
+                                  'elo-${side.name}-${state.endReason.name}-${state.history.length}',
+                                ),
+                                delta: eloDelta,
+                              ),
+                            ],
+                          ],
+                        ),
                   ),
-                  if (eloDelta != null) ...[
-                    const SizedBox(width: 8),
-                    _EloDeltaPill(
-                      key: ValueKey(
-                        'elo-${side.name}-${state.endReason.name}-${state.history.length}',
-                      ),
-                      delta: eloDelta,
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 1),
-              Text(
-                eloLabel,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
+              SizedBox(width: compact ? 6 : 10),
+              _LivePlayClockChip(
+                tabId: tabId,
+                side: side,
+                compact: compact,
+                result: compact ? null : result,
+              ),
             ],
-          ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The bot's avatar: its initials in the watching board's avatar tile.
+class _PlayBotAvatar extends StatelessWidget {
+  const _PlayBotAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    final initials =
+        words.take(2).map((w) => w.characters.first.toUpperCase()).join();
+    return Container(
+      key: const ValueKey<String>('play-board-bot-avatar'),
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2B2F),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: kWhiteColor.withValues(alpha: 0.10)),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initials,
+        style: TextStyle(
+          color: kWhiteColor.withValues(alpha: 0.78),
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
         ),
-        SizedBox(width: compact ? 6 : 12),
-        if (score != null) ...[
-          _PostGameBadge(
-            key: ValueKey(
-              '${side.name}-${state.endReason.name}-${state.history.length}',
-            ),
-            score: score,
-          ),
-          SizedBox(width: compact ? 6 : 12),
-        ],
-        _LivePlayClockChip(tabId: tabId, side: side, compact: compact),
-      ],
+      ),
     );
   }
 }
 
 /// Leaf clock watcher isolated in its own [RepaintBoundary] so 1-10 Hz clock
-/// ticks repaint only this pill instead of rebuilding [PlayActiveGameView].
+/// ticks repaint only this capsule instead of rebuilding [PlayActiveGameView].
 class _LivePlayClockChip extends ConsumerWidget {
   const _LivePlayClockChip({
     required this.tabId,
     required this.side,
     required this.compact,
+    this.result,
   });
 
   final String tabId;
   final Side side;
   final bool compact;
+  final DesktopBoardPlayerResult? result;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1722,15 +1790,35 @@ class _LivePlayClockChip extends ConsumerWidget {
         ),
       ),
     );
-    return RepaintBoundary(
-      child: _ClockChip(
-        key: ValueKey('play-clock-${side.name}'),
-        millis: millis,
-        active: active,
-        compact: compact,
-      ),
+    final result = this.result;
+    return BoardClockCapsule(
+      key: ValueKey('play-clock-${side.name}'),
+      isToMove: active,
+      urgent: active && millis < 10000,
+      compact: compact,
+      result: result == null ? null : boardClockResultFor(result),
+      clockBuilder:
+          (style) => Text(
+            formatPlayBoardClock(millis),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            style: style,
+          ),
     );
   }
+}
+
+/// A play clock in the watching board's format (`05:00`, `1:30:00`), with
+/// tenths in its last ten seconds (`00:09.4`) so the pressure is felt.
+@visibleForTesting
+String formatPlayBoardClock(int millis) {
+  final ms = millis < 0 ? 0 : millis;
+  if (ms < 10000) {
+    final tenths = (ms % 1000) ~/ 100;
+    return '00:0${ms ~/ 1000}.$tenths';
+  }
+  return formatClockDisplayFromSeconds(ms ~/ 1000);
 }
 
 double? _scoreForSide(Outcome? outcome, Side side) {
@@ -1739,77 +1827,6 @@ double? _scoreForSide(Outcome? outcome, Side side) {
   final winner = outcome.winner;
   if (winner == null) return null;
   return winner == side ? 1.0 : 0.0;
-}
-
-/// Score chip mounted on a [_PlayerRow] the moment a game ends. Mounted
-/// fresh on each game-end (parent supplies a keyed identity), so
-/// [SingleMotionBuilder] animates from 0 → 1 on first frame.
-class _PostGameBadge extends StatefulWidget {
-  const _PostGameBadge({super.key, required this.score});
-
-  /// 1.0 = win, 0.5 = draw, 0.0 = loss.
-  final double score;
-
-  @override
-  State<_PostGameBadge> createState() => _PostGameBadgeState();
-}
-
-class _PostGameBadgeState extends State<_PostGameBadge> {
-  double _mounted = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _mounted = 1);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final Color color = switch (widget.score) {
-      1.0 => kGreenColor,
-      0.0 => kRedColor,
-      _ => kWhiteColor70,
-    };
-    final String label = switch (widget.score) {
-      1.0 => '1',
-      0.0 => '0',
-      _ => '½',
-    };
-    return SingleMotionBuilder(
-      value: _mounted,
-      motion: DesktopMotion.arrival,
-      builder: (context, t, child) {
-        // Scale-only landing: the chip is readable from the first frame
-        // even if the spring never ticks (backgrounded tab, throttled
-        // ticker), instead of sitting at opacity 0 until it settles.
-        return MotionScale(
-          scale: 0.6 + (0.4 * t),
-          alignment: Alignment.center,
-          child: child,
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          border: Border.all(color: color),
-          borderRadius: BorderRadius.circular(7),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            height: 1.0,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// ELO change pill — rendered next to the human player's name when a
@@ -1876,55 +1893,6 @@ class _EloDeltaPillState extends State<_EloDeltaPill> {
   }
 }
 
-class _ClockChip extends StatelessWidget {
-  const _ClockChip({
-    super.key,
-    required this.millis,
-    required this.active,
-    required this.compact,
-  });
-
-  final int millis;
-  final bool active;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final low = millis < 10000;
-    final bg =
-        active
-            ? (low
-                ? kRedColor.withValues(alpha: 0.16)
-                : kPrimaryColor.withValues(alpha: 0.16))
-            : kBlack3Color;
-    final fg = active ? (low ? kRedColor : kPrimaryColor) : kWhiteColor70;
-    final digits = Text(
-      formatClock(millis),
-      maxLines: 1,
-      style: TextStyle(
-        color: fg,
-        fontSize: compact ? 16 : 22,
-        fontWeight: FontWeight.w700,
-        height: 1.1,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
-    return Container(
-      constraints: compact ? const BoxConstraints(maxWidth: 96) : null,
-      padding:
-          compact
-              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6)
-              : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        border: Border.all(color: active ? fg : kDividerColor),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: compact ? FittedBox(fit: BoxFit.scaleDown, child: digits) : digits,
-    );
-  }
-}
-
 class _BoardInteractive extends ConsumerStatefulWidget {
   const _BoardInteractive({
     required this.state,
@@ -1958,7 +1926,7 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    final workspace = 'play:${widget.tabId}';
+    final workspace = playBoardPresentationWorkspace(widget.tabId);
     final threeD =
         ref.watch(boardPresentationProvider(workspace)) ==
         BoardPresentation.threeD;
@@ -2139,6 +2107,9 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                       children: [
                         DesktopChessBoard(
                           presentationWorkspace: workspace,
+                          // Nothing sits on the squares: the 2D/3D choice is
+                          // in the rail's actions, as on the watching board.
+                          showInlineViewSelector: false,
                           presentationPlayers: (
                             white: (
                               name:
@@ -2151,7 +2122,7 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                                       : '${state.botIdentity.elo}',
                               clock:
                                   threeDClocks != null
-                                      ? formatClock(threeDClocks.white)
+                                      ? formatPlayBoardClock(threeDClocks.white)
                                       : '',
                             ),
                             black: (
@@ -2165,7 +2136,7 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
                                       : '${state.botIdentity.elo}',
                               clock:
                                   threeDClocks != null
-                                      ? formatClock(threeDClocks.black)
+                                      ? formatPlayBoardClock(threeDClocks.black)
                                       : '',
                             ),
                           ),
@@ -2661,6 +2632,7 @@ class _PlayAnalysisRail extends ConsumerWidget {
           showReport: false,
           secondaryActions: [
             _PlayRailSecondaryActions(
+              workspace: playBoardPresentationWorkspace(tabId),
               onFlipBoard: onFlipBoard,
               onShare:
                   () => unawaited(
@@ -2814,13 +2786,19 @@ Future<void> _sharePlayPosition(
   );
 }
 
-/// Flip and Share, as on the watching board's rail.
+/// The 3D presentation workspace of a play tab's board.
+@visibleForTesting
+String playBoardPresentationWorkspace(String tabId) => 'play:$tabId';
+
+/// Flip, the board view (2D / 3D) and Share, as on the watching board's rail.
 class _PlayRailSecondaryActions extends StatelessWidget {
   const _PlayRailSecondaryActions({
+    required this.workspace,
     required this.onFlipBoard,
     required this.onShare,
   });
 
+  final String workspace;
   final VoidCallback onFlipBoard;
   final VoidCallback onShare;
 
@@ -2834,6 +2812,12 @@ class _PlayRailSecondaryActions extends StatelessWidget {
           tooltip: 'Flip board',
           icon: Icons.flip_camera_android_rounded,
           onPress: onFlipBoard,
+        ),
+        const SizedBox(width: 4),
+        DesktopBoardViewSelector(
+          key: const ValueKey('play-board-view-selector'),
+          workspace: workspace,
+          toolbar: true,
         ),
         const SizedBox(width: 4),
         _PlayRailIconAction(
