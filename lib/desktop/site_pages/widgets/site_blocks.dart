@@ -8,6 +8,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 // The website's content blocks set in the desktop reading column: section
@@ -17,25 +18,28 @@ import 'package:chessever/theme/app_theme.dart';
 
 const double _radius = 8;
 
-/// A section (level 2) or subsection (level 3) heading.
+/// A section (level 2) or subsection (level 3) heading. A section takes
+/// the app's body heading ([PageTitleRow.sectionStyle]), under the page
+/// title; a subsection is the prose size in bold.
 class SiteHeadingText extends StatelessWidget {
   const SiteHeadingText({super.key, required this.text, this.level = 2});
 
   final String text;
   final int level;
 
+  static const TextStyle _subsectionStyle = TextStyle(
+    color: kWhiteColor,
+    fontSize: 15.5,
+    fontWeight: FontWeight.w700,
+    height: 1.45,
+  );
+
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
     child: Text(
       text,
-      style: TextStyle(
-        color: kWhiteColor,
-        fontSize: level <= 2 ? 22 : 17,
-        fontWeight: FontWeight.w600,
-        height: level <= 2 ? 1.3 : 1.4,
-        letterSpacing: level <= 2 ? -0.1 : 0,
-      ),
+      style: level <= 2 ? PageTitleRow.sectionStyle : _subsectionStyle,
     ),
   );
 }
