@@ -12,10 +12,16 @@ import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 part 'site_download_pages.dart';
 part 'site_premium_sections.dart';
+
+/// Marks each landing-page section's content box, which sits on the page
+/// grid ([PageGrid.inset]).
+const kSiteSectionBodyKey = ValueKey<String>('site-section-body');
 
 typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
 
@@ -139,19 +145,23 @@ class _MarketingLayout {
               onLink: onLink,
               style: const TextStyle(color: kWhiteColor70, fontSize: 12),
             ),
-            _label('Followchess alternative', size: 14),
-            _title(document.title, width >= 768 ? 48 : 36),
-            _body(document.description, size: 18),
+            _label('Followchess alternative'),
+            _title(document.title, _heroSize(width)),
+            _body(document.description, size: 16),
             _actions(hero.of<SiteCallToAction>()),
           ]),
-          const _Screenshot(_tournaments),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: const _Screenshot(_tournaments),
+            ),
+          ),
         ],
         breakpoint: 980,
-        gap: 48,
+        gap: PageGrid.space8,
         weights: const [1, 1],
       ),
-      maxWidth: 1152,
-      inset: 26,
+      hero: true,
     ),
     _section(
       null,
@@ -164,34 +174,28 @@ class _MarketingLayout {
                 size: 20,
                 color: kPrimaryColor,
               ),
-              _title(feature.title, 18),
+              _cardTitle(feature.title),
               _paragraph(feature.of<SiteParagraph>().single),
             ], gap: 12),
           ),
       ], count: 3),
-      maxWidth: 1152,
-      inset: 26,
-      vertical: 28,
     ),
     _section(
       faq,
-      (width) =>
-          _stack([_title(faq.title, 24), _faqGrid(width, faq, count: 2)]),
-      maxWidth: 1152,
-      inset: 26,
-      vertical: 42,
+      (width) => _stack([
+        _title(faq.title, _sectionSize(width)),
+        _faqGrid(width, faq, count: 2),
+      ]),
     ),
     _section(
       related,
       (width) => _stack([
-        _title(related.title, 24),
+        _title(related.title, _sectionSize(width)),
         _grid(width, [
           for (final link in related.of<SiteLinks>().single.items)
             _linkPanel(link),
         ], count: 3),
       ]),
-      maxWidth: 1152,
-      inset: 26,
     ),
   ];
 
@@ -210,14 +214,7 @@ class _MarketingLayout {
         [
           _stack([
             _label('ChessEver Desktop'),
-            _title(
-              document.title,
-              width >= 1024
-                  ? 68
-                  : width >= 768
-                  ? 54
-                  : 36,
-            ),
+            _title(document.title, _heroSize(width)),
             _body(document.description),
             _actions(hero.of<SiteCallToAction>()),
           ], gap: 24),
@@ -225,18 +222,19 @@ class _MarketingLayout {
         ],
         breakpoint: 1200,
         weights: const [5, 7],
-        gap: 52,
+        gap: PageGrid.space8,
       ),
-      decorated: true,
-      accentRule: true,
-      vertical: 74,
+      hero: true,
     ),
     _section(
       essentials,
       (width) => _columns(
         width,
         [
-          _stack([_label('The essentials'), _title(essentials.title, 36)]),
+          _stack([
+            _label('The essentials'),
+            _title(essentials.title, _sectionSize(width)),
+          ]),
           _featureGrid(
             width,
             essentials,
@@ -247,7 +245,6 @@ class _MarketingLayout {
         breakpoint: 1024,
         weights: const [4, 8],
       ),
-      vertical: 56,
     ),
     _section(
       sources,
@@ -257,7 +254,7 @@ class _MarketingLayout {
           const _Screenshot(_preparation, frame: 'Player sources + Build Tree'),
           _stack([
             _label('One preparation library'),
-            _title(sources.title, 48),
+            _title(sources.title, _sectionSize(width)),
             _paragraph(sources.of<SiteParagraph>().single),
             for (final item in sources.of<SiteList>().single.items)
               Row(
@@ -277,7 +274,6 @@ class _MarketingLayout {
         weights: const [7, 5],
         gap: 56,
       ),
-      decorated: true,
     ),
     _section(
       workflow,
@@ -286,15 +282,12 @@ class _MarketingLayout {
         [
           _stack([
             const Icon(FIcons.radio, color: kPrimaryColor, size: 24),
-            _title(workflow.title, 36),
+            _title(workflow.title, _sectionSize(width)),
             _paragraph(workflow.of<SiteParagraph>().single),
           ]),
           _grid(width, [
             for (final fact in workflow.of<SiteFacts>().single.items)
-              _panel(
-                _stack([_label(fact.label), _body(fact.value)]),
-                square: true,
-              ),
+              _panel(_stack([_label(fact.label), _body(fact.value)])),
           ], count: 2),
         ],
         breakpoint: 1024,
@@ -305,7 +298,7 @@ class _MarketingLayout {
       faq,
       (width) => _stack([
         _label('Practical questions'),
-        _title(faq.title, 36),
+        _title(faq.title, _sectionSize(width)),
         _faqGrid(width, faq, count: 3, bordered: true),
       ]),
     ),
@@ -313,17 +306,11 @@ class _MarketingLayout {
       closing,
       (width) => _stack([
         _label('ChessEver Desktop'),
-        _title(
-          closing.title,
-          width >= 768 ? 48 : 34,
-          alignment: TextAlign.center,
-        ),
+        _title(closing.title, _sectionSize(width), alignment: TextAlign.center),
         _paragraph(closing.of<SiteParagraph>().single),
         _actions(closing.of<SiteCallToAction>()),
       ], alignment: CrossAxisAlignment.center),
-      maxWidth: 880,
-      decorated: true,
-      vertical: 72,
+      measure: 880,
     ),
   ];
 
@@ -355,11 +342,7 @@ class _MarketingLayout {
                 _appTitle(
                   phone ? 'Follow live chess.' : 'Your chess workspace.',
                   phone ? 'Wherever you are.' : 'Right in your browser.',
-                  width >= 1100
-                      ? 66
-                      : width >= 768
-                      ? 44
-                      : 40,
+                  _heroSize(width),
                 ),
               ]),
               _stack([
@@ -382,7 +365,7 @@ class _MarketingLayout {
             ],
             weights: const [5, 3],
             alignment: CrossAxisAlignment.end,
-            gap: 45,
+            gap: PageGrid.space8,
           ),
           if (phone)
             const Center(
@@ -404,8 +387,8 @@ class _MarketingLayout {
               caption: '01 / Live games. Analysis. The whole position.',
               detail: 'Actual product screenshot',
             ),
-        ], gap: 32);
-      }, maxWidth: 1360),
+        ], gap: PageGrid.space8);
+      }, hero: true),
       _section(
         workspace,
         (width) => _stack([
@@ -417,7 +400,7 @@ class _MarketingLayout {
                 _appTitle(
                   'From the live game',
                   'your next idea.',
-                  width >= 768 ? 49 : 36,
+                  _sectionSize(width),
                   secondPrefix: 'to ',
                 ),
               ]),
@@ -452,8 +435,6 @@ class _MarketingLayout {
             gap: 22,
           ),
         ], gap: 27),
-        maxWidth: 1360,
-        tinted: true,
       ),
       _section(
         mobile,
@@ -462,7 +443,7 @@ class _MarketingLayout {
           [
             _stack([
               _label('ChessEver for iOS & Android'),
-              _appTitle('Take the game', 'with you.', width >= 768 ? 56 : 38),
+              _appTitle('Take the game', 'with you.', _sectionSize(width)),
               _paragraph(mobileIntro.first),
               for (final item in mobile.of<SiteList>().single.items)
                 DecoratedBox(
@@ -535,8 +516,6 @@ class _MarketingLayout {
           gap: 64,
           alignment: CrossAxisAlignment.center,
         ),
-        maxWidth: 1360,
-        vertical: 66,
       ),
       _section(
         null,
@@ -547,7 +526,7 @@ class _MarketingLayout {
             _stack([
               _body(
                 '“${mobileIntro[1].spans.single.text}”',
-                size: 22,
+                size: 20,
                 color: kWhiteColor,
               ),
               _paragraph(mobileIntro[2], size: 12),
@@ -556,55 +535,48 @@ class _MarketingLayout {
           weights: const [1, 4],
           alignment: CrossAxisAlignment.center,
         ),
-        maxWidth: 1360,
-        vertical: 36,
       ),
-      _section(
-        desktop,
-        (width) {
-          final downloads = desktop.of<SiteLinks>().toList();
-          final mac = downloads.first.items;
-          final copy = desktop.of<SiteParagraph>().toList();
-          return _columns(
-            width,
-            [
-              _stack([
-                _label('The installed app'),
-                _appTitle('Prefer an', 'installed app?', 38),
-                _paragraph(copy.first),
-              ]),
-              _stack([
-                _grid(
-                  width,
-                  [
-                    Builder(
-                      builder:
-                          (context) => _download(
-                            'macOS',
-                            FIcons.apple,
-                            () => _macChooser(context, mac, copy.last),
-                          ),
+      _section(desktop, (width) {
+        final downloads = desktop.of<SiteLinks>().toList();
+        final mac = downloads.first.items;
+        final copy = desktop.of<SiteParagraph>().toList();
+        return _columns(
+          width,
+          [
+            _stack([
+              _label('The installed app'),
+              _appTitle('Prefer an', 'installed app?', _sectionSize(width)),
+              _paragraph(copy.first),
+            ]),
+            _stack([
+              _grid(
+                width,
+                [
+                  Builder(
+                    builder:
+                        (context) => _download(
+                          'macOS',
+                          FIcons.apple,
+                          () => _macChooser(context, mac, copy.last),
+                        ),
+                  ),
+                  for (final (i, link) in downloads.last.items.indexed)
+                    _download(
+                      link.label,
+                      i == 0 ? FIcons.panelsTopLeft : FIcons.terminal,
+                      () => onLink(link.href),
                     ),
-                    for (final (i, link) in downloads.last.items.indexed)
-                      _download(
-                        link.label,
-                        i == 0 ? FIcons.panelsTopLeft : FIcons.terminal,
-                        () => onLink(link.href),
-                      ),
-                  ],
-                  count: 3,
-                  breakpoint: 480,
-                ),
-                Center(child: _paragraph(copy[1], size: 11)),
-              ]),
-            ],
-            weights: const [4, 5],
-            alignment: CrossAxisAlignment.center,
-          );
-        },
-        maxWidth: 1360,
-        tinted: true,
-      ),
+                ],
+                count: 3,
+                breakpoint: 480,
+              ),
+              Center(child: _paragraph(copy[1], size: 11)),
+            ]),
+          ],
+          weights: const [4, 5],
+          alignment: CrossAxisAlignment.center,
+        );
+      }),
       _section(
         faq,
         (width) => _columns(
@@ -612,7 +584,7 @@ class _MarketingLayout {
           [
             _stack([
               _label('Before your first move'),
-              _appTitle('One ChessEver.', 'Your way in.', 46),
+              _appTitle('One ChessEver.', 'Your way in.', _sectionSize(width)),
               for (final paragraph in faq.of<SiteParagraph>())
                 _paragraph(paragraph),
             ]),
@@ -624,7 +596,6 @@ class _MarketingLayout {
           weights: const [9, 11],
           gap: 66,
         ),
-        maxWidth: 1360,
       ),
       _section(
         closing,
@@ -633,7 +604,12 @@ class _MarketingLayout {
           [
             _stack([
               _label('Your next move is here.'),
-              _appTitle('Follow chess', 'better.', 46, inline: true),
+              _appTitle(
+                'Follow chess',
+                'better.',
+                _sectionSize(width),
+                inline: true,
+              ),
             ]),
             _actions(
               width < 768
@@ -649,70 +625,61 @@ class _MarketingLayout {
           weights: const [3, 1],
           alignment: CrossAxisAlignment.center,
         ),
-        maxWidth: 1360,
-        tinted: true,
       ),
     ];
   }
 
+  /// One landing-page section on the app's page grid: its content starts
+  /// and ends on the same edges as every other page ([PageGrid.inset]), on
+  /// the app background, with a rule along those edges below it. A
+  /// [measure] keeps a centred reading column narrower than the grid.
   SiteMarketingSection _section(
     _Copy? copy,
     Widget Function(double width) body, {
-    double maxWidth = 1800,
-    double inset = 40,
-    double vertical = 50,
-    bool tinted = false,
-    bool decorated = false,
-    bool accentRule = false,
+    double? measure,
+    double vertical = _sectionGap,
+    bool hero = false,
   }) => (
     heading: copy?.heading,
     build:
-        (context) => DefaultTextStyle.merge(
-          style: const TextStyle(fontFamily: 'Geist'),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: tinted ? kBlack2Color : kBackgroundColor,
-              border: Border(
-                bottom: const BorderSide(color: kDividerColor),
-                top:
-                    accentRule
-                        ? const BorderSide(color: kPrimaryColor)
-                        : BorderSide.none,
-              ),
-              gradient:
-                  decorated
-                      ? RadialGradient(
-                        center: const Alignment(0.25, 0),
-                        radius: 0.66,
-                        colors: [
-                          kPrimaryColor.withValues(alpha: 0.10),
-                          kBackgroundColor,
-                        ],
-                      )
-                      : null,
-            ),
-            child: CustomPaint(
-              painter: decorated ? const _MarketingGridPainter() : null,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: maxWidth),
-                  child: LayoutBuilder(
-                    builder:
-                        (context, constraints) => Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: constraints.maxWidth < 640 ? 20 : inset,
-                            vertical: vertical,
-                          ),
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: body(constraints.maxWidth),
-                          ),
-                        ),
+        (context) => LayoutBuilder(
+          builder: (context, constraints) {
+            final inset = PageGrid.inset(constraints.maxWidth);
+            // Layouts switch on the pane's width (as the website does), not
+            // the content's, so a phone layout never shows on a tablet.
+            final width = constraints.maxWidth;
+            final content =
+                measure == null
+                    ? body(width)
+                    : Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: measure),
+                        child: body(math.min(width, measure)),
+                      ),
+                    );
+            // The hero starts where every page's title row does.
+            final top = hero ? PageGrid.headerTop : vertical;
+            return Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(top: top, bottom: vertical),
+                    child: SizedBox(
+                      key: kSiteSectionBodyKey,
+                      width: double.infinity,
+                      child: content,
+                    ),
                   ),
-                ),
+                  const ColoredBox(
+                    color: kDividerColor,
+                    child: SizedBox(height: 1),
+                  ),
+                ],
               ),
-            ),
-          ),
+            );
+          },
         ),
   );
 
@@ -732,18 +699,18 @@ class _MarketingLayout {
             _stack([
               if (icons.isNotEmpty)
                 Icon(icons[i], size: 21, color: kPrimaryColor),
-              _title(titles[i].text, 17),
+              _cardTitle(titles[i].text),
               _paragraph(
                 paragraphs[paragraphs.length - titles.length + i],
                 size: 14,
               ),
             ], gap: 12),
-            square: true,
             plain: !bordered,
           ),
       ],
       count: 3,
-      gap: bordered ? 0 : 24,
+      gap: bordered ? _gridGap : PageGrid.space6,
+      equalHeight: bordered,
     );
   }
 
@@ -758,18 +725,17 @@ class _MarketingLayout {
       for (final faq in copy.of<SiteFaqs>().single.items)
         _panel(
           _stack([
-            _title(faq.question, 16),
+            _cardTitle(faq.question, size: 16),
             SiteRichText(
               spans: faq.answer,
               onLink: onLink,
               style: _bodyStyle(14),
             ),
           ], gap: 10),
-          square: bordered,
         ),
     ],
     count: count,
-    gap: bordered ? 0 : 16,
+    equalHeight: true,
   );
 
   Widget _linkPanel(SiteLink link) => DesktopKeyboardAction(
@@ -778,7 +744,7 @@ class _MarketingLayout {
     focusRingRadius: 8,
     child: _panel(
       _stack([
-        _title(link.label, 16),
+        _cardTitle(link.label, size: 16),
         _body(link.description!, size: 14),
       ], gap: 8),
     ),
@@ -792,17 +758,14 @@ class _MarketingLayout {
       );
 
   Widget _actions(Iterable<SiteCallToAction> actions) => Wrap(
-    spacing: 14,
-    runSpacing: 10,
+    spacing: PageGrid.space3,
+    runSpacing: PageGrid.space3,
     children: [
       for (final (index, action) in actions.indexed)
         _button(
           action.label,
           () => onLink(action.href),
           filled: index == 0,
-          primaryColor:
-              document.page == SitePage.apps ? kPrimaryColor : kWhiteColor,
-          square: document.page == SitePage.chessbaseAlternative,
           icon:
               action.href.startsWith('#')
                   ? FIcons.arrowDown
@@ -815,17 +778,19 @@ class _MarketingLayout {
       DesktopKeyboardAction(
         onPress: onPress,
         label: label,
-        focusRingRadius: 0,
+        focusRingRadius: 8,
         child: _panel(
           SizedBox(
             height: 68,
             child: _stack(
-              [_platformIcon(icon, 24, kWhiteColor), _title(label, 16)],
+              [
+                _platformIcon(icon, 24, kWhiteColor),
+                _cardTitle(label, size: 16),
+              ],
               gap: 10,
               alignment: CrossAxisAlignment.center,
             ),
           ),
-          square: true,
         ),
       );
 
@@ -841,7 +806,7 @@ class _MarketingLayout {
           (context) => Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: kBackgroundColor,
+              color: kBlack2Color,
               border: Border.all(color: kDividerColor),
               borderRadius: BorderRadius.circular(12),
             ),
@@ -874,44 +839,31 @@ class _MarketingLayout {
   }
 }
 
-class _MarketingGridPainter extends CustomPainter {
-  const _MarketingGridPainter();
+const _sectionGap = 48.0;
+const _gridGap = PageGrid.space4;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    const interval = 28.0;
-    final grid =
-        Paint()
-          ..color = kDividerColor.withValues(alpha: 0.28)
-          ..strokeWidth = 1;
-    for (var x = interval; x < size.width; x += interval) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (var y = interval; y < size.height; y += interval) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-  }
+/// Hero titles: larger than a page title, in the app's font and weight.
+double _heroSize(double width) => width >= 768 ? 44 : 32;
 
-  @override
-  bool shouldRepaint(covariant _MarketingGridPainter oldDelegate) => false;
-}
+/// Section titles under a hero.
+double _sectionSize(double width) => width >= 768 ? 30 : 24;
 
-Widget _panel(Widget child, {bool square = false, bool plain = false}) =>
+Widget _panel(Widget child, {bool plain = false}) =>
     plain
         ? child
         : Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(PageGrid.space5),
           decoration: BoxDecoration(
-            color: kBackgroundColor,
+            color: kBlack2Color,
             border: Border.all(color: kDividerColor),
-            borderRadius: BorderRadius.circular(square ? 0 : 8),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: child,
         );
 
 Widget _stack(
   List<Widget> children, {
-  double gap = 16,
+  double gap = PageGrid.space4,
   CrossAxisAlignment alignment = CrossAxisAlignment.start,
 }) => Column(
   mainAxisSize: MainAxisSize.min,
@@ -924,7 +876,7 @@ Widget _columns(
   double width,
   List<Widget> children, {
   double breakpoint = 768,
-  double gap = 24,
+  double gap = PageGrid.space6,
   List<int> weights = const [1, 1],
   CrossAxisAlignment alignment = CrossAxisAlignment.start,
 }) =>
@@ -939,16 +891,43 @@ Widget _columns(
           ],
         );
 
+/// Cards in [count] columns. With [equalHeight] every card in a row takes
+/// the row's tallest height (cards must not hold a [LayoutBuilder]).
 Widget _grid(
   double width,
   List<Widget> children, {
   required int count,
-  double gap = 16,
+  double gap = _gridGap,
   double breakpoint = 768,
+  bool equalHeight = false,
 }) => LayoutBuilder(
   builder: (context, constraints) {
     if (width < breakpoint || constraints.maxWidth < 360) {
       return _stack(children, gap: gap, alignment: CrossAxisAlignment.stretch);
+    }
+    if (equalHeight) {
+      return _stack(
+        [
+          for (var i = 0; i < children.length; i += count)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: gap,
+                children: [
+                  for (var j = i; j < i + count; j++)
+                    Expanded(
+                      child:
+                          j < children.length
+                              ? children[j]
+                              : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
+            ),
+        ],
+        gap: gap,
+        alignment: CrossAxisAlignment.stretch,
+      );
     }
     final itemWidth = (constraints.maxWidth - gap * (count - 1)) / count;
     return Wrap(
@@ -962,33 +941,38 @@ Widget _grid(
 );
 
 TextStyle _bodyStyle(double size) =>
-    TextStyle(fontSize: size, height: 1.65, color: kWhiteColor70);
+    TextStyle(fontSize: size, height: 1.55, color: kWhiteColor70);
 
 Widget _body(String text, {double size = 15, Color color = kWhiteColor70}) =>
     Text(text, style: _bodyStyle(size).copyWith(color: color));
 
-Widget _label(String text, {double size = 10}) => Text(
+/// The eyebrow above a title.
+Widget _label(String text, {double size = 12}) => Text(
   text.toUpperCase(),
   style: TextStyle(
     fontSize: size,
     color: kPrimaryColor,
     fontWeight: FontWeight.w600,
-    letterSpacing: 1.55,
-    height: 1.6,
+    letterSpacing: 1.2,
+    height: 1.5,
   ),
 );
 
-TextStyle _titleStyle(double size) => TextStyle(
-  color: kWhiteColor,
+TextStyle _titleStyle(double size) => PageTitleRow.titleStyle.copyWith(
   fontSize: size,
-  height: 1.1,
-  fontWeight: FontWeight.w600,
-  letterSpacing: size >= 30 ? -size * 0.047 : -0.2,
+  height: size >= 30 ? 1.12 : 1.2,
+  letterSpacing: size >= 30 ? -size * 0.015 : -0.2,
 );
 
 Widget _title(String title, double size, {TextAlign? alignment}) => Semantics(
   header: true,
   child: Text(title, textAlign: alignment, style: _titleStyle(size)),
+);
+
+/// A card's heading: the app's section style.
+Widget _cardTitle(String title, {double size = 17}) => Semantics(
+  header: true,
+  child: Text(title, style: PageTitleRow.sectionStyle.copyWith(fontSize: size)),
 );
 
 Widget _appTitle(
@@ -1003,14 +987,7 @@ Widget _appTitle(
     TextSpan(
       text: inline ? '$first $secondPrefix' : '$first\n$secondPrefix',
       children: [
-        TextSpan(
-          text: second,
-          style: const TextStyle(
-            color: kPrimaryColor,
-            fontStyle: FontStyle.italic,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
+        TextSpan(text: second, style: const TextStyle(color: kPrimaryColor)),
       ],
     ),
     style: _titleStyle(size),
@@ -1038,57 +1015,117 @@ Widget _platformIcon(IconData icon, double size, Color color) {
   return Icon(icon, size: size, color: color);
 }
 
+/// The landing pages' call to action, in the app's hero button look
+/// (`DesktopHeroActionButton`): a [kPrimaryColor] plate for the main
+/// action, a [kBlack2Color] one with a [kDividerColor] edge for the rest,
+/// rounded 8. [subtitle] adds the store line above the label.
 Widget _button(
   String label,
   VoidCallback onPress, {
   required bool filled,
   IconData? icon,
   String? subtitle,
-  Color primaryColor = kPrimaryColor,
-  bool square = false,
-}) => DesktopKeyboardAction(
+}) => _MarketingButton(
   label: label,
   onPress: onPress,
-  focusRingRadius: square ? 0 : 6,
-  child: DecoratedBox(
-    decoration: BoxDecoration(
-      color: filled ? primaryColor : kBackgroundColor,
-      border: Border.all(color: filled ? primaryColor : kDividerColor),
-      borderRadius: BorderRadius.circular(square ? 0 : 6),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: [
-          if (icon != null)
-            _platformIcon(icon, 17, filled ? kBackgroundColor : kWhiteColor),
-          Flexible(
-            child: _stack([
-              if (subtitle != null)
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: filled ? kBackgroundColor : kWhiteColor70,
-                  ),
-                ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: filled ? kBackgroundColor : kWhiteColor,
-                ),
-              ),
-            ], gap: 2),
-          ),
-        ],
-      ),
-    ),
-  ),
+  filled: filled,
+  icon: icon,
+  subtitle: subtitle,
 );
+
+class _MarketingButton extends StatefulWidget {
+  const _MarketingButton({
+    required this.label,
+    required this.onPress,
+    required this.filled,
+    this.icon,
+    this.subtitle,
+  });
+
+  final String label;
+  final VoidCallback onPress;
+  final bool filled;
+  final IconData? icon;
+  final String? subtitle;
+
+  @override
+  State<_MarketingButton> createState() => _MarketingButtonState();
+}
+
+class _MarketingButtonState extends State<_MarketingButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final filled = widget.filled;
+    final foreground = filled ? kBackgroundColor : kWhiteColor;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: DesktopKeyboardAction(
+        label: widget.label,
+        onPress: widget.onPress,
+        focusRingRadius: 8,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          constraints: const BoxConstraints(minHeight: 40),
+          decoration: BoxDecoration(
+            color:
+                filled
+                    ? kPrimaryColor.withValues(alpha: _hovered ? 1 : 0.92)
+                    : (_hovered ? kBlack3Color : kBlack2Color),
+            border: Border.all(
+              color:
+                  filled
+                      ? kPrimaryColor.withValues(alpha: 0.5)
+                      : (_hovered
+                          ? kPrimaryColor.withValues(alpha: 0.42)
+                          : kDividerColor),
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: PageGrid.space4,
+            vertical: widget.subtitle == null ? 11 : 9,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: PageGrid.space2 + 2,
+            children: [
+              if (widget.icon case final icon?)
+                _platformIcon(icon, 16, foreground),
+              Flexible(
+                child: _stack([
+                  if (widget.subtitle case final subtitle?)
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color:
+                            filled
+                                ? kBackgroundColor.withValues(alpha: 0.8)
+                                : kWhiteColor70,
+                      ),
+                    ),
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: foreground,
+                    ),
+                  ),
+                ], gap: 2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _Asset {
   const _Asset(this.name, this.alt, this.width, this.height);
@@ -1203,7 +1240,7 @@ class _Screenshot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderRadius = BorderRadius.circular(frame == null ? radius : 0);
+    final borderRadius = BorderRadius.circular(radius);
     final picture = AspectRatio(
       aspectRatio: asset.width / asset.height,
       child: _image(),
@@ -1235,7 +1272,7 @@ class _Screenshot extends StatelessWidget {
                           size: 20,
                         ),
                         const Spacer(),
-                        Flexible(flex: 5, child: _label(label, size: 9)),
+                        Flexible(flex: 5, child: _label(label, size: 10)),
                       ],
                     ),
                   ),
@@ -1252,7 +1289,10 @@ class _Screenshot extends StatelessWidget {
                       const Padding(
                         padding: EdgeInsets.all(8),
                         child: DecoratedBox(
-                          decoration: BoxDecoration(color: kBackgroundColor),
+                          decoration: BoxDecoration(
+                            color: kBackgroundColor,
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                          ),
                           child: Padding(
                             padding: EdgeInsets.all(5),
                             child: Icon(
