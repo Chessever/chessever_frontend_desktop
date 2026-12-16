@@ -758,6 +758,9 @@ class _StaticForYou extends StateNotifier<ForYouState>
   }) async {}
 
   @override
+  Future<void> checkLiveBoards({DateTime? now}) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

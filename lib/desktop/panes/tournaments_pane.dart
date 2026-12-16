@@ -4231,6 +4231,12 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
           desktopTabsProvider.select((state) => state.activeId == widget.tabId),
         );
     _keyboardScrollingActive = streamingEnabled;
+    // A new match in an event already live (a match-play stage, an arena)
+    // changes no live id the feed listens to; this check fetches its row
+    // again. Watched only while this tab is the one on screen.
+    if (streamingEnabled && !visitor) {
+      ref.watch(forYouLiveBoardCheckProvider);
+    }
 
     final cards = widget.todayCards;
     Widget? status;

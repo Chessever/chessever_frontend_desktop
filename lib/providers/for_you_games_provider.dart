@@ -6,6 +6,7 @@ import 'package:chessever/providers/event_pin_refresh_provider.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/for_you_games_logic.dart';
+import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/api_utils/api_exceptions.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
@@ -36,6 +37,16 @@ const int kGamesPerEvent = 4;
 const int kDesktopForYouGamesPerEvent = 12;
 const int _kPageSize = 20;
 const Duration _kForYouStaleThreshold = Duration(minutes: 5);
+
+/// How often the feed on screen asks which boards are in play.
+const Duration kForYouLiveBoardCheckInterval = Duration(seconds: 20);
+
+/// A board is in play with a move this recent; the same window
+/// `get_for_you_top_games` uses to rank live boards first.
+const Duration _kForYouLiveBoardWindow = Duration(minutes: 120);
+
+/// The most live events one check covers.
+const int _kForYouLiveBoardCheckEventLimit = 40;
 
 int get _topGamesPerEventSnapshotLimit {
   if (kIsWeb) return kGamesPerEvent;
@@ -186,6 +197,12 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // ranked and trigger a re-query instead of a local promotion.
   bool _liveFirst = false;
   List<String> _liveCohortIds = const <String>[];
+  // The live-board check ([checkLiveBoards]): each event's tours, read once
+  // per feed load, and per event the boards in play a fetch was last asked
+  // for, so one live set asks the server once.
+  final Map<String, List<String>> _tourIdsByEvent = <String, List<String>>{};
+  final Map<String, String> _liveRepickRequested = <String, String>{};
+  bool _isCheckingLiveBoards = false;
 
   ForYouNotifier(this.ref) : super(const ForYouState(isLoading: true)) {
     _liveFirst = ref.read(liveFirstOrderingProvider);
@@ -287,6 +304,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
   Future<void> refresh() async {
     _offset = 0;
+    // A new stage can add a tour to an event.
+    _tourIdsByEvent.clear();
     state = state.copyWith(isLoading: true, error: null);
     // Keep the last resolved snapshots mounted while the replacement page is
     // loading. Clearing this cache first leaves every retained off-page live
@@ -889,6 +908,105 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }
   }
 
+  /// Fetches again the rows whose boards in play changed under them.
+  ///
+  /// `get_for_you_top_games` picks one round per event, and nothing else
+  /// says when another match of the same event starts: in a match-play stage
+  /// or an arena the event and its round were already live, so neither live
+  /// id set changes, and the realtime channel only covers the boards the row
+  /// shows. Run by [forYouLiveBoardCheckProvider] while the feed is on
+  /// screen and the app visible; one light read of ids for every live event
+  /// in the feed, and a top-games fetch only for the events
+  /// [forYouEventsNeedingLiveRepick] names.
+  Future<void> checkLiveBoards({DateTime? now}) async {
+    if (!mounted ||
+        _isCheckingLiveBoards ||
+        _isFetching ||
+        _isRefreshingVisibleTopGameSnapshots ||
+        !ref.read(shouldStreamProvider)) {
+      return;
+    }
+    final events = state.events
+        .where((event) => event.id.isNotEmpty)
+        .where(isLiveRefreshingForYouEvent)
+        .take(_kForYouLiveBoardCheckEventLimit)
+        .toList(growable: false);
+    if (events.isEmpty) return;
+
+    _isCheckingLiveBoards = true;
+    try {
+      final unknown = <String>[
+        for (final event in events)
+          if (!_tourIdsByEvent.containsKey(event.id)) event.id,
+      ];
+      if (unknown.isNotEmpty) {
+        final fetched = await ref
+            .read(groupBroadcastRepositoryProvider)
+            .getTourIdsByGroupBroadcastIds(unknown)
+            .timeout(const Duration(seconds: 6));
+        if (!mounted) return;
+        for (final eventId in unknown) {
+          _tourIdsByEvent[eventId] = fetched[eventId] ?? const <String>[];
+        }
+      }
+
+      final eventByTour = <String, String>{
+        for (final event in events)
+          for (final tourId in _tourIdsByEvent[event.id] ?? const <String>[])
+            tourId: event.id,
+      };
+      if (eventByTour.isEmpty) return;
+
+      final boards = await ref
+          .read(gameRepositoryProvider)
+          .getForYouLiveBoardRefs(
+            tourIds: eventByTour.keys.toList(growable: false),
+            activeSince: (now ?? DateTime.now()).subtract(
+              _kForYouLiveBoardWindow,
+            ),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (!mounted) return;
+
+      final liveByEvent = <String, Set<String>>{
+        for (final event in events) event.id: <String>{},
+      };
+      for (final board in boards) {
+        final eventId = eventByTour[board.tourId];
+        if (eventId != null) liveByEvent[eventId]!.add(board.gameId);
+      }
+      final needed = forYouEventsNeedingLiveRepick(
+        liveBoards: [
+          for (final entry in liveByEvent.entries)
+            (eventId: entry.key, liveGameIds: entry.value),
+        ],
+        snapshots: ref.read(forYouTopGamesSnapshotCacheProvider),
+        lastRequested: _liveRepickRequested,
+        maxGames: ref.read(forYouGamesPerEventLimitProvider),
+      );
+      if (needed.isEmpty) return;
+
+      for (final eventId in needed) {
+        _liveRepickRequested[eventId] = forYouLiveBoardsSignature(
+          liveByEvent[eventId]!,
+        );
+      }
+      debugPrint('[ForYou] Boards in play changed for $needed; fetching rows');
+      await _refreshVisibleTopGameSnapshots([
+        for (final event in events)
+          if (needed.contains(event.id)) event,
+      ]);
+    } catch (e, stack) {
+      if (e is TimeoutException || isLocalNetworkFailure(e)) {
+        return;
+      }
+      debugPrint('[ForYou] Live board check failed: $e');
+      _logErrorToSentry(e, stack);
+    } finally {
+      _isCheckingLiveBoards = false;
+    }
+  }
+
   Future<void> refreshTopGamesForEvent(
     String eventId, {
     String? finishedGameId,
@@ -1222,6 +1340,28 @@ final forYouEventsProvider =
       ref.keepAlive();
       return ForYouNotifier(ref);
     });
+
+/// Runs [ForYouNotifier.checkLiveBoards] every
+/// [kForYouLiveBoardCheckInterval] while something watches it and the app is
+/// visible, and once at once when either starts.
+///
+/// The feed watches it only while it is the active tab and streaming, so a
+/// hidden tab, a minimised window or a background browser tab never polls.
+final forYouLiveBoardCheckProvider = Provider.autoDispose<void>((ref) {
+  if (!ref.watch(liveGameStreamingLifecycleProvider)) return;
+  if (!ref.watch(shouldStreamProvider)) return;
+  final notifier = ref.read(forYouEventsProvider.notifier);
+  void check() {
+    if (notifier.mounted) unawaited(notifier.checkLiveBoards());
+  }
+
+  final first = Timer(Duration.zero, check);
+  final timer = Timer.periodic(kForYouLiveBoardCheckInterval, (_) => check());
+  ref.onDispose(() {
+    first.cancel();
+    timer.cancel();
+  });
+});
 
 abstract class ForYouPinStorage {
   Future<List<String>> getPinnedGameIds(String tourId);
