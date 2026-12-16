@@ -43,7 +43,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
-import 'package:window_manager/window_manager.dart' show DragToMoveArea;
+import 'package:chessever/web/shims/window_manager.dart' show DragToMoveArea;
 
 import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_explorer_state.dart';

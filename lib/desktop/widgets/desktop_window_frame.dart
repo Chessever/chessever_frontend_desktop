@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 // Runs on window_manager's nativeapi-backed legacy bridge.
 // ignore_for_file: deprecated_member_use
-import 'package:window_manager/legacy.dart';
+import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';

@@ -9,7 +9,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 // Runs on window_manager's nativeapi-backed legacy bridge.
 // ignore_for_file: deprecated_member_use
-import 'package:window_manager/legacy.dart';
+import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
