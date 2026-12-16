@@ -81,6 +81,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -644,11 +645,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   LiveRoundBoardFollowState? _liveRoundBoardFollow;
   String? _liveRoundBoardFollowTabId;
 
-  /// Tracks which rounds have already produced games in the active event rail
-  /// so a newly started round (Round 2, Round 3, …) expands automatically when
-  /// its pairings arrive without re-expanding rounds the user collapsed.
-  String? _knownPopulatedRoundsScope;
-  final Set<String> _knownPopulatedRoundIds = <String>{};
+  /// A published pairing can precede play by days. Track rounds with a live
+  /// board separately from the catalog and the current render window.
+  String? _knownLiveRoundsScope;
+  final Set<String> _knownLiveRoundIds = <String>{};
   final Set<String> _userCollapsedRoundIds = <String>{};
 
   /// Ordered-row count behind the current window, so growth stops at the end
@@ -2078,55 +2078,34 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     });
   }
 
-  /// Automatically expands a newly started round at the top of the event rail
-  /// when its first games arrive while the spectator watches live.
-  void _autoExpandNewlyPopulatedRounds({
+  /// Open a round on its first live move, including a round whose pairings
+  /// were already published. Preserve every disclosure choice the reader made.
+  void _autoExpandLiveRounds({
     required String scope,
-    required List<_EventRoundGroup> roundGroups,
+    required Set<String> liveRoundIds,
     required Set<String> expandedRoundIds,
   }) {
-    final currentPopulated = <String>{
-      for (final group in roundGroups)
-        if (group.games.isNotEmpty) group.id,
-    };
-    if (_knownPopulatedRoundsScope != scope) {
-      _knownPopulatedRoundsScope = scope;
-      _knownPopulatedRoundIds
+    if (_knownLiveRoundsScope != scope) {
+      _knownLiveRoundsScope = scope;
+      _knownLiveRoundIds
         ..clear()
-        ..addAll(currentPopulated);
+        ..addAll(liveRoundIds);
       _userCollapsedRoundIds.clear();
       return;
     }
-    if (currentPopulated.isEmpty) return;
-
-    // Rounds are ordered newest-first. Find the newest round that was already
-    // populated on the previous build; any round above it that just gained
-    // games is a newly started round.
-    final firstKnownIndex = roundGroups.indexWhere(
-      (group) => _knownPopulatedRoundIds.contains(group.id),
-    );
-    final newlyStartedToExpand = <String>[];
-    if (firstKnownIndex > 0) {
-      for (var i = 0; i < firstKnownIndex; i++) {
-        final group = roundGroups[i];
-        if (group.games.isEmpty) continue;
-        if (_knownPopulatedRoundIds.contains(group.id)) continue;
-        if (_userCollapsedRoundIds.contains(group.id)) continue;
-        if (!expandedRoundIds.contains(group.id)) {
-          newlyStartedToExpand.add(group.id);
-        }
-      }
-    }
-    _knownPopulatedRoundIds.addAll(currentPopulated);
-
-    if (newlyStartedToExpand.isEmpty) return;
+    final newlyLive =
+        liveRoundIds.difference(_knownLiveRoundIds)
+          ..removeAll(_userCollapsedRoundIds)
+          ..removeAll(expandedRoundIds);
+    _knownLiveRoundIds.addAll(liveRoundIds);
+    if (newlyLive.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _knownPopulatedRoundsScope != scope) return;
+      if (!mounted || _knownLiveRoundsScope != scope) return;
       final notifier = ref.read(
         _eventRailExpandedRoundsProvider(scope).notifier,
       );
       final current = notifier.state ?? expandedRoundIds;
-      final next = <String>{...current, ...newlyStartedToExpand};
+      final next = <String>{...current, ...newlyLive};
       if (next.length == current.length) return;
       notifier.state = Set<String>.unmodifiable(next);
     });
@@ -2521,10 +2500,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                 .toList(growable: false);
     final expandedRoundScope =
         '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
-    final searchingGames =
-        isEventRail &&
-        eventView == _BoardEventRailView.games &&
-        !_search.isEmpty;
+    final gamesTab = isEventRail && eventView == _BoardEventRailView.games;
+    final searchingGames = gamesTab && !_search.isEmpty;
     var matchPlayFollowed = false;
     if (knockoutEvent) {
       matchPlayFollowed = _followMatchPlayFocus(
@@ -2634,6 +2611,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         isEventRail
             ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
             : null;
+    // Use the complete loaded round for its indicator. An event page or a
+    // player search can contain only the finished boards of a live round.
+    final liveRoundIds = <String>{
+      if (isEventRail)
+        for (final group in allRoundGroups)
+          if (group.status == RoundStatus.live) group.id,
+    };
     final expandedRoundIds =
         isEventRail
             ? _resolveExpandedEventRoundIds(
@@ -2646,6 +2630,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                         ),
                       )
                       .firstOrNull
+                      ?.id ??
+                  roundGroups
+                      .where(
+                        (g) =>
+                            g.games.isNotEmpty && liveRoundIds.contains(g.id),
+                      )
+                      .firstOrNull
                       ?.id,
               orderedRoundIds: <String>[
                 for (final group in roundGroups) group.id,
@@ -2653,9 +2644,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             )
             : const <String>{};
     if (isEventRail && !searchingGames && isForegroundTab) {
-      _autoExpandNewlyPopulatedRounds(
+      _autoExpandLiveRounds(
         scope: expandedRoundScope,
-        roundGroups: roundGroups,
+        liveRoundIds: liveRoundIds,
         expandedRoundIds: expandedRoundIds,
       );
     }
@@ -2879,32 +2870,44 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                padding:
+                    isEventRail
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.fromLTRB(12, 10, 12, 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isEventRail)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _BoardEventRailTabs(
-                              selected: eventView,
-                              onChanged:
-                                  (view) =>
-                                      ref
-                                          .read(
-                                            _boardEventRailViewProvider(
-                                              activeTabId,
-                                            ).notifier,
-                                          )
-                                          .state = view,
-                            ),
+                      Container(
+                        height: 48,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: kDividerColor),
                           ),
-                          if (widget.onClose != null) ...[
-                            const SizedBox(width: 8),
-                            _GameRailCloseButton(onClose: widget.onClose!),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _BoardEventRailTabs(
+                                selected: eventView,
+                                onChanged:
+                                    (view) =>
+                                        ref
+                                            .read(
+                                              _boardEventRailViewProvider(
+                                                activeTabId,
+                                              ).notifier,
+                                            )
+                                            .state = view,
+                              ),
+                            ),
+                            if (widget.onClose != null) ...[
+                              const SizedBox(width: 8),
+                              _GameRailCloseButton(onClose: widget.onClose!),
+                            ],
                           ],
-                        ],
+                        ),
                       )
                     else
                       Row(
@@ -2981,17 +2984,52 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
               ),
               if (isEventRail)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
-                  child: DesktopSearchField(
-                    key: const ValueKey('event-rail-search'),
-                    controller: _searchController,
-                    focusNode: _searchFocus,
-                    hintText: 'Search players or teams…',
-                    onChanged: _updateSearch,
-                    onClear: () {
-                      _searchController.clear();
-                      _updateSearch('');
-                    },
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+                  child: SizedBox(
+                    height: 32,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: DesktopSearchField(
+                            key: const ValueKey('event-rail-search'),
+                            controller: _searchController,
+                            fillColor: kBackgroundColor,
+                            hintColor: kWhiteColor.withValues(alpha: 0.60),
+                            focusNode: _searchFocus,
+                            hintText: 'Search players or teams…',
+                            onChanged: _updateSearch,
+                            onClear: () {
+                              _searchController.clear();
+                              _updateSearch('');
+                            },
+                          ),
+                        ),
+                        if (gamesTab) ...[
+                          const SizedBox(width: 6),
+                          SizedBox.square(
+                            dimension: 32,
+                            child: DesktopHeaderIconButton(
+                              key: const Key('event-rail-live-first-toggle'),
+                              message:
+                                  liveFirst
+                                      ? 'Restore board order'
+                                      : 'Live games first',
+                              icon: FIcons.arrowDownWideNarrow,
+                              selected: liveFirst,
+                              onPress:
+                                  () =>
+                                      ref
+                                          .read(
+                                            _eventRailLiveFirstProvider(
+                                              activeTabId,
+                                            ).notifier,
+                                          )
+                                          .state = !liveFirst,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               if (searchStatus != null)
@@ -3098,6 +3136,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           effectiveArgs: effectiveArgs,
                           showBoardColumn: false,
                           liveFirst: liveFirst,
+                          liveRoundIds: liveRoundIds,
                           activeContinuation: activeContinuation,
                           isEventRail: isEventRail,
                           expandedRoundScope: expandedRoundScope,
@@ -3388,6 +3427,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required BoardTabGameArgs? effectiveArgs,
     required bool showBoardColumn,
     required bool liveFirst,
+    required Set<String> liveRoundIds,
     required BoardTabGamesContinuation? activeContinuation,
     required bool isEventRail,
     required String expandedRoundScope,
@@ -3475,7 +3515,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         id: 'rail-header-${group.id}',
         build:
             () => _EventRoundHeaderItem(
-              key: ValueKey<String>('rail-header-${group.id}'),
               group: group,
               expanded: expanded,
               allMatchupsExpanded: allMatchupsExpanded,
@@ -3497,24 +3536,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                         );
                       }
                       : null,
-              liveFirst: liveFirst,
-              onLiveFirstToggle:
-                  isEventRail && groupIndex == 0
-                      ? () =>
-                          ref
-                              .read(
-                                _eventRailLiveFirstProvider(
-                                  widget.tabId,
-                                ).notifier,
-                              )
-                              .state = !liveFirst
-                      : null,
-              // The first row carries the rail's controls; the others keep
-              // their room so every date ends at the same point.
-              reservedControlSlots:
-                  isEventRail && groupIndex > 0
-                      ? 1 + (allMatchupIds.isNotEmpty ? 1 : 0)
-                      : 0,
+              live: liveRoundIds.contains(group.id),
+              reserveMatchupSlot:
+                  isEventRail &&
+                  !searching &&
+                  groupIndex > 0 &&
+                  allMatchupIds.isNotEmpty,
               onToggle:
                   searching
                       ? null
@@ -3525,9 +3552,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           };
                           if (expanded) {
                             nextExpandedRoundIds.remove(group.id);
-                            if (group.games.isNotEmpty) {
-                              _userCollapsedRoundIds.add(group.id);
-                            }
+                            _userCollapsedRoundIds.add(group.id);
                           } else {
                             nextExpandedRoundIds.add(group.id);
                             _userCollapsedRoundIds.remove(group.id);
@@ -3722,7 +3747,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           }
         }
       }
-      entry(id: 'rail-gap-${group.id}', build: () => const SizedBox(height: 8));
+      entry(id: 'rail-gap-${group.id}', build: () => const SizedBox(height: 5));
     }
 
     if (!searching &&
@@ -3773,7 +3798,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           key: ValueKey<bool>(streamedListIdentity),
           controller: _scrollController,
           physics: const DesktopScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
           itemCount: entries.length,
           itemBuilder: (context, index) {
             // An entry hands back the SAME widget instance while its content
@@ -6068,7 +6093,7 @@ class _EventGameMatchupCell extends ConsumerWidget {
                 clockActive: isLive && whiteToMove == topIsWhite,
                 showColorMark: showColorMarks,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 5),
               _EventGamePlayerLine(
                 game: displayed,
                 isWhite: !topIsWhite,
@@ -6114,7 +6139,7 @@ class _EventGamePlayerLine extends StatelessWidget {
               : clockSeconds != null && clockActive
               ? kPrimaryColor
               : kWhiteColor70,
-      fontSize: 11.5,
+      fontSize: 12.5,
       fontWeight:
           result == null && clockSeconds != null && clockActive
               ? FontWeight.w700
@@ -6238,7 +6263,7 @@ Color _eventGameResultColor(String result) {
   return switch (result) {
     '1' => kPrimaryColor,
     '0' => kRedColor,
-    '½' => kLightGreyColor,
+    '½' => kWhiteColor70,
     _ => kLightGreyColor,
   };
 }
@@ -7938,8 +7963,8 @@ class _EventRoundTable extends StatelessWidget {
             horizontalScrollController: horizontalController,
             showHeader: false,
             openContextMenuOnLongPress: compact,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            rowMinHeight: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            rowMinHeight: 56,
             rowKeyBuilder:
                 (game) => game.id == _activeSelectionId ? selectedRowKey : null,
             rowDragPayload:
@@ -8019,6 +8044,9 @@ class _EventRoundTable extends StatelessWidget {
             rowDecorationBuilder: (game, hovered) {
               final selected = _isSelected(game);
               final hasFollowingGame = game.id != games.last.id;
+              final selection = kPrimaryColor.withValues(
+                alpha: hovered ? 0.22 : 0.17,
+              );
               return BoxDecoration(
                 color:
                     selected
@@ -8032,16 +8060,16 @@ class _EventRoundTable extends StatelessWidget {
                           colors: <Color>[
                             kPrimaryColor,
                             kPrimaryColor,
-                            kPrimaryColor.withValues(alpha: 0.11),
-                            kPrimaryColor.withValues(alpha: 0.11),
+                            selection,
+                            selection,
                           ],
-                          stops: const <double>[0, 0.007, 0.007, 1],
+                          stops: const <double>[0, 0.01, 0.01, 1],
                         )
                         : null,
                 borderRadius: BorderRadius.circular(6),
                 border: Border(
                   bottom:
-                      hasFollowingGame
+                      hasFollowingGame && !selected
                           ? const BorderSide(color: kDividerColor)
                           : BorderSide.none,
                 ),
@@ -8091,21 +8119,21 @@ class _BoardEventRailTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 34,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final view in _BoardEventRailView.values)
-            Expanded(
-              child: _BoardEventRailTab(
-                view: view,
-                selected: selected == view,
-                onPressed: () => onChanged(view),
-              ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final view in _BoardEventRailView.values) ...[
+          if (view != _BoardEventRailView.games) const SizedBox(width: 8),
+          Flexible(
+            flex: view == _BoardEventRailView.games ? 4 : 5,
+            child: _BoardEventRailTab(
+              view: view,
+              selected: selected == view,
+              onPressed: () => onChanged(view),
             ),
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -8160,52 +8188,38 @@ class _BoardEventRailTabState extends State<_BoardEventRailTab> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onPressed,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned.fill(
-                    left: 3,
-                    right: 3,
-                    top: 2,
-                    bottom: 2,
-                    child: AnimatedContainer(
-                      key: ValueKey('event-rail-fill-${widget.view.name}'),
-                      duration: const Duration(milliseconds: 100),
-                      curve: Curves.easeOutCubic,
-                      decoration: BoxDecoration(
-                        color:
-                            widget.selected
-                                ? kPrimaryColor.withValues(
-                                  alpha: _hovered || _focused ? 0.20 : 0.14,
-                                )
-                                : active
-                                ? kBlack3Color
-                                : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
+              child: AnimatedContainer(
+                key: ValueKey('event-rail-fill-${widget.view.name}'),
+                duration: const Duration(milliseconds: 100),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
+                decoration: BoxDecoration(
+                  color: _hovered ? kBlack3Color : Colors.transparent,
+                  border: Border(
+                    bottom: BorderSide(
+                      width: 2,
+                      color:
+                          widget.selected || _focused
+                              ? kPrimaryColor
+                              : Colors.transparent,
+                    ),
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      _label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: active ? kWhiteColor : kWhiteColor70,
+                        fontSize: 13.5,
+                        fontWeight: weight,
                       ),
                     ),
-                  ),
-                  // Label colour fades on the fill's clock instead of
-                  // snapping while the fill eases.
-                  TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(
-                      end: active ? kWhiteColor : kWhiteColor70,
-                    ),
-                    duration: const Duration(milliseconds: 100),
-                    curve: Curves.easeOutCubic,
-                    builder:
-                        (context, color, _) => Text(
-                          _label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 12,
-                            fontWeight: weight,
-                          ),
-                        ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -8292,14 +8306,12 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
 
 class _EventRoundHeaderItem extends StatelessWidget {
   const _EventRoundHeaderItem({
-    super.key,
     required this.group,
     required this.expanded,
     required this.allMatchupsExpanded,
     this.onToggleAllMatchups,
-    required this.liveFirst,
-    this.onLiveFirstToggle,
-    this.reservedControlSlots = 0,
+    required this.live,
+    required this.reserveMatchupSlot,
     required this.onToggle,
   });
 
@@ -8307,12 +8319,10 @@ class _EventRoundHeaderItem extends StatelessWidget {
   final bool expanded;
   final bool allMatchupsExpanded;
   final VoidCallback? onToggleAllMatchups;
-  final bool liveFirst;
-  final VoidCallback? onLiveFirstToggle;
+  final bool live;
 
-  /// Empty control slots, so this row's date lines up with the first row's,
-  /// which carries the rail's controls.
-  final int reservedControlSlots;
+  /// Keep dates aligned when the first row carries the matchup toggle.
+  final bool reserveMatchupSlot;
   final VoidCallback? onToggle;
 
   @override
@@ -8322,9 +8332,8 @@ class _EventRoundHeaderItem extends StatelessWidget {
       expanded: expanded,
       allMatchupsExpanded: allMatchupsExpanded,
       onToggleAllMatchups: onToggleAllMatchups,
-      liveFirst: liveFirst,
-      onLiveFirstToggle: onLiveFirstToggle,
-      reservedControlSlots: reservedControlSlots,
+      live: live,
+      reserveMatchupSlot: reserveMatchupSlot,
       onToggle: onToggle,
     );
   }
@@ -8441,7 +8450,8 @@ class _RailEntry {
 
   Widget _countedBuild() {
     eventRailEntryBuilds++;
-    return _build();
+    // Keep the key on the direct list child, alongside the cached subtree.
+    return KeyedSubtree(key: key, child: _build());
   }
 }
 
@@ -8641,9 +8651,8 @@ class _EventRoundHeader extends StatefulWidget {
     required this.expanded,
     required this.allMatchupsExpanded,
     this.onToggleAllMatchups,
-    required this.liveFirst,
-    this.onLiveFirstToggle,
-    this.reservedControlSlots = 0,
+    required this.live,
+    required this.reserveMatchupSlot,
     required this.onToggle,
   });
 
@@ -8651,12 +8660,10 @@ class _EventRoundHeader extends StatefulWidget {
   final bool expanded;
   final bool allMatchupsExpanded;
   final VoidCallback? onToggleAllMatchups;
-  final bool liveFirst;
-  final VoidCallback? onLiveFirstToggle;
+  final bool live;
 
-  /// Empty control slots, so this row's date lines up with the first row's,
-  /// which carries the rail's controls.
-  final int reservedControlSlots;
+  /// Keep dates aligned when the first row carries the matchup toggle.
+  final bool reserveMatchupSlot;
   final VoidCallback? onToggle;
 
   @override
@@ -8674,7 +8681,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
     final subtitle =
         group.startsAt == null
             ? ''
-            : DateFormat('d MMM yyyy HH:mm').format(group.startsAt!.toLocal());
+            : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
 
     return ClickCursor(
       child: MouseRegion(
@@ -8715,8 +8722,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                       (scale - 1).abs() > 0.0005 ? FilterQuality.medium : null,
                   child: child,
                 ),
-            // Fill and edge ride one hover spring beside the scale instead of
-            // a 100 ms fade that finishes long before the scale settles.
+            // A neutral hover keeps cyan reserved for the selected game.
             child: SingleMotionBuilder(
               value: _hovered ? 1.0 : 0.0,
               motion: DesktopMotion.hover,
@@ -8724,20 +8730,19 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                 final t = h.clamp(0.0, 1.0);
                 return Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
+                    horizontal: 10,
+                    vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Color.lerp(kBackgroundColor, kBlack3Color, t),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color:
-                          Color.lerp(
-                            kDividerColor,
-                            kPrimaryColor.withValues(alpha: 0.28),
-                            t,
-                          )!,
+                    color: Color.lerp(
+                      widget.expanded
+                          ? Color.lerp(kBlack3Color, kDividerColor, 0.4)
+                          : Color.lerp(kBlack2Color, kBlack3Color, 0.6),
+                      kDividerColor,
+                      t,
                     ),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: kDividerColor),
                   ),
                   child: child,
                 );
@@ -8745,33 +8750,94 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      group.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth;
+                        final scale =
+                            MediaQuery.textScalerOf(context).scale(12) / 12;
+                        // A round-wall column can shrink to 144 px. Wrap the
+                        // date there instead of squeezing the round name out.
+                        final stackDate = width < 152 * scale;
+                        final showLiveLabel =
+                            width >=
+                            (stackDate || subtitle.isEmpty ? 120 : 207) * scale;
+                        final title = Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                group.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: kWhiteColor,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (widget.live) ...[
+                              const SizedBox(width: 6),
+                              Semantics(
+                                label: showLiveLabel ? null : 'Live',
+                                child: const LiveFirstMark(
+                                  size: 16,
+                                  color: kRedColor,
+                                ),
+                              ),
+                              if (showLiveLabel) ...[
+                                const SizedBox(width: 3),
+                                const Text(
+                                  'LIVE',
+                                  style: TextStyle(
+                                    color: kRedColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.35,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ],
+                        );
+                        if (subtitle.isNotEmpty) {
+                          final date = ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: stackDate ? width : width * .45,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: kWhiteColor.withValues(alpha: 0.63),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                          if (stackDate) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [title, date],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: title),
+                              const SizedBox(width: 6),
+                              date,
+                            ],
+                          );
+                        }
+                        return title;
+                      },
                     ),
                   ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        color: kLightGreyColor,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w500,
-                        // Every digit the same width, so the times line up.
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
                   if (widget.onToggleAllMatchups != null) ...[
                     const SizedBox(width: 6),
                     DesktopTooltip(
@@ -8832,46 +8898,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                       ),
                     ),
                   ],
-                  if (widget.onLiveFirstToggle != null) ...[
-                    const SizedBox(width: 6),
-                    DesktopTooltip(
-                      message:
-                          widget.liveFirst
-                              ? 'Restore board order'
-                              : 'Live games first',
-                      child: Semantics(
-                        button: true,
-                        toggled: widget.liveFirst,
-                        label:
-                            widget.liveFirst
-                                ? 'Restore board order'
-                                : 'Live games first',
-                        child: ClickCursor(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: widget.onLiveFirstToggle,
-                            child: Container(
-                              key: const Key('event-rail-live-first-toggle'),
-                              width: 28,
-                              height: 28,
-                              alignment: Alignment.center,
-                              // Web unboxed `.ce-gameslist__live-first`: no edge
-                              // or fill, the mark's ink carries the state.
-                              child: LiveFirstMark(
-                                size: 16,
-                                color:
-                                    widget.liveFirst
-                                        ? kPrimaryColor
-                                        : kWhiteColor70,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                  for (var i = 0; i < widget.reservedControlSlots; i++)
-                    const SizedBox(width: 6 + 28),
+                  if (widget.reserveMatchupSlot) const SizedBox(width: 6 + 28),
                   const SizedBox(width: 6),
                   SingleMotionBuilder(
                     value: widget.expanded ? 1.0 : 0.0,
@@ -9125,53 +9152,65 @@ class _PlayerCell extends StatelessWidget {
             BackfilledFederationFlag(
               federation: federation,
               fideId: fideId,
-              width: 16,
-              height: 11,
+              width: 17,
+              height: 12,
               borderRadius: BorderRadius.circular(2),
             ),
-            const SizedBox(width: 4),
-            if (titleText.isNotEmpty) ...[
-              Text(
-                titleText,
-                maxLines: 1,
-                overflow: TextOverflow.fade,
-                softWrap: false,
-                style: const TextStyle(
-                  color: kPrimaryColor,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.2,
-                ),
-              ),
-              const SizedBox(width: 3),
-            ],
+            const SizedBox(width: 5),
             Flexible(
-              child: Text(
-                playerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? kWhiteColor : kWhiteColor70,
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  if (titleText.isNotEmpty && constraints.maxWidth >= 68) ...[
+                    Text(
+                      titleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.fade,
+                      softWrap: false,
+                      style: const TextStyle(
+                        color: kPrimaryColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Flexible(
+                    child: Text(
+                      playerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color:
+                            selected
+                                ? kWhiteColor
+                                : kWhiteColor.withValues(alpha: 0.94),
+                        fontSize: 13,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (showRating) ...[
+                    const SizedBox(width: 5),
+                    Text(
+                      ratingText,
+                      maxLines: 1,
+                      overflow: TextOverflow.fade,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: kWhiteColor.withValues(alpha: 0.60),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            if (showRating) ...[
-              const SizedBox(width: 4),
-              Text(
-                ratingText,
-                maxLines: 1,
-                overflow: TextOverflow.fade,
-                softWrap: false,
-                style: const TextStyle(
-                  color: kLightGreyColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
           ],
         );
       },
@@ -9324,15 +9363,13 @@ class _GameRailCloseButtonState extends State<_GameRailCloseButton> {
               width: 22,
               height: 22,
               child: Center(
-                // Web unboxed `.ce-gameslist__close`: the hairline edge and
-                // hover fill are gone; only the X's ink lifts on hover.
                 child: TweenAnimationBuilder<Color?>(
                   tween: ColorTween(end: _hover ? kWhiteColor : kWhiteColor70),
                   duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOutCubic,
                   builder:
                       (context, color, _) =>
-                          Icon(Icons.close_rounded, size: 13, color: color),
+                          Icon(FIcons.panelLeftClose, size: 15, color: color),
                 ),
               ),
             ),

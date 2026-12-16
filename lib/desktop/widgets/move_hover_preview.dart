@@ -631,10 +631,7 @@ class _PopupCard extends StatelessWidget {
             size: size,
             orientation: orientation,
             fen: fen,
-            // Match the main board: paint blue-grey overlays on from/to
-            // via squareHighlights and skip chessground's built-in green.
-            lastMove: null,
-            squareHighlights: _lastMoveHighlights(lastMove),
+            lastMove: lastMove,
             settings: StaticChessboardSettings.fromBoardSettings(
               ChessboardSettings(
                 enableCoordinates: false,
@@ -689,16 +686,4 @@ String? _reverseToPreMoveFen(String postFen, Move move) {
   } catch (_) {
     return null;
   }
-}
-
-Map<Square, SquareHighlight> _lastMoveHighlights(Move? lastMove) {
-  if (lastMove == null) return const <Square, SquareHighlight>{};
-  final out = <Square, SquareHighlight>{};
-  for (final square in lastMove.squares) {
-    final isLight = (square.file + square.rank) % 2 == 1;
-    final color =
-        isLight ? kLastMoveHighlightLightSquare : kLastMoveHighlightDarkSquare;
-    out[square] = SquareHighlight(details: HighlightDetails(solidColor: color));
-  }
-  return out;
 }

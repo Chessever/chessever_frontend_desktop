@@ -79,6 +79,7 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
     this.onOpenScoreCard,
     this.onPreviewOpened,
     this.onPreviewClosed,
+    this.triggerLabel,
     this.isLoading = false,
     this.openAbove = false,
     this.contextKey = '',
@@ -106,6 +107,10 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
   final ValueChanged<TournamentGameSummary> onOpenGameInNewTab;
   final VoidCallback? onPreviewOpened;
   final VoidCallback? onPreviewClosed;
+
+  /// Optional presentation label. Matching games still uses the source name.
+  final String? triggerLabel;
+
   final bool isLoading;
   final bool openAbove;
   final String contextKey;
@@ -405,7 +410,7 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
               ),
             ),
             child: Text(
-              widget.player.name,
+              widget.triggerLabel ?? widget.player.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: widget.textStyle,

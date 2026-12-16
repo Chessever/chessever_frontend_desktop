@@ -352,7 +352,8 @@ const double _kLineTextInset = 16 + 1 + 8;
 /// only a rail too short for every pane's minimum hands out) closes its
 /// header up, so the lines keep room for one whole line.
 const double _kCompactHeaderBelow = 119;
-const EdgeInsets _kCompactHeaderPadding = EdgeInsets.fromLTRB(16, 6, 8, 6);
+// Recover height below the controls without changing their top edge.
+const EdgeInsets _kCompactHeaderPadding = EdgeInsets.fromLTRB(16, 12, 8, 0);
 
 /// The least heights of the list area and the game report while both are
 /// open, one over the other.
@@ -1072,49 +1073,73 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               : _kHeaderPadding,
       child: Row(
         children: [
-          ..._headerLeadingControls(),
-          // The first tab's label lands where the engine's name stood.
-          SizedBox(
-            width:
-                withToby
-                    ? _kHeaderNameGap - TobyViewTabs.labelInset
-                    : _kHeaderNameGap,
-          ),
-          Expanded(
-            child:
-                withToby
-                    ? _TabsAndReadout(
-                      reading: engineActive ? reading : null,
-                      showTobyAboutOnHover: widget.unifiedAnalysis,
-                    )
-                    // A clipped "St…" reads as broken; in a narrow rail the
-                    // score and controls say enough, so the name steps aside
-                    // instead.
-                    : LayoutBuilder(
-                      builder:
-                          (context, constraints) =>
-                              constraints.maxWidth < 64
-                                  ? const SizedBox.shrink()
-                                  : Text(
-                                    tobyOnly || analysisPaused
-                                        ? 'Analysis'
-                                        : kStockfishShortLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color:
-                                          engineOn
-                                              ? kWhiteColor
-                                              : kWhiteColor70,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
+          _headerLeadingControls(),
+          if (analysisPaused && !widget.phoneLayout) ...[
+            const SizedBox(width: _kHeaderNameGap),
+            const Expanded(
+              child: Row(
+                children: [
+                  Icon(Icons.equalizer_rounded, color: kPrimaryColor, size: 20),
+                  SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'Analysis',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-          ),
-          if (!withToby && engineActive) ...[
-            const SizedBox(width: 8),
-            _EngineScoreDepthReadout(snapshot: reading),
+                  ),
+                ],
+              ),
+            ),
+          ] else ...[
+            // The first tab's label lands where the engine's name stood.
+            SizedBox(
+              width:
+                  withToby
+                      ? _kHeaderNameGap - TobyViewTabs.labelInset
+                      : _kHeaderNameGap,
+            ),
+            Expanded(
+              child:
+                  withToby
+                      ? _TabsAndReadout(
+                        reading: engineActive ? reading : null,
+                        showTobyAboutOnHover: widget.unifiedAnalysis,
+                      )
+                      // A clipped "St…" reads as broken; in a narrow rail the
+                      // score and controls say enough, so the name steps aside
+                      // instead.
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) =>
+                                constraints.maxWidth < 64
+                                    ? const SizedBox.shrink()
+                                    : Text(
+                                      tobyOnly || analysisPaused
+                                          ? 'Analysis'
+                                          : kStockfishShortLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color:
+                                            engineOn
+                                                ? kWhiteColor
+                                                : kWhiteColor70,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                      ),
+            ),
+            if (!withToby && engineActive) ...[
+              const SizedBox(width: 8),
+              _EngineScoreDepthReadout(snapshot: reading),
+            ],
           ],
           if (!widget.phoneLayout) ...[
             const SizedBox(width: _kHeaderPowerGap),
@@ -1136,21 +1161,31 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     );
   }
 
-  /// The header's leading controls: the more-actions button and the gear.
-  List<Widget> _headerLeadingControls() => [
-    if (widget.headerTrailing != null) ...[
-      SizedBox.square(
-        dimension: _kHeaderControl,
-        child: widget.headerTrailing!,
-      ),
-      const SizedBox(width: _kHeaderTrailingGap),
-    ],
-    if (widget.showSettings)
-      EngineSettingsPopover(
-        dimension: _kHeaderControl,
-        unifiedAnalysis: widget.unifiedAnalysis,
-      ),
-  ];
+  /// Reserve the score's line height even while paused, so the menu and
+  /// settings keep the same vertical center in every desktop layout.
+  Widget _headerLeadingControls() => ConstrainedBox(
+    constraints: BoxConstraints(
+      minHeight:
+          widget.phoneLayout ? 0 : _EngineScoreDepthReadout.lineHeight(context),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.headerTrailing != null) ...[
+          SizedBox.square(
+            dimension: _kHeaderControl,
+            child: widget.headerTrailing!,
+          ),
+          const SizedBox(width: _kHeaderTrailingGap),
+        ],
+        if (widget.showSettings)
+          EngineSettingsPopover(
+            dimension: _kHeaderControl,
+            unifiedAnalysis: widget.unifiedAnalysis,
+          ),
+      ],
+    ),
+  );
 
   /// The header of the split, [width] wide, Toby's rows on the left half
   /// and Stockfish's lines on the right, under the engine's score: the two
@@ -1194,7 +1229,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               width: math.max(0, stockfishLeft - padding.left),
               child: Row(
                 children: [
-                  ..._headerLeadingControls(),
+                  _headerLeadingControls(),
                   const SizedBox(width: _kHeaderNameGap),
                   widget.tobyHeaderLabel ??
                       const Text(

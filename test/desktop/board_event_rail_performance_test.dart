@@ -894,11 +894,16 @@ void main() {
     // Row 65 lives past the opening window and appears once the user scrolls.
     expect(find.text('White 65'), findsNothing);
 
+    // The player search field also owns a (horizontal) Scrollable.
     final railScrollable =
         find
             .descendant(
               of: find.byType(EventGamesTable),
-              matching: find.byType(Scrollable),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
             )
             .first;
 

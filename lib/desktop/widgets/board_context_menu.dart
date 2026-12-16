@@ -66,7 +66,8 @@ Future<void> showBoardContextMenu(
   final selected = await showDesktopContextMenu<_BoardContextAction>(
     context: context,
     position: position,
-    width: 232,
+    // Leave room for the export shortcuts alongside their action labels.
+    width: 280,
     entries: [
       const DesktopContextMenuItem(
         value: _BoardContextAction.share,

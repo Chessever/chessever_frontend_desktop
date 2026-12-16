@@ -7,14 +7,17 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
+import 'package:flutter_hooks/flutter_hooks.dart' show useEffect;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/desktop/widgets/commentary_symbol_shortcuts.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -34,8 +37,14 @@ import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_source_credit.dart';
 import 'package:chessever/screens/chessboard/widgets/nag_display.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show GamesTourModel;
+import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show baseGameProvider;
 import 'package:chessever/services/lichess_move_annotations_service.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/date_time_provider.dart';
+import 'package:chessever/utils/eco_openings.dart';
 import 'package:chessever/utils/figurine_notation.dart';
 
 enum NotationLayoutMode { ladder, inline }
@@ -176,21 +185,43 @@ ChessMovePointer? _nextTranspositionPointer(
 
 @visibleForTesting
 class NotationHeaderMetadata {
-  const NotationHeaderMetadata({this.event, this.round, this.date, this.eco});
+  const NotationHeaderMetadata({
+    this.event,
+    this.round,
+    this.date,
+    this.eco,
+    this.opening,
+  });
 
   final String? event;
   final String? round;
   final String? date;
   final String? eco;
+  final String? opening;
 
   bool get hasAny =>
-      event != null || round != null || date != null || eco != null;
+      event != null ||
+      round != null ||
+      date != null ||
+      eco != null ||
+      opening != null;
+
+  /// In a broadcast "3.5" identifies board five of round three. Keep the
+  /// full PGN tag for exports, commentary and game information.
+  String? get roundLabel {
+    final source = round;
+    if (source == null) return null;
+    final number = _roundWithBoard.firstMatch(source)?.group(1);
+    return number == null ? source : 'Rd $number';
+  }
 }
 
 @visibleForTesting
 NotationHeaderMetadata notationHeaderMetadataFromPgn(
-  Map<String, Object?> metadata,
-) {
+  Map<String, Object?> metadata, {
+  String? fallbackEvent,
+  String? fallbackRound,
+}) {
   String? header(String key) {
     final raw = metadata[key]?.toString().trim();
     if (raw == null || raw.isEmpty || raw == '?') return null;
@@ -203,14 +234,20 @@ NotationHeaderMetadata notationHeaderMetadataFromPgn(
       header('GroupBroadcastName') ??
       header('Group Broadcast Name');
 
+  final eco = header('ECO');
   return NotationHeaderMetadata(
-    event: broadcastName ?? header('Event'),
-    round: header('Round'),
+    event: broadcastName ?? header('Event') ?? fallbackEvent,
+    round: header('Round') ?? fallbackRound,
     date: _notationDateLabel(header('Date')),
-    eco: header('ECO'),
+    eco: eco,
+    opening: header('Opening') ?? EcoOpenings.getOpeningName(eco),
   );
 }
 
+final _roundWithBoard = RegExp(
+  r'^(?:r(?:ound|d\.?)?\s*)?([0-9]+)(?:\.[0-9]+)?$',
+  caseSensitive: false,
+);
 final _partialNotationDateYear = RegExp(r'^([0-9]{4})[.-]');
 
 String? _notationDateLabel(String? date) {
@@ -305,11 +342,16 @@ class NotationLadderView extends StatefulWidget {
     this.rawPgnMode = false,
     this.pieceAssets,
     this.layoutModeController,
+    this.onSwitchLayout,
     this.visibleMoveOrderController,
     this.variationCollapseController,
     this.showHeader = true,
     this.phoneLayout = false,
     this.headerTrailing,
+    this.fallbackEvent,
+    this.fallbackRound,
+    this.liveGameId,
+    this.liveSourceGame,
     this.positionArrowKeys = const <String>{},
     this.footer,
   });
@@ -320,6 +362,9 @@ class NotationLadderView extends StatefulWidget {
   /// keyboard shortcut (`Tab`) without the host having to mirror layout
   /// state itself.
   final ValueNotifier<NotationLayoutMode>? layoutModeController;
+
+  /// Use the same persisted setting as the board's keyboard shortcut.
+  final VoidCallback? onSwitchLayout;
   final NotationVariationCollapseController? variationCollapseController;
 
   /// Whether to show the notation header chrome (title, collapse/expand, help).
@@ -329,13 +374,19 @@ class NotationLadderView extends StatefulWidget {
 
   /// Optional caller-owned action at the far right of the metadata/ECO row.
   final Widget? headerTrailing;
+  final String? fallbackEvent;
+  final String? fallbackRound;
+
+  /// A visible broadcast keeps its real pending move during replay. The
+  /// selected game provides the initial clock as the live subscription starts.
+  final String? liveGameId;
+  final GamesTourModel? liveSourceGame;
 
   /// Normalized position keys that have user-drawn arrows/circles.
   final Set<String> positionArrowKeys;
 
   /// Shown inside the moves' scroll, right after the last move, so it
-  /// scrolls with them: the phone game's Report and Like, as in the phone
-  /// app. Null on desktop.
+  /// scrolls with them. The board supplies Report, plus Like on phones.
   final Widget? footer;
 
   /// Optional sink for the exact visible move-token traversal order rendered
@@ -690,6 +741,24 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     });
   }
 
+  // The pending half-move is decoration only. It has no notation pointer,
+  // exported PGN, selection state, or entry in keyboard navigation.
+  Widget? _thinkingSlot(int ply, {required bool inline}) {
+    final id = widget.liveGameId;
+    final line = widget.game.mainline;
+    final pointer = widget.activePointer;
+    if (id == null || line.isEmpty) return null;
+    return _ThinkingSlot(
+      key: ValueKey((id, ply)),
+      gameId: id,
+      source: widget.liveSourceGame,
+      lastMove: line.last,
+      ply: ply,
+      inline: inline,
+      followLive: pointer.length == 1 && pointer.first == line.length - 1,
+    );
+  }
+
   void _scrollActiveIntoView() {
     if (widget.activePointer.isEmpty) {
       _scrollToTop();
@@ -970,165 +1039,169 @@ class _NotationLadderViewState extends State<NotationLadderView> {
         },
         child: Container(
           color: kBlack2Color,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.showHeader)
-                _Header(
-                  metadata: notationHeaderMetadataFromPgn(widget.game.metadata),
-                  trailing: widget.headerTrailing,
-                ),
-              Flexible(
-                flex: pageScroll ? 0 : 1,
-                fit: FlexFit.tight,
-                child:
-                    mainline.isEmpty
-                        ? pageScroll
-                            ? _WithNotationFooter(
-                              footer: widget.footer,
-                              child:
-                                  widget.game.rootComments.isEmpty
-                                      ? const _EmptyLadderHint()
-                                      : emptyGameComments,
-                            )
-                            : widget.game.rootComments.isEmpty
-                            ? widget.footer == null
-                                ? const _EmptyLadderHint()
-                                : SingleChildScrollView(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      const _EmptyLadderHint(),
-                                      widget.footer!,
-                                    ],
-                                  ),
-                                )
-                            : DesktopScrollHost(
-                              child: SingleChildScrollView(
-                                child: _WithNotationFooter(
-                                  footer: widget.footer,
-                                  child: _MoveComments(
-                                    depth: 0,
-                                    comments:
-                                        _effectiveAnnotationsHidden
-                                            ? const []
-                                            : _cleanPgnComments(
-                                              widget.game.rootComments,
-                                            ),
-                                  ),
+          child: _NotationPanel(
+            header:
+                widget.showHeader
+                    ? (height) => _Header(
+                      availableHeight: height,
+                      metadata: notationHeaderMetadataFromPgn(
+                        widget.game.metadata,
+                        fallbackEvent: widget.fallbackEvent,
+                        fallbackRound: widget.fallbackRound,
+                      ),
+                      trailing: widget.headerTrailing,
+                      layout: _layoutMode,
+                      onSwitchLayout: widget.onSwitchLayout,
+                    )
+                    : null,
+            child: Flexible(
+              flex: pageScroll ? 0 : 1,
+              fit: FlexFit.tight,
+              child:
+                  mainline.isEmpty
+                      ? pageScroll
+                          ? _WithNotationFooter(
+                            footer: widget.footer,
+                            child:
+                                widget.game.rootComments.isEmpty
+                                    ? const _EmptyLadderHint()
+                                    : emptyGameComments,
+                          )
+                          : widget.game.rootComments.isEmpty
+                          ? widget.footer == null
+                              ? const _EmptyLadderHint()
+                              : SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const _EmptyLadderHint(),
+                                    widget.footer!,
+                                  ],
+                                ),
+                              )
+                          : DesktopScrollHost(
+                            child: SingleChildScrollView(
+                              child: _WithNotationFooter(
+                                footer: widget.footer,
+                                child: _MoveComments(
+                                  depth: 0,
+                                  comments:
+                                      _effectiveAnnotationsHidden
+                                          ? const []
+                                          : _cleanPgnComments(
+                                            widget.game.rootComments,
+                                          ),
                                 ),
                               ),
-                            )
-                        : _layoutMode == NotationLayoutMode.inline
-                        ? moveList(
-                          physics:
-                              widget.phoneLayout
-                                  ? const ClampingScrollPhysics(
-                                    parent: AlwaysScrollableScrollPhysics(),
-                                  )
-                                  : const DesktopScrollPhysics(),
-                          padding:
-                              widget.phoneLayout
-                                  ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
-                                  : const EdgeInsets.fromLTRB(12, 10, 12, 18),
-                          // Scrolling (the active move is brought into view
-                          // on every step) then moves a recorded layer
-                          // instead of repainting every move in the list.
-                          child: _WithNotationFooter(
-                            footer: widget.footer,
-                            child: RepaintBoundary(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (rootComments.isNotEmpty)
-                                    emptyGameComments,
-                                  KeyedSubtree(
-                                    key: _inlineNotationKey,
-                                    child: _InlineNotationBlock(
-                                      line: mainline,
-                                      pointerPrefix: const <int>[],
-                                      depth: 0,
-                                      isMainlineRoot: true,
-                                      startPly: startingPly,
-                                      activePointer: displayActivePointer,
-                                      activeKey: _activeKey,
-                                      onJump: widget.onJump,
-                                      lichessAnnotations:
-                                          widget.lichessAnnotations,
-                                      userNags: widget.userNags,
-                                      onSetUserQualityNag:
-                                          widget.onSetUserQualityNag,
-                                      onToggleUserNag: widget.onToggleUserNag,
-                                      onToggleMoveNag: widget.onToggleMoveNag,
-                                      onClearUserNags: widget.onClearUserNags,
-                                      onClearMoveNags: widget.onClearMoveNags,
-                                      onSetMoveComment: widget.onSetMoveComment,
-                                      onPromoteVariation:
-                                          widget.onPromoteVariation,
-                                      onDeleteVariation:
-                                          widget.onDeleteVariation,
-                                      onTrimContinuation:
-                                          widget.onTrimContinuation,
-                                      forcedOpenIds: forcedOpenIds,
-                                      collapsedIds: _collapsed,
-                                      expandedIds: _expanded,
-                                      onToggleCollapsed: _toggleCollapsed,
-                                      autoCollapseDepth: autoCollapseDepth,
-                                      autoCollapseMoveThreshold:
-                                          widget.autoCollapseMoveThreshold,
-                                      useFigurine: widget.useFigurine,
-                                      pieceAssets: widget.pieceAssets,
-                                      trailingResult: gameResult,
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ),
-                          ),
-                        )
-                        : moveList(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: _WithNotationFooter(
-                            footer: widget.footer,
-                            child: RepaintBoundary(
-                              child: _LineBlock(
-                                line: mainline,
-                                pointerPrefix: const <int>[],
-                                depth: 0,
-                                isMainlineRoot: true,
-                                startPly: startingPly,
-                                activePointer: displayActivePointer,
-                                activeKey: _activeKey,
-                                onJump: widget.onJump,
-                                lichessAnnotations: widget.lichessAnnotations,
-                                userNags: widget.userNags,
-                                onSetUserQualityNag: widget.onSetUserQualityNag,
-                                onToggleUserNag: widget.onToggleUserNag,
-                                onToggleMoveNag: widget.onToggleMoveNag,
-                                onClearUserNags: widget.onClearUserNags,
-                                onClearMoveNags: widget.onClearMoveNags,
-                                onSetMoveComment: widget.onSetMoveComment,
-                                onPromoteVariation: widget.onPromoteVariation,
-                                onDeleteVariation: widget.onDeleteVariation,
-                                onTrimContinuation: widget.onTrimContinuation,
-                                forcedOpenIds: forcedOpenIds,
-                                collapsedIds: _collapsed,
-                                expandedIds: _expanded,
-                                onToggleCollapsed: _toggleCollapsed,
-                                autoCollapseDepth: autoCollapseDepth,
-                                autoCollapseMoveThreshold:
-                                    widget.autoCollapseMoveThreshold,
-                                useFigurine: widget.useFigurine,
-                                pieceAssets: widget.pieceAssets,
-                                gameResult: gameResult,
-                              ),
+                          )
+                      : _layoutMode == NotationLayoutMode.inline
+                      ? moveList(
+                        physics:
+                            widget.phoneLayout
+                                ? const ClampingScrollPhysics(
+                                  parent: AlwaysScrollableScrollPhysics(),
+                                )
+                                : const DesktopScrollPhysics(),
+                        padding:
+                            widget.phoneLayout
+                                ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
+                                : const EdgeInsets.fromLTRB(12, 10, 12, 18),
+                        // Scrolling (the active move is brought into view
+                        // on every step) then moves a recorded layer
+                        // instead of repainting every move in the list.
+                        child: _WithNotationFooter(
+                          footer: widget.footer,
+                          child: RepaintBoundary(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (rootComments.isNotEmpty) emptyGameComments,
+                                KeyedSubtree(
+                                  key: _inlineNotationKey,
+                                  child: _InlineNotationBlock(
+                                    line: mainline,
+                                    pointerPrefix: const <int>[],
+                                    depth: 0,
+                                    isMainlineRoot: true,
+                                    startPly: startingPly,
+                                    activePointer: displayActivePointer,
+                                    activeKey: _activeKey,
+                                    onJump: widget.onJump,
+                                    lichessAnnotations:
+                                        widget.lichessAnnotations,
+                                    userNags: widget.userNags,
+                                    onSetUserQualityNag:
+                                        widget.onSetUserQualityNag,
+                                    onToggleUserNag: widget.onToggleUserNag,
+                                    onToggleMoveNag: widget.onToggleMoveNag,
+                                    onClearUserNags: widget.onClearUserNags,
+                                    onClearMoveNags: widget.onClearMoveNags,
+                                    onSetMoveComment: widget.onSetMoveComment,
+                                    onPromoteVariation:
+                                        widget.onPromoteVariation,
+                                    onDeleteVariation: widget.onDeleteVariation,
+                                    onTrimContinuation:
+                                        widget.onTrimContinuation,
+                                    forcedOpenIds: forcedOpenIds,
+                                    collapsedIds: _collapsed,
+                                    expandedIds: _expanded,
+                                    onToggleCollapsed: _toggleCollapsed,
+                                    autoCollapseDepth: autoCollapseDepth,
+                                    autoCollapseMoveThreshold:
+                                        widget.autoCollapseMoveThreshold,
+                                    useFigurine: widget.useFigurine,
+                                    pieceAssets: widget.pieceAssets,
+                                    trailingResult: gameResult,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-              ),
-            ],
+                      )
+                      : moveList(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: _WithNotationFooter(
+                          footer: widget.footer,
+                          child: RepaintBoundary(
+                            child: _LineBlock(
+                              line: mainline,
+                              pointerPrefix: const <int>[],
+                              depth: 0,
+                              isMainlineRoot: true,
+                              startPly: startingPly,
+                              activePointer: displayActivePointer,
+                              activeKey: _activeKey,
+                              onJump: widget.onJump,
+                              lichessAnnotations: widget.lichessAnnotations,
+                              userNags: widget.userNags,
+                              onSetUserQualityNag: widget.onSetUserQualityNag,
+                              onToggleUserNag: widget.onToggleUserNag,
+                              onToggleMoveNag: widget.onToggleMoveNag,
+                              onClearUserNags: widget.onClearUserNags,
+                              onClearMoveNags: widget.onClearMoveNags,
+                              onSetMoveComment: widget.onSetMoveComment,
+                              onPromoteVariation: widget.onPromoteVariation,
+                              onDeleteVariation: widget.onDeleteVariation,
+                              onTrimContinuation: widget.onTrimContinuation,
+                              forcedOpenIds: forcedOpenIds,
+                              collapsedIds: _collapsed,
+                              expandedIds: _expanded,
+                              onToggleCollapsed: _toggleCollapsed,
+                              autoCollapseDepth: autoCollapseDepth,
+                              autoCollapseMoveThreshold:
+                                  widget.autoCollapseMoveThreshold,
+                              useFigurine: widget.useFigurine,
+                              pieceAssets: widget.pieceAssets,
+                              gameResult: gameResult,
+                            ),
+                          ),
+                        ),
+                      ),
+            ),
           ),
         ),
       ),
@@ -1825,6 +1898,10 @@ class _LineBlock extends StatelessWidget {
     var i = 0;
     var ply = startPly;
     var resultShown = false;
+    final pending =
+        mainlineRoot && gameResult == null
+            ? owner?._thinkingSlot(startPly + line.length, inline: false)
+            : null;
     while (i < line.length) {
       final isWhiteFirst = ply.isEven;
 
@@ -1909,6 +1986,7 @@ class _LineBlock extends StatelessWidget {
             userNags: userNags[blackPointer.last] ?? const <int>[],
           );
       final result = showResultInBlackSlot ? gameResult : null;
+      final pendingBlack = isLastPair && blackMove == null ? pending : null;
       final variationHeadPointer =
           depth > 0 ? <int>[...pointerPrefix, 0] : null;
 
@@ -2018,6 +2096,7 @@ class _LineBlock extends StatelessWidget {
           useFigurine: useFigurine,
           pieceAssets: pieceAssets,
           result: result,
+          pendingBlack: pendingBlack,
         );
       }
 
@@ -2051,6 +2130,7 @@ class _LineBlock extends StatelessWidget {
         useFigurine,
         pieceAssets,
         result,
+        pendingBlack,
         owner?._effectiveAnnotationsHidden ?? false,
       ]);
       final cachedRow = cacheable ? owner!._rowCache[rowCacheKey] : null;
@@ -2208,6 +2288,8 @@ class _LineBlock extends StatelessWidget {
         !resultShown &&
         line.isNotEmpty) {
       children.add(_LadderResultLine(result: gameResult!));
+    } else if (pending != null && ply.isEven) {
+      children.add(pending);
     }
 
     return Column(
@@ -2994,6 +3076,13 @@ class _InlineNotationBlock extends StatelessWidget {
     final result = trailingResult;
     if (result != null && spans.isNotEmpty) {
       spans.add(TextSpan(text: ' $result', style: _resultTextStyle(result)));
+    } else if (depth == 0 && isMainlineRoot && spans.isNotEmpty) {
+      final pending = owner?._thinkingSlot(ply, inline: true);
+      if (pending != null) {
+        spans.add(
+          WidgetSpan(alignment: PlaceholderAlignment.middle, child: pending),
+        );
+      }
     }
 
     if (spans.isEmpty) return const SizedBox.shrink();
@@ -3618,106 +3707,329 @@ class _SourceMetadataPill extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.metadata, this.trailing});
+class _NotationPanel extends StatelessWidget {
+  const _NotationPanel({required this.header, required this.child});
 
-  final Widget? trailing;
-
-  final NotationHeaderMetadata metadata;
+  final Widget Function(double height)? header;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: trailing == null ? 10 : 2,
-      ),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
-      ),
-      child: Row(
-        children: [
-          Expanded(child: _PgnMetadataHeader(metadata: metadata)),
-          if (trailing != null) ...[const SizedBox(width: 6), trailing!],
-        ],
-      ),
+    return LayoutBuilder(
+      builder:
+          (context, bounds) => _LadderSpacing(
+            narrow: bounds.maxWidth < 360,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (header != null && bounds.maxHeight >= 48)
+                  header!(bounds.maxHeight),
+                child,
+              ],
+            ),
+          ),
+    );
+  }
+}
+
+/// The fixed headings, scrolling rows and result share the same column edges.
+class _LadderSpacing extends InheritedWidget {
+  const _LadderSpacing({required this.narrow, required super.child});
+
+  final bool narrow;
+  double get margin => narrow ? 5 : 10;
+  double get numberWidth => narrow ? 34 : 52;
+  double get inset => narrow ? 6 : 12;
+  static const gap = SizedBox(width: 4);
+
+  static _LadderSpacing of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LadderSpacing>()!;
+
+  @override
+  bool updateShouldNotify(_LadderSpacing oldWidget) =>
+      oldWidget.narrow != narrow;
+}
+
+const _notationAccent = Color(0xFF2BBBD4);
+const _notationMuted = Color(0xFF969CA7);
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.availableHeight,
+    required this.metadata,
+    required this.layout,
+    this.onSwitchLayout,
+    this.trailing,
+  });
+
+  final double availableHeight;
+  final Widget? trailing;
+  final NotationHeaderMetadata metadata;
+  final NotationLayoutMode layout;
+  final VoidCallback? onSwitchLayout;
+
+  @override
+  Widget build(BuildContext context) {
+    final inline = layout == NotationLayoutMode.inline;
+    final compact = _LadderSpacing.of(context).narrow;
+    // Keep the layout control accessible when the explorer, engine
+    // or report leaves only a few lines of space for notation.
+    final dense = availableHeight < 330;
+    final singleLine = availableHeight < 122;
+    final showTitle =
+        metadata.hasAny || trailing != null || onSwitchLayout != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showTitle)
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 18,
+              vertical:
+                  singleLine
+                      ? 2
+                      : dense
+                      ? 6
+                      : 16,
+            ),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: kDividerColor)),
+            ),
+            child: Row(
+              spacing: 5,
+              children: [
+                Expanded(
+                  child: _PgnMetadataHeader(
+                    metadata: metadata,
+                    dense: dense,
+                    singleLine: singleLine,
+                  ),
+                ),
+                if (trailing != null) trailing!,
+                if (onSwitchLayout != null)
+                  DesktopHeaderIconButton(
+                    key: const ValueKey('notation-layout-toggle'),
+                    icon:
+                        inline
+                            ? Icons.view_column_outlined
+                            : Icons.notes_rounded,
+                    message: inline ? 'Column notation' : 'Inline notation',
+                    unboxed: true,
+                    onPress: onSwitchLayout,
+                  ),
+              ],
+            ),
+          ),
+        if (!inline && availableHeight >= 190) _LadderHeadings(dense: dense),
+      ],
     );
   }
 }
 
 class _PgnMetadataHeader extends StatelessWidget {
-  const _PgnMetadataHeader({required this.metadata});
+  const _PgnMetadataHeader({
+    required this.metadata,
+    required this.dense,
+    required this.singleLine,
+  });
 
   final NotationHeaderMetadata metadata;
+  final bool dense;
+  final bool singleLine;
 
   @override
   Widget build(BuildContext context) {
-    final round = metadata.round == null ? null : 'Rd ${metadata.round}';
-    final primary = metadata.event ?? metadata.date ?? metadata.eco;
-    final title = primary ?? round;
+    final round = metadata.roundLabel;
+    final title =
+        metadata.event ??
+        metadata.date ??
+        metadata.opening ??
+        metadata.eco ??
+        round;
     if (title == null) return const SizedBox.shrink();
-
-    final chips = <Widget>[
-      if (primary != null && round != null) _MetadataChip(label: round),
-      if (metadata.date != null && metadata.event != null)
-        _MetadataChip(label: metadata.date!),
-      if (metadata.eco != null && metadata.eco != title)
-        _MetadataChip(label: metadata.eco!),
+    final opening = metadata.opening;
+    final showRound = round != null && title != round;
+    final showDate = metadata.date != null && metadata.event != null;
+    final showEco = metadata.eco != null && metadata.eco != title;
+    final showOpening = opening != null && opening != title;
+    final tags = <Widget>[
+      if (showRound) _MetadataChip(label: round, emphasized: true),
+      if (showDate)
+        Text(
+          metadata.date!,
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      if ((showEco || showOpening) && (showRound || showDate))
+        const SizedBox(
+          width: 1,
+          height: 14,
+          child: ColoredBox(color: kDividerColor),
+        ),
+      if (showEco) _MetadataChip(label: metadata.eco!),
     ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final veryCompact = constraints.maxWidth < 260;
-        return Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: kWhiteColor.withValues(alpha: 0.92),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.04,
-                ),
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: dense ? 5 : 9,
+      children: [
+        DesktopTooltip(
+          message: title,
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: kWhiteColor,
+              fontSize: dense ? 14 : 16,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -.15,
+              height: 1.25,
             ),
-            if (!veryCompact && chips.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Wrap(spacing: 5, runSpacing: 4, children: chips),
-            ],
-          ],
-        );
-      },
+          ),
+        ),
+        if (!singleLine && (tags.isNotEmpty || showOpening))
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final includeName =
+                  showOpening && (tags.isEmpty || bounds.maxWidth >= 224);
+              return Row(
+                spacing: 6,
+                children: [
+                  if (tags.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: bounds.maxWidth - (includeName ? 42 : 0),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: tags,
+                        ),
+                      ),
+                    ),
+                  if (includeName)
+                    Expanded(
+                      child: DesktopTooltip(
+                        message: opening,
+                        child: Text(
+                          opening,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+      ],
     );
   }
 }
 
 class _MetadataChip extends StatelessWidget {
-  const _MetadataChip({required this.label});
+  const _MetadataChip({required this.label, this.emphasized = false});
 
   final String label;
+  final bool emphasized;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.11),
+        color:
+            emphasized ? _notationAccent.withValues(alpha: 0.13) : kBlack3Color,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.18)),
       ),
       child: Text(
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kPrimaryColor.withValues(alpha: 0.95),
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.15,
-          height: 1.0,
+          color: emphasized ? const Color(0xFF64DEF1) : kWhiteColor70,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+class _LadderHeadings extends StatelessWidget {
+  const _LadderHeadings({required this.dense});
+
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final spacing = _LadderSpacing.of(context);
+    Widget heading(bool white) => Expanded(
+      child: Padding(
+        padding: EdgeInsets.only(left: spacing.inset),
+        child: Row(
+          spacing: 7,
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color:
+                    white ? const Color(0xFFEDEEF0) : const Color(0xFF0A0B0E),
+                border: white ? null : Border.all(color: _notationMuted),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                white ? 'White' : 'Black',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Container(
+      height: dense ? 28 : 36,
+      padding: EdgeInsets.symmetric(horizontal: spacing.margin),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: kDividerColor)),
+      ),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(
+          color: kWhiteColor70,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: spacing.numberWidth,
+              child: const Text(
+                '#',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _notationMuted),
+              ),
+            ),
+            heading(true),
+            _LadderSpacing.gap,
+            heading(false),
+          ],
         ),
       ),
     );
@@ -3757,6 +4069,7 @@ class _PairRow extends StatelessWidget {
     required this.useFigurine,
     required this.pieceAssets,
     this.result,
+    this.pendingBlack,
   });
 
   final int moveNumber;
@@ -3795,44 +4108,36 @@ class _PairRow extends StatelessWidget {
   /// Game result shown in the empty black slot when white made the last
   /// mainline move.
   final String? result;
+  final Widget? pendingBlack;
 
   @override
   Widget build(BuildContext context) {
-    final rowActive = whiteIsActive || blackIsActive;
-    // Lichess-density pair row: tight padding, no heavy outer border, just
-    // a slim left accent + subtle bg tint when the row owns the cursor.
+    final spacing = _LadderSpacing.of(context);
+    final mainline = depth == 0;
     return Padding(
       key: activeKey,
-      padding: EdgeInsets.fromLTRB(depth == 0 ? 8 : 2, 0, 8, 0),
+      padding: EdgeInsets.symmetric(horizontal: mainline ? spacing.margin : 2),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(4, 1, 4, 1),
+        padding: const EdgeInsets.symmetric(vertical: 1),
         decoration: BoxDecoration(
           color:
-              rowActive
-                  ? kPrimaryColor.withValues(alpha: 0.10)
+              mainline && moveNumber.isEven
+                  ? const Color(0x04FFFFFF)
                   : Colors.transparent,
           borderRadius: BorderRadius.circular(4),
-          border: Border(
-            left: BorderSide(
-              color: rowActive ? kPrimaryColor : Colors.transparent,
-              width: 2,
-            ),
-          ),
         ),
         child: Row(
           children: [
             SizedBox(
-              width: 28,
+              width: mainline ? spacing.numberWidth : 30,
               child: Text(
                 '$moveNumber.',
-                style: TextStyle(
-                  color:
-                      depth == 0
-                          ? (rowActive ? kPrimaryColor : kLightGreyColor)
-                          : kWhiteColor70,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: _notationMuted,
                   fontSize: 12,
-                  fontWeight: rowActive ? FontWeight.w700 : FontWeight.w500,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -3911,12 +4216,12 @@ class _PairRow extends StatelessWidget {
                         pieceAssets: pieceAssets,
                       ),
             ),
-            const SizedBox(width: 6),
+            _LadderSpacing.gap,
             Expanded(
               child:
                   blackMove == null
                       ? (result == null
-                          ? const SizedBox.shrink()
+                          ? pendingBlack ?? const SizedBox.shrink()
                           : _LadderResultText(result: result!))
                       : _LadderChip(
                         pointer: blackPointer!,
@@ -4367,14 +4672,16 @@ class _LadderChipState extends State<_LadderChip>
     );
     final phone = markers?.phone ?? false;
     final timing = phone ? null : markers?.timings.at(widget.pointer);
-    final elapsedLabel = timing?.label;
+    final ladder = !widget.compact && !phone;
+    final spacing = _LadderSpacing.of(context);
+    final elapsedLabel = ladder ? timing?.columnLabel : timing?.label;
     final fg =
         widget.selected
             ? kBackgroundColor
             : (isVariation ? kWhiteColor70 : kWhiteColor);
     final bg =
         widget.selected
-            ? kPrimaryColor
+            ? (ladder ? _notationAccent : kPrimaryColor)
             : (_hovered ? kBlack3Color : Colors.transparent);
     final annotationsHidden =
         context
@@ -4415,8 +4722,6 @@ class _LadderChipState extends State<_LadderChip>
 
     // Typography hierarchy: mainline = upright bold and visually dominant,
     // depth-1 = upright medium-weight, depth-2+ = italic, slightly smaller.
-    // The inline (compact) layout bumps mainline a touch larger/heavier so
-    // it still wins over depth-tinted variation blocks beneath it.
     final isDeepVariation = widget.depth >= 2;
     final double sanFontSize;
     if (phone) {
@@ -4435,12 +4740,12 @@ class _LadderChipState extends State<_LadderChip>
         sanFontSize = 12.0;
       }
     } else {
-      sanFontSize = isDeepVariation ? 11.5 : (isVariation ? 12.0 : 13.0);
+      sanFontSize = isDeepVariation ? 11.5 : (isVariation ? 12.0 : 14.0);
     }
     final FontWeight sanWeight;
     if (widget.selected) {
       sanWeight = FontWeight.w800;
-    } else if (phone && !isVariation) {
+    } else if ((phone || ladder) && !isVariation) {
       sanWeight = FontWeight.w700;
     } else if (widget.mainlineDominant) {
       sanWeight = FontWeight.w800;
@@ -4499,7 +4804,7 @@ class _LadderChipState extends State<_LadderChip>
             ? widget.clockText
             : null;
     final children = <Widget>[
-      if (widget.compact) sanText else Flexible(child: sanText),
+      sanText,
       if (classificationType != null) ...[
         const SizedBox(width: 4),
         _NotationClassificationIcon(
@@ -4548,22 +4853,59 @@ class _LadderChipState extends State<_LadderChip>
           ),
         ),
       ],
-      if (elapsedLabel != null) ...[
-        const SizedBox(width: 6),
-        _ElapsedTimeBadge(
-          text: elapsedLabel,
-          selected: widget.selected,
-          tooltip: timing!.tooltip,
-        ),
-      ] else if (clockText != null) ...[
-        const SizedBox(width: 6),
-        _ClockBadge(
-          text: clockText,
-          selected: widget.selected,
-          totalSeconds: widget.clockSeconds,
-        ),
-      ],
     ];
+    final time =
+        elapsedLabel != null
+            ? _ElapsedTimeBadge(
+              text: elapsedLabel,
+              selected: widget.selected,
+              tooltip: timing!.tooltip,
+              column: ladder,
+            )
+            : clockText != null
+            ? _ClockBadge(
+              text: clockText,
+              selected: widget.selected,
+              totalSeconds: widget.clockSeconds,
+              column: ladder,
+            )
+            : null;
+    // A long SAN or multiple annotations can compete with the clock in
+    // narrow panels. Scale that group only when it cannot fit the column.
+    final contents =
+        widget.compact
+            ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...children,
+                if (time != null) ...[const SizedBox(width: 6), time],
+              ],
+            )
+            : Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: children,
+                      ),
+                    ),
+                  ),
+                ),
+                if (time != null) ...[
+                  const SizedBox(width: 4),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: spacing.narrow || isVariation ? 46 : 72,
+                    ),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: time),
+                  ),
+                ],
+              ],
+            );
 
     final chip = ClickCursor(
       child: MouseRegion(
@@ -4596,14 +4938,18 @@ class _LadderChipState extends State<_LadderChip>
                     ? 26
                     : isVariation
                     ? 22
+                    : ladder
+                    ? 26
                     : 24,
-            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 6 : 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.compact || isVariation ? 6 : spacing.inset,
+            ),
             alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(4),
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: children),
+            child: contents,
           ),
         ),
       ),
@@ -4630,6 +4976,16 @@ class _NotationClassificationIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = annotation?.type;
+    if (type == LichessMoveAnnotationType.bookMove) {
+      return DesktopTooltip(
+        message: _annotationLabel(type!),
+        child: const Icon(
+          Icons.menu_book_rounded,
+          size: 13,
+          color: Color(0xFFADA78F),
+        ),
+      );
+    }
     // A selected badge suppresses the portable NAG text in the chip. Keep that
     // mark readable while browser assets load, and if fetching/decoding fails.
     // The successful SVG path (including native Desktop) stays unchanged.
@@ -4963,6 +5319,7 @@ class _MoveCommentEditorState extends State<_MoveCommentEditor> {
 /// red under 30s remaining as a time-pressure cue chess masters scan for.
 class _ClockBadge extends StatelessWidget {
   const _ClockBadge({
+    required this.column,
     required this.text,
     required this.selected,
     this.totalSeconds,
@@ -4971,6 +5328,7 @@ class _ClockBadge extends StatelessWidget {
   final String text;
   final bool selected;
   final int? totalSeconds;
+  final bool column;
 
   @override
   Widget build(BuildContext context) {
@@ -4981,13 +5339,13 @@ class _ClockBadge extends StatelessWidget {
     } else if (lowOnTime) {
       fg = kRedColor;
     } else {
-      fg = const Color(0xFF8E8E93);
+      fg = _notationMuted;
     }
     return Text(
       text,
       style: TextStyle(
         color: fg,
-        fontSize: 10,
+        fontSize: column ? 12 : 10,
         fontWeight: lowOnTime ? FontWeight.w700 : FontWeight.w500,
         height: 1.0,
         letterSpacing: -0.2,
@@ -5000,6 +5358,7 @@ class _ClockBadge extends StatelessWidget {
 /// Neutral elapsed label: a quick move must never look like a low clock.
 class _ElapsedTimeBadge extends StatelessWidget {
   const _ElapsedTimeBadge({
+    required this.column,
     required this.text,
     required this.selected,
     required this.tooltip,
@@ -5008,6 +5367,7 @@ class _ElapsedTimeBadge extends StatelessWidget {
   final String text;
   final bool selected;
   final String tooltip;
+  final bool column;
 
   @override
   Widget build(BuildContext context) {
@@ -5019,13 +5379,210 @@ class _ElapsedTimeBadge extends StatelessWidget {
           color:
               selected
                   ? kBackgroundColor.withValues(alpha: 0.85)
-                  : const Color(0xFF8E8E93),
-          fontSize: 10,
+                  : _notationMuted,
+          fontSize: column ? 12 : 10,
           fontWeight: FontWeight.w500,
           height: 1.0,
           letterSpacing: -0.2,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
+      ),
+    );
+  }
+}
+
+/// A passive occupant of the next half-move. Only this leaf follows the clock,
+/// so the notation tree and the move order stay untouched on every tick.
+class _ThinkingSlot extends HookConsumerWidget {
+  const _ThinkingSlot({
+    required super.key,
+    required this.gameId,
+    required this.source,
+    required this.lastMove,
+    required this.ply,
+    required this.inline,
+    required this.followLive,
+  });
+
+  final String gameId;
+  final GamesTourModel? source;
+  final ChessMove lastMove;
+  final int ply;
+  final bool inline;
+  final bool followLive;
+
+  int? _elapsed(WidgetRef ref) {
+    final game = ref.watch(baseGameProvider(gameId)) ?? source;
+    if (game == null ||
+        game.gameId != gameId ||
+        !game.gameStatus.isOngoing ||
+        !game.hasStarted) {
+      return null;
+    }
+    // A position packet can arrive before its notation, or vice versa.
+    // Never reuse a previous turn's elapsed time in the new move's slot.
+    if (game.lastMove != lastMove.uci &&
+        game.lastMove != lastMove.san &&
+        _notationFenPositionKey(game.fen ?? '') !=
+            _notationFenPositionKey(lastMove.fen)) {
+      return null;
+    }
+    final movedAt = game.lastMoveTime;
+    final available =
+        ply.isEven ? game.whiteClockSeconds : game.blackClockSeconds;
+    if (available == null ||
+        available <= 0 ||
+        movedAt == null ||
+        game.gameDay?.isAtSameMomentAs(movedAt) == true ||
+        game.dateStart?.isAtSameMomentAs(movedAt) == true) {
+      return null;
+    }
+    final now = ref.watch(dateTimeProvider.select((tick) => tick.valueOrNull));
+    if (now == null) return null;
+    final elapsed = now.difference(movedAt);
+    if (elapsed.inSeconds < 10 ||
+        elapsed.inSeconds >= available ||
+        elapsed > const Duration(hours: 2)) {
+      return null;
+    }
+    return elapsed.inSeconds;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final elapsed = TickerMode.valuesOf(context).enabled ? _elapsed(ref) : null;
+    final duration = elapsed == null
+        ? null
+        : elapsed < 60
+        ? '${elapsed}s'
+        : '${elapsed ~/ 60}m ${(elapsed % 60).toString().padLeft(2, '0')}s';
+    final viewport = !followLive || CompactBoardWorkspace.usesPageScrollOf(context)
+        ? null
+        : Scrollable.maybeOf(context)?.position;
+    useEffect(() {
+      if (duration == null || viewport == null) return null;
+      // A new white row or a wrapped inline move can be just below the
+      // viewport. Follow only on reveal or if extra digits wrap the chip,
+      // without pulling a reader back from earlier rows.
+      final scrolling = viewport.isScrollingNotifier;
+      var cancelled = false;
+      void revealWhenSettled() {
+        if (cancelled || !context.mounted) return;
+        // The initial scroll to the last played move may already be headed
+        // to the old bottom when the first clock snapshot arrives.
+        if (scrolling.value) {
+          scrolling.addListener(revealWhenSettled);
+          return;
+        }
+        scrolling.removeListener(revealWhenSettled);
+        // Finish the scroll activity before adjusting its final offset.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (cancelled ||
+              !context.mounted ||
+              !viewport.hasContentDimensions ||
+              viewport.extentAfter > 36 ||
+              scrolling.value) {
+            return;
+          }
+          viewport.ensureVisible(
+            context.findRenderObject()!,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => revealWhenSettled());
+      return () {
+        cancelled = true;
+        scrolling.removeListener(revealWhenSettled);
+      };
+    }, [viewport, inline ? duration?.length : duration != null]);
+    if (duration == null) return const SizedBox.shrink();
+
+    final spacing = _LadderSpacing.of(context);
+    final label = Text(
+      'Thinking…',
+      maxLines: 1,
+      style: TextStyle(
+        color: kWhiteColor70,
+        fontSize: inline ? 11 : 12,
+        fontStyle: FontStyle.italic,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final time = Text(
+      duration,
+      style: TextStyle(
+        color: _notationAccent,
+        fontSize: inline ? 11 : 12,
+        fontWeight: FontWeight.w600,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final cell = Container(
+      key: const Key('notation-live-thinking'),
+      height: inline ? 24 : 26,
+      padding: EdgeInsets.symmetric(horizontal: inline ? 6 : spacing.inset),
+      decoration: BoxDecoration(
+        color: _notationAccent.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: inline ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          if (inline)
+            label
+          else
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: label,
+              ),
+            ),
+          const SizedBox(width: 6),
+          if (inline)
+            time
+          else
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: spacing.narrow ? 46 : 72),
+              child: FittedBox(fit: BoxFit.scaleDown, child: time),
+            ),
+        ],
+      ),
+    );
+    final number = Text(
+      '${(ply ~/ 2) + 1}.',
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: _notationMuted,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    );
+    if (inline) {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (ply.isEven) ...[number, const SizedBox(width: 2)],
+            cell,
+          ],
+        ),
+      );
+    }
+    if (ply.isOdd) return cell;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: spacing.margin, vertical: 1),
+      child: Row(
+        children: [
+          SizedBox(width: spacing.numberWidth, child: number),
+          Expanded(child: cell),
+          _LadderSpacing.gap,
+          const Spacer(),
+        ],
       ),
     );
   }
@@ -5051,8 +5608,10 @@ class _LadderResultText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      // Matches `_LadderChip`'s 8px inset so result and SAN align.
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: EdgeInsets.symmetric(
+        horizontal: _LadderSpacing.of(context).inset,
+        vertical: 2,
+      ),
       child: Text(result, style: _resultTextStyle(result)),
     );
   }
@@ -5067,19 +5626,16 @@ class _LadderResultLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = _LadderSpacing.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-      child: Padding(
-        // 4px row padding + the 2px active-row left border slot.
-        padding: const EdgeInsets.fromLTRB(6, 1, 4, 1),
-        child: Row(
-          children: [
-            const SizedBox(width: 28),
-            Expanded(child: _LadderResultText(result: result)),
-            const SizedBox(width: 6),
-            const Spacer(),
-          ],
-        ),
+      padding: EdgeInsets.symmetric(horizontal: spacing.margin, vertical: 1),
+      child: Row(
+        children: [
+          SizedBox(width: spacing.numberWidth),
+          Expanded(child: _LadderResultText(result: result)),
+          _LadderSpacing.gap,
+          const Spacer(),
+        ],
       ),
     );
   }

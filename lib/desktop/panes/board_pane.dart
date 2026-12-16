@@ -133,7 +133,6 @@ import 'package:chessever/desktop/widgets/board_annotation_layer.dart';
 import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/board_wheel_navigation.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
-import 'package:chessever/desktop/widgets/board_game_info_strip.dart';
 import 'package:chessever/desktop/widgets/board_like_button.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
@@ -1440,9 +1439,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     );
     reportRevealState.value = activeReportReveal;
     final reportRunning = useState(false);
-    // The engine panel's report run, for the phone's Report button under the
-    // notation (its percentage and finished look).
-    final phoneReportState = useValueNotifier(const GameReportState(), [
+    // The notation footer follows the active engine report's progress.
+    final notationReportState = useValueNotifier(const GameReportState(), [
       reportActivation.value,
       compactWeb,
     ]);
@@ -3449,8 +3447,8 @@ class _BoardPaneContent extends HookConsumerWidget {
     }, [activeTabId, position.fen, watchPreview]);
 
     // Whenever the user navigates onto the live mainline tip — by any
-    // route (goLast, goNext into the last move, ladder click, the
-    // floating pill below the board) — clear the new-move indicator.
+    // route (goLast, goNext, notation or the live control in playback)
+    // clear the new-move indicator.
     // Cheap to recompute every build; keeps the flag honest without
     // having to thread a "did you just land on the tip?" check through
     // every navigation action.
@@ -5167,6 +5165,15 @@ class _BoardPaneContent extends HookConsumerWidget {
       goLast();
     }
 
+    // The end of a variation can differ from the broadcast's latest ply.
+    // Read the current length on press in case another move just arrived.
+    void returnToLive() {
+      pauseAutoReplayForManualNavigation();
+      dismissVariationForkChooser();
+      final moves = chessGame.value.mainline;
+      if (moves.isNotEmpty) jumpToPointer([moves.length - 1]);
+    }
+
     // A collapsed games list (narrow windows start that way) has loaded
     // nothing; navigateActiveEventGame loads the event's games itself, so
     // the list stays as the user left it.
@@ -6761,6 +6768,23 @@ class _BoardPaneContent extends HookConsumerWidget {
       ),
     };
 
+    // A fast broadcast can supply the event and round before its PGN tags.
+    // Keep fallback labels local to the viewer, out of the exported game.
+    final railGameId =
+        boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
+    final railSummary =
+        railGameId.isEmpty
+            ? null
+            : _findSummaryById(
+              boardArgs?.eventGames ?? const <TournamentGameSummary>[],
+              railGameId,
+            );
+    String? firstLabel(List<String?> candidates) => candidates
+        .whereType<String>()
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty && s != '?' && s != '-')
+        .firstOrNull;
+
     NotationLadderView buildNotationLadder({
       required ScrollController scrollController,
       required ChessMovePointer activePointer,
@@ -6770,6 +6794,22 @@ class _BoardPaneContent extends HookConsumerWidget {
     }) {
       return NotationLadderView(
         footer: footer,
+        // The pending move belongs to the broadcast, even while the board
+        // and its player clocks are showing an earlier position.
+        liveGameId: isOnScreen && isLiveGame ? activeGameId : null,
+        liveSourceGame: boardArgs?.sourceGame,
+        fallbackEvent: firstLabel([
+          boardArgs?.sourceGame?.eventName,
+          boardArgs?.sourceGame?.tourName,
+          boardArgs?.tournamentTitle,
+        ]),
+        fallbackRound: firstLabel([
+          railSummary?.roundName,
+          if (railSummary?.roundLabel != railSummary?.roundId)
+            railSummary?.roundLabel,
+        ]),
+        onSwitchLayout:
+            () => invokeBoardAction(BoardActionKey.switchNotationView),
         phoneLayout: compactWeb && !pictureInPictureMode,
         game: chessGame.value,
         activePointer: activePointer,
@@ -6988,6 +7028,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         boardFocusMode
             ? const <Widget>[]
             : _rightRailBoardSecondaryActions(
+              workspace: 'board:${activeTabId ?? 'board-default'}',
               onFlipBoard: () => invokeBoardAction(BoardActionKey.flipBoard),
               onShareGame: shareGameAction,
             );
@@ -7022,21 +7063,12 @@ class _BoardPaneContent extends HookConsumerWidget {
     // Broadcasts resolve from an event; author analyses can belong to any game.
     // An empty source list leaves no video UI on a detached board.
     final broadcastSourceGame = boardArgs?.sourceGame;
-    final videoGameId =
-        boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
-    final videoRailSummary =
-        videoGameId.isEmpty
-            ? null
-            : _findSummaryById(
-              boardArgs?.eventGames ?? const <TournamentGameSummary>[],
-              videoGameId,
-            );
     final broadcastTourId =
         (broadcastSourceGame?.tourId.trim().isNotEmpty == true
                 ? broadcastSourceGame!.tourId
                 : boardArgs?.eventGamesKey?.tourId.trim().isNotEmpty == true
                 ? boardArgs!.eventGamesKey!.tourId
-                : videoRailSummary?.tourId ?? '')
+                : railSummary?.tourId ?? '')
             .trim();
     final broadcastRoundId =
         (broadcastSourceGame?.roundId.trim().isNotEmpty == true
@@ -7044,7 +7076,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                 : boardArgs?.eventGamesKey?.selectedRoundId.trim().isNotEmpty ==
                     true
                 ? boardArgs!.eventGamesKey!.selectedRoundId
-                : videoRailSummary?.roundId ?? '')
+                : railSummary?.roundId ?? '')
             .trim();
     final broadcastEventId = (boardArgs?.eventBroadcastId ?? '').trim();
     final isBroadcastBoard =
@@ -7077,7 +7109,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       scopeKey: broadcastPanelScopeKey,
       tourId: broadcastTourId,
       roundId: broadcastRoundId,
-      gameId: videoGameId,
+      gameId: railGameId,
       completed: videoCompleted,
       gamePgn: videoGamePgn,
       storageId: videoStorageId,
@@ -7096,7 +7128,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         'broadcast-video:${activeTabId ?? ''}:$broadcastPanelScopeKey',
       ),
       tourId: broadcastTourId,
-      gameId: videoGameId,
+      gameId: railGameId,
       completed: videoCompleted,
       gamePgn: videoGamePgn,
       roundId: broadcastRoundId.isEmpty ? null : broadcastRoundId,
@@ -7193,21 +7225,33 @@ class _BoardPaneContent extends HookConsumerWidget {
         boardArgs?.eventGames,
       ],
     );
-    // Report, then Like, in one centred row right after the last move, inside
-    // the notation's scroll, as the phone app puts them. Same rules as the
-    // desktop's report toggle and like.
-    final phoneNotationFooter =
-        !phoneLayout
+    // A report belongs to the last move, even while replaying an earlier
+    // position. Desktop keeps Like alongside the playback controls.
+    final showReportFooter =
+        allowGameAnalysis &&
+        gameLoaded &&
+        !isLiveGame &&
+        (phoneLayout ||
+            _resolveHeaderGameStatus(
+              pgnResult: pgnHeaders.value['Result'] ?? '',
+              sourceGameStatus:
+                  boardArgs?.sourceGame?.gameStatus ?? railSummary?.status,
+            ).isFinished);
+    final notationFooter =
+        !phoneLayout && !showReportFooter
             ? null
             : PhoneNotationFooterActions(
               children: [
-                if (allowGameAnalysis && !isLiveGame && gameLoaded)
+                if (showReportFooter)
                   PhoneGameReportButton(
-                    state: phoneReportState,
+                    state: notationReportState,
                     selected: gameReportVisible,
+                    desktop: !phoneLayout,
                     onTap: () => unawaited(toggleGameReport()),
                   ),
-                if (boardLikeAction != null && boardLikeGame != null)
+                if (phoneLayout &&
+                    boardLikeAction != null &&
+                    boardLikeGame != null)
                   DesktopBoardLikeButton(
                     key: ValueKey('phone-like:${boardLikeGame.likeId}'),
                     game: boardLikeGame,
@@ -7357,7 +7401,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             inRoundWall: inRoundWall,
             compact: compactWeb && !pictureInPictureMode,
             phoneChrome: phoneChrome,
-            gameId: videoGameId,
+            gameId: railGameId,
             stackedFlag: boardPaneStacked,
             controller: mainSplitController,
             analysisToolbarWidth: analysisToolbarWidth,
@@ -7640,7 +7684,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 activePointer: pointer.value,
                                 onJump: jumpToPointer,
                                 layoutModeController: notationLayoutController,
-                                footer: phoneNotationFooter,
+                                footer: notationFooter,
                               ),
                             ),
                             builder: (context, previewStep, notationChild) {
@@ -7770,6 +7814,12 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 onPreviousMove: goPrevManually,
                                 onNextMove: () => unawaited(goNextManually()),
                                 onLastMove: goLastManually,
+                                onReturnLive:
+                                    isLiveGame &&
+                                            !isAtMainlineTip &&
+                                            mainlineLen > 0
+                                        ? returnToLive
+                                        : null,
                                 onPlayPause: toggleAutoReplayAction,
                                 autoReplayShortcutLabel: shortcutLabelFor(
                                   BoardActionKey.autoReplay,
@@ -7872,8 +7922,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     }
                                   },
                                   reportVisible: gameReportVisible,
-                                  reportStateSink:
-                                      phoneLayout ? phoneReportState : null,
+                                  reportStateSink: notationReportState,
                                   isForegroundTab: isForegroundSurface,
                                   autoAnalysisAllowed:
                                       allowGameAnalysis && isForegroundSurface,
@@ -10609,9 +10658,9 @@ Intent? _intentFor(BoardActionKey action) {
   }
 }
 
-/// Existing Board actions exposed as shortcuts on sufficiently wide rails.
-/// Narrow rails retain both actions in the Board context menu.
+/// Use the presentation workspace of this board, including in split view.
 List<Widget> _rightRailBoardSecondaryActions({
+  required String workspace,
   required VoidCallback onFlipBoard,
   required VoidCallback onShareGame,
 }) => [
@@ -10620,6 +10669,11 @@ List<Widget> _rightRailBoardSecondaryActions({
     tooltip: 'Flip board',
     icon: Icons.flip_camera_android_rounded,
     onPress: onFlipBoard,
+  ),
+  DesktopBoardViewSelector(
+    key: const ValueKey('board-view-selector'),
+    workspace: workspace,
+    toolbar: true,
   ),
   _RailIconAction(
     key: const ValueKey('board-share'),
@@ -10634,6 +10688,7 @@ List<Widget> boardSecondaryToolbarActionsForTesting({
   required VoidCallback onFlipBoard,
   required VoidCallback onShareGame,
 }) => _rightRailBoardSecondaryActions(
+  workspace: 'board:toolbar-test',
   onFlipBoard: onFlipBoard,
   onShareGame: onShareGame,
 );
@@ -11657,73 +11712,9 @@ class _BoardArea extends ConsumerWidget {
     final topRowHeight = chromeMetrics.topRowHeight;
     final bottomRowHeight = chromeMetrics.bottomRowHeight;
     final headerGapTotal = chromeMetrics.headerGapTotal;
-    final stripHeight =
-        pictureInPicture || compact ? 0.0 : BoardGameInfoStrip.height;
-    final extraVertical =
-        topRowHeight + bottomRowHeight + headerGapTotal + stripHeight;
-    final gameSummary =
-        boardArgs?.eventGames
-            .where((game) => game.id == activeGameId)
-            .firstOrNull ??
-        tournamentGame;
-
-    String? firstGameInfo(Iterable<String?> options) {
-      for (final option in options) {
-        final value = option?.trim();
-        if (value != null && value.isNotEmpty && value != '?' && value != '-') {
-          return value;
-        }
-      }
-      return null;
-    }
-
-    final eventNames = [
-      sourceGame?.eventName,
-      boardArgs?.tournamentTitle,
-      sourceGame?.tourName,
-      pgn('Event'),
-    ];
-    final eventTitle =
-        firstGameInfo(
-          eventNames.where(
-            (name) => !_kEventSlugPattern.hasMatch(name?.trim() ?? ''),
-          ),
-        ) ??
-        firstGameInfo(eventNames)
-            ?.split('-')
-            .map((part) {
-              if (part.isEmpty) return part;
-              return part == 'fide'
-                  ? 'FIDE'
-                  : part[0].toUpperCase() + part.substring(1);
-            })
-            .join(' ');
-    final pgnRound = firstGameInfo([pgn('Round')]);
-    final roundTitle =
-        firstGameInfo([gameSummary?.roundName, gameSummary?.roundLabel]) ??
-        (pgnRound == null
-            ? null
-            : _kLeadingDigitPattern.hasMatch(pgnRound)
-            ? 'Round $pgnRound'
-            : pgnRound);
-    // On a phone the app bar names the game and the menu holds the rest,
-    // as in the phone app, so the board keeps the strip's height.
-    final gameStrip =
-        pictureInPicture || compact
-            ? null
-            : BoardGameInfoStrip(
-              tabId: tabId,
-              title:
-                  eventTitle ??
-                  (hasPlayerInfo
-                      ? '$displayWhiteName – $displayBlackName'
-                      : 'Analysis board'),
-              round: roundTitle == eventTitle ? null : roundTitle,
-              boardNumber:
-                  sourceGame?.boardNr ??
-                  gameSummary?.boardNumber ??
-                  int.tryParse(pgn('Board')),
-            );
+    // Game metadata lives in notation. Only the two player rows and their
+    // gaps reduce the vertical space available for the board.
+    final extraVertical = topRowHeight + bottomRowHeight + headerGapTotal;
 
     // Top header is whichever player sits at the top of the board: black
     // when not flipped, white when flipped. Nothing here depends on the
@@ -11932,7 +11923,6 @@ class _BoardArea extends ConsumerWidget {
                   topRowHeight: topRowHeight,
                   bottomRowHeight: bottomRowHeight,
                   topHeader: topHeader,
-                  gameStrip: gameStrip,
                   presentationPlayers: presentationPlayers,
                   bottomHeader: bottomHeader,
                 );
@@ -11997,7 +11987,7 @@ class _BoardArea extends ConsumerWidget {
                                 : constraints.biggest,
                         boardSize: boardSize,
                         boardWithBar: boardWithBar,
-                        topRowHeight: topRowHeight + stripHeight,
+                        topRowHeight: topRowHeight,
                         bottomRowHeight: bottomRowHeight,
                         headerGap: _playerGap,
                       );
@@ -12040,7 +12030,6 @@ class _BoardArea extends ConsumerWidget {
     required double topRowHeight,
     required double bottomRowHeight,
     required Widget? topHeader,
-    required Widget? gameStrip,
     required Board3DPlayers? presentationPlayers,
     required Widget? bottomHeader,
   }) {
@@ -12166,11 +12155,6 @@ class _BoardArea extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (gameStrip != null)
-            SizedBox(
-              width: boardWithBar,
-              child: Padding(padding: rowInsets, child: gameStrip),
-            ),
           Stack(
             clipBehavior: Clip.none,
             children: [
@@ -13106,21 +13090,23 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         boardArgs?.gameId ??
         sourceGame?.gameId ??
         '';
-    final hoverPreview = useMemoized<Widget>(
+    const wideIdentity = TextStyle(fontSize: 14, height: 1.15);
+    const narrowIdentity = TextStyle(fontSize: 13, height: 1.15);
+    final hoverPreview = useMemoized<Widget Function(bool)>(
       () {
         if (!hasName) {
-          return const Text(
+          return (wide) => Text(
             '—',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: (wide ? wideIdentity : narrowIdentity).copyWith(
               color: kWhiteColor,
-              fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
           );
         }
-        return PlayerHoverPreview(
+        Widget preview(TextStyle style) => PlayerHoverPreview(
+          triggerLabel: _playerHeaderLabel(name),
           player: PlayerHoverPreviewIdentity(
             name: name,
             federation: federation,
@@ -13152,9 +13138,8 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                       requestedHistoryContext.value = null;
                     }
                   },
-          textStyle: const TextStyle(
+          textStyle: style.copyWith(
             color: kWhiteColor,
-            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
           onOpenPlayerInNewTab: (player) => _openProfileInNewTab(ref, player),
@@ -13165,6 +13150,11 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
               (game) =>
                   _openPreviewGameInNewTab(ref, game, hoverGames, historyKey),
         );
+        // Reuse the same hover target during board resizes, including the
+        // narrower picture-in-picture layout.
+        late final wide = preview(wideIdentity);
+        late final narrow = preview(narrowIdentity);
+        return (isWide) => isWide ? wide : narrow;
       },
       [
         hasName,
@@ -13189,28 +13179,15 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
     );
     final body = Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 5 : 8,
+        horizontal: compact ? 5 : 0,
         vertical: compact ? 1 : 2,
       ),
-      // A phone's player rows sit on the page, as in the phone app.
-      decoration:
-          compact
-              ? null
-              : BoxDecoration(
-                color: kBlack2Color,
-                border: Border.symmetric(
-                  horizontal: BorderSide(
-                    color: kWhiteColor.withValues(alpha: 0.10),
-                    width: 0.75,
-                  ),
-                ),
-              ),
       // A phone-width browser board has no room for the photo and a name;
       // the name matters more, so the photo steps aside. The desktop app's
       // picture-in-picture window opens at 356 px and keeps its photos.
       child: LayoutBuilder(
         builder:
-            (context, constraints) => Row(
+            (context, header) => Row(
               children: [
                 // A phone shows the result as the phone app does: the
                 // side's score at the far left, in the win, loss or draw
@@ -13227,17 +13204,17 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                       ),
                     ),
                   ),
-                if (!compact && (!kIsWeb || constraints.maxWidth >= 360)) ...[
+                if (!compact &&
+                    header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
                   Container(
                     key: const ValueKey<String>('desktop-board-player-avatar'),
-                    width: 42,
-                    height: 42,
-                    padding: const EdgeInsets.all(1),
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       color: kBlack3Color,
-                      borderRadius: BorderRadius.circular(7),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: kWhiteColor.withValues(alpha: 0.24),
+                        color: kWhiteColor.withValues(alpha: 0.10),
                       ),
                     ),
                     child:
@@ -13245,13 +13222,13 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                             ? PlayerInitialsAvatarCompact(
                               photoUrl: photoUrl,
                               initials: _playerHeaderInitials(name),
-                              size: 40,
-                              borderRadius: 6,
+                              size: 36,
+                              borderRadius: 7,
                             )
                             : Container(
                               decoration: BoxDecoration(
                                 color: const Color(0xFF2A2B2F),
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(7),
                               ),
                               alignment: Alignment.center,
                               child: Text(
@@ -13265,46 +13242,51 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                               ),
                             ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 12),
                 ],
                 BackfilledFederationFlag(
                   federation: federation,
                   fideId: fideId,
                   playerName: name,
-                  width: compact ? 20 : 24,
-                  height: compact ? 14 : 17,
+                  width: compact ? 20 : 22,
+                  height: compact ? 14 : 15,
                   borderRadius: BorderRadius.circular(2),
                 ),
-                SizedBox(width: compact ? 5 : 8),
-                if (resolvedTitle.isNotEmpty) ...[
-                  Text(
-                    resolvedTitle,
-                    style: TextStyle(
-                      color: kPrimaryColor,
-                      fontSize: compact ? 12 : 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
+                SizedBox(width: compact ? 5 : 7),
                 Expanded(
-                  // In a narrow board (a phone-width window) the rating gives way
-                  // first; it used to keep its width while the name got none.
+                  // With limited space let the rating give way before the name.
                   child: LayoutBuilder(
-                    builder:
-                        (context, constraints) => Row(
+                    builder: (context, constraints) {
+                      // Keep both names the same size regardless of clock width.
+                      final wide = !compact && header.maxWidth >= 530;
+                      final detailStyle = TextStyle(
+                        fontSize: wide ? 13 : 12,
+                        height: 1.15,
+                      );
+                      return Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
                           children: [
-                            Flexible(fit: FlexFit.loose, child: hoverPreview),
+                            if (resolvedTitle.isNotEmpty &&
+                                constraints.maxWidth >= 60) ...[
+                              Text(
+                                resolvedTitle,
+                                style: detailStyle.copyWith(
+                                  color: kPrimaryColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Flexible(child: hoverPreview(wide)),
                             if (rating > 0 &&
                                 constraints.maxWidth >=
-                                    (compact ? 92 : 150)) ...[
-                              SizedBox(width: compact ? 5 : 8),
+                                    (compact ? 118 : 176)) ...[
+                              const SizedBox(width: 5),
                               Text(
-                                // The phone app reads "Carlsen 2830".
-                                compact ? '$rating' : '($rating)',
-                                style: TextStyle(
-                                  color: kWhiteColor.withValues(alpha: 0.82),
-                                  fontSize: compact ? 12 : 13,
+                                '$rating',
+                                style: detailStyle.copyWith(
+                                  color: kWhiteColor70,
                                   fontWeight: FontWeight.w500,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
@@ -13313,7 +13295,8 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                               ),
                             ],
                           ],
-                        ),
+                        );
+                    },
                   ),
                 ),
                 if (useLiveClock && activeGameId != null)
@@ -13803,6 +13786,14 @@ BoardTabLibrarySaveOrigin? _boardLibrarySaveOriginForSummary(
   );
 }
 
+// Only explicit PGN "family, given" names are reversed. Feed identities,
+// player searches and names already in natural order stay unchanged.
+String _playerHeaderLabel(String name) {
+  final parts = name.split(',');
+  if (parts.length != 2) return name.trim();
+  return '${parts.last.trim()} ${parts.first.trim()}'.trim();
+}
+
 String _playerHeaderInitials(String name) {
   final trimmed = name.trim();
   if (trimmed.isEmpty) return '?';
@@ -14161,12 +14152,8 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
 ///
 /// Two motion stories layered together:
 ///
-///  1. **Active-side glow** (motor state spring). When `isToMove` flips,
-///     the badge background lerps from neutral to a faint primary tint
-///     and the border picks up the brand colour, plus a soft halo blur
-///     blooms in. Driven by [DesktopMotion.layout] so the swap is
-///     smooth — feels like focus naturally migrating between the two
-///     clocks instead of a hard toggle.
+///  1. **Active-side tint** (motor state spring). When `isToMove` flips,
+///     the clock face, outline and digits transition together.
 ///
 ///  2. **Digit transition** (none). Per Trello #461 the clock counts
 ///     down in place — no per-second slide/fade animation. The displayed
@@ -14251,8 +14238,7 @@ Color _desktopBoardResultColor(DesktopBoardPlayerResult result) {
   };
 }
 
-/// Sizing: the segmented result/clock capsule is 32 px high inside the
-/// 48 px player bar. The larger 16 px tabular clock remains steady as it ticks.
+/// The clock reserves the same width on both sides, including hour-long games.
 class _PlayerClock extends StatelessWidget {
   const _PlayerClock({
     required this.text,
@@ -14310,32 +14296,27 @@ class _PlayerClock extends StatelessWidget {
         motion: DesktopMotion.layout,
         builder: (context, t, _) {
         final bg = Color.lerp(
-          kBlack2Color,
-          kPrimaryColor.withValues(alpha: 0.18),
+          const Color(0xFF24262A),
+          const Color(0xFF153A46),
           t,
         );
-        // Fades in from the accent at zero alpha. The old `t <= 0.01 ?
-        // transparent : lerp(divider, primary)` stepped from nothing to a
-        // full divider-grey ring on the first frame of every side-to-move
-        // flip (and off again on the last), which read as a flicker.
         final borderColor =
-            result != null
-                ? kDividerColor
-                : (Color.lerp(
-                      kPrimaryColor.withValues(alpha: 0),
-                      kPrimaryColor,
-                      t,
-                    ) ??
-                    Colors.transparent);
+            result == null
+                ? Color.lerp(kDividerColor, kPrimaryColor, t)!
+                : kDividerColor;
         final textColor =
             result != null
                 ? kWhiteColor.withValues(alpha: 0.92)
-                : Color.lerp(kWhiteColor70, kWhiteColor, t * 0.6) ??
-                    kWhiteColor70;
+                : Color.lerp(
+                  const Color(0xFFC7CBD3),
+                  const Color(0xFF9BEAFF),
+                  t,
+                );
         final textStyle = TextStyle(
           color: textColor,
-          fontSize: compact ? 14 : 16,
-          fontWeight: FontWeight.w700,
+          fontSize: compact ? 14 : 18,
+          fontWeight: compact ? FontWeight.w700 : FontWeight.w600,
+          letterSpacing: compact ? null : -0.3,
           fontFeatures: const [FontFeature.tabularFigures()],
           height: 1.0,
         );
@@ -14351,19 +14332,6 @@ class _PlayerClock extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(7),
             border: Border.all(color: borderColor),
-            boxShadow:
-                t > 0.05
-                    ? [
-                      BoxShadow(
-                        color: kPrimaryColor.withValues(alpha: 0.18 * t),
-                        // Fixed radius: animating the blur re-created the
-                        // shadow's blur filter on every frame of the 360 ms
-                        // spring that runs on each move. Only the alpha fades.
-                        blurRadius: 6,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                    : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Row(
@@ -14373,7 +14341,7 @@ class _PlayerClock extends StatelessWidget {
                 Container(
                   key: const Key('desktop-board-result-status'),
                   width: compact ? 42 : 52,
-                  height: 32,
+                  height: compact ? 28 : 32,
                   color: _desktopBoardResultColor(result!),
                   alignment: Alignment.center,
                   child: Text(
@@ -14396,8 +14364,8 @@ class _PlayerClock extends StatelessWidget {
                   constraints:
                       compact
                           ? const BoxConstraints(minWidth: 54, maxWidth: 66)
-                          : const BoxConstraints(minWidth: 72),
-                  padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
+                          : const BoxConstraints.tightFor(width: 88),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   color: bg,
                   alignment: Alignment.center,
                   // Plain Text — a clock face should count down in place, not
@@ -14405,10 +14373,7 @@ class _PlayerClock extends StatelessWidget {
                   // springs when the side-to-move flips; only the digits stay
                   // calm. (#461 feedback: "Clock movement in the live game
                   // should be like a normal one.")
-                  child:
-                      compact
-                          ? FittedBox(fit: BoxFit.scaleDown, child: clockText)
-                          : clockText,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: clockText),
                 ),
             ],
           ),
@@ -14525,8 +14490,6 @@ String _moveLabel(List<_Ply> history, int cursor) {
 /// the dartchess gameId fallback. Lichess game ids are exactly 8
 /// alphanumeric characters; broadcast URLs encode them as the last
 /// segment.
-final RegExp _kEventSlugPattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)+$');
-final RegExp _kLeadingDigitPattern = RegExp(r'^\d');
 final RegExp _kSingleWhitespacePattern = RegExp(r'\s');
 final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
 final RegExp _kLichessIdPattern = RegExp(r'^[a-zA-Z0-9]{8}$');

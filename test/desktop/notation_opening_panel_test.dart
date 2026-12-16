@@ -462,7 +462,7 @@ void main() {
         closeTo(28, 0.5),
       );
       final next = find.byIcon(Icons.chevron_right_rounded).last;
-      expect(tester.widget<Icon>(next).size, 16);
+      expect(tester.widget<Icon>(next).size, 20);
       await tester.tapAt(tester.getCenter(next) + const Offset(28, 0));
       expect(nextMoves, 1);
       if (moveCount > 4) {
@@ -514,7 +514,7 @@ void main() {
     expect(tester.getSize(moves).height, closeTo(largerSize, 0.5));
   });
 
-  testWidgets('wrapping bottom strip reports the preferred replay width', (
+  testWidgets('pinned bottom strip reports a stable compact replay width', (
     tester,
   ) async {
     _ignoreExplorerEmptyStateOverflowForTest();
@@ -540,7 +540,7 @@ void main() {
     await tester.pumpWidget(strip(760));
     await tester.pump();
 
-    // Five 44px replay buttons, four 6px gaps and 20px outer padding.
+    // Keep the preferred minimum independent of which actions are visible.
     // Utilities adapt below rather than forcing the board rail wider.
     final fullWidth = reported!;
     expect(fullWidth, 264);
@@ -568,7 +568,7 @@ void main() {
     }
     expect(
       tester.getCenter(find.byIcon(Icons.chevron_left_rounded)).dy,
-      lessThan(tester.getCenter(find.byIcon(Icons.menu_book_outlined)).dy),
+      closeTo(tester.getCenter(find.byIcon(Icons.menu_book_outlined)).dy, .01),
     );
     // Measured from the fixed-width controls, so it does not follow the pane.
     expect(reported, fullWidth);

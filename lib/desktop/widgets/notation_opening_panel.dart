@@ -181,6 +181,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.onPreviousMove,
     this.onNextMove,
     this.onLastMove,
+    this.onReturnLive,
     this.onPreviousGame,
     this.onNextGame,
     this.openExplorerShortcutLabel,
@@ -250,6 +251,10 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   final VoidCallback? onPreviousMove;
   final VoidCallback? onNextMove;
   final VoidCallback? onLastMove;
+
+  /// While reviewing an earlier live position, the last button returns to
+  /// the broadcast mainline, including from the end of a variation.
+  final VoidCallback? onReturnLive;
   final VoidCallback? onPreviousGame;
   final VoidCallback? onNextGame;
 
@@ -262,7 +267,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   final String? nextGameShortcutLabel;
 
   /// Board actions hosted in the pinned notation footer: leading Like,
-  /// roomy-only secondary shortcuts, and trailing Save / Play-from-here / Info.
+  /// view controls and sharing, then trailing Save / Play-from-here / Info.
   final Widget? leadingActions;
   final List<Widget> secondaryActions;
   final List<Widget> trailingActions;
@@ -271,8 +276,8 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   final ValueChanged<double>? onFullToolbarWidthChanged;
 
   /// Report toggle state. The report itself renders in the engine panel and is
-  /// fully independent of the engine on/off switch; this button (beside the
-  /// explorer book icon) is only its control surface.
+  /// independent of engine power. The launch button sits after the moves.
+  /// Keep a dismissal action available when the notation pane is collapsed.
   final bool reportSelected;
   final bool reportEnabled;
   final bool showReport;
@@ -925,6 +930,69 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               )
               : const ColoredBox(color: kBlack2Color),
     );
+    // Source and filters belong to the explorer, even when its tables are
+    // independently resized. A phone keeps these actions in its own footer.
+    final desktopExplorer = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListenableBuilder(
+          listenable: _explorerSourceController,
+          builder:
+              (context, _) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  spacing: 4,
+                  children: [
+                    const Icon(
+                      Icons.menu_book_rounded,
+                      size: 16,
+                      color: kPrimaryColor,
+                    ),
+                    if (_explorerSourceController.available)
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _ExplorerSourceButton(
+                            controller: _explorerSourceController,
+                          ),
+                        ),
+                      )
+                    else
+                      const Expanded(
+                        child: Text(
+                          'Opening explorer',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: kWhiteColor,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    SizedBox(
+                      key: const ValueKey('board-explorer-filters'),
+                      height: 40,
+                      child: ExplorerFiltersPopoverButton(
+                        boardToolbar: true,
+                        scopedPlayer: widget.explorerScope?.player,
+                      ),
+                    ),
+                    _RailIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: 'Close explorer',
+                      width: 28,
+                      height: 28,
+                      glyphSize: 17,
+                      onTap: _toggleExplorerVisibility,
+                    ),
+                  ],
+                ),
+              ),
+        ),
+        Expanded(child: RepaintBoundary(child: explorerPane)),
+      ],
+    );
     final buildTreeScoped = widget.explorerScope != null;
     if (widget.phoneLayout) _syncPhonePages(explorerVisible);
     final compact = CompactBoardWorkspace.footerActionsOf(context) != null;
@@ -967,10 +1035,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
             ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  height: 360,
-                  child: RepaintBoundary(child: explorerPane),
-                ),
+                SizedBox(height: 360, child: desktopExplorer),
                 if (!buildTreeScoped) notationPane,
               ],
             )
@@ -996,7 +1061,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                   initialWeight: 0.58,
                   label: 'Explorer',
                   collapsedIcon: Icons.menu_book_outlined,
-                  child: RepaintBoundary(child: explorerPane),
+                  child: desktopExplorer,
                 ),
               ],
             )
@@ -1027,6 +1092,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       onPreviousMove: widget.onPreviousMove,
       onNextMove: widget.onNextMove,
       onLastMove: widget.onLastMove,
+      onReturnLive: widget.onReturnLive,
       onPlayPause: widget.onPlayPause,
       isPlaying: widget.positionAutoplaying,
       autoReplayShortcutLabel: widget.autoReplayShortcutLabel,
@@ -1257,6 +1323,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               onPreviousMove: widget.onPreviousMove,
               onNextMove: widget.onNextMove,
               onLastMove: widget.onLastMove,
+              onReturnLive: widget.onReturnLive,
               onPlayPause: widget.onPlayPause,
               isPlaying: widget.positionAutoplaying,
               autoReplayShortcutLabel: widget.autoReplayShortcutLabel,
@@ -1569,6 +1636,7 @@ class _SegmentBar extends ConsumerWidget {
     this.onPreviousMove,
     this.onNextMove,
     this.onLastMove,
+    this.onReturnLive,
     this.onPreviousGame,
     this.onNextGame,
     this.openExplorerShortcutLabel,
@@ -1607,6 +1675,7 @@ class _SegmentBar extends ConsumerWidget {
   final VoidCallback? onPreviousMove;
   final VoidCallback? onNextMove;
   final VoidCallback? onLastMove;
+  final VoidCallback? onReturnLive;
   final VoidCallback? onPreviousGame;
   final VoidCallback? onNextGame;
   final String? openExplorerShortcutLabel;
@@ -1670,6 +1739,7 @@ class _SegmentBar extends ConsumerWidget {
         onPreviousMove != null ||
         onNextMove != null ||
         onLastMove != null ||
+        onReturnLive != null ||
         onPlayPause != null;
     final phoneActions = CompactBoardWorkspace.footerActionsOf(context);
     final navigation =
@@ -1683,6 +1753,7 @@ class _SegmentBar extends ConsumerWidget {
               onPreviousMove: onPreviousMove,
               onNextMove: onNextMove,
               onLastMove: onLastMove,
+              onReturnLive: onReturnLive,
               onPlayPause: onPlayPause,
               isPlaying: isPlaying,
               hasUnseenLiveMove: hasUnseenLiveMove,
@@ -1693,130 +1764,161 @@ class _SegmentBar extends ConsumerWidget {
               lastMoveShortcutLabel: lastMoveShortcutLabel,
             )
             : null;
-    final actions = LayoutBuilder(
-      builder: (context, constraints) {
-        final reportWidth = onFullWidthChanged;
-        if (phoneActions == null && reportWidth != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) reportWidth(5 * 44 + 4 * 6 + 20);
-          });
-        }
-        final showGameLabels =
-            constraints.maxWidth >=
-            (explorerOpen
-                ? 1100
-                : secondaryActions.isNotEmpty
-                ? 780
-                : 560);
-        return ListenableBuilder(
-          listenable: sourceController,
-          builder: (context, _) {
-            final actions = <Widget>[
-              ...?phoneActions,
-              if (leadingActions != null) leadingActions!,
-              if (showExplorer)
-                _RailIconButton(
-                  key: const ValueKey('board-explorer'),
-                  icon: Icons.menu_book_outlined,
-                  tooltip: _tooltipWithShortcut(
-                    explorerOpen ? 'Hide Explorer' : 'Open Explorer',
-                    openExplorerShortcutLabel,
-                  ),
-                  selected: explorerOpen,
-                  onTap: onToggleExplorer,
-                ),
-              if (showReport)
-                _RailIconButton(
-                  key: const ValueKey('board-report'),
-                  icon: Icons.analytics_outlined,
-                  tooltip:
-                      reportSelected
-                          ? 'Hide game analysis'
-                          : 'Show game analysis',
-                  selected: reportSelected,
-                  enabled: reportEnabled && onToggleReport != null,
-                  onTap: onToggleReport ?? () {},
-                ),
-              if (explorerOpen) ...[
-                if (sourceController.available)
-                  _ExplorerSourceButton(controller: sourceController),
-                SizedBox(
-                  key: const ValueKey('board-explorer-filters'),
-                  height: 40,
-                  child: ExplorerFiltersPopoverButton(
-                    boardToolbar: true,
-                    scopedPlayer: scopedPlayer,
-                  ),
-                ),
-              ],
-              // Narrow desktop rails carry these in the board menu.
-              if (phoneActions != null ||
-                  constraints.maxWidth >= (explorerOpen ? 760 : 500))
-                ...secondaryActions,
-              ...trailingActions,
-              if (onPreviousGame != null)
-                _RailIconButton(
-                  key: const ValueKey('board-previous-game'),
-                  icon: Icons.keyboard_double_arrow_left_rounded,
-                  tooltip: _tooltipWithShortcut(
-                    'Previous game',
-                    previousGameShortcutLabel,
-                  ),
-                  onTap: onPreviousGame!,
-                  label: showGameLabels ? 'Previous game' : null,
-                  glyphSize: 16,
-                  width: showGameLabels ? null : 40,
-                ),
-              if (onNextGame != null)
-                _RailIconButton(
-                  key: const ValueKey('board-next-game'),
-                  icon: Icons.keyboard_double_arrow_right_rounded,
-                  tooltip: _tooltipWithShortcut(
-                    'Next game',
-                    nextGameShortcutLabel,
-                  ),
-                  onTap: onNextGame!,
-                  label: showGameLabels ? 'Next game' : null,
-                  glyphSize: 16,
-                  labelBeforeIcon: true,
-                  width: showGameLabels ? null : 40,
-                ),
-            ];
-            if (phoneActions != null) {
-              return SingleChildScrollView(
-                primary: false,
-                scrollDirection: Axis.horizontal,
-                child: Row(spacing: 6, children: actions),
-              );
-            }
-            return Wrap(
-              spacing: 6,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actions,
-            );
-          },
-        );
-      },
-    );
+    final primary = <Widget>[
+      if (leadingActions != null) leadingActions!,
+      if (showExplorer)
+        _RailIconButton(
+          key: const ValueKey('board-explorer'),
+          icon: Icons.menu_book_outlined,
+          tooltip: _tooltipWithShortcut(
+            explorerOpen ? 'Hide Explorer' : 'Open Explorer',
+            openExplorerShortcutLabel,
+          ),
+          selected: explorerOpen,
+          onTap: onToggleExplorer,
+          width: 54,
+          height: 40,
+          glyphSize: 19,
+          boxed: true,
+        ),
+    ];
+    final utilities = <Widget>[
+      ...?phoneActions,
+      ...secondaryActions,
+      ...trailingActions,
+      if (reportSelected && showReport && onToggleReport != null)
+        _RailIconButton(
+          key: const ValueKey('board-close-report'),
+          icon: Icons.close_rounded,
+          tooltip: 'Close game report',
+          onTap: onToggleReport!,
+          enabled: reportEnabled,
+          selected: true,
+        ),
+    ];
+    final gameNavigation = <Widget>[
+      if (onPreviousGame != null)
+        _RailIconButton(
+          key: const ValueKey('board-previous-game'),
+          icon: Icons.keyboard_double_arrow_left_rounded,
+          tooltip: _tooltipWithShortcut(
+            'Previous game',
+            previousGameShortcutLabel,
+          ),
+          onTap: onPreviousGame!,
+          glyphSize: 21,
+          width: 38,
+          height: 36,
+        ),
+      if (onNextGame != null)
+        _RailIconButton(
+          key: const ValueKey('board-next-game'),
+          icon: Icons.keyboard_double_arrow_right_rounded,
+          tooltip: _tooltipWithShortcut('Next game', nextGameShortcutLabel),
+          onTap: onNextGame!,
+          glyphSize: 21,
+          width: 38,
+          height: 36,
+        ),
+    ];
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: 10,
+        horizontal: phoneActions == null ? 14 : 10,
         vertical: phoneActions == null ? 8 : 4,
       ),
       decoration: const BoxDecoration(
         color: kBlack2Color,
         border: Border(top: BorderSide(color: kDividerColor)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
-          if (phoneActions == null && navigation != null) navigation,
-          actions,
-          if (phoneActions != null && navigation != null) navigation,
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final divider = Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: constraints.maxWidth < 290 ? 4 : 9,
+            ),
+            child: const SizedBox(
+              width: 1,
+              height: 20,
+              child: ColoredBox(color: kDividerColor),
+            ),
+          );
+          final reportWidth = onFullWidthChanged;
+          if (phoneActions == null && reportWidth != null) {
+            // This is the splitter's compact floor, not a measurement of
+            // the current row. Never force the board narrower when a game
+            // receives likes or when a conditional action becomes available.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) reportWidth(264);
+            });
+          }
+          final actions = Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: constraints.maxWidth >= 380 ? 8 : 2,
+                      children: utilities,
+                    ),
+                  ),
+                ),
+              ),
+              if (gameNavigation.isNotEmpty) ...[
+                if (utilities.isNotEmpty) divider,
+                ...gameNavigation,
+              ],
+            ],
+          );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 5,
+            children: [
+              if (phoneActions == null) ...[
+                Row(
+                  children: [
+                    if (primary.isNotEmpty) ...[
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth:
+                              navigation == null
+                                  ? constraints.maxWidth
+                                  : constraints.maxWidth * .34,
+                          maxHeight: 40,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: primary,
+                          ),
+                        ),
+                      ),
+                      if (navigation != null) divider,
+                    ],
+                    if (navigation != null) Expanded(child: navigation),
+                  ],
+                ),
+                if (utilities.isNotEmpty || gameNavigation.isNotEmpty)
+                  SizedBox(height: 36, child: actions),
+              ] else ...[
+                SingleChildScrollView(
+                  primary: false,
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 6,
+                    children: [...primary, ...utilities, ...gameNavigation],
+                  ),
+                ),
+                if (navigation != null) navigation,
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1850,6 +1952,7 @@ Widget boardToolbarForTesting({
   required VoidCallback onPlayPause,
   bool isPlaying = false,
   bool hasUnseenLiveMove = false,
+  VoidCallback? onReturnLive,
   VoidCallback? onPreviousGame,
   VoidCallback? onNextGame,
   Widget? leadingActions,
@@ -1874,6 +1977,7 @@ Widget boardToolbarForTesting({
   onPlayPause: onPlayPause,
   isPlaying: isPlaying,
   hasUnseenLiveMove: hasUnseenLiveMove,
+  onReturnLive: onReturnLive,
   onPreviousGame: onPreviousGame,
   onNextGame: onNextGame,
   leadingActions: leadingActions,
@@ -1936,6 +2040,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
     this.onPreviousMove,
     this.onNextMove,
     this.onLastMove,
+    this.onReturnLive,
     this.onPlayPause,
     this.isPlaying = false,
     this.hasUnseenLiveMove = false,
@@ -1954,6 +2059,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
       onPreviousMove,
       onNextMove,
       onLastMove,
+      onReturnLive,
       onPlayPause;
   final bool isPlaying, hasUnseenLiveMove;
   final String? firstMoveShortcutLabel,
@@ -1963,15 +2069,15 @@ class _ExplorerNavigationCluster extends StatelessWidget {
       autoReplayShortcutLabel;
   @override
   Widget build(BuildContext context) {
-    final buttonHeight = compact ? 34.0 : 44.0;
-    final glyphSize = compact ? 16.0 : null;
+    final buttonHeight = compact ? 40.0 : 44.0;
+    final glyphSize = compact ? 20.0 : null;
     final controls = <Widget>[
       _RailIconButton(
         icon: Icons.first_page_rounded,
         tooltip: _tooltipWithShortcut('First move', firstMoveShortcutLabel),
         enabled: canGoBack && onFirstMove != null,
         onTap: onFirstMove ?? () {},
-        quiet: true,
+        boxed: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -1984,7 +2090,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         ),
         enabled: canGoBack && onPreviousMove != null,
         onTap: onPreviousMove ?? () {},
-        quiet: true,
+        boxed: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -1997,7 +2103,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         ),
         enabled: onPlayPause != null && (canGoForward || isPlaying),
         onTap: onPlayPause ?? () {},
-        quiet: true,
+        boxed: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2007,20 +2113,28 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         tooltip: _tooltipWithShortcut('Next move', nextMoveShortcutLabel),
         enabled: (canStepForward ?? canGoForward) && onNextMove != null,
         onTap: onNextMove ?? () {},
-        quiet: true,
+        boxed: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
       ),
       _RailIconButton(
-        icon: Icons.last_page_rounded,
-        tooltip: _tooltipWithShortcut(
-          hasUnseenLiveMove ? 'New move — jump to live' : 'Last move',
-          lastMoveShortcutLabel,
-        ),
-        enabled: canGoForward && onLastMove != null,
-        onTap: onLastMove ?? () {},
-        quiet: true,
+        key: const ValueKey('board-last-or-live'),
+        icon:
+            onReturnLive != null
+                ? Icons.sensors_rounded
+                : Icons.last_page_rounded,
+        tooltip:
+            onReturnLive != null
+                ? 'Back to live'
+                : _tooltipWithShortcut(
+                  hasUnseenLiveMove ? 'New move — jump to live' : 'Last move',
+                  lastMoveShortcutLabel,
+                ),
+        selected: onReturnLive != null,
+        enabled: onReturnLive != null || (canGoForward && onLastMove != null),
+        onTap: onReturnLive ?? onLastMove ?? () {},
+        boxed: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2054,20 +2168,17 @@ class _RailIconButton extends StatefulWidget {
     this.enabled = true,
     this.width = 40,
     this.height = 40,
-    this.label,
-    this.labelBeforeIcon = false,
-    this.quiet = false,
+    this.boxed = false,
     this.showLiveDot = false,
     this.glyphSize,
   });
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  final bool selected, enabled, quiet, showLiveDot, labelBeforeIcon;
+  final bool selected, enabled, boxed, showLiveDot;
   final double? width;
   final double height;
   final double? glyphSize;
-  final String? label;
   @override
   State<_RailIconButton> createState() => _RailIconButtonState();
 }
@@ -2131,70 +2242,65 @@ class _RailIconButtonState extends State<_RailIconButton>
   }
 
   Widget _buildBody(double a) {
+    final play =
+        widget.icon == Icons.play_arrow_rounded ||
+        widget.icon == Icons.pause_rounded;
     final foreground =
         !widget.enabled
-            ? kLightGreyColor
-            : widget.selected && !widget.quiet
+            ? const Color(0xFF6A6D73)
+            : widget.selected
             ? kPrimaryColor
-            : Color.lerp(kWhiteColor70, kWhiteColor, a)!;
+            : play
+            ? const Color(0xFFACEBFF)
+            : Color.lerp(const Color(0xFFD8DCE2), kWhiteColor, a)!;
     final icon = Icon(
       widget.icon,
-      size: widget.glyphSize ?? (widget.quiet ? 26 : 21),
+      size: widget.glyphSize ?? (widget.boxed ? 26 : 21),
       color: foreground,
     );
-    final caption =
-        widget.label == null
-            ? null
-            : Text(
-              widget.label!,
-              style: TextStyle(
-                color: foreground,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            );
     return Container(
       width: widget.width,
       height: widget.height,
-      padding: EdgeInsets.symmetric(horizontal: caption == null ? 0 : 7),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color:
-            widget.quiet
-                ? Color.lerp(kBlack2Color, kBlack3Color, a)
+            !widget.enabled && widget.boxed
+                ? const Color(0xFF1D1E21)
+                : widget.selected
+                ? kPrimaryColor.withValues(alpha: 0.14)
+                : play && widget.enabled
+                ? Color.lerp(
+                  const Color(0xFF30414B),
+                  const Color(0xFF385665),
+                  a,
+                )
+                : widget.boxed
+                ? Color.lerp(
+                  const Color(0xFF24262A),
+                  const Color(0xFF30343A),
+                  a,
+                )
                 : kPrimaryColor.withValues(alpha: 0.16 * a),
         borderRadius: BorderRadius.circular(7),
         border: Border.all(
           color:
               _focused
                   ? kPrimaryColor
-                  : widget.selected && !widget.quiet
+                  : widget.selected
                   ? kPrimaryColor.withValues(alpha: 0.55)
-                  : widget.quiet
-                  ? kDividerColor
+                  : play && widget.enabled
+                  ? const Color(0xFF3E5662)
+                  : widget.boxed && widget.enabled
+                  ? const Color(0xFF35373E)
+                  : widget.boxed
+                  ? const Color(0xFF25262A)
                   : Colors.transparent,
         ),
       ),
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (caption == null)
-            icon
-          else
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.labelBeforeIcon) ...[
-                  caption,
-                  const SizedBox(width: 4),
-                ],
-                icon,
-                if (!widget.labelBeforeIcon) ...[
-                  const SizedBox(width: 4),
-                  caption,
-                ],
-              ],
-            ),
+          icon,
           if (widget.showLiveDot)
             Positioned(
               top: 0,

@@ -59,12 +59,19 @@ void main() {
     }
   });
 
-  /// One Olympiad-sized round: 600 boards, all ongoing, all in one round.
-  List<TournamentGameSummary> olympiadRound({int count = 600}) {
+  /// Four boards per team pairing, or one continuous individual event.
+  List<TournamentGameSummary> olympiadRound({
+    int count = 600,
+    bool teamEvent = true,
+  }) {
     final moveTime = DateTime.utc(2026, 9, 19, 14);
     return <TournamentGameSummary>[
       for (var index = 0; index < count; index++)
-        _board(index, moveTime.subtract(Duration(seconds: index))),
+        _board(
+          index,
+          moveTime.subtract(Duration(seconds: index)),
+          teamEvent: teamEvent,
+        ),
     ];
   }
 
@@ -166,7 +173,12 @@ void main() {
     );
 
     final before = railChunkWidgets(tester);
-    expect(before, isNotEmpty);
+    expect(before.length, greaterThan(1));
+    expect(
+      before.length,
+      lessThanOrEqualTo(8),
+      reason: 'Only visible team pairings and the scroll cache are mounted.',
+    );
 
     // A handler/args refresh that changes nothing about the rows — the shape of
     // a live tick that republishes board args. Web's `railRowEqual` answers
@@ -213,7 +225,7 @@ void main() {
     );
 
     final before = railChunkWidgets(tester);
-    expect(before, isNotEmpty);
+    expect(before.length, greaterThan(1));
 
     // Replace ONE summary with a new instance carrying a newer clock: exactly
     // what a 5s safety refresh does to the rows it re-read.
@@ -264,11 +276,15 @@ void main() {
 
     // Keys are content-derived, not positional (web `getItemKey`).
     expect(
-      find.byKey(const ValueKey<String>('rail-header-round-1')),
+      find.byKey(const ValueKey<String>('rail-header-round-name:round 1')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey<String>('rail-chunk-round-1-0')),
+      find.byKey(
+        const ValueKey<String>(
+          'rail-chunk-round-name:round 1:team a 1|team b 1-0',
+        ),
+      ),
       findsOneWidget,
     );
 
@@ -300,7 +316,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     const tabId = 'rail-lazy';
-    final games = olympiadRound();
+    // Individual rounds use 24-row chunks. Team pairings each have their
+    // own chunk and heading, covered by the team tests above.
+    final games = olympiadRound(teamEvent: false);
     // Selecting board 500 widens the rail's rendered window to ~512 rows, i.e.
     // ~21 off-screen row chunks plus their round pieces.
     eventRailEntryBuilds = 0;
@@ -336,12 +354,17 @@ void main() {
       args: argsFor(games, selectedId: games.first.id),
     );
 
-    final scrollable = find
-        .descendant(
-          of: find.byType(EventGamesTable),
-          matching: find.byType(Scrollable),
-        )
-        .first;
+    final scrollable =
+        find
+            .descendant(
+              of: find.byType(EventGamesTable),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
     final position = tester.state<ScrollableState>(scrollable).position;
     expect(position.maxScrollExtent, greaterThan(0));
 
@@ -377,11 +400,16 @@ const String _livePgn = '''
 const String _liveFen =
     'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
 
-TournamentGameSummary _board(int index, DateTime lastMoveTime) {
+TournamentGameSummary _board(
+  int index,
+  DateTime lastMoveTime, {
+  required bool teamEvent,
+}) {
   final board = index + 1;
+  final pairing = index ~/ 4 + 1;
   return TournamentGameSummary(
     id: 'olympiad-board-$board',
-    name: 'Team A $board vs Team B $board',
+    name: 'White $board vs Black $board',
     whitePlayer: 'White $board',
     blackPlayer: 'Black $board',
     hasPgn: true,
@@ -398,8 +426,8 @@ TournamentGameSummary _board(int index, DateTime lastMoveTime) {
     hasStarted: true,
     lastMoveTime: lastMoveTime,
     roundStartsAt: DateTime.utc(2026, 9, 19, 13),
-    whiteTeam: 'Team A $board',
-    blackTeam: 'Team B $board',
+    whiteTeam: teamEvent ? 'Team A $pairing' : '',
+    blackTeam: teamEvent ? 'Team B $pairing' : '',
   );
 }
 

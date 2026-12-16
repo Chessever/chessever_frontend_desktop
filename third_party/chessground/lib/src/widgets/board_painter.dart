@@ -133,11 +133,7 @@ class HighlightsPainter extends CustomPainter {
     if (showLastMove && lastMove != null) {
       for (final square in lastMove.squares) {
         if (premove == null || !premove.hasSquare(square)) {
-          _drawHighlight(
-            canvas,
-            _squareRect(square, squareSize, orientation),
-            lastMoveDetails,
-          );
+          _drawHighlight(canvas, square, lastMoveDetails);
         }
       }
     }
@@ -150,20 +146,12 @@ class HighlightsPainter extends CustomPainter {
     }
 
     if (selected != null) {
-      _drawHighlight(
-        canvas,
-        _squareRect(selected, squareSize, orientation),
-        selectedDetails,
-      );
+      _drawHighlight(canvas, selected, selectedDetails);
     }
 
     for (final MapEntry(key: square, value: details)
         in squareHighlights.entries) {
-      _drawHighlight(
-        canvas,
-        _squareRect(square, squareSize, orientation),
-        details,
-      );
+      _drawHighlight(canvas, square, details);
     }
 
     if (moveDests.isNotEmpty) {
@@ -178,10 +166,11 @@ class HighlightsPainter extends CustomPainter {
     }
   }
 
-  void _drawHighlight(Canvas canvas, Rect rect, HighlightDetails? details) {
+  void _drawHighlight(Canvas canvas, Square square, HighlightDetails? details) {
     if (details == null) return;
-    if (details.solidColor != null) {
-      canvas.drawRect(rect, Paint()..color = details.solidColor!);
+    final rect = _squareRect(square, squareSize, orientation);
+    if (details.colorOn(square) case final color?) {
+      canvas.drawRect(rect, Paint()..color = color);
     }
     if (details.image != null) {
       final image = ChessgroundImages.instance.get(details.image!);

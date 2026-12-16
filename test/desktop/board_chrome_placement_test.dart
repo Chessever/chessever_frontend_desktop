@@ -28,23 +28,36 @@ void main() {
       'class _BoardEvalBarSurface',
     );
     expect(area, isNot(contains('_BoardMoreActionsButton')));
-    expect(board.split('headerTrailing: _BoardMoreActionsButton(').length, 2);
+    expect(
+      RegExp(
+        r'headerTrailing:\s*phoneLayout\s*\?\s*null\s*:\s*_BoardMoreActionsButton\(',
+      ).allMatches(board),
+      hasLength(1),
+    );
+    expect(area, isNot(contains('BoardGameInfoStrip')));
+    expect(board, contains("key: const ValueKey('board-view-selector')"));
+    expect(board, contains('footer: notationFooter'));
+    expect(board, contains('reportStateSink: notationReportState'));
     expect(board, contains('onPressed: openBoardContextMenu'));
     expect(board, isNot(contains('headerTrailing: headerTrailing')));
     final engine = source('lib/desktop/widgets/engine_panel.dart');
     final header = section(
       engine,
-      'Widget _buildHeader({',
-      'class _EngineActivityIndicator ',
-    );
-    expect(header, contains('const EngineSettingsPopover(dimension: 28)'));
+      'Widget _headerLeadingControls()',
+      'Widget _buildSplitHeader(',
+    ).replaceAll(RegExp(r'\s+'), ' ');
+    expect(engine, contains('const double _kHeaderControl = 28'));
     expect(
       header,
-      contains('SizedBox.square(dimension: 28, child: widget.headerTrailing!)'),
+      contains('EngineSettingsPopover( dimension: _kHeaderControl'),
+    );
+    expect(
+      header,
+      contains('dimension: _kHeaderControl, child: widget.headerTrailing!'),
     );
     expect(
       header.indexOf('widget.headerTrailing'),
-      greaterThan(header.indexOf('EngineSettingsPopover')),
+      lessThan(header.indexOf('EngineSettingsPopover')),
     );
     expect(board, contains("message: 'More board actions'"));
     expect(board, contains('onPress: _openMenu'));
@@ -74,11 +87,9 @@ void main() {
     // Keep the shared capability: other callers may still supply real chrome.
     expect(board, contains('final Widget? trailingControl;'));
     expect(
-      board,
+      board.replaceAll(RegExp(r'\s+'), ' '),
       contains(
-        'if (trailingControl != null) ...[\n'
-        '            const SizedBox(width: 8),\n'
-        '            trailingControl!,',
+        'if (trailingControl != null) ...[ const SizedBox(width: 8), trailingControl!,',
       ),
     );
   });
@@ -91,7 +102,7 @@ void main() {
       'class _BoardEvalBarSurface',
     );
     expect(area.split('BoardResizeHandle(').length, 2);
-    expect(area, contains('bottom: bottomRowHeight + _BoardArea.headerGap'));
+    expect(area, contains('bottom: bottomRowHeight + _playerGap'));
     expect(area, contains('dimension: 16'));
     expect(area, contains('!compact && !pictureInPicture && boardSize >= 16'));
     expect(area, contains('hasHeaders && !focusMode && resizeHandle != null'));
@@ -133,7 +144,7 @@ void main() {
   });
 
   test(
-    'only Board event rail tabs lose underline, retaining selected semantics',
+    'Board event tabs underline selection and retain keyboard semantics',
     () {
       final rail = source('lib/desktop/widgets/event_games_table.dart');
       final tab = section(
@@ -143,8 +154,7 @@ void main() {
       );
       expect(tab, contains("_BoardEventRailView.games => 'Games'"));
       expect(tab, contains("_BoardEventRailView.standings => 'Standings'"));
-      // Both text-tab siblings use the same quiet selected foreground, not
-      // invented icons or Games-only styling. Hover/focus stays discoverable.
+      // Both event views use the same keyboard and pointer affordances.
       expect(tab, contains('widget.selected || _hovered || _focused'));
       expect(
         tab,
@@ -156,10 +166,14 @@ void main() {
       expect(tab, contains('LogicalKeyboardKey.enter'));
       expect(tab, contains('LogicalKeyboardKey.space'));
       expect(tab, contains('return KeyEventResult.ignored'));
-      expect(tab, contains('end: active ? kWhiteColor : kWhiteColor70'));
-      expect(tab, isNot(contains('bottom: 0')));
-      expect(tab, isNot(contains('height: 2')));
-      expect(tab, isNot(contains('TextDecoration.underline')));
+      expect(tab, contains('color: active ? kWhiteColor : kWhiteColor70'));
+      expect(
+        tab.replaceAll(RegExp(r'\s+'), ' '),
+        contains(
+          'bottom: BorderSide( width: 2, color: widget.selected || _focused '
+          '? kPrimaryColor : Colors.transparent,',
+        ),
+      );
     },
   );
 
@@ -191,7 +205,7 @@ void main() {
     expect(matchupHeader, contains('LogicalKeyboardKey.space'));
   });
 
-  test('event rail puts matchup toggle-all before live-first', () {
+  test('event rail sorting stays by search and live marks stay on rounds', () {
     final rail = source('lib/desktop/widgets/event_games_table.dart');
     final header = section(
       rail,
@@ -199,10 +213,12 @@ void main() {
       'class _EventMatchupHeader',
     );
     expect(header, contains('event-rail-toggle-all-matchups'));
-    expect(header, contains('event-rail-live-first-toggle'));
+    expect(header, isNot(contains('event-rail-live-first-toggle')));
+    expect(header, contains('if (widget.live)'));
+    expect(header, contains('LiveFirstMark('));
     expect(
-      header.indexOf('event-rail-toggle-all-matchups'),
-      lessThan(header.indexOf('event-rail-live-first-toggle')),
+      rail.indexOf('event-rail-live-first-toggle'),
+      greaterThan(rail.indexOf('event-rail-search')),
     );
   });
 
@@ -213,7 +229,7 @@ void main() {
       'class _EventRoundHeaderState ',
       'class _EventMatchupHeader',
     );
-    expect(header, contains("DateFormat('d MMM yyyy HH:mm')"));
+    expect(header, contains("DateFormat('d MMM HH:mm')"));
     expect(header, isNot(contains('group.status != RoundStatus.upcoming')));
     expect(header, contains('Expanded('));
     expect(header, contains('group.title'));
@@ -231,12 +247,16 @@ void main() {
       'Future<void> resetEditsAction()',
       'void openBoardSettingsTab()',
     );
-    expect(reset, contains('completedReportForCurrentGame() != null'));
+    expect(reset, contains('completedReportForCurrentGame() == null'));
+    expect(reset, contains('report: completedReportForCurrentGame(),'));
     expect(reset, contains('gameReport.value = null'));
     expect(reset, contains('reportRunning.value = false'));
     expect(reset, contains('reportResetRevision.value++'));
     expect(reset, contains('reportRevealState.value = GameReportRevealState('));
-    expect(board, contains('reportResetRevision: reportResetRevision.value'));
+    expect(
+      board.replaceAll(RegExp(r'\s+'), ' '),
+      contains('reportResetRevision: reportResetRevision.value'),
+    );
 
     final engine = source('lib/desktop/widgets/engine_panel.dart');
     expect(engine, contains('final int reportResetRevision'));
@@ -256,7 +276,15 @@ void main() {
     );
     expect(update, contains('_gameFingerprint = nextFingerprint'));
     expect(update, contains('_requestNotice = null'));
-    expect(update, isNot(contains('_analyze(')));
+    // Only an explicit reveal can start analysis. An invalidation alone
+    // must not schedule work for the incoming game.
+    final reveal = update.indexOf('if (widget.reportVisible &&');
+    expect(reveal, greaterThan(0));
+    expect(update.substring(0, reveal), isNot(contains('_analyze(')));
+    expect(
+      update.substring(reveal),
+      contains('oldWidget.reportRevealRevision != widget.reportRevealRevision'),
+    );
     expect(update, isNot(contains('_reportCoordinator.request(')));
   });
 

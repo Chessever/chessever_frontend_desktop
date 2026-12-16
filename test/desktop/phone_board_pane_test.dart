@@ -174,6 +174,8 @@ Future<void> _pumpBoard(
   Size size, {
   String pgn = _pgn,
   bool withEvent = false,
+  bool phone = true,
+  bool live = false,
   Future<bool>? classification,
   _PhoneRail? rail,
 }) async {
@@ -189,7 +191,9 @@ Future<void> _pumpBoard(
     whiteName: 'Carlsen, Magnus',
     blackName: 'Nakamura, Hikaru',
     sourceGame:
-        classification == null
+        live
+            ? _game().copyWith(gameStatus: GameStatus.ongoing, pgn: pgn)
+            : classification == null
             ? _game()
             : _game().copyWith(gameDay: DateTime.utc(2026, 12, 10)),
     eventGames: withEvent ? rail?.initial ?? _eventGames : const [],
@@ -237,11 +241,10 @@ Future<void> _pumpBoard(
               fontFamily: 'packages/forui/Inter',
             ),
           ),
-          home: const Scaffold(
-            // The browser's phone layout, forced on for the widget test.
+          home: Scaffold(
             body: CompactWebLayout(
-              enabled: true,
-              child: BoardPane(tabId: _tabId),
+              enabled: phone,
+              child: const BoardPane(tabId: _tabId),
             ),
           ),
         ),
@@ -450,6 +453,114 @@ void main() {
   Finder notationScrollable() => find.descendant(
     of: find.byType(NotationLadderView),
     matching: find.byType(Scrollable),
+  );
+
+  testWidgets(
+    'desktop playback returns to the live tip without taking up opening space',
+    (tester) async {
+      await _pumpBoard(
+        tester,
+        const Size(1536, 864),
+        phone: false,
+        withEvent: true,
+        live: true,
+        pgn:
+            '[Event "Winter Masters"]\n[Round "7.2"]\n'
+            '[ECO "A81"]\n[Opening "Dutch Defense: Fianchetto Attack"]\n'
+            '[Result "*"]\n\n1. d4 f5 2. g3 Nf6 *',
+      );
+      final notation = find.byType(NotationLadderView);
+      final last = find.byKey(const ValueKey('board-last-or-live'));
+      final opening = find.text('Dutch Defense: Fianchetto Attack');
+      final headerRect = tester.getRect(opening);
+      tester.widget<NotationLadderView>(notation).onJump([0]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(tester.getRect(opening), headerRect);
+      expect(
+        find.descendant(
+          of: notation,
+          matching: find.byIcon(Icons.sensors_rounded),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: last, matching: find.byIcon(Icons.sensors_rounded)),
+        findsOneWidget,
+      );
+      await tester.tap(last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(tester.widget<NotationLadderView>(notation).activePointer, [3]);
+      expect(
+        find.descendant(
+          of: last,
+          matching: find.byIcon(Icons.last_page_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getRect(opening), headerRect);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets(
+    'desktop replay keeps the report in notation and full board menu',
+    (tester) async {
+      if (shots != null) await tester.runAsync(loadPhoneFonts);
+      await _pumpBoard(
+        tester,
+        const Size(1536, 864),
+        withEvent: true,
+        phone: false,
+      );
+      Finder control(String name) => find.byKey(ValueKey(name));
+      if (shots != null) {
+        await capturePhoneShot(tester, shots, 'desktop-replay');
+      }
+      final report = control('board-report');
+      expect(find.text('Rd 7'), findsOneWidget);
+      expect(find.text('Phone Open'), findsOneWidget);
+      expect(
+        find.descendant(of: notationScrollable(), matching: report),
+        findsOneWidget,
+      );
+      for (final name in [
+        'board-view-selector',
+        'board-previous-game',
+        'board-next-game',
+        'board-explorer',
+        'desktop-board-more-actions',
+      ]) {
+        expect(control(name).hitTestable(), findsOneWidget, reason: name);
+      }
+      expect(find.byType(EnginePanel), findsOneWidget);
+      expect(
+        find.byIcon(Icons.favorite_border_rounded).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(control('desktop-board-more-actions'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      for (final label in [
+        'Share Game',
+        'Flip board',
+        'Board focus',
+        'Attach analysis video',
+        'Copy PGN',
+        'Copy FEN',
+        'Save to library…',
+        'Position setup',
+        'Board settings',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    },
   );
 
   for (final size in const [Size(320, 568), Size(390, 664), Size(430, 850)]) {
@@ -960,7 +1071,23 @@ void main() {
   testWidgets('desktop widths keep the desktop board', (tester) async {
     await _pumpBoard(tester, const Size(1400, 900));
     expect(find.byType(PhoneGameLayout), findsNothing);
-    expect(find.byType(PhoneNotationFooterActions), findsNothing);
+    // A finished desktop game reuses the report button under the moves.
+    // Like remains in the desktop replay row.
+    final footer = find.byType(PhoneNotationFooterActions);
+    expect(
+      find.descendant(
+        of: footer,
+        matching: find.byKey(const ValueKey('board-report')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: footer,
+        matching: find.byIcon(Icons.favorite_border_rounded),
+      ),
+      findsNothing,
+    );
     final board = find.byType(cg.Chessboard);
     expect(
       tester.widget<cg.Chessboard>(board).settings.pieceShiftMethod,

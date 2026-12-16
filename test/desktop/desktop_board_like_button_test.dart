@@ -172,7 +172,6 @@ Future<_FakeLikes> _pump(
 final _member = AppUser(id: 'user-1', createdAt: DateTime(2026));
 
 void main() {
-
   testWidgets(
     'server count crosses 99 and 100 in both directions without recreating the button',
     (tester) async {
@@ -223,6 +222,13 @@ void main() {
           );
           expect(bounds.left, greaterThanOrEqualTo(rail.left));
           expect(bounds.right, lessThanOrEqualTo(rail.right));
+          if (count < 100) {
+            final explorer = tester.getRect(
+              find.byKey(const ValueKey('board-explorer')),
+            );
+            expect(bounds.width, closeTo(explorer.width, .01));
+            expect(bounds.height, closeTo(explorer.height, .01));
+          }
           expect(find.byIcon(FIcons.bookmarkPlus), findsOneWidget);
           expect(find.byIcon(Icons.sports_esports_outlined), findsOneWidget);
           expect(find.byIcon(Icons.info_outline_rounded), findsOneWidget);
@@ -246,7 +252,7 @@ void main() {
       expect(count.left, greaterThanOrEqualTo(heart.left));
       expect(count.right, lessThanOrEqualTo(heart.right));
       expect(count.center.dx, closeTo(heart.center.dx, 0.1));
-      expect(button.size, const Size(40, 40));
+      expect(button.size, const Size(54, 40));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));

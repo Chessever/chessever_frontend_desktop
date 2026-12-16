@@ -100,6 +100,61 @@ void main() {
     expect(bar, findsOneWidget);
   });
 
+  testWidgets(
+    'analysis menu and settings stay fixed through pause, split and compact heights',
+    (tester) async {
+      await _pumpEnginePanel(
+        tester,
+        const Size(460, 400),
+        toby: false,
+        unified: true,
+        chrome: true,
+      );
+      final menu = find.byIcon(Icons.more_vert_rounded);
+      final gear = find.byType(EngineSettingsPopover);
+      final menuCenter = tester.getCenter(menu);
+      final gearCenter = tester.getCenter(gear);
+
+      void checkControls() {
+        expect(tester.getCenter(menu), menuCenter);
+        expect(tester.getCenter(gear), gearCenter);
+        expect(tester.takeException(), isNull);
+      }
+
+      Future<void> pauseAndResume() async {
+        await tester.tap(find.byIcon(Icons.power_settings_new_rounded));
+        await tester.pump();
+        checkControls();
+        final icon = find.byIcon(Icons.equalizer_rounded);
+        expect(tester.getCenter(icon).dx, greaterThan(gearCenter.dx));
+        expect(
+          tester.getCenter(find.text('Analysis')).dx,
+          greaterThan(tester.getCenter(icon).dx),
+        );
+        await tester.tap(find.byIcon(Icons.power_settings_new_outlined));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        checkControls();
+      }
+
+      expect(menuCenter.dx, lessThan(gearCenter.dx));
+      expect(gearCenter.dx, lessThan(100));
+      expect(find.byType(TobyViewTabs), findsOneWidget);
+      await pauseAndResume();
+      tester.view.physicalSize = const Size(640, 400);
+      await tester.pump();
+      expect(find.byType(TobyHeaderLabel), findsOneWidget);
+      checkControls();
+      await pauseAndResume();
+      tester.view.physicalSize = const Size(460, 110);
+      await tester.pump();
+      checkControls();
+      await pauseAndResume();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
   group('the Toby bar', () {
     final bar = find.byKey(const ValueKey('e2e_board_toby_bar'));
 

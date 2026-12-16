@@ -4,7 +4,6 @@ import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
-import 'package:chessever/theme/app_theme.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -134,11 +133,12 @@ void main() {
 
         expect(activePointer.value, cursor);
         expect(
-          tester.widget<NotationLadderView>(find.byType(NotationLadderView))
+          tester
+              .widget<NotationLadderView>(find.byType(NotationLadderView))
               .showActiveHighlight,
           isTrue,
         );
-        expect(_primarySelectedChipCount(tester), greaterThan(0));
+        expect(_primarySelectedChipCount(tester), 1);
 
         // Real book-icon entry writes rightRailActivePage (same store the
         // board pane reads for highlight policy).
@@ -177,12 +177,14 @@ void main() {
         expect(stepped, isNonZero);
         expect(activePointer.value, isNot(equals(cursor)));
         expect(
-          tester.widget<NotationLadderView>(find.byType(NotationLadderView))
+          tester
+              .widget<NotationLadderView>(find.byType(NotationLadderView))
               .activePointer,
           activePointer.value,
         );
         expect(
-          tester.widget<NotationLadderView>(find.byType(NotationLadderView))
+          tester
+              .widget<NotationLadderView>(find.byType(NotationLadderView))
               .showActiveHighlight,
           isTrue,
         );
@@ -197,7 +199,8 @@ void main() {
           isTrue,
         );
         expect(
-          tester.widget<NotationLadderView>(find.byType(NotationLadderView))
+          tester
+              .widget<NotationLadderView>(find.byType(NotationLadderView))
               .showActiveHighlight,
           isTrue,
         );
@@ -208,15 +211,14 @@ void main() {
 }
 
 int _primarySelectedChipCount(WidgetTester tester) {
-  // Selected SAN chips fill with solid brand primary (see _LadderChip).
-  return tester
-      .widgetList<DecoratedBox>(find.byType(DecoratedBox))
-      .where((box) {
-        final decoration = box.decoration;
-        if (decoration is! BoxDecoration) return false;
-        return decoration.color == kPrimaryColor;
-      })
-      .length;
+  // The selected ladder move keeps its own fill when Explorer opens.
+  return tester.widgetList<DecoratedBox>(find.byType(DecoratedBox)).where((
+    box,
+  ) {
+    final decoration = box.decoration;
+    if (decoration is! BoxDecoration) return false;
+    return decoration.color == const Color(0xFF2BBBD4);
+  }).length;
 }
 
 Finder _byDesktopTooltip(String message) => find.byWidgetPredicate(

@@ -15,6 +15,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -30,7 +31,6 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/date_time_provider.dart';
-import 'package:chessever/utils/time_utils.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:dio/dio.dart';
 
@@ -1286,7 +1286,8 @@ void main() {
       find.byKey(ValueKey('event-rail-fill-${label.toLowerCase()}')),
     );
     final text = tester.getRect(find.text(label));
-    expect(fill.height, 30);
+    // The underline and hit target span the header above its 1px divider.
+    expect(fill.height, 47);
     expect(fill.center.dx, closeTo(text.center.dx, 0.5));
     expect(fill.center.dy, closeTo(text.center.dy, 0.5));
     return fill;
@@ -1361,7 +1362,8 @@ void main() {
     );
 
     final standings = tabFill(tester, 'Standings');
-    expect(standings.size, games.size);
+    expect(standings.height, games.height);
+    expect(tabFill(tester, 'Games').size, games.size);
     await tester.tapAt(standings.topCenter + const Offset(0, 2));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
@@ -1373,7 +1375,7 @@ void main() {
 
     playerHeight.value = 0;
     await tester.pump();
-    expect(tabFill(tester, 'Standings').size, games.size);
+    expect(tabFill(tester, 'Standings').size, standings.size);
     final gamesBottom = tabFill(tester, 'Games').bottomCenter;
     await tester.tapAt(gamesBottom - const Offset(0, 2));
     await tester.pump();
@@ -1435,7 +1437,7 @@ void main() {
     },
   );
 
-  testWidgets('event rail stacks players and replaces LIVE with both clocks', (
+  testWidgets('event rail marks the live round and keeps both player clocks', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -1468,7 +1470,13 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('LIVE'), findsNothing);
+    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.byType(LiveFirstMark), findsOneWidget);
+    final marker = tester.getCenter(find.byType(LiveFirstMark));
+    final label = tester.getRect(find.text('Round 5'));
+    expect(marker.dy, closeTo(label.center.dy, 1));
+    expect(marker.dx, greaterThan(label.right));
+    expect(marker.dx, lessThan(tester.getRect(find.text('LIVE')).left));
     expect(find.text('06:57'), findsOneWidget);
     final clocks =
         tester
@@ -1547,6 +1555,7 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.byType(LiveFirstMark), findsNothing);
       expect(find.text('09:51'), findsOneWidget);
       expect(find.text('22:33'), findsOneWidget);
       final clocks =
@@ -1593,6 +1602,7 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.byType(LiveFirstMark), findsNothing);
       expect(find.text('09:51'), findsOneWidget);
       expect(find.text('22:33'), findsOneWidget);
       final clocks = tester.widgetList<AtomicCountdownText>(
@@ -1789,11 +1799,11 @@ void main() {
       );
       expect(
         resultColor('finished-clock-game-draw', 'white', '½'),
-        kLightGreyColor,
+        kWhiteColor70,
       );
       expect(
         resultColor('finished-clock-game-draw', 'black', '½'),
-        kLightGreyColor,
+        kWhiteColor70,
       );
     },
   );
@@ -2969,14 +2979,9 @@ void main() {
     );
     await tester.pump();
 
-    expect(
-      find.text(TimeUtils.formatRoundDateTime(DateTime(2030, 5, 25, 11))),
-      findsOneWidget,
-    );
-    expect(
-      find.text(TimeUtils.formatRoundDateTime(DateTime(2030, 5, 22))),
-      findsNothing,
-    );
+    expect(find.text('25 May 11:00'), findsOneWidget);
+    expect(find.text('22 May 00:00'), findsNothing);
+    expect(find.byType(LiveFirstMark), findsNothing);
   });
 
   testWidgets('selected top event round stays collapsed after header tap', (
@@ -3121,6 +3126,17 @@ void main() {
 
     expect(find.text('Round 2'), findsOneWidget);
     expect(find.text('Round 4'), findsOneWidget);
+    // Sorting is a control for the whole list. Future rounds are not live.
+    final sorter = find.byKey(const Key('event-rail-live-first-toggle'));
+    expect(
+      tester.getCenter(sorter).dy,
+      lessThan(tester.getCenter(find.text('Round 4')).dy),
+    );
+    expect(find.byType(LiveFirstMark), findsOneWidget);
+    expect(
+      tester.getCenter(find.byType(LiveFirstMark)).dy,
+      closeTo(tester.getCenter(find.text('Round 2')).dy, 1),
+    );
     expect(
       tester.getTopLeft(find.text('Round 4')).dy,
       lessThan(tester.getTopLeft(find.text('Round 2')).dy),
@@ -3139,6 +3155,70 @@ void main() {
 
     expect(find.text('Live White'), findsNothing);
     expect(find.text('Future White'), findsOneWidget);
+    expect(find.byType(LiveFirstMark), findsOneWidget);
+  });
+
+  testWidgets('published pairings open on first move and respect collapse', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final finished = _summary(
+      id: 'finished',
+      roundLabel: 'R1',
+      roundStartsAt: now.subtract(const Duration(days: 1)),
+    );
+    TournamentGameSummary pairing({required bool started}) => _summary(
+      id: 'pairing',
+      roundLabel: 'R2',
+      whitePlayer: 'Next White',
+      status: GameStatus.ongoing,
+      hasStarted: started,
+      pgn: started ? '1. e4 *' : '*',
+      roundStartsAt: started ? now : now.add(const Duration(minutes: 5)),
+      lastMoveTime: started ? now : null,
+    );
+    final args = BoardTabGameArgs(
+      gameId: finished.id,
+      pgn: finished.pgn!,
+      label: 'Selected game',
+      whiteName: finished.whitePlayer,
+      blackName: finished.blackPlayer,
+      tournamentTitle: 'Event',
+      eventGames: [finished, pairing(started: false)],
+      gameListSelectedId: finished.id,
+    );
+    await tester.pumpWidget(
+      _wrap(
+        args,
+        overrides: [boardTabOnScreenProvider.overrideWith((ref, id) => true)],
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Round 2'), findsOneWidget);
+    expect(find.text('Next White'), findsNothing);
+    expect(find.byType(LiveFirstMark), findsNothing);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(EventGamesTable)),
+    );
+    Future<void> refresh() async {
+      container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+        'fixture-board': args.copyWith(
+          eventGames: [finished, pairing(started: true)],
+        ),
+      };
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await refresh();
+    expect(find.text('Next White'), findsOneWidget);
+    expect(find.byType(LiveFirstMark), findsOneWidget);
+    await tester.tap(find.text('Round 2'));
+    await tester.pump();
+    await refresh();
+    expect(find.text('Next White'), findsNothing);
+    expect(find.byType(LiveFirstMark), findsOneWidget);
   });
 
   testWidgets('an upcoming round is listed and reveals pairings on expand', (

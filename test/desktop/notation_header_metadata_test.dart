@@ -4,7 +4,38 @@ import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 
 void main() {
   group('notationHeaderMetadataFromPgn', () {
-    test('keeps only compact event/date/opening-code metadata', () {
+    test('handles event rail labels before PGN tags arrive', () {
+      for (final round in ['7', 'R7', 'Rd 7', 'Round 7', '7.2']) {
+        final metadata = notationHeaderMetadataFromPgn(
+          {'Round': '?'},
+          fallbackRound: round,
+          fallbackEvent: 'Open',
+        );
+        expect(metadata.roundLabel, 'Rd 7');
+        expect(metadata.event, 'Open');
+      }
+      expect(
+        notationHeaderMetadataFromPgn({'Round': 'Semifinal'}).roundLabel,
+        'Semifinal',
+      );
+    });
+
+    test('prefers PGN opening names and resolves missing ones by ECO', () {
+      expect(
+        notationHeaderMetadataFromPgn({'ECO': 'C50', 'Opening': '?'}).opening,
+        'Italian Game',
+      );
+      expect(
+        notationHeaderMetadataFromPgn({
+          'ECO': 'C50',
+          'Opening': ' Giuoco Piano ',
+        }).opening,
+        'Giuoco Piano',
+      );
+      expect(notationHeaderMetadataFromPgn({'ECO': 'XYZ'}).opening, isNull);
+    });
+
+    test('keeps compact event, date and opening metadata', () {
       final metadata = notationHeaderMetadataFromPgn({
         'Event': ' Tata Steel Masters ',
         'Site': 'Wijk aan Zee',
@@ -20,6 +51,7 @@ void main() {
 
       expect(metadata.event, 'Tata Steel Masters');
       expect(metadata.round, '7.1');
+      expect(metadata.roundLabel, 'Rd 7');
       expect(metadata.date, '2026.01.24');
       expect(metadata.eco, 'C42');
     });

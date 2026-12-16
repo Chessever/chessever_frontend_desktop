@@ -45,6 +45,12 @@ const Color kLastMoveHighlightLightSquare = Color(
 const Color kLastMoveHighlightDarkSquare = Color(
   0xFF9DAAC2,
 ); // Last-move highlight on dark squares
+const Color kBlueBoardMoveLight = Color(0xFF9FE2EF);
+const Color kBlueBoardMoveDark = Color(0xFF65BFD3);
+const Color kWoodBoardMoveLight = Color(0xFFFFE391);
+const Color kWoodBoardMoveDark = Color(0xFFE4AD50);
+const Color kGreenBoardMoveLight = Color(0xFFEAF58E);
+const Color kGreenBoardMoveDark = Color(0xFFB7D568);
 const Color kActiveCalendarColor = Color(0xff68D3FF);
 const Color kpinColor = Color(0xFFBD3D44);
 const Color kBoardColorDefault = Color(0xFF6B939F); // Default

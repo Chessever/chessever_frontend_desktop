@@ -28,9 +28,8 @@ final _boardGameLikedProvider = Provider.autoDispose
 /// Like for the game on the board, the phone's notation Like button on
 /// desktop and the web port.
 ///
-/// Far-left action in the Board's pinned notation footer. The heart is red in
-/// both states, as every like heart in the app is; the fill says whether the
-/// game is liked. Positive community counts below 100 sit inside the heart;
+/// The first action in desktop replay. The heart fills red on like.
+/// Positive community counts below 100 sit inside the heart;
 /// counts from 100 sit beside it. Unknown and zero counts show only the heart.
 /// Guests are asked to sign in first on desktop and the web port alike
 /// (see [toggleDesktopGameLike]).
@@ -152,11 +151,25 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                   duration: const Duration(milliseconds: 140),
                   curve: Curves.easeOut,
                   height: 40,
-                  constraints: const BoxConstraints(minWidth: 40),
+                  constraints: const BoxConstraints(minWidth: 54),
                   padding: EdgeInsets.symmetric(
                     horizontal: countAdjacent ? 8 : 0,
                   ),
-
+                  decoration: BoxDecoration(
+                    color:
+                        liked
+                            ? kRedColor.withValues(alpha: .10)
+                            : _hovered
+                            ? const Color(0xFF30343A)
+                            : const Color(0xFF24262A),
+                    border: Border.all(
+                      color:
+                          liked || _hovered
+                              ? kRedColor.withValues(alpha: .55)
+                              : const Color(0xFF35373E),
+                    ),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -186,8 +199,11 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                                 liked
                                     ? Icons.favorite_rounded
                                     : Icons.favorite_border_rounded,
-                                size: 32,
-                                color: kRedColor,
+                                size: countInside ? 30 : 19,
+                                color:
+                                    liked || _hovered
+                                        ? kRedColor
+                                        : const Color(0xFFD8DCE2),
                               ),
                               if (countInside)
                                 ExcludeSemantics(

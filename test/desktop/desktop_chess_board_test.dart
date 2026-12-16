@@ -12,6 +12,86 @@ import 'package:chessever/providers/board_settings_provider_new.dart';
 const _boardSize = 240.0;
 
 void main() {
+  testWidgets(
+    'Blue replay paints both cyan shades under the pieces, even when flipped',
+    (tester) async {
+      final move = Chess.initial.parseSan('Nf3')!;
+      final after = Chess.initial.play(move);
+      for (final side in [Side.white, Side.black]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              boardSettingsProviderNew.overrideWith(
+                _TestBoardSettingsNotifier.new,
+              ),
+            ],
+            child: MaterialApp(
+              home: Center(
+                child: DesktopChessBoard(
+                  size: _boardSize,
+                  fen: after.fen,
+                  orientation: side,
+                  playerSide: cg.PlayerSide.both,
+                  sideToMove: after.turn,
+                  validMoves: makeLegalMoves(after),
+                  lastMove: move,
+                  onMove: (_, {viaDragAndDrop}) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final layer = find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint && widget.painter is HighlightsPainter,
+        );
+        final flipped = side == Side.black;
+        expect(
+          layer,
+          paints
+            ..rect(
+              rect: Rect.fromLTWH(
+                flipped ? 30 : 180,
+                flipped ? 0 : 210,
+                30,
+                30,
+              ),
+              color: const Color(0xFF65BFD3),
+            )
+            ..rect(
+              rect: Rect.fromLTWH(
+                flipped ? 60 : 150,
+                flipped ? 60 : 150,
+                30,
+                30,
+              ),
+              color: const Color(0xFF9FE2EF),
+            ),
+        );
+      }
+    },
+  );
+
+  test(
+    'dark palettes keep the blue-grey last move and the two tones are independent',
+    () {
+      final grey =
+          const BoardSettingsNew(boardThemeIndex: 9).colorScheme.lastMove;
+      expect(grey.colorOn(Square.e6), const Color(0xFFADB9CF));
+      expect(grey.colorOn(Square.f8), const Color(0xFF9DAAC2));
+      expect(grey, isNot(cg.HighlightDetails(solidColor: grey.solidColor)));
+      expect(
+        const BoardSettingsNew().colorScheme.lastMove.colorOn(Square.c1),
+        const Color(0xFF65BFD3),
+      );
+      expect(
+        const BoardSettingsNew().colorScheme.lastMove.colorOn(Square.f4),
+        const Color(0xFF65BFD3),
+      );
+    },
+  );
+
   testWidgets('rapid replay keeps each piece on its own animation path', (
     tester,
   ) async {

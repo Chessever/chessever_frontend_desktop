@@ -19,6 +19,15 @@ class NotationMoveTiming {
 
   String? get label => elapsed == null ? null : formatNotationElapsed(elapsed!);
 
+  /// Compact clock format for right-aligned time columns. The tooltip and
+  /// inline notation keep explicit units for longer durations.
+  String? get columnLabel {
+    final value = elapsed;
+    return value == null || value.inMinutes == 0
+        ? label
+        : _formatRemaining(value);
+  }
+
   String get tooltip {
     if (elapsed == null) return '';
     final clock = remaining;

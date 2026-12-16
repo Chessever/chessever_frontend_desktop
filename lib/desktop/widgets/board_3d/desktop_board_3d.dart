@@ -75,16 +75,16 @@ final _boardViewFailed = StateProvider.autoDispose.family<bool, String>(
   (ref, _) => false,
 );
 
-/// The view control can live in the main board's header or above an embedded board.
+/// A compact toolbar menu for game tabs, or a full selector on embedded boards.
 class DesktopBoardViewSelector extends ConsumerWidget {
   const DesktopBoardViewSelector({
     super.key,
     required this.workspace,
-    this.inStrip = false,
+    this.toolbar = false,
   });
 
   final String workspace;
-  final bool inStrip;
+  final bool toolbar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,40 +99,33 @@ class DesktopBoardViewSelector extends ConsumerWidget {
       _BoardViewOption.threeD: '3D',
       _BoardViewOption.immersive: 'Immersive',
     };
+    void request(_BoardViewOption option) {
+      ref.read(_boardViewRequests(workspace).notifier).state = (
+        view: option,
+        token: Object(),
+      );
+    }
+
+    if (toolbar) {
+      return _BoardViewMenu(
+        view: view,
+        failed: failed,
+        labels: labels,
+        onSelect: request,
+      );
+    }
     return Semantics(
       label: failed ? 'Retry 3D' : 'Board view',
       child: FTheme(
         data: FThemes.zinc.dark,
         child: SizedBox(
-          width: inStrip ? 106 : 128,
+          width: 128,
           child: FSelect<_BoardViewOption>.rich(
             key: ValueKey(view),
             initialValue: view,
             autoHide: true,
-            label: inStrip ? null : Text(failed ? 'Retry 3D' : 'View'),
-            style:
-                inStrip
-                    ? (style) => style.copyWith(
-                      selectFieldStyle:
-                          (field) => field.copyWith(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 4,
-                            ),
-                            contentTextStyle: const FWidgetStateMap({
-                              WidgetState.any: TextStyle(
-                                fontSize: 12,
-                                color: kWhiteColor,
-                              ),
-                            }),
-                          ),
-                    )
-                    : null,
-            format:
-                (option) =>
-                    failed && inStrip && option == _BoardViewOption.flat
-                        ? 'Retry 3D'
-                        : labels[option]!,
+            label: Text(failed ? 'Retry 3D' : 'View'),
+            format: (option) => labels[option]!,
             children: [
               for (final MapEntry(:key, :value) in labels.entries)
                 FSelectItem<_BoardViewOption>.raw(
@@ -142,10 +135,7 @@ class DesktopBoardViewSelector extends ConsumerWidget {
             ],
             onChange: (next) {
               if (next != null && context.mounted) {
-                ref.read(_boardViewRequests(workspace).notifier).state = (
-                  view: next,
-                  token: Object(),
-                );
+                request(next);
               }
             },
           ),
@@ -163,6 +153,149 @@ class DesktopBoardViewSelector extends ConsumerWidget {
       ],
     );
     return board3DControlShield(boardViewControlRegion(item));
+  }
+}
+
+// The field is intentionally small. A separate popover keeps longer options
+// such as Immersive readable even on a narrow analysis rail.
+class _BoardViewMenu extends StatefulWidget {
+  const _BoardViewMenu({
+    required this.view,
+    required this.failed,
+    required this.labels,
+    required this.onSelect,
+  });
+
+  final _BoardViewOption view;
+  final bool failed;
+  final Map<_BoardViewOption, String> labels;
+  final ValueChanged<_BoardViewOption> onSelect;
+
+  @override
+  State<_BoardViewMenu> createState() => _BoardViewMenuState();
+}
+
+class _BoardViewMenuState extends State<_BoardViewMenu>
+    with SingleTickerProviderStateMixin {
+  late final _controller = FPopoverController(vsync: this);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.view == _BoardViewOption.threeD;
+    final ink = active ? kPrimaryColor : kWhiteColor70;
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: FPopover(
+        controller: _controller,
+        childAnchor: Alignment.topCenter,
+        popoverAnchor: Alignment.bottomCenter,
+        spacing: const FPortalSpacing(6),
+        popoverBuilder:
+            (context, _) => board3DControlShield(
+              boardViewControlRegion(
+                SizedBox(
+                  width: 190,
+                  child: Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final entry in widget.labels.entries)
+                          FButton.raw(
+                            style: FButtonStyle.ghost(),
+                            onPress: () {
+                              _controller.hide();
+                              widget.onSelect(entry.key);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      widget.failed &&
+                                              entry.key ==
+                                                  _BoardViewOption.threeD
+                                          ? 'Retry 3D'
+                                          : entry.value,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  if (widget.view == entry.key)
+                                    const Icon(
+                                      Icons.check,
+                                      size: 15,
+                                      color: kPrimaryColor,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        child: DesktopTooltip(
+          message:
+              widget.failed ? 'Retry 3D' : 'Board view · 2D, 3D or immersive',
+          child: Semantics(
+            button: true,
+            label: 'Board view',
+            value: widget.labels[widget.view],
+            child: SizedBox(
+              width: 58,
+              height: 36,
+              child: Material(
+                color:
+                    active
+                        ? kPrimaryColor.withValues(alpha: .10)
+                        : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  hoverColor: kBlack3Color,
+                  onTap: _controller.toggle,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        widget.failed
+                            ? Icons.refresh
+                            : Icons.view_in_ar_outlined,
+                        color: ink,
+                        size: 17,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '3D',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: ink,
+                        ),
+                      ),
+                      Icon(Icons.expand_more, color: ink, size: 13),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

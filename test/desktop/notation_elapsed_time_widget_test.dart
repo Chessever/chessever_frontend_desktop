@@ -39,6 +39,54 @@ Future<void> showGame(
 }
 
 void main() {
+  testWidgets('ladder aligns elapsed labels and selects only the active move', (
+    tester,
+  ) async {
+    final game = ChessGame.fromPgn(
+      'column-clock',
+      '[Event "Winter Masters"]\n[Round "3.5"]\n[Date "2026.12.15"]\n[ECO "C50"]\n\n'
+          '1. e4 {[%emt 0:01:30]} e5 {[%emt 0:02:06]} '
+          '2. Nf3 {[%emt 0:00:06]} Nc6 {[%emt 0:00:09]} *',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 470,
+            height: 560,
+            child: NotationLadderView(
+              game: game,
+              activePointer: const [2],
+              onJump: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Italian Game'), findsOneWidget);
+    expect(find.text('Rd 3'), findsOneWidget);
+    expect(find.text('White'), findsOneWidget);
+    expect(find.text('Black'), findsOneWidget);
+    double edge(String text) => tester.getTopRight(find.text(text)).dx;
+    expect(edge('1:30'), closeTo(edge('6s'), .1));
+    expect(edge('2:06'), closeTo(edge('9s'), .1));
+    expect(edge('2:06'), greaterThan(edge('1:30')));
+    final selection = find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).color == const Color(0xFF2BBBD4),
+    );
+    expect(selection, findsOneWidget);
+    expect(tester.getSize(selection).width, lessThan(235));
+    expect(
+      tester.getRect(selection).contains(tester.getCenter(find.text('6s'))),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   for (final mode in NotationLayoutMode.values) {
     testWidgets('${mode.name} shows elapsed across the Game 7 bonus', (
       tester,

@@ -38,7 +38,7 @@ class BoardSettingsNew {
     this.gamesListViewModeIndex = 1,
     this.useFigurine =
         false, // Use letters (KQRBN) instead of chess piece symbols by default
-    this.notationInline = true,
+    this.notationInline = false,
     this.showMoveNavigation = false,
     this.rawPgnMode = false,
   }) : boardThemeIndex = boardThemeIndex ?? 1,

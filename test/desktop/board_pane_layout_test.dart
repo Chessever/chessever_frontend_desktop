@@ -545,7 +545,7 @@ void main() {
         const ValueKey<String>('desktop-board-player-avatar'),
       );
       expect(avatar, findsOneWidget);
-      expect(tester.getSize(avatar), const Size.square(42));
+      expect(tester.getSize(avatar), const Size.square(38));
       expect(find.text('AK'), findsOneWidget);
     },
   );
@@ -623,7 +623,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Remizov, Yaroslav'));
+      await tester.tap(find.text('Yaroslav Remizov'));
       await tester.pump();
       expect(container.read(desktopTabsProvider).activeId, profileTabId);
       expect(
@@ -938,8 +938,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final name = find.text('Iniyan, Pa');
-    final rating = find.text('(2581)');
+    final name = find.text('Pa Iniyan');
+    final rating = find.text('2581');
     final points = find.text('2/3');
     final point = find.text('½');
     final status = find.text('DRAW');
@@ -958,36 +958,121 @@ void main() {
           .pointsText,
       '2/3',
     );
-    expect(
-      tester.widget<Text>(rating).style?.color,
-      kWhiteColor.withValues(alpha: 0.82),
-    );
+    expect(tester.widget<Text>(rating).style?.color, kWhiteColor70);
+
+    double baseline(Finder finder) {
+      final box = tester.renderObject<RenderBox>(finder);
+      final y = box.getDryBaseline(box.constraints, TextBaseline.alphabetic)!;
+      return box.localToGlobal(Offset(0, y)).dy;
+    }
+
+    expect(baseline(find.text('GM')), closeTo(baseline(name), 0.1));
+    expect(baseline(rating), closeTo(baseline(name), 0.1));
 
     final nameRect = tester.getRect(name);
     final ratingRect = tester.getRect(rating);
     final statusRect = tester.getRect(status);
     final clockRect = tester.getRect(clock);
-    expect(ratingRect.left - nameRect.right, closeTo(8, 0.1));
+    expect(ratingRect.left - nameRect.right, closeTo(5, 0.1));
     expect(ratingRect.right, lessThan(statusRect.left));
-    expect(tester.widget<Text>(name).style?.fontSize, 14);
-    expect(tester.widget<Text>(rating).style?.fontSize, 13);
+    for (final (label, size, weight) in [
+      (find.text('GM'), 13, FontWeight.w600),
+      (name, 14, FontWeight.w600),
+      (rating, 13, FontWeight.w500),
+    ]) {
+      final style = tester.widget<Text>(label).style!;
+      expect(style.fontSize, size);
+      expect(style.fontWeight, weight);
+      expect(style.height, 1.15);
+    }
+    expect(tester.widget<Text>(find.text('GM')).style?.color, kPrimaryColor);
+    expect(tester.widget<Text>(name).style?.color, kWhiteColor);
     final flag = tester.widget<BackfilledFederationFlag>(
       find.byType(BackfilledFederationFlag),
     );
-    expect(flag.width, 24);
-    expect(flag.height, 17);
+    expect(flag.width, 22);
+    expect(flag.height, 15);
+    final avatar = find.byKey(const ValueKey('desktop-board-player-avatar'));
+    final flagRect = tester.getRect(find.byType(BackfilledFederationFlag));
+    expect(flagRect.left - tester.getRect(avatar).right, closeTo(12, 0.1));
+    expect(flagRect.center.dy, closeTo(tester.getCenter(avatar).dy, 0.1));
+    final titleRect = tester.getRect(find.text('GM'));
+    expect(titleRect.left - flagRect.right, closeTo(7, 0.1));
+    expect(nameRect.left - titleRect.right, closeTo(4, 0.1));
     expect(statusRect.right, lessThan(clockRect.left));
     expect(tester.widget<Text>(status).style?.fontSize, 12);
-    expect(tester.widget<Text>(clock).style?.fontSize, 16);
+    expect(tester.widget<Text>(clock).style?.fontSize, 18);
+    expect(tester.widget<Text>(clock).style?.fontWeight, FontWeight.w600);
     final statusSegment = find.byKey(const Key('desktop-board-result-status'));
     final clockSegment = find.byKey(const Key('desktop-board-clock-segment'));
     expect(tester.getSize(statusSegment).width, 52);
     expect(tester.getSize(statusSegment).height, 32);
-    expect(tester.getSize(clockSegment).height, 32);
+    expect(tester.getSize(clockSegment), const Size(88, 32));
     expect(
       tester.getTopRight(statusSegment).dx,
       tester.getTopLeft(clockSegment).dx,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('both clock faces align with only the active face tinted', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                for (final active in [true, false])
+                  SizedBox(
+                    width: 460,
+                    height: 48,
+                    child: DesktopBoardPlayerHeader(
+                      name: active ? 'Schnaider, Ilan' : 'Oro, Faustino',
+                      federation: 'ARG',
+                      title: active ? 'IM' : 'GM',
+                      rating: active ? 2465 : 2554,
+                      fideId: null,
+                      result: null,
+                      isWhite: !active,
+                      isToMove: active,
+                      clockText: active ? '09:57' : '14:05',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final faces = find.byKey(const Key('desktop-board-result-clock-capsule'));
+    expect(faces, findsNWidgets(2));
+    for (final face in [faces.first, faces.last]) {
+      expect(tester.getSize(face), const Size(90, 34));
+    }
+    expect(tester.getCenter(faces.first).dx, tester.getCenter(faces.last).dx);
+    expect(
+      tester.widget<Text>(find.text('09:57')).style?.color,
+      const Color(0xFF9BEAFF),
+    );
+    expect(
+      tester.widget<Text>(find.text('14:05')).style?.color,
+      const Color(0xFFC7CBD3),
+    );
+    expect(find.text('Ilan Schnaider'), findsOneWidget);
+    expect(find.text('Faustino Oro'), findsOneWidget);
+    for (final (label, size) in [
+      ('IM', 12),
+      ('Ilan Schnaider', 13),
+      ('2465', 12),
+    ]) {
+      final style = tester.widget<Text>(find.text(label)).style!;
+      expect(style.fontSize, size);
+      expect(style.height, 1.15);
+    }
     expect(tester.takeException(), isNull);
   });
 

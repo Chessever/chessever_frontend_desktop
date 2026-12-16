@@ -210,6 +210,7 @@ class PhoneGameReportButton extends StatelessWidget {
     super.key,
     required this.state,
     required this.selected,
+    this.desktop = false,
     required this.onTap,
   });
 
@@ -218,6 +219,7 @@ class PhoneGameReportButton extends StatelessWidget {
 
   /// Whether the report is open in the engine strip.
   final bool selected;
+  final bool desktop;
   final VoidCallback? onTap;
 
   @override
@@ -237,7 +239,18 @@ class PhoneGameReportButton extends StatelessWidget {
         onTap: onTap,
         dimmed: !enabled,
         toggled: selected,
-        label: running ? 'Report $percentage%' : 'Report',
+        label:
+            running
+                ? 'Report $percentage%'
+                : !desktop
+                ? 'Report'
+                : selected
+                ? 'Hide report'
+                : retry
+                ? 'Retry report'
+                : completed
+                ? 'View report'
+                : 'Game report',
         semanticsLabel:
             selected
                 ? 'Hide report'

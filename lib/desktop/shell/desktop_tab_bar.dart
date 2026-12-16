@@ -1393,8 +1393,8 @@ class _TabChipState extends ConsumerState<_TabChip>
               ),
               // Chip body. Game tabs stack a title row + flush-bottom
               // eval strip; everything else is a single padded row.
-              // Selection changes only the background fill. The content keeps
-              // the same geometry, typography and visibility in both states.
+              // The selection mark overlays the top shoulder. It leaves the
+              // title, close button and bottom evaluation strip in place.
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1450,6 +1450,22 @@ class _TabChipState extends ConsumerState<_TabChip>
                               hasClose: widget.onClose != null,
                             ),
                   ),
+                  if (widget.active)
+                    const Positioned(
+                      top: 0,
+                      left: 12,
+                      right: 12,
+                      height: 2,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: ValueKey('desktop-active-tab-accent'),
+                          decoration: BoxDecoration(
+                            color: kPrimaryColor,
+                            borderRadius: BorderRadius.all(Radius.circular(2)),
+                          ),
+                        ),
+                      ),
+                    ),
                   // One spot for the close button on every kind of tab,
                   // centered on the whole chip, so closing tab after tab
                   // never asks the cursor to move.

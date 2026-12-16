@@ -20,6 +20,8 @@ class DesktopSearchField extends StatefulWidget {
     required this.onChanged,
     this.hintText = 'Search…',
     this.autofocus = false,
+    this.fillColor = kBlack2Color,
+    this.hintColor = kLightGreyColor,
     this.trailing,
     this.onClear,
     this.maxWidth = double.infinity,
@@ -32,6 +34,8 @@ class DesktopSearchField extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final String hintText;
   final bool autofocus;
+  final Color fillColor;
+  final Color hintColor;
   final Widget? trailing;
 
   /// If provided, a clear (×) button is shown when text is non-empty. The
@@ -103,7 +107,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
             height: desktopToolbarControlHeight,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: widget.fillColor,
               borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
               // Layout border stays 1 px so the icon, text and caret never
               // shift while the focus spring runs; the extra 0.2 px of
@@ -139,7 +143,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
         },
         child: Row(
           children: [
-            const Icon(Icons.search, size: 16, color: kLightGreyColor),
+            Icon(Icons.search, size: 16, color: widget.hintColor),
             const SizedBox(width: 10),
             Expanded(
               child: Shortcuts(
@@ -181,8 +185,8 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                         isCollapsed: true,
                         border: InputBorder.none,
                         hintText: widget.hintText,
-                        hintStyle: const TextStyle(
-                          color: kLightGreyColor,
+                        hintStyle: TextStyle(
+                          color: widget.hintColor,
                           fontSize: 13,
                         ),
                       ),

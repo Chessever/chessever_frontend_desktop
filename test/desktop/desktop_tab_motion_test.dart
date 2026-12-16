@@ -40,6 +40,10 @@ void main() {
     final label = find.text('Library');
     expect(label, findsOneWidget);
     final initialY = tester.getTopLeft(label).dy;
+    final accent = find.byKey(const ValueKey('desktop-active-tab-accent'));
+    expect(accent, findsOneWidget);
+    expect(tester.getSize(accent).height, 2);
+    expect(tester.getCenter(accent).dx, greaterThan(tester.getRect(label).right));
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(700, 200));
     await mouse.moveTo(tester.getCenter(label));
@@ -51,6 +55,11 @@ void main() {
     await tester.tap(label);
     await tester.pump();
     expect(tabs.state.activeId, first);
+    expect(accent, findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(ValueKey(first)), matching: accent),
+      findsOneWidget,
+    );
     for (var frame = 0; frame < 6; frame++) {
       await tester.pump(const Duration(milliseconds: 80));
       expect(tester.getTopLeft(label).dy, closeTo(initialY, 0.01));

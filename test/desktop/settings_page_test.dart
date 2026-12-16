@@ -111,7 +111,12 @@ void main() {
   testWidgets('move buttons, sound and notation call their setters', (
     tester,
   ) async {
-    await _pump(tester);
+    await _pump(
+      tester,
+      state: const SettingsPreviewState(
+        board: BoardSettingsNew(notationInline: true),
+      ),
+    );
     await _tap(tester, find.text('Move buttons under the board'));
     await _tap(tester, _inRow('Sound set', 'Piano'));
     await _tap(tester, _inRow('Sound set', 'Play'));

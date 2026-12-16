@@ -72,26 +72,39 @@ PieceSet getPieceSetByIndex(int index) {
   return PieceSet.cburnett; // Default to cburnett
 }
 
-/// Get ChessboardColorScheme by index with our custom colors applied
-/// This preserves our app's custom colors while using chessground board themes
-ChessboardColorScheme getColorSchemeByIndex(int index) {
-  final theme = getBoardThemeByIndex(index);
-  return _applyCustomColors(theme.colorScheme);
-}
+/// Use the palette for the physical square, independent of move direction
+/// and orientation. Darker boards retain ChessEver's original blue-grey.
+HighlightDetails _moveColors(ChessboardColorScheme scheme) => switch (scheme) {
+  ChessboardColorScheme.blue ||
+  ChessboardColorScheme.blueMarble ||
+  ChessboardColorScheme.canvas => const HighlightDetails(
+    solidColor: kBlueBoardMoveLight,
+    darkSquareColor: kBlueBoardMoveDark,
+  ),
+  ChessboardColorScheme.green ||
+  ChessboardColorScheme.greenPlastic ||
+  ChessboardColorScheme.ic => const HighlightDetails(
+    solidColor: kGreenBoardMoveLight,
+    darkSquareColor: kGreenBoardMoveDark,
+  ),
+  ChessboardColorScheme.brown ||
+  ChessboardColorScheme.maple ||
+  ChessboardColorScheme.maple2 ||
+  ChessboardColorScheme.wood ||
+  ChessboardColorScheme.horsey => const HighlightDetails(
+    solidColor: kWoodBoardMoveLight,
+    darkSquareColor: kWoodBoardMoveDark,
+  ),
+  _ => const HighlightDetails(
+    solidColor: kLastMoveHighlightLightSquare,
+    darkSquareColor: kLastMoveHighlightDarkSquare,
+  ),
+};
 
-/// Apply our custom colors to a color scheme
-/// - lastMove: semi-transparent blue-grey (shows different hue on light/dark squares)
-/// - selected: kPrimaryColor (teal)
-/// - validMoves: kPrimaryColor (teal)
-/// - validPremoves: kPrimaryColor (teal)
-ChessboardColorScheme _applyCustomColors(ChessboardColorScheme scheme) {
-  return ChessboardColorScheme(
-    lightSquare: scheme.lightSquare,
-    darkSquare: scheme.darkSquare,
-    background: scheme.background,
-    whiteCoordBackground: scheme.whiteCoordBackground,
-    blackCoordBackground: scheme.blackCoordBackground,
-    lastMove: const HighlightDetails(solidColor: kLastMoveHighlightColor),
+ChessboardColorScheme getColorSchemeByIndex(int index) {
+  final scheme = getBoardThemeByIndex(index).colorScheme;
+  return scheme.copyWith(
+    lastMove: _moveColors(scheme),
     selected: const HighlightDetails(solidColor: kPrimaryColor),
     validMoves: kPrimaryColor,
     validPremoves: kPrimaryColor,

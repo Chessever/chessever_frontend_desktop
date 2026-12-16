@@ -1,4 +1,6 @@
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -15,6 +17,7 @@ void main() {
     bool canBack = true,
     bool canForward = true,
     bool? canStep,
+    VoidCallback? onReturnLive,
     ValueChanged<String>? onAction,
   }) => ProviderScope(
     child: MaterialApp(
@@ -30,6 +33,7 @@ void main() {
             onPrevious: () => onAction?.call('previous'),
             onNext: () => onAction?.call('next'),
             onLast: () => onAction?.call('last'),
+            onReturnLive: onReturnLive,
             onPlayPause: () => onAction?.call('replay'),
             isPlaying: playing,
             onPreviousGame: () => onAction?.call('previous-game'),
@@ -41,6 +45,92 @@ void main() {
         ),
       ),
     ),
+  );
+
+  testWidgets(
+    'live header leaves room for the opening and retains the layout toggle',
+    (tester) async {
+      final sample = ChessGame.fromPgn('broadcast', '1. e4 e5 2. Nf3 Nc6 *');
+      final game = sample.copyWith(
+        metadata: {
+          ...sample.metadata,
+          'Event': 'Winter Masters',
+          'Round': '3.5',
+          'Date': '2026.12.15',
+          'ECO': 'C50',
+          ChessGame.metadataIsLiveKey: true,
+        },
+      );
+      final layout = ValueNotifier(NotationLayoutMode.inline);
+      addTearDown(layout.dispose);
+      List<int> pointer = [1];
+      Widget harness(double width) => MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: width,
+            height: 160,
+            child: NotationLadderView(
+              game: game,
+              activePointer: pointer,
+              onJump: (target) => pointer = target,
+              layoutModeController: layout,
+              onSwitchLayout: () => layout.value = NotationLayoutMode.ladder,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(harness(280));
+      await tester.pumpAndSettle();
+      expect(find.text('Rd 3'), findsOneWidget);
+      expect(find.byIcon(Icons.sensors_rounded), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('notation-layout-toggle')));
+      await tester.pumpAndSettle();
+      expect(layout.value, NotationLayoutMode.ladder);
+      await tester.pumpWidget(harness(450));
+      await tester.pumpAndSettle();
+      expect(find.text('Italian Game'), findsOneWidget);
+      expect(pointer, [1]);
+      expect(find.text('Back to live'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
+  testWidgets(
+    'return to live reuses the last button at the end of a variation',
+    (tester) async {
+      final actions = <String>[];
+      for (final width in [240.0, 440.0]) {
+        await tester.pumpWidget(harness(width, onAction: actions.add));
+        final last = find.byKey(const ValueKey('board-last-or-live'));
+        final originalBounds = tester.getRect(last);
+        await tester.pumpWidget(
+          harness(
+            width,
+            canForward: false,
+            onReturnLive: () => actions.add('live'),
+            onAction: actions.add,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getRect(last), originalBounds);
+        expect(
+          find.byIcon(Icons.sensors_rounded).hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(last);
+        await tester.pump();
+        await tester.pumpWidget(harness(width, onAction: actions.add));
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.sensors_rounded), findsNothing);
+        await tester.tap(last);
+        await tester.pump();
+      }
+      expect(actions, ['live', 'last', 'live', 'last']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
   );
 
   testWidgets(
@@ -70,8 +160,9 @@ void main() {
                 )
                 .toList();
         for (final rect in rects) {
-          expect(rect.height, 34);
-          expect(rect.width, closeTo((width - 20 - 24) / 5, 0.01));
+          expect(rect.height, 40);
+          expect(rect.width, closeTo(rects.first.width, 0.01));
+          expect(rect.width, greaterThan(20));
           expect(rect.top, rects.first.top);
           expect(rect.left, greaterThanOrEqualTo(0));
           expect(rect.right, lessThanOrEqualTo(width));
@@ -84,8 +175,14 @@ void main() {
           greaterThan(rects.first.bottom),
         );
         expect(
-          find.text('Previous game'),
-          width >= 580 ? findsOneWidget : findsNothing,
+          tester.getCenter(find.byIcon(Icons.menu_book_outlined)).dy,
+          closeTo(rects.first.center.dy, .01),
+        );
+        expect(
+          tester
+              .getCenter(find.byIcon(Icons.keyboard_double_arrow_right_rounded))
+              .dy,
+          closeTo(tester.getCenter(previousGame).dy, .01),
         );
         for (final icon in [
           ...icons,

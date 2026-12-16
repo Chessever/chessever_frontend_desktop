@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:chessever/utils/date_time_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -69,7 +72,7 @@ void main() {
         findsNothing,
       );
       expect(find.text('Player One'), findsOneWidget);
-      expect(find.text('(2000)'), findsOneWidget);
+      expect(find.text('2000'), findsOneWidget);
     });
   }
   testWidgets('result remains without a placeholder clock', (tester) async {
@@ -125,16 +128,67 @@ void main() {
       expect(find.text('12:34'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'live header counts down and resets without showing thinking time',
+    (tester) async {
+      final move = DateTime.utc(2026, 10, 10, 14, 23);
+      final game = _source(
+        seconds: 600,
+        stamp: move,
+      ).copyWith(gameStatus: GameStatus.ongoing, lastMove: 'e7e5');
+      final ticks = StreamController<DateTime>.broadcast();
+      addTearDown(ticks.close);
+      await tester.pumpWidget(
+        _app(live: true, toMove: true, source: game, ticks: ticks.stream),
+      );
+
+      final clock = find.byKey(const Key('desktop-board-clock-segment'));
+      Future<void> tick(int elapsed, String remaining) async {
+        ticks.add(move.add(Duration(seconds: elapsed)));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: clock, matching: find.text(remaining)),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop-board-thinking-time')),
+          findsNothing,
+        );
+        expect(find.textContaining('Thinking'), findsNothing);
+      }
+
+      await tick(42, '09:18');
+      final position = tester.getRect(clock);
+      await tick(60, '09:00');
+      await tick(204, '06:36');
+      expect(tester.getRect(clock), position);
+
+      // Publish an increment and new timestamp without replacing the header.
+      final container = ProviderScope.containerOf(tester.element(clock));
+      container.read(baseGameProvider(game.gameId).notifier).state = game
+          .copyWith(
+            lastMove: 'b8c6',
+            lastMoveTime: move.add(const Duration(seconds: 204)),
+            whiteClockSeconds: 408,
+          );
+      await tick(211, '06:41');
+      await tick(612, '00:00');
+    },
+  );
 }
 
 Widget _app({
   String? clock,
   DesktopBoardPlayerResult? result,
   bool live = false,
+  bool toMove = false,
+  Stream<DateTime>? ticks,
   GamesTourModel? source,
 }) => ProviderScope(
   overrides: [
     baseGameProvider('missing-clock-test').overrideWith((ref) => source),
+    if (ticks != null) dateTimeProvider.overrideWith((ref) => ticks),
   ],
   child: MaterialApp(
     home: Scaffold(
@@ -149,7 +203,7 @@ Widget _app({
           fideId: null,
           result: result,
           isWhite: true,
-          isToMove: false,
+          isToMove: toMove,
           clockText: clock,
           useLiveClock: live,
           activeGameId: live ? 'missing-clock-test' : null,

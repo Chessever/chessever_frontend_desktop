@@ -262,11 +262,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
                 // in by wiring onSetPremove. The analysis board leaves it off.
                 enablePremoves: widget.onSetPremove != null,
                 pieceOrientationBehavior: PieceOrientationBehavior.facingUser,
-                // v10 paints the last-move highlight from GameData.lastMove via
-                // the color scheme (under the pieces). Recolour it to the brand
-                // blue-grey so we keep the desktop look that 9.x faked with
-                // squareHighlights — no separate overlay needed.
-                colorScheme: _brandLastMove(settings.colorScheme),
+                colorScheme: settings.colorScheme,
                 pieceAssets: settings.pieceAssets,
               ),
               orientation: widget.orientation,
@@ -585,24 +581,6 @@ class _HoverSquareCue extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Rebuild [base] with the brand blue-grey last-move highlight. v10 paints the
-/// last move from the color scheme (under the pieces), and [ChessboardColorScheme]
-/// has no copyWith, so thread every field through and override only `lastMove`.
-/// This keeps the desktop look that 9.x faked with squareHighlights.
-ChessboardColorScheme _brandLastMove(ChessboardColorScheme base) {
-  return ChessboardColorScheme(
-    lightSquare: base.lightSquare,
-    darkSquare: base.darkSquare,
-    background: base.background,
-    whiteCoordBackground: base.whiteCoordBackground,
-    blackCoordBackground: base.blackCoordBackground,
-    lastMove: const HighlightDetails(solidColor: kLastMoveHighlightLightSquare),
-    selected: base.selected,
-    validMoves: base.validMoves,
-    validPremoves: base.validPremoves,
-  );
 }
 
 /// Soft translucent fills for caller-supplied square highlights — end-game

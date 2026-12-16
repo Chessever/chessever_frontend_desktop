@@ -71,14 +71,22 @@ typedef ValidDropSquares = Set<Square>;
 /// Square highlight color or image on the chessboard.
 @immutable
 class HighlightDetails {
-  const HighlightDetails({this.solidColor, this.image})
+  const HighlightDetails({this.solidColor, this.darkSquareColor, this.image})
     : assert(
         solidColor != null || image != null,
         'You must provide either `solidColor` or `image`.',
       );
 
   final Color? solidColor;
+
+  /// Optional second tone to preserve the checker pattern under highlights.
+  final Color? darkSquareColor;
   final AssetImage? image;
+
+  Color? colorOn(Square square) =>
+      (square.file + square.rank).isEven
+          ? darkSquareColor ?? solidColor
+          : solidColor;
 
   @override
   bool operator ==(Object other) {
@@ -86,11 +94,12 @@ class HighlightDetails {
         other is HighlightDetails &&
             other.runtimeType == runtimeType &&
             other.solidColor == solidColor &&
+            other.darkSquareColor == darkSquareColor &&
             other.image == image;
   }
 
   @override
-  int get hashCode => Object.hash(solidColor, image);
+  int get hashCode => Object.hash(solidColor, darkSquareColor, image);
 }
 
 /// A chess move annotation represented by a symbol and a color.

@@ -29,6 +29,11 @@ Widget _harness(double width) => ProviderScope(
               dimension: 40,
               child: Icon(Icons.flip_camera_android_rounded),
             ),
+            SizedBox(
+              width: 58,
+              height: 36,
+              child: Icon(Icons.view_in_ar_outlined),
+            ),
             SizedBox.square(dimension: 40, child: Icon(Icons.share_rounded)),
           ],
           trailingActions: const [
@@ -49,41 +54,54 @@ Widget _harness(double width) => ProviderScope(
 );
 
 void main() {
-  testWidgets('footer fills each row before wrapping individual actions', (
-    tester,
-  ) async {
-    for (final width in [700.0, 480.0, 400.0, 320.0, 240.0, 220.0, 700.0]) {
-      await tester.pumpWidget(_harness(width));
-      final roomy = width >= 520;
-      expect(
-        find.byIcon(Icons.share_rounded),
-        roomy ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.byIcon(Icons.flip_camera_android_rounded),
-        roomy ? findsOneWidget : findsNothing,
-      );
-      final icons = [
-        Icons.favorite_border_rounded,
-        Icons.menu_book_outlined,
-        Icons.analytics_outlined,
-        if (roomy) ...[Icons.flip_camera_android_rounded, Icons.share_rounded],
-        Icons.bookmark_outline,
-        Icons.sports_esports_outlined,
-        Icons.info_outline_rounded,
-        Icons.keyboard_double_arrow_left_rounded,
-        Icons.keyboard_double_arrow_right_rounded,
-      ];
-      final columns = ((width - 20 + 6) / 46).floor();
-      final first = tester.getCenter(find.byIcon(icons.first));
-      for (final (index, icon) in icons.indexed) {
-        final center = tester.getCenter(find.byIcon(icon));
-        expect(center.dx, first.dx + (index % columns) * 46);
-        expect(center.dy, first.dy + (index ~/ columns) * 48);
+  testWidgets(
+    'footer pins Explorer and Like to replay and keeps both game arrows visible',
+    (tester) async {
+      for (final width in [700.0, 480.0, 400.0, 320.0, 240.0, 220.0, 700.0]) {
+        await tester.pumpWidget(_harness(width));
+        final controls = [
+          Icons.favorite_border_rounded,
+          Icons.menu_book_outlined,
+          Icons.first_page_rounded,
+          Icons.chevron_left_rounded,
+          Icons.play_arrow_rounded,
+          Icons.chevron_right_rounded,
+          Icons.last_page_rounded,
+        ];
+        final utilities = [
+          Icons.flip_camera_android_rounded,
+          Icons.view_in_ar_outlined,
+          Icons.share_rounded,
+          Icons.bookmark_outline,
+          Icons.sports_esports_outlined,
+          Icons.info_outline_rounded,
+          Icons.keyboard_double_arrow_left_rounded,
+          Icons.keyboard_double_arrow_right_rounded,
+        ];
+        expect(find.byKey(const ValueKey('board-report')), findsNothing);
+        final footer = tester.getRect(find.byKey(const ValueKey('footer')));
+        final firstRow = tester.getCenter(find.byIcon(controls.first)).dy;
+        final secondRow = tester.getCenter(find.byIcon(utilities.first)).dy;
+        expect(secondRow, greaterThan(firstRow));
+        for (final row in [controls, utilities]) {
+          double previous = 0;
+          for (final icon in row) {
+            final button = find.byIcon(icon);
+            expect(button.hitTestable(), findsOneWidget);
+            final center = tester.getCenter(button);
+            expect(footer.contains(center), isTrue);
+            expect(center.dx, greaterThan(previous));
+            expect(
+              center.dy,
+              closeTo(row == controls ? firstRow : secondRow, .01),
+            );
+            previous = center.dx;
+          }
+        }
+        expect(tester.takeException(), isNull);
       }
-      expect(tester.takeException(), isNull);
-    }
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
 }
