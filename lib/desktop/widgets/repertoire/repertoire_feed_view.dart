@@ -337,15 +337,17 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     final key = _key;
     final state = ref.watch(repertoireFeedProvider(key));
     final active = widget.active && TickerMode.valuesOf(context).enabled;
+    final canLoadOlder =
+        active &&
+        state.hasMore &&
+        state.error == null &&
+        !state.loadingOlder &&
+        !state.loading;
     return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
         if (!active || notification.depth != 0) return false;
         markLiveCardsScrolling();
-        if (notification.metrics.extentAfter < 600 &&
-            state.hasMore &&
-            (!phone || state.error == null) &&
-            !state.loadingOlder &&
-            !state.loading) {
+        if (canLoadOlder && notification.metrics.extentAfter < 600) {
           unawaited(ref.read(repertoireFeedProvider(key).notifier).loadOlder());
         }
         return false;
@@ -363,6 +365,30 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
               onOpen: _openGame,
               onHistory: _openOlderGames,
             );
+          }
+          // A sparse day can fit entirely below the header. Until the grid
+          // scrolls there is no scroll update to request the next day.
+          if (canLoadOlder) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted ||
+                  !widget.active ||
+                  !widget.open ||
+                  !_scroll.hasClients ||
+                  !TickerMode.valuesOf(context).enabled ||
+                  isCompactWebLayout(context) ||
+                  key != _key ||
+                  !identical(ref.read(repertoireFeedProvider(key)), state)) {
+                return;
+              }
+              final position = _scroll.position;
+              if (position.hasContentDimensions &&
+                  position.viewportDimension > 0 &&
+                  position.maxScrollExtent <= 0) {
+                unawaited(
+                  ref.read(repertoireFeedProvider(key).notifier).loadOlder(),
+                );
+              }
+            });
           }
           const gutter = 24.0;
           const spacing = 8.0;
