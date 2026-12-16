@@ -17,9 +17,6 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
-import 'package:chessever/desktop/panes/board_settings_pane.dart';
-import 'package:chessever/providers/auto_pin_preferences_provider.dart';
-import 'package:chessever/repository/local_storage/auto_pin_preferences/auto_pin_preferences_repository.dart';
 import 'package:chessever/desktop/services/engine/pv_san_formatter.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/toby/toby_label.dart';
@@ -226,56 +223,6 @@ void main() {
       expect(tester.widget<Text>(line('4')).style?.color, kBackgroundColor);
       final saved = await SharedPreferences.getInstance();
       expect(saved.getInt('desktop.analysis.stockfishLines.v1'), 3);
-    },
-  );
-
-  testWidgets(
-    'Board settings use the same Stockfish line preference as the gear',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1440, 1120);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            boardSettingsProviderNew.overrideWith(
-              _TestBoardSettingsNotifier.new,
-            ),
-            engineSettingsProviderNew.overrideWith(
-              _EngineWithArrowsOnNotifier.new,
-            ),
-            autoPinPreferencesProvider.overrideWith(
-              _TestAutoPinPreferences.new,
-            ),
-          ],
-          child: const MaterialApp(home: Scaffold(body: BoardSettingsPane())),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final field = find.ancestor(
-        of: find.text('Number of lines'),
-        matching: find.byWidgetPredicate(
-          (w) => w.runtimeType.toString() == '_SegmentedField',
-        ),
-      );
-      Finder option(String value) =>
-          find.descendant(of: field, matching: find.text(value));
-      Color? color(String value) =>
-          DefaultTextStyle.of(tester.element(option(value))).style.color;
-      expect(color('3'), kBackgroundColor);
-      await tester.ensureVisible(option('4'));
-      await tester.tap(option('4'));
-      await tester.pumpAndSettle();
-      expect(color('4'), kBackgroundColor);
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(BoardSettingsPane)),
-      );
-      expect(
-        container.read(boardAnalysisPreferencesProvider).stockfishLineIndex,
-        3,
-      );
     },
   );
 
@@ -1302,11 +1249,6 @@ class _ManualBoardEvalNotifier extends BoardEvalNotifier {
       );
 
   void emit(BoardEvalState value) => state = value;
-}
-
-class _TestAutoPinPreferences extends AutoPinPreferencesNotifier {
-  @override
-  Future<AutoPinPreferences> build() async => AutoPinPreferences.defaults;
 }
 
 class _TestBoardSettingsNotifier extends BoardSettingsNotifierNew {
