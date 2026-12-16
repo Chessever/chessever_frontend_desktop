@@ -10,7 +10,10 @@ import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_reader.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_image.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
@@ -89,6 +92,9 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     }
 
     if (!active) _rendered = null;
+    final phone = isCompactWebLayout(context);
+    final unread = state.messages.where((m) => m.isUnread).length;
+    final errors = [state.syncError, state.cacheError].whereType<String>();
     return FTheme(
       data: FThemes.zinc.dark,
       child: ColoredBox(
@@ -97,54 +103,41 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 760;
             final reading = compact && selected != null;
-            return Column(
-              children: [
-                Container(
-                  constraints: const BoxConstraints(minHeight: 56),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 10,
-                  ),
-                  color: kBlack2Color,
-                  child: Row(
-                    children: [
-                      if (reading) ...[
-                        DesktopDialogButton(
-                          label: 'Inbox',
-                          icon: Icons.arrow_back,
-                          onPress:
-                              () => ref.read(_selection.notifier).state = null,
-                        ),
-                        const SizedBox(width: 16),
-                      ],
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (!reading)
-                              const Text(
-                                'Inbox',
-                                style: TextStyle(
-                                  color: kWhiteColor,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            Text(
-                              state.loading
-                                  ? 'Loading messages…'
-                                  : '${state.messages.length} ${state.messages.length == 1 ? 'message' : 'messages'}'
-                                      '${state.hasUnread ? ' · ${state.messages.where((m) => m.isUnread).length} unread' : ''}',
-                              style: const TextStyle(
-                                color: kWhiteColor70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      DesktopDialogButton(
+            final inset = PageGrid.inset(constraints.maxWidth);
+            // The page's title row on the page grid. Reading on a narrow
+            // pane, the way back takes the title's place; on phone widths
+            // the shell's bar already names the page.
+            final header = Padding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                phone ? PageGrid.space4 : PageGrid.headerTop,
+                inset,
+                phone ? PageGrid.space4 : PageGrid.headerBottom,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PageTitleRow(
+                    title: reading || phone ? null : 'Inbox',
+                    leading:
+                        reading
+                            ? _InboxPill(
+                              label: 'Inbox',
+                              icon: Icons.arrow_back,
+                              onPress:
+                                  () =>
+                                      ref.read(_selection.notifier).state =
+                                          null,
+                            )
+                            : null,
+                    subtitle:
+                        state.loading
+                            ? 'Loading messages…'
+                            : '${state.messages.length} ${state.messages.length == 1 ? 'message' : 'messages'}'
+                                '${state.hasUnread ? ' · $unread unread' : ''}',
+                    actions: [
+                      _InboxPill(
                         label: state.refreshing ? 'Refreshing…' : 'Refresh',
                         icon: Icons.refresh,
                         onPress:
@@ -153,43 +146,65 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                                 : () => unawaited(controller.refresh()),
                       ),
                     ],
+                    // One short control never squeezes the title.
+                    stackBelow: 0,
                   ),
-                ),
-                if (state.syncError != null || state.cacheError != null)
-                  Container(
-                    width: double.infinity,
-                    color: kBlack2Color,
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                    child: Text(
-                      [
-                        state.syncError,
-                        state.cacheError,
-                      ].whereType<String>().join('\n'),
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 13,
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
+                  if (errors.isNotEmpty) ...[
+                    const SizedBox(height: PageGrid.space3),
+                    _InboxNotice(errors.join('\n')),
+                  ],
+                ],
+              ),
+            );
+            // Messages start on the title's edge; a row's selection fill
+            // reaches just past them.
+            final listPadding = EdgeInsets.fromLTRB(
+              inset - _kInboxRowPadding,
+              0,
+              compact ? inset - _kInboxRowPadding : PageGrid.space3,
+              PageGrid.space6,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
                 Expanded(
                   child:
                       compact
                           ? reading
                               ? _reader(state, message, selected)
-                              : _list(state, selected)
+                              : _list(state, selected, listPadding)
                           : Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               SizedBox(
-                                width: (constraints.maxWidth * .30).clamp(
-                                  260.0,
-                                  340.0,
-                                ),
-                                child: _list(state, selected),
+                                width:
+                                    inset -
+                                    _kInboxRowPadding +
+                                    (constraints.maxWidth * .30).clamp(
+                                      260.0,
+                                      340.0,
+                                    ) +
+                                    PageGrid.space3,
+                                child: _list(state, selected, listPadding),
+                              ),
+                              const SizedBox(
+                                width: 1,
+                                child: ColoredBox(color: kDividerColor),
                               ),
                               Expanded(
-                                child: _reader(state, message, selected),
+                                // The reader centres its column inside the
+                                // page's width on the widest panes.
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    right:
+                                        inset -
+                                        PageGrid.gutterFor(
+                                          constraints.maxWidth,
+                                        ),
+                                  ),
+                                  child: _reader(state, message, selected),
+                                ),
                               ),
                             ],
                           ),
@@ -233,44 +248,109 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     );
   }
 
-  Widget _list(InboxState state, String? selected) => ColoredBox(
-    color: kBlack2Color,
-    child:
-        state.loading
-            ? const Center(
-              child: SizedBox.square(
-                dimension: 18,
-                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
-              ),
-            )
-            : state.messages.isEmpty
-            ? const _InboxEmpty(
-              title: 'No messages yet',
-              message:
-                  'Updates and chess tips from the ChessEver team arrive here.',
-            )
-            : DesktopScrollHost(
-              child: ListView.separated(
-                padding: const EdgeInsets.all(12),
-                itemCount: state.messages.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 6),
-                itemBuilder: (context, index) {
-                  final message = state.messages[index];
-                  return _InboxRow(
-                    message: message,
-                    selected: message.id == selected,
-                    onOpen:
-                        () => setState(() {
-                          ref.read(_selection.notifier).state = (
-                            state.ownerId,
-                            message.id,
-                          );
-                          _rendered = null;
-                        }),
-                  );
-                },
-              ),
+  Widget _list(InboxState state, String? selected, EdgeInsets padding) =>
+      state.loading
+          ? const Center(
+            child: SizedBox.square(
+              dimension: 18,
+              child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
             ),
+          )
+          : state.messages.isEmpty
+          ? const _InboxEmpty(
+            title: 'No messages yet',
+            message:
+                'Updates and chess tips from the ChessEver team arrive here.',
+          )
+          : DesktopScrollHost(
+            child: ListView.separated(
+              padding: padding,
+              itemCount: state.messages.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              itemBuilder: (context, index) {
+                final message = state.messages[index];
+                return _InboxRow(
+                  message: message,
+                  selected: message.id == selected,
+                  onOpen:
+                      () => setState(() {
+                        ref.read(_selection.notifier).state = (
+                          state.ownerId,
+                          message.id,
+                        );
+                        _rendered = null;
+                      }),
+                );
+              },
+            ),
+          );
+}
+
+/// A message row's inner padding: its selection fill reaches this far past
+/// the text.
+const double _kInboxRowPadding = 12;
+
+/// A title-row control: the app's toolbar pill at the segmented tabs'
+/// height, pressable with Tab, Enter and Space and by screen readers.
+class _InboxPill extends StatelessWidget {
+  const _InboxPill({
+    required this.label,
+    required this.icon,
+    required this.onPress,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPress;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    enabled: onPress != null,
+    label: label,
+    onTap: onPress,
+    excludeSemantics: true,
+    child: DesktopKeyboardAction(
+      focusRingRadius: 8,
+      onPress: onPress,
+      child: DesktopToolbarPillButton(
+        label: label,
+        icon: icon,
+        height: 38,
+        onPress: onPress,
+      ),
+    ),
+  );
+}
+
+/// A sync or cache problem, inline under the title row: the saved messages
+/// below stay usable.
+class _InboxNotice extends StatelessWidget {
+  const _InboxNotice(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 2),
+        child: Icon(Icons.error_outline, size: 16, color: kWhiteColor70),
+      ),
+      const SizedBox(width: PageGrid.space2),
+      Expanded(
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 13,
+            height: 1.5,
+          ),
+        ),
+      ),
+    ],
   );
 }
 
@@ -295,7 +375,7 @@ class _InboxRow extends StatelessWidget {
       onPress: onOpen,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(_kInboxRowPadding),
         decoration: BoxDecoration(
           color: selected ? kBlack3Color : Colors.transparent,
           borderRadius: BorderRadius.circular(8),

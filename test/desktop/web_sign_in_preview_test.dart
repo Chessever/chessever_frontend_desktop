@@ -169,7 +169,7 @@ void main() {
         SitePage.apps => 'Your chess workspace.\nRight in your browser.',
         SitePage.desktop => 'Follow live chess.\nPrepare with confidence.',
         SitePage.mobile => 'Follow live chess\nwith ChessEver',
-        SitePage.watch => 'CHESSEVER WATCH',
+        SitePage.watch => 'Watch',
         SitePage.watchAbout => 'Event coverage',
         _ => view.document.title,
       };

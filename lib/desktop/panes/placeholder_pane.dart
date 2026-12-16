@@ -62,8 +62,11 @@ class PlaceholderPane extends StatelessWidget {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.construction_outlined,
-                        size: 14, color: kLightGreyColor),
+                    Icon(
+                      Icons.construction_outlined,
+                      size: 14,
+                      color: kLightGreyColor,
+                    ),
                     SizedBox(width: 8),
                     Text(
                       'pane porting in progress — wraps existing mobile screen',

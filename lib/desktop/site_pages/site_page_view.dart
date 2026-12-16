@@ -26,25 +26,36 @@ import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_fide_player_search.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-/// Widest the page's text runs.
+/// Widest the page's text runs. The column starts on the page grid's edge
+/// ([PageGrid.inset]), where every other page's title and content start.
 const double kSitePageReadingWidth = 720;
 
-/// Narrowest pane that shows the table of contents beside the column.
+/// Narrowest pane that shows the table of contents beside the column (on
+/// the page grid's end edge).
 const double kSitePageTocBreakpoint = 1100;
 
 /// Fewest headings that earn a table of contents.
 const int kSitePageTocMinHeadings = 4;
 
 const double _tocWidth = 224;
-const double _tocGap = 56;
-const double _minGutter = 24;
+const double _tocGap = PageGrid.space8 + PageGrid.space6;
+
+/// Space under the last block, so the end of the page does not sit on the
+/// pane's edge.
+const double _pageEnd = 2 * PageGrid.space8;
+
+/// A standfirst longer than this reads as the page's first paragraph
+/// rather than a one-line subtitle under the title.
+const int _subtitleMaxLength = 120;
 
 /// Where a heading lands below the top edge after a jump from the contents.
 const double _headingInset = 28;
@@ -124,16 +135,21 @@ class _Entry {
 /// so its start is known for the table of contents without building the
 /// section's text.
 class _Section {
-  _Section(this.heading, {this.marketing});
+  _Section(this.heading, {this.marketing, this.page});
 
   final SiteHeading? heading;
   final WidgetBuilder? marketing;
 
+  /// An app page with its own header and list (Watch, Creators, the
+  /// Chess.com archive). It scrolls on the site page's controller and
+  /// replaces the reading column.
+  final WidgetBuilder? page;
+
   /// Space above the heading, inside the section's sliver.
   double get headingGap => switch (marketing == null ? heading?.level : null) {
     null => 0,
-    final level when level <= 2 => 44,
-    _ => 30,
+    final level when level <= 2 => PageGrid.space8,
+    _ => PageGrid.space6,
   };
 
   final List<_Entry> entries = [];
@@ -402,7 +418,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       return [
         _Section(
           null,
-          marketing:
+          page:
               (_) => Consumer(
                 builder: (context, ref, child) {
                   final location = _siteLocation(ref);
@@ -415,6 +431,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     key: ValueKey(document.page),
                     page: document.page,
                     location: location,
+                    scroll: _scroll,
                     onLink: _openHref,
                     onOpenWebsite:
                         () => unawaited(
@@ -430,6 +447,24 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                         ),
                   );
                 },
+              ),
+        ),
+      ];
+    }
+    if (document.page == SitePage.chesscomEvents) {
+      return [
+        _Section(
+          null,
+          page:
+              (_) => Consumer(
+                builder:
+                    (context, ref, _) => SiteChesscomArchive(
+                      uri:
+                          _siteLocation(ref) ??
+                          SitePage.chesscomEvents.websiteUri,
+                      onLink: _openHref,
+                      scroll: _scroll,
+                    ),
               ),
         ),
       ];
@@ -481,7 +516,10 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     final sections = <_Section>[_Section(null)];
     if (document.page == SitePage.fidePlayerProfiles) {
       sections.first.entries.add(
-        _Entry(18, (_) => SiteFidePlayerSearch(onLink: _openHref)),
+        _Entry(
+          PageGrid.headerBottom,
+          (_) => SiteFidePlayerSearch(onLink: _openHref),
+        ),
       );
     }
     SitePageBlock? previous;
@@ -489,7 +527,14 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     List<SiteCallToAction>? actionRow;
     for (final block in document.blocks) {
       final section = sections.last;
-      final lead = previous is SiteHeading ? 12.0 : 18.0;
+      final lead = switch (previous) {
+        SiteHeading() => PageGrid.space3,
+        null when section.entries.isEmpty => PageGrid.headerBottom,
+        _ => PageGrid.space4,
+      };
+      // A block that stands apart (facts, a table, a link list, calls to
+      // action) sits closer under its heading and further from prose.
+      final apart = previous is SiteHeading ? PageGrid.space3 : PageGrid.space6;
       if (block is SiteCallToAction && actionRow != null) {
         actionRow.add(block);
         previous = block;
@@ -515,7 +560,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
             final spans = items[i];
             section.entries.add(
               _Entry(
-                i == 0 ? lead : 8,
+                i == 0 ? lead : PageGrid.space2,
                 (_) => SiteListItem(
                   spans: spans,
                   onLink: _openHref,
@@ -529,38 +574,33 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
             final faq = items[i];
             section.entries.add(
               _Entry(
-                i == 0 ? lead : 4,
+                i == 0 ? lead : PageGrid.space1,
                 (_) => SiteFaqItem(faq: faq, onLink: _openHref),
               ),
             );
           }
         case SiteFacts():
           section.entries.add(
-            _Entry(previous is SiteHeading ? 14 : 26, (_) {
-              return SiteFactsView(facts: block);
-            }),
+            _Entry(apart, (_) => SiteFactsView(facts: block)),
           );
         case SiteTable():
           section.entries.add(
             _Entry(
-              previous is SiteHeading ? 16 : 26,
+              apart,
               (_) => SiteTableView(table: block, onLink: _openHref),
             ),
           );
         case SiteLinks(:final items, :final title):
           if (title != null) {
             section.entries.add(
-              _Entry(
-                previous is SiteHeading ? 14 : 26,
-                (_) => SiteHeadingText(text: title, level: 3),
-              ),
+              _Entry(apart, (_) => SiteHeadingText(text: title, level: 3)),
             );
           }
           if (items.isNotEmpty &&
               items.every((link) => link.description == null)) {
             section.entries.add(
               _Entry(
-                title != null ? 8 : lead,
+                title != null ? PageGrid.space2 : lead,
                 (_) => SiteInlineLinks(
                   links: items,
                   resolve: (href) => resolveSiteHref(href, page: document.page),
@@ -575,7 +615,9 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
             final resolved = resolveSiteHref(link.href, page: document.page);
             section.entries.add(
               _Entry(
-                i == 0 ? (title != null ? 8 : lead) : 4,
+                i == 0
+                    ? (title != null ? PageGrid.space2 : lead)
+                    : PageGrid.space1,
                 (_) => SiteLinkRow(
                   link: link,
                   resolved: resolved,
@@ -588,7 +630,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
           final row = actionRow = <SiteCallToAction>[block];
           section.entries.add(
             _Entry(
-              previous is SiteHeading ? 14 : 28,
+              apart,
               (_) => SiteCallToActionRow(actions: row, onLink: _openHref),
             ),
           );
@@ -837,103 +879,105 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
   Widget _buildPage(BuildContext context) => Focus(
     focusNode: _focus,
     onKeyEvent: _onKey,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final marketing = _sections.first.marketing != null;
-        final toc =
-            !marketing &&
-            _headings.length >= kSitePageTocMinHeadings &&
-            width >= kSitePageTocBreakpoint;
-        if (toc != _tocVisible) {
-          _tocVisible = toc;
-          if (toc) {
-            WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _syncCurrentHeading(),
-            );
-          }
+    child: switch (_sections.first.page) {
+      final page? => Builder(builder: page),
+      null => _buildReadingPage(),
+    },
+  );
+
+  Widget _buildReadingPage() => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final marketing = _sections.first.marketing != null;
+      final toc =
+          !marketing &&
+          _headings.length >= kSitePageTocMinHeadings &&
+          width >= kSitePageTocBreakpoint;
+      if (toc != _tocVisible) {
+        _tocVisible = toc;
+        if (toc) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _syncCurrentHeading(),
+          );
         }
-        final aside = toc ? _tocGap + _tocWidth : 0.0;
-        final column = math.max(
-          0.0,
-          math.min(kSitePageReadingWidth, width - 2 * _minGutter - aside),
-        );
-        final left = math.max(0.0, (width - column - aside) / 2);
-        final right = math.max(0.0, width - left - column);
+      }
+      // The column starts on the page grid's edge, like every page's
+      // title and content; the contents sit beside it, inside the grid.
+      final left = PageGrid.inset(width);
+      final grid = math.max(0.0, width - 2 * left);
+      final aside = toc ? _tocGap + _tocWidth : 0.0;
+      final column = math.max(
+        0.0,
+        math.min(kSitePageReadingWidth, grid - aside),
+      );
+      final right = math.max(0.0, width - left - column);
 
-        final body = SelectionArea(
-          child: CustomScrollView(
-            controller: _scroll,
-            physics: const DesktopScrollPhysics(),
-            slivers: [
-              for (var s = 0; s < _sections.length; s++)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    marketing ? 0 : left,
-                    0,
-                    marketing ? 0 : right,
-                    !marketing &&
-                            s == _sections.length - 1 &&
-                            !hasPublicSiteDirectory(widget.document.page)
-                        ? 80
-                        : 0,
-                  ),
-                  sliver: _sectionSliver(s),
+      final body = SelectionArea(
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const DesktopScrollPhysics(),
+          slivers: [
+            for (var s = 0; s < _sections.length; s++)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  marketing ? 0 : left,
+                  0,
+                  marketing ? 0 : right,
+                  !marketing &&
+                          s == _sections.length - 1 &&
+                          !hasPublicSiteDirectory(widget.document.page)
+                      ? _pageEnd
+                      : 0,
                 ),
-              if (hasPublicSiteDirectory(widget.document.page))
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(left, 24, right, 80),
-                  sliver: SliverToBoxAdapter(
-                    child:
-                        widget.document.page == SitePage.chesscomEvents
-                            ? Consumer(
-                              builder:
-                                  (context, ref, _) => SiteChesscomArchive(
-                                    uri:
-                                        _siteLocation(ref) ??
-                                        SitePage.chesscomEvents.websiteUri,
-                                    onLink: _openHref,
-                                  ),
-                            )
-                            : SitePublicDirectory(
-                              key: ValueKey(widget.document.page),
-                              onLink: _openHref,
-                            ),
+                sliver: _sectionSliver(s),
+              ),
+            if (hasPublicSiteDirectory(widget.document.page))
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  left,
+                  PageGrid.space6,
+                  right,
+                  _pageEnd,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: SitePublicDirectory(
+                    key: ValueKey(widget.document.page),
+                    onLink: _openHref,
                   ),
                 ),
-            ],
-          ),
-        );
+              ),
+          ],
+        ),
+      );
 
-        return ColoredBox(
-          color:
-              isSiteWatchPage(widget.document.page)
-                  ? kPopUpColor
-                  : kBackgroundColor,
-          child:
-              toc
-                  ? Stack(
-                    children: [
-                      Positioned.fill(child: body),
-                      Positioned(
-                        left: left + column + _tocGap - 10,
-                        width: _tocWidth,
-                        top: 48,
-                        bottom: 0,
-                        child: _tocScrollsPage(
-                          SitePageToc(
-                            headings: _headings,
-                            current: _currentHeading,
-                            onSelect: _jumpToHeading,
-                          ),
+      return ColoredBox(
+        color: kBackgroundColor,
+        child:
+            toc
+                ? Stack(
+                  children: [
+                    Positioned.fill(child: body),
+                    Positioned(
+                      // On the grid's end edge, where a title row's
+                      // controls sit. Entries pad their text by 10, so
+                      // the text ends on that edge.
+                      right: left - 10,
+                      width: _tocWidth,
+                      top: PageGrid.headerTop,
+                      bottom: 0,
+                      child: _tocScrollsPage(
+                        SitePageToc(
+                          headings: _headings,
+                          current: _currentHeading,
+                          onSelect: _jumpToHeading,
                         ),
                       ),
-                    ],
-                  )
-                  : body,
-        );
-      },
-    ),
+                    ),
+                  ],
+                )
+                : body,
+      );
+    },
   );
 
   Widget _sectionSliver(int index) {
@@ -964,7 +1008,9 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
 }
 
 /// Title, standfirst, and the line with the update date and the canonical
-/// page on chessever.com.
+/// page on chessever.com, set like every page's title row: the app's title
+/// style on the grid's edge, a short standfirst as the subtitle and a long
+/// one as the first paragraph.
 class _SitePageHeader extends StatelessWidget {
   const _SitePageHeader({required this.document});
 
@@ -973,6 +1019,10 @@ class _SitePageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final updated = document.updated;
+    final description = document.description;
+    final subtitle =
+        description.isNotEmpty && description.length <= _subtitleMaxLength;
+    final compact = isCompactWebLayout(context);
     const meta = TextStyle(
       color: kWhiteColor70,
       fontSize: 13,
@@ -980,44 +1030,37 @@ class _SitePageHeader extends StatelessWidget {
       fontFeatures: [FontFeature.tabularFigures()],
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 48),
+      padding: EdgeInsets.only(
+        top: compact ? PageGrid.space4 : PageGrid.headerTop,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
             header: true,
-            child: Text(
-              document.title,
-              style: const TextStyle(
-                color: kWhiteColor,
-                fontSize: 34,
-                height: 1.18,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.3,
-              ),
-            ),
+            child: Text(document.title, style: PageTitleRow.titleStyle),
           ),
-          if (document.description.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Text(
-              document.description,
-              style: const TextStyle(
-                color: kWhiteColor70,
-                fontSize: 17.5,
-                height: 1.55,
-              ),
-            ),
+          if (subtitle) ...[
+            const SizedBox(height: 6),
+            Text(description, style: PageTitleRow.subtitleStyle),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: PageGrid.space2),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 14,
-            runSpacing: 4,
+            spacing: PageGrid.space3,
+            runSpacing: PageGrid.space1,
             children: [
               if (updated != null) Text('Last updated $updated', style: meta),
               _WebsiteLink(uri: document.page.websiteUri),
             ],
           ),
+          if (description.isNotEmpty && !subtitle) ...[
+            const SizedBox(height: PageGrid.space4),
+            Text(
+              description,
+              style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+            ),
+          ],
         ],
       ),
     );

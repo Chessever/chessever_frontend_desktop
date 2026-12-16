@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -30,6 +32,8 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 
 import 'support/collections_fakes.dart';
@@ -181,6 +185,22 @@ CommunityLikesEntry _entry(int rank, int likes, PlayerCard w, PlayerCard b) =>
         },
       ),
     );
+
+/// [capturePhoneShot] without its image precache: the phone ranking's
+/// player photos never resolve in a test, so the precache would wait forever.
+Future<void> _shot(WidgetTester tester, String dir, String name) async {
+  await tester.pump(const Duration(milliseconds: 175));
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(phoneShotKey),
+  );
+  final image = await tester.runAsync(() => boundary.toImage());
+  final bytes = await tester.runAsync(
+    () => image!.toByteData(format: ui.ImageByteFormat.png),
+  );
+  image!.dispose();
+  Directory(dir).createSync(recursive: true);
+  File('$dir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+}
 
 Future<_FakeRepository> _pump(
   WidgetTester tester, {
@@ -383,7 +403,9 @@ void main() {
         container.read(boardSettingsProviderNew.notifier)
             as _NoEvalBoardSettings;
     final rect = tester.getRect(toggle);
-    expect(rect.right, greaterThan(1340));
+    // On the title row's end edge (the page grid centres 1320 px), before
+    // the refresh button.
+    expect(rect.right, greaterThan(1440 - PageGrid.inset(1440) - 60));
     expect(rect.top, lessThan(tester.getTopLeft(find.text('Today')).dy));
 
     for (final (icon, mode, layout) in [
@@ -1015,6 +1037,71 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
   }
+
+  // The Likes page sits on the app's page grid: the app background, one
+  // "Likes" title, and the title and the ranking on the same edge.
+  // `WAVE2_SHOTS_DIR=<dir>` writes Games and About at 1280, 768 and 375 px.
+  group('page grid', () {
+    final shots = Platform.environment['WAVE2_SHOTS_DIR'];
+    final before = Platform.environment['WAVE2_BEFORE'] == '1';
+    setUpAll(loadPhoneFonts);
+    for (final width in const [1280.0, 1000.0, 768.0, 375.0]) {
+      testWidgets('Likes sits on the page grid at ${width.toInt()}px', (
+        tester,
+      ) async {
+        final phone = width < 600;
+        await _pump(
+          tester,
+          width: width,
+          height: phone ? 760 : 860,
+          viewMode: GamesListViewMode.chessBoardGrid,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        final name = '${width.toInt()}';
+        if (shots != null) {
+          await _shot(tester, '$shots/likes', '$name-games');
+        }
+        expect(tester.takeException(), isNull);
+        if (!before) {
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is ColoredBox && w.color == kBlackColor,
+            ),
+            findsNothing,
+          );
+          if (!phone) {
+            final inset = PageGrid.inset(width);
+            final title = tester.getRect(find.text('Likes').first);
+            final card = tester.getRect(find.byType(DesktopGameCard).first);
+            expect(title.left, closeTo(inset, 0.5));
+            expect(card.left, closeTo(inset, 0.5));
+            expect(
+              tester.widget<Text>(find.text('Likes').first).style?.fontSize,
+              PageTitleRow.titleStyle.fontSize,
+            );
+          }
+        }
+        await tester.tap(find.text('About'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        if (shots != null) {
+          await _shot(tester, '$shots/likes', '$name-about');
+        }
+        expect(tester.takeException(), isNull);
+        if (!before && !phone) {
+          final inset = PageGrid.inset(width);
+          final heading = find.text('Games the community loves.');
+          expect(tester.getRect(heading).left, closeTo(inset, 0.5));
+          expect(
+            tester.widget<Text>(heading).style?.fontSize,
+            PageTitleRow.sectionStyle.fontSize,
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 2));
+      });
+    }
+  });
 
   test('section provider defaults to Games', () {
     final container = ProviderContainer();

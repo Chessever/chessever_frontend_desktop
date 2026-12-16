@@ -21,11 +21,15 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Widest the article's text runs; longer lines stop reading well.
 const double kNewsReadingWidth = 720;
+
+/// The reader's content edges when no page grid places it.
+const EdgeInsets kNewsReaderMargin = EdgeInsets.symmetric(horizontal: 32);
 
 /// Copies the article's chessever.com address (the website's
 /// `/news/<id>/<slug>`, partners under `/news/partners/<source>/...`,
@@ -71,9 +75,14 @@ class DesktopNewsReader extends ConsumerStatefulWidget {
     required this.news,
     required this.controller,
     required this.onOpenArticle,
+    this.margin = kNewsReaderMargin,
   });
 
   final FeedNews news;
+
+  /// Where the page's content edges sit inside the reader: the actions row
+  /// ends on the right one and the article column is centred between them.
+  final EdgeInsets margin;
 
   /// Owned by the pane, so PageUp / PageDown can scroll the article.
   final ScrollController controller;
@@ -124,40 +133,58 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
   Widget build(BuildContext context) {
     final news = widget.news;
     final document = newsReaderDocument(news);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _ReaderActions(news: news),
-        Expanded(
-          child: SelectionArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final available = constraints.maxWidth;
-                final column = math.min(
-                  kNewsReadingWidth,
-                  math.max(0.0, available - 64),
-                );
-                final side = (available - column) / 2;
-                final items = _items(news, document, column);
-                return CustomScrollView(
+    final margin = widget.margin;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // The article column is centred between the page's content edges;
+        // the actions above it end on the page's end edge, under the title
+        // row's own controls.
+        final available = math.max(
+          0.0,
+          constraints.maxWidth - margin.horizontal,
+        );
+        final column = math.min(kNewsReadingWidth, available);
+        final start = margin.left + (available - column) / 2;
+        final end = math.max(0.0, constraints.maxWidth - start - column);
+        final items = _items(news, document, column);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                margin.left,
+                0,
+                margin.right,
+                PageGrid.space3,
+              ),
+              child: _ReaderActions(news: news),
+            ),
+            Expanded(
+              child: SelectionArea(
+                child: CustomScrollView(
                   key: ValueKey('news_reader_${news.key}'),
                   controller: widget.controller,
                   physics: const DesktopScrollPhysics(),
                   slivers: [
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(side, 8, side, 56),
+                      padding: EdgeInsets.fromLTRB(
+                        start,
+                        PageGrid.space2,
+                        end,
+                        56,
+                      ),
                       sliver: SliverList.builder(
                         itemCount: items.length,
                         itemBuilder: (context, index) => items[index](),
                       ),
                     ),
                   ],
-                );
-              },
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -326,26 +353,23 @@ class _ReaderActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasOriginal =
         news.publisher.isPartner && newsReaderDocument(news).webUri != null;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        _ActionPill(
+          label: 'Copy link',
+          icon: Icons.link_rounded,
+          onPress: () => unawaited(copyNewsLink(context, news)),
+        ),
+        if (hasOriginal) ...[
+          const SizedBox(width: PageGrid.space2),
           _ActionPill(
-            label: 'Copy link',
-            icon: Icons.link_rounded,
-            onPress: () => unawaited(copyNewsLink(context, news)),
+            label: _newsOriginalLabel(news),
+            icon: Icons.north_east_rounded,
+            onPress: () => unawaited(_openNewsOriginal(context, news)),
           ),
-          if (hasOriginal) ...[
-            const SizedBox(width: 8),
-            _ActionPill(
-              label: _newsOriginalLabel(news),
-              icon: Icons.north_east_rounded,
-              onPress: () => unawaited(_openNewsOriginal(context, news)),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }
@@ -366,12 +390,7 @@ class _ActionPill extends StatelessWidget {
   Widget build(BuildContext context) => DesktopKeyboardAction(
     label: label,
     onPress: onPress,
-    child: DesktopToolbarPillButton(
-      label: label,
-      icon: icon,
-      height: 32,
-      onPress: onPress,
-    ),
+    child: DesktopToolbarPillButton(label: label, icon: icon, onPress: onPress),
   );
 }
 
@@ -490,14 +509,7 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!widget.inline) ...[
-            const Text(
-              'More from this day',
-              style: TextStyle(
-                color: kWhiteColor,
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            const Text('More from this day', style: PageTitleRow.sectionStyle),
             const SizedBox(height: 10),
           ],
           for (final item in _items)
@@ -587,11 +599,15 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
     required this.articleKey,
     required this.controller,
     required this.onOpenArticle,
+    this.margin = kNewsReaderMargin,
   });
 
   final String articleKey;
   final ScrollController controller;
   final ValueChanged<String> onOpenArticle;
+
+  /// See [DesktopNewsReader.margin].
+  final EdgeInsets margin;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -605,6 +621,7 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
         news: listed,
         controller: controller,
         onOpenArticle: onOpenArticle,
+        margin: margin,
       );
     }
     final article = ref.watch(desktopNewsArticleProvider(articleKey));
@@ -635,6 +652,7 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
                     news: news,
                     controller: controller,
                     onOpenArticle: onOpenArticle,
+                    margin: margin,
                   ),
     );
   }

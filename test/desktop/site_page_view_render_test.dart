@@ -4,7 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -17,6 +16,7 @@ import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
+import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 
@@ -958,18 +958,19 @@ void main() {
           );
           await tester.pumpAndSettle();
           final liveLabel = find.text('Live first');
-          final toggle = find.byType(FSwitch);
-          await tester.ensureVisible(toggle);
-          await tester.pumpAndSettle();
+          final toggle = find.byType(DesktopLiveFirstButton);
           expect(tester.getSize(liveLabel).height, lessThan(24));
           expect(
             tester.getCenter(liveLabel).dy,
             closeTo(tester.getCenter(toggle).dy, 2),
           );
-          expect(tester.widget<FSwitch>(toggle).value, isTrue);
+          expect(tester.widget<DesktopLiveFirstButton>(toggle).pressed, isTrue);
           await tester.tap(liveLabel);
           await tester.pumpAndSettle();
-          expect(tester.widget<FSwitch>(toggle).value, isFalse);
+          expect(
+            tester.widget<DesktopLiveFirstButton>(toggle).pressed,
+            isFalse,
+          );
 
           if (width < 1000) {
             await tester.tap(find.text('Filters'));
@@ -1107,7 +1108,7 @@ void main() {
         SitePage.apps => 'Your chess workspace.\nRight in your browser.',
         SitePage.desktop => 'Follow live chess.\nPrepare with confidence.',
         SitePage.mobile => 'Follow live chess\nwith ChessEver',
-        SitePage.watch || SitePage.watchAbout => 'CHESSEVER WATCH',
+        SitePage.watch || SitePage.watchAbout => 'Watch',
         _ => document.title,
       };
       expect(find.text(title), findsOneWidget, reason: page.name);

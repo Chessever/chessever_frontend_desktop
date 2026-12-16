@@ -237,11 +237,7 @@ class _PowerTip extends StatelessWidget {
     final narrow = MediaQuery.sizeOf(context).width < _narrowGuideWidth;
     final description = Text(
       tip.text,
-      style: const TextStyle(
-        color: kWhiteColor70,
-        fontSize: 13,
-        height: 1.45,
-      ),
+      style: const TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
     );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

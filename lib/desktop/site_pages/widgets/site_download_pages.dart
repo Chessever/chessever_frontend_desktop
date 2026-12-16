@@ -30,7 +30,7 @@ extension on _MarketingLayout {
               _appTitle(
                 'Follow live chess',
                 'ChessEver',
-                width < 640 ? 35 : 50,
+                _heroSize(width),
                 secondPrefix: 'with ',
               ),
               _body(document.description, size: 16),
@@ -58,17 +58,14 @@ extension on _MarketingLayout {
             ),
           ],
           alignment: CrossAxisAlignment.center,
-          gap: width < 768 ? 24 : 46,
+          gap: width < 768 ? PageGrid.space6 : PageGrid.space8,
         ),
-        maxWidth: 1100,
-        vertical: 26,
-        decorated: true,
+        hero: true,
       ),
       _section(
         null,
         (width) => _related(analysis.of<SiteLinks>().last.items),
-        vertical: 30,
-        maxWidth: 1100,
+        vertical: PageGrid.space8,
       ),
     ];
   }
@@ -93,7 +90,7 @@ extension on _MarketingLayout {
               _appTitle(
                 'Follow live chess.',
                 'Prepare with confidence.',
-                width < 640 ? 34 : 45,
+                _heroSize(width),
               ),
               _body(document.description, size: 16),
               _button(
@@ -129,23 +126,19 @@ extension on _MarketingLayout {
           breakpoint: 900,
           weights: const [4, 6],
           alignment: CrossAxisAlignment.center,
-          gap: 32,
+          gap: PageGrid.space8,
         ),
-        maxWidth: 1360,
-        vertical: 32,
-        decorated: true,
+        hero: true,
       ),
       _section(
         install,
         (width) => _stack([
-          _title(install.title, width < 640 ? 25 : 32),
+          _title(install.title, _sectionSize(width)),
           _paragraph(install.of<SiteParagraph>().single),
           _computerChoices(links.first.items, onLink),
           _body(facts[2].value, size: 14),
           _related(links.last.items),
         ]),
-        vertical: 34,
-        maxWidth: 1100,
       ),
     ];
   }
@@ -167,7 +160,7 @@ Widget _productMark(String text) => Row(
       excludeFromSemantics: true,
     ),
     const SizedBox(width: 10),
-    Flexible(child: _label(text, size: 11)),
+    Flexible(child: _label(text)),
   ],
 );
 
@@ -232,40 +225,6 @@ class _DemoGalleryState extends State<_DemoGallery> {
     }
   }
 
-  Widget _choice(int index) {
-    final active = _selected == index;
-    final label = widget.demos[index].label;
-    return Semantics(
-      selected: active,
-      child: DesktopKeyboardAction(
-        label: label,
-        onPress: () => _choose(index),
-        focusRingRadius: 8,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color:
-                active
-                    ? kPrimaryColor.withValues(alpha: .13)
-                    : const Color(0x00000000),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 13),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: active ? kPrimaryColor : kWhiteColor70,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -278,21 +237,14 @@ class _DemoGalleryState extends State<_DemoGallery> {
           alignment: Alignment.center,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 390),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: kBlack2Color,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: kDividerColor),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(3),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.demos.length; i++)
-                      Expanded(child: _choice(i)),
-                  ],
-                ),
-              ),
+            child: DesktopSegmentedTabs<int>(
+              expand: true,
+              tabs: [
+                for (final (i, demo) in widget.demos.indexed)
+                  DesktopSegmentedTab(value: i, label: demo.label),
+              ],
+              selected: _selected,
+              onChanged: _choose,
             ),
           ),
         ),
@@ -310,7 +262,7 @@ class _DemoGalleryState extends State<_DemoGallery> {
                   child: _Screenshot(
                     asset,
                     zoom: true,
-                    radius: widget.phone ? 19 : 9,
+                    radius: widget.phone ? 19 : 8,
                   ),
                 ),
               );
@@ -330,7 +282,7 @@ class _DemoGalleryState extends State<_DemoGallery> {
             ),
           ),
         ),
-      ], gap: 14);
+      ], gap: PageGrid.space4);
     },
   );
 }
@@ -357,51 +309,45 @@ class SiteDownloadChoices extends StatelessWidget {
       'macos' || 'windows' || 'linux' => platform,
       _ => null,
     };
-    return DefaultTextStyle.merge(
-      style: const TextStyle(fontFamily: 'Geist'),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 30, 20, 84),
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final mobile = _stack([
-                  _title('Mobile apps', 20),
-                  _storeChoices(groups[1].items, onLink),
-                  _textLink(shortcuts[2], onLink),
-                ], gap: 10);
-                final desktop = _stack([
-                  _title('Download for your computer', 20),
-                  _computerChoices(
-                    groups.first.items,
-                    onLink,
-                    preferred: preferred,
-                  ),
-                  _textLink(shortcuts[1], onLink),
-                ], gap: 10);
-                final firstPhone =
-                    preferred == null &&
-                    isCompactWebViewport(MediaQuery.sizeOf(context));
-                return _stack([
-                  _productMark('ChessEver'),
-                  _title(document.title, box.maxWidth < 600 ? 32 : 48),
-                  _body(document.description, size: 16),
-                  if (firstPhone) mobile else desktop,
-                  Container(height: 1, color: kDividerColor),
-                  if (firstPhone) desktop else mobile,
-                  _button(
-                    shortcuts.first.label,
-                    () => onLink(shortcuts.first.href),
-                    filled: false,
-                    icon: FIcons.globe,
-                  ),
-                ], gap: 20);
-              },
-            ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final inset = PageGrid.inset(box.maxWidth);
+        final width = box.maxWidth - 2 * inset;
+        final mobile = _stack([
+          _cardTitle('Mobile apps', size: 20),
+          _storeChoices(groups[1].items, onLink),
+          _textLink(shortcuts[2], onLink),
+        ], gap: PageGrid.space3);
+        final desktop = _stack([
+          _cardTitle('Download for your computer', size: 20),
+          _computerChoices(groups.first.items, onLink, preferred: preferred),
+          _textLink(shortcuts[1], onLink),
+        ], gap: PageGrid.space3);
+        final firstPhone =
+            preferred == null &&
+            isCompactWebViewport(MediaQuery.sizeOf(context));
+        return Padding(
+          padding: EdgeInsets.fromLTRB(inset, PageGrid.headerTop, inset, 84),
+          child: SizedBox(
+            key: kSiteSectionBodyKey,
+            width: double.infinity,
+            child: _stack([
+              _productMark('ChessEver'),
+              _title(document.title, _heroSize(width)),
+              _body(document.description, size: 16),
+              if (firstPhone) mobile else desktop,
+              Container(height: 1, color: kDividerColor),
+              if (firstPhone) desktop else mobile,
+              _button(
+                shortcuts.first.label,
+                () => onLink(shortcuts.first.href),
+                filled: false,
+                icon: FIcons.globe,
+              ),
+            ], gap: PageGrid.space5),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -475,7 +421,12 @@ Widget _computerChoices(
   ];
   return LayoutBuilder(
     builder: (context, bounds) {
-      final wide = bounds.maxWidth >= 620;
+      final columns =
+          bounds.maxWidth >= 1000
+              ? 4
+              : bounds.maxWidth >= 620
+              ? 2
+              : 1;
       return _stack([
         Wrap(
           spacing: 10,
@@ -483,7 +434,7 @@ Widget _computerChoices(
           children: [
             for (final system in ordered)
               SizedBox(
-                width: wide ? (bounds.maxWidth - 10) / 2 : bounds.maxWidth,
+                width: (bounds.maxWidth - 10 * (columns - 1)) / columns,
                 child: _installTile(
                   system.link,
                   onLink,
@@ -532,11 +483,11 @@ Widget _installTile(
   return DesktopKeyboardAction(
     label: '${link.label}, ${link.description ?? detail}',
     onPress: () => onLink(link.href),
-    focusRingRadius: 12,
+    focusRingRadius: 8,
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: selected ? kPrimaryColor.withValues(alpha: .1) : kBlack2Color,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: selected ? kPrimaryColor : kDividerColor),
       ),
       child: Padding(

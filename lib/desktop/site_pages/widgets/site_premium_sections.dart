@@ -17,7 +17,7 @@ extension on _MarketingLayout {
       features,
       (width) => _stack(
         [
-          _premiumIntro(features, width < 768 ? 32 : 48, 'Explore ChessEver'),
+          _premiumIntro(features, _sectionSize(width), 'Explore ChessEver'),
           Builder(
             builder:
                 (context) => FutureBuilder<Map<String, String>>(
@@ -36,69 +36,53 @@ extension on _MarketingLayout {
           _premiumAction(features, filled: false),
         ],
         alignment: CrossAxisAlignment.center,
-        gap: 28,
+        gap: PageGrid.space6,
       ),
-      maxWidth: 1200,
-      inset: 24,
-      tinted: true,
     ),
     _section(
       benefits,
       (width) => _stack(
         [
-          _premiumIntro(benefits, width < 640 ? 27 : 34),
+          _premiumIntro(benefits, _sectionSize(width)),
           _premiumGrid(benefits, width),
         ],
         alignment: CrossAxisAlignment.center,
-        gap: 28,
+        gap: PageGrid.space6,
       ),
-      maxWidth: 1072,
-      inset: 24,
-      tinted: true,
     ),
     _section(
       desktop,
       (width) => Container(
-        padding: EdgeInsets.all(width < 640 ? 20 : 38),
+        padding: EdgeInsets.all(
+          width < 640 ? PageGrid.space5 : PageGrid.space8,
+        ),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.alphaBlend(
-                kPrimaryColor.withValues(alpha: .10),
-                kBlack2Color,
-              ),
-              kBlack2Color,
-            ],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: kDividerColor),
+          color: kBlack2Color,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kEventCardEdgeColor),
         ),
         child: _columns(
           width,
           [
             _stack([
-              _label('ChessEver Desktop', size: 11),
-              _title(desktop.title, width < 640 ? 26 : 32),
+              _label('ChessEver Desktop'),
+              _title(desktop.title, _sectionSize(width)),
               _paragraph(desktop.of<SiteParagraph>().single),
               _premiumAction(desktop),
             ]),
-            const _Screenshot(_workspace, zoom: true, radius: 12),
+            const _Screenshot(_workspace, zoom: true),
           ],
           breakpoint: 880,
-          gap: width < 880 ? 24 : 40,
+          gap: width < 880 ? PageGrid.space6 : PageGrid.space8,
           alignment: CrossAxisAlignment.center,
         ),
       ),
-      maxWidth: 1200,
-      inset: 24,
     ),
     _section(
       faq,
       (width) => _stack(
         [
-          _title(faq.title, width < 640 ? 27 : 32, alignment: TextAlign.center),
+          _title(faq.title, _sectionSize(width), alignment: TextAlign.center),
           _stack(
             [
               const ColoredBox(
@@ -118,10 +102,9 @@ extension on _MarketingLayout {
           ),
         ],
         alignment: CrossAxisAlignment.stretch,
-        gap: 24,
+        gap: PageGrid.space6,
       ),
-      maxWidth: 816,
-      inset: 24,
+      measure: 816,
     ),
     _section(
       closing,
@@ -129,23 +112,20 @@ extension on _MarketingLayout {
         [
           _title(
             closing.title,
-            width < 768 ? 32 : 48,
+            _sectionSize(width),
             alignment: TextAlign.center,
           ),
           _premiumAction(closing),
         ],
         alignment: CrossAxisAlignment.center,
-        gap: 26,
+        gap: PageGrid.space6,
       ),
-      maxWidth: 1024,
-      vertical: 64,
-      tinted: true,
     ),
   ];
 
   Widget _premiumIntro(_Copy section, double size, [String? label]) => _stack(
     [
-      if (label != null) _label(label, size: 11),
+      if (label != null) _label(label),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
         child: _title(section.title, size, alignment: TextAlign.center),
@@ -184,41 +164,32 @@ extension on _MarketingLayout {
             : width < 960
             ? 2
             : 3;
-    return Table(
-      border: TableBorder.all(color: kDividerColor),
-      defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
-      children: [
-        for (int i = 0; i < facts.length; i += columns)
-          TableRow(
-            decoration: BoxDecoration(
-              color: demos == null ? kBackgroundColor : kBlack2Color,
-            ),
-            children: [
-              for (final fact in facts.skip(i).take(columns))
-                Padding(
-                  padding: EdgeInsets.all(width < 640 ? 18 : 24),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 10,
-                    children: [
-                      _stack([
-                        _title(fact.label, demos == null ? 16 : 19),
-                        _body(fact.value, size: 14),
-                      ], gap: 10),
-                      if (demos?[fact.label] case final href?)
-                        _textLink(
-                          SiteLink(label: 'Watch how it works', href: href),
-                          onLink,
-                        ),
-                    ],
+    return _grid(
+      width,
+      [
+        for (final fact in facts)
+          _panel(
+            Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: PageGrid.space3,
+              children: [
+                _stack([
+                  _cardTitle(fact.label),
+                  _body(fact.value, size: 14),
+                ], gap: PageGrid.space2),
+                if (demos?[fact.label] case final href?)
+                  _textLink(
+                    SiteLink(label: 'Watch how it works', href: href),
+                    onLink,
                   ),
-                ),
-              for (var j = facts.length - i; j < columns; j++)
-                const SizedBox.shrink(),
-            ],
+              ],
+            ),
           ),
       ],
+      count: columns,
+      breakpoint: 640,
+      equalHeight: true,
     );
   }
 }

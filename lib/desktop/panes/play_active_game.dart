@@ -2049,9 +2049,9 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
         !threatShown
             ? ''
             : ref.watch(
-              boardEvalProvider(threatFenForBoardEval(shownFen)).select(
-                (s) => _pvFirstMovesKey(s.pvs, maxEngineArrows),
-              ),
+              boardEvalProvider(
+                threatFenForBoardEval(shownFen),
+              ).select((s) => _pvFirstMovesKey(s.pvs, maxEngineArrows)),
             );
     final threatArrows =
         threatFirstMoves.isEmpty
@@ -2068,9 +2068,9 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
         threatShown || modules.arrows != PlayHelpArrows.stockfish
             ? ''
             : ref.watch(
-              boardEvalProvider(shownFen).select(
-                (s) => _pvFirstMovesKey(s.pvs, maxEngineArrows),
-              ),
+              boardEvalProvider(
+                shownFen,
+              ).select((s) => _pvFirstMovesKey(s.pvs, maxEngineArrows)),
             );
     final engineArrows =
         engineFirstMoves.isEmpty
@@ -2086,9 +2086,9 @@ class _BoardInteractiveState extends ConsumerState<_BoardInteractive> {
     final threeDClocks =
         threeD && isLiveTip
             ? ref.watch(
-              playSessionProviderFor(widget.tabId).select(
-                (s) => (white: s.whiteMillis, black: s.blackMillis),
-              ),
+              playSessionProviderFor(
+                widget.tabId,
+              ).select((s) => (white: s.whiteMillis, black: s.blackMillis)),
             )
             : null;
     // The player's own arrows that are legal moves here, for their evals.
@@ -2945,10 +2945,7 @@ final class _PlayBoardSnapshot {
   bool operator ==(Object other) =>
       other is _PlayBoardSnapshot &&
       identical(state.history, other.state.history) &&
-      identical(
-        state.clockAfterMoveMillis,
-        other.state.clockAfterMoveMillis,
-      ) &&
+      identical(state.clockAfterMoveMillis, other.state.clockAfterMoveMillis) &&
       identical(state.premoves, other.state.premoves) &&
       state.position == other.state.position &&
       state.startingFen == other.state.startingFen &&

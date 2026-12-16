@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/broadcast_watch_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -52,19 +53,15 @@ class SiteWatchPlayback extends HookConsumerWidget {
     };
     final data = permanent ? null : result.valueOrNull;
     if (data == null) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child:
-            result.isLoading
-                ? const Text('Loading video…', style: kSiteBodyStyle)
-                : _WatchMessage(
-                  message:
-                      permanent
-                          ? 'This video is no longer available.'
-                          : 'Could not load this video.',
-                  onAction: permanent ? null : () => ref.invalidate(provider),
-                ),
-      );
+      return result.isLoading
+          ? const Text('Loading video…', style: kSiteBodyStyle)
+          : _WatchMessage(
+            message:
+                permanent
+                    ? 'This video is no longer available.'
+                    : 'Could not load this video.',
+            onAction: permanent ? null : () => ref.invalidate(provider),
+          );
     }
 
     const platform =
@@ -75,23 +72,17 @@ class SiteWatchPlayback extends HookConsumerWidget {
     final stream =
         streams.where((item) => item.id == location.streamId).firstOrNull;
     if (stream == null) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            const Text(
-              'This video is unavailable here.',
-              style: kSiteBodyStyle,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          const Text('This video is unavailable here.', style: kSiteBodyStyle),
+          for (final alternative in streams)
+            DesktopDialogButton(
+              label: alternative.label,
+              onPress: () => _selectStream(alternative.id),
             ),
-            for (final alternative in streams)
-              DesktopDialogButton(
-                label: alternative.label,
-                onPress: () => _selectStream(alternative.id),
-              ),
-          ],
-        ),
+        ],
       );
     }
 
@@ -139,58 +130,52 @@ class SiteWatchPlayback extends HookConsumerWidget {
     );
     final boards = _WatchBoards(data: data, onLink: onLink);
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              publication?.title ?? '${data.title} · ${stream.label}',
-              style: const TextStyle(
-                color: kWhiteColor,
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        Semantics(
+          header: true,
+          // The page title is Watch's; the video is the first heading.
+          child: Text(
+            publication?.title ?? '${data.title} · ${stream.label}',
+            style: PageTitleRow.sectionStyle.copyWith(fontSize: 20),
           ),
-          if (publication?.isLive == true)
-            const Text('Video live', style: TextStyle(color: kPrimaryColor))
-          else if (publication?.status == 'ended')
-            const Text(
-              'Broadcast ended. Replay availability depends on the provider.',
-              style: kSiteBodyStyle,
-            )
-          else if (scheduled != null)
-            Text(
-              'Scheduled coverage · ${DateFormat.yMMMd().add_jm().format(scheduled.toLocal())}',
-              style: kSiteBodyStyle,
-            ),
-          if (publication?.description case final description?)
-            Text(description, style: kSiteBodyStyle),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 920) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 20,
-                  children: [video, boards],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 24,
-                children: [
-                  Expanded(flex: 2, child: video),
-                  Expanded(child: boards),
-                ],
+        ),
+        if (publication?.isLive == true)
+          const Text('Video live', style: TextStyle(color: kPrimaryColor))
+        else if (publication?.status == 'ended')
+          const Text(
+            'Broadcast ended. Replay availability depends on the provider.',
+            style: kSiteBodyStyle,
+          )
+        else if (scheduled != null)
+          Text(
+            'Scheduled coverage · ${DateFormat.yMMMd().add_jm().format(scheduled.toLocal())}',
+            style: kSiteBodyStyle,
+          ),
+        if (publication?.description case final description?)
+          Text(description, style: kSiteBodyStyle),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 920) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 20,
+                children: [video, boards],
               );
-            },
-          ),
-        ],
-      ),
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 24,
+              children: [
+                Expanded(flex: 2, child: video),
+                Expanded(child: boards),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 

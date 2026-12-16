@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -12,11 +13,15 @@ import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/broadcast_watch.dart';
+import 'package:chessever/desktop/site_pages/content/directories.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_page_frame.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
@@ -198,10 +203,16 @@ class SiteWatchDirectory extends HookConsumerWidget {
     super.key,
     required this.onLink,
     required this.onOpenWebsite,
+    this.tabs,
+    this.scroll,
   });
 
   final SiteHrefHandler onLink;
   final VoidCallback onOpenWebsite;
+
+  /// The Watch tabs, on the title row.
+  final WidgetBuilder? tabs;
+  final ScrollController? scroll;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -209,6 +220,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
     final artwork =
         ref.watch(_watchArtwork).valueOrNull ?? const <String, Uri>{};
     final controller = useTextEditingController();
+    final searchFocus = useFocusNode(debugLabel: 'watch-search');
     final query = useState('');
     final language = useState('all');
     final filterReset = useState(0);
@@ -239,199 +251,209 @@ class SiteWatchDirectory extends HookConsumerWidget {
         filtered.add(_WatchEvent(event.id, event.title, videos));
       }
     }
-    return LayoutBuilder(
+    void clearFilters() {
+      controller.clear();
+      query.value = '';
+      language.value = 'all';
+      filterReset.value++;
+    }
+
+    // The app's search field and a language select on the toolbar row, the
+    // count at its end.
+    Widget toolbar(BuildContext context) => LayoutBuilder(
       builder: (context, bounds) {
-        final narrow = bounds.maxWidth < 600;
-        final twoColumns = bounds.maxWidth >= 1000;
-        const gap = 10.0;
-        final cardWidth =
-            twoColumns ? (bounds.maxWidth - gap) / 2 : bounds.maxWidth;
-        final stackFilters = bounds.maxWidth < 400;
-        final search = SiteWatchField(
+        // The wide row needs 524 px (search, language and their gaps).
+        final narrow = bounds.maxWidth < 540;
+        final search = Semantics(
+          container: true,
           label: 'Search',
-          child: FTextField(
+          child: DesktopSearchField(
             controller: controller,
-            hint: 'Events or channels',
-            prefixBuilder:
-                (context, style, states) => const Padding(
-                  padding: EdgeInsetsDirectional.only(start: 12, end: 6),
-                  child: Icon(FIcons.search, size: 17, color: kWhiteColor70),
-                ),
-            onChange: (value) => query.value = value.trim().toLowerCase(),
+            focusNode: searchFocus,
+            hintText: 'Events or channels',
+            inputFormatters: [LengthLimitingTextInputFormatter(100)],
+            onChanged: (value) => query.value = value.trim().toLowerCase(),
+            onClear: () => query.value = '',
           ),
         );
-        final languageSelect = SiteWatchField(
+        final languageSelect = Semantics(
+          container: true,
           label: 'Language',
-          child: FSelect<String>.rich(
-            key: ValueKey(filterReset.value),
-            initialValue: language.value,
-            enabled: options.isNotEmpty,
-            format: (code) => languages[code] ?? 'All languages',
-            popoverConstraints: FPortalConstraints(
-              maxWidth: math.min(bounds.maxWidth, 260),
-              maxHeight: 280,
+          child: FTheme(
+            data: sitePageControlsTheme,
+            child: FSelect<String>.rich(
+              key: ValueKey(filterReset.value),
+              initialValue: language.value,
+              enabled: options.isNotEmpty,
+              format: (code) => languages[code] ?? 'All languages',
+              popoverConstraints: FPortalConstraints(
+                maxWidth: math.min(bounds.maxWidth, 260),
+                maxHeight: 280,
+              ),
+              children: [
+                const FSelectItem(value: 'all', title: Text('All languages')),
+                for (final option in options)
+                  FSelectItem(value: option.key, title: Text(option.value)),
+              ],
+              onChange: (value) => language.value = value ?? 'all',
             ),
-            children: [
-              const FSelectItem(value: 'all', title: Text('All languages')),
-              for (final option in options)
-                FSelectItem(value: option.key, title: Text(option.value)),
-            ],
-            onChange: (value) => language.value = value ?? 'all',
           ),
         );
-        final filters =
-            stackFilters
-                ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
-                  children: [search, languageSelect],
-                )
-                : Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: narrow ? 8 : 16,
-                  children: [
-                    Expanded(child: search),
-                    SizedBox(width: narrow ? 164 : 190, child: languageSelect),
-                  ],
-                );
         final count = Text(
           '${filtered.length} ${filtered.length == 1 ? 'event' : 'events'}'
           '${query.value.isNotEmpty || language.value != 'all' ? ' matching your filters' : ''}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
             color: kWhiteColor70,
           ),
         );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 10),
-            if (narrow) ...[
-              filters,
-              const SizedBox(height: 7),
-              if (result.hasValue) count,
-            ] else
+        if (narrow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: PageGrid.space2,
+            children: [
+              search,
               Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                spacing: 16,
+                spacing: PageGrid.space3,
                 children: [
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 700),
-                        child: filters,
-                      ),
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 178),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      widthFactor: 1,
-                      child: result.hasValue ? count : null,
-                    ),
-                  ),
+                  Expanded(child: languageSelect),
+                  if (result.hasValue) Flexible(child: count),
                 ],
               ),
-            if (result.valueOrNull?.partial ?? false)
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text(
-                  'Some event videos could not be loaded. Try again shortly.',
-                  style: kSiteBodyStyle,
+            ],
+          );
+        }
+        return Row(
+          spacing: PageGrid.space2,
+          children: [
+            SizedBox(width: 300, child: search),
+            SizedBox(width: 200, child: languageSelect),
+            const Spacer(),
+            if (result.hasValue)
+              Flexible(
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: count,
                 ),
-              ),
-            const SizedBox(height: 10),
-            const ColoredBox(
-              color: kDividerColor,
-              child: SizedBox(height: 1, width: double.infinity),
-            ),
-            const SizedBox(height: 12),
-            if (result.hasError)
-              SiteWatchUnavailable(
-                message: 'Event videos are temporarily unavailable.',
-                detail:
-                    'We couldn’t read the library. Please try again shortly.',
-                onRetry: () => ref.invalidate(_watchEvents),
-                onOpenWebsite: onOpenWebsite,
-              )
-            else if (result.isLoading)
-              const Text(
-                'Loading event videos…\nThe library is being refreshed.',
-                style: kSiteBodyStyle,
-              )
-            else if (filtered.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8,
-                  children: [
-                    Text(
-                      events.isEmpty
-                          ? 'No published event videos right now'
-                          : 'No matching videos',
-                      style: kSiteBodyStyle,
-                    ),
-                    if (events.isEmpty)
-                      SiteRichText(
-                        spans: const [
-                          SiteSpan('Explore current tournaments in '),
-                          SiteSpan('Broadcasts', href: '/?tab=current'),
-                          SiteSpan('.'),
-                        ],
-                        onLink: onLink,
-                      )
-                    else
-                      const Text(
-                        'Try another event, channel or language.',
-                        style: kSiteBodyStyle,
-                      ),
-                    if (events.isNotEmpty)
-                      DesktopDialogButton(
-                        label: 'Clear filters',
-                        onPress: () {
-                          controller.clear();
-                          query.value = '';
-                          language.value = 'all';
-                          filterReset.value++;
-                        },
-                      ),
-                  ],
-                ),
-              )
-            else
-              Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final event in filtered)
-                    SizedBox(
-                      key: ValueKey(event.id),
-                      width:
-                          openId.value == event.id
-                              ? bounds.maxWidth
-                              : cardWidth,
-                      child: _WatchCard(
-                        event: event,
-                        artwork:
-                            artwork[event.title] ??
-                            artwork[event.title.split(' · ').first],
-                        expanded: openId.value == event.id,
-                        onToggle:
-                            () =>
-                                openId.value =
-                                    openId.value == event.id ? null : event.id,
-                        onLink: onLink,
-                      ),
-                    ),
-                ],
               ),
           ],
         );
       },
+    );
+
+    return SitePageFrame(
+      title: 'Watch',
+      subtitle: kWatchPage.description,
+      tabs: tabs,
+      toolbar: toolbar,
+      scroll: scroll,
+      searchFocus: searchFocus,
+      searchTooltip: 'Search events or channels',
+      revealLabel: 'Show Watch filters',
+      body: LayoutBuilder(
+        builder: (context, bounds) {
+          final twoColumns = bounds.maxWidth >= 760;
+          const gap = 14.0;
+          final cardWidth =
+              twoColumns ? (bounds.maxWidth - gap) / 2 : bounds.maxWidth;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (result.valueOrNull?.partial ?? false)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: PageGrid.space3),
+                  child: Text(
+                    'Some event videos could not be loaded. Try again shortly.',
+                    style: kSiteBodyStyle,
+                  ),
+                ),
+              if (result.hasError)
+                SiteWatchUnavailable(
+                  message: 'Event videos are temporarily unavailable.',
+                  detail:
+                      'We couldn’t read the library. Please try again shortly.',
+                  onRetry: () => ref.invalidate(_watchEvents),
+                  onOpenWebsite: onOpenWebsite,
+                )
+              else if (result.isLoading)
+                const Text(
+                  'Loading event videos…\nThe library is being refreshed.',
+                  style: kSiteBodyStyle,
+                )
+              else if (filtered.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: PageGrid.space4,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: PageGrid.space2,
+                    children: [
+                      Text(
+                        events.isEmpty
+                            ? 'No published event videos right now'
+                            : 'No matching videos',
+                        style: kSiteBodyStyle,
+                      ),
+                      if (events.isEmpty)
+                        SiteRichText(
+                          spans: const [
+                            SiteSpan('Explore current tournaments in '),
+                            SiteSpan('Broadcasts', href: '/?tab=current'),
+                            SiteSpan('.'),
+                          ],
+                          onLink: onLink,
+                        )
+                      else
+                        const Text(
+                          'Try another event, channel or language.',
+                          style: kSiteBodyStyle,
+                        ),
+                      if (events.isNotEmpty)
+                        sitePagePill(
+                          label: 'Clear filters',
+                          icon: FIcons.x,
+                          onPress: clearFilters,
+                        ),
+                    ],
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final event in filtered)
+                      SizedBox(
+                        key: ValueKey(event.id),
+                        width:
+                            openId.value == event.id
+                                ? bounds.maxWidth
+                                : cardWidth,
+                        child: _WatchCard(
+                          event: event,
+                          artwork:
+                              artwork[event.title] ??
+                              artwork[event.title.split(' · ').first],
+                          expanded: openId.value == event.id,
+                          onToggle:
+                              () =>
+                                  openId.value =
+                                      openId.value == event.id
+                                          ? null
+                                          : event.id,
+                          onLink: onLink,
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -468,10 +490,18 @@ class _WatchCard extends StatelessWidget {
     final summary =
         '$count ${count == 1 ? 'video' : 'videos'}  ·  '
         '${languages.length > 3 ? '${languages.length} languages' : languages.join(', ')}';
+    // Home's event card chrome: the card surface on a quiet edge, the
+    // accent edge while its videos are open.
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: expanded ? kBlack2Color : kBackgroundColor,
-        border: Border.all(color: kDividerColor),
+        color: kBlack2Color,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        border: Border.all(
+          color:
+              expanded
+                  ? kPrimaryColor.withValues(alpha: .45)
+                  : kEventCardEdgeColor,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -481,18 +511,18 @@ class _WatchCard extends StatelessWidget {
             child: DesktopKeyboardAction(
               onPress: onToggle,
               label: 'Browse commentary for ${event.title}',
-              focusRingRadius: 0,
+              focusRingRadius: 12,
               child: LayoutBuilder(
                 builder:
                     (context, bounds) => Container(
                       constraints: const BoxConstraints(minHeight: 90),
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(10),
                       child: Row(
-                        spacing: 12,
+                        spacing: 14,
                         children: [
                           _Poster(
                             image: artwork ?? event.videos.first.thumbnail,
-                            width: bounds.maxWidth < 600 ? 92 : 132,
+                            width: bounds.maxWidth < 600 ? 92 : 128,
                             fallback: Text(
                               event.title.characters.first,
                               style: const TextStyle(
@@ -510,8 +540,9 @@ class _WatchCard extends StatelessWidget {
                                 Text(
                                   event.title,
                                   style: const TextStyle(
+                                    color: kWhiteColor,
                                     fontSize: 16,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w600,
                                     height: 1.25,
                                   ),
                                 ),
@@ -642,7 +673,7 @@ class _WatchDetails extends HookWidget {
                 alignment: Alignment.centerLeft,
                 child: DesktopKeyboardAction(
                   label: video.title,
-                  focusRingRadius: 0,
+                  focusRingRadius: 8,
                   onPress: () => onLink(video.path),
                   child: _Poster(
                     image: video.thumbnail,
@@ -720,8 +751,10 @@ class _Poster extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: width * 9 / 16,
-    child: DecoratedBox(
+    child: Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
         border: Border.all(color: kDividerColor),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,

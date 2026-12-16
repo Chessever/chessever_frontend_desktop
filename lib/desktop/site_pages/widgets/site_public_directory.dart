@@ -3,13 +3,17 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:forui/forui.dart';
+import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 bool hasPublicSiteDirectory(SitePage page) => switch (page) {
@@ -72,6 +76,8 @@ Future<List<_DirectoryRow>> _loadLearnGuides() async {
   ];
 }
 
+/// The Learn page's feature guides: the app's search field and segmented
+/// tabs over a list of cards, on the page's reading column.
 class SitePublicDirectory extends HookConsumerWidget {
   const SitePublicDirectory({super.key, required this.onLink});
 
@@ -89,14 +95,15 @@ class SitePublicDirectory extends HookConsumerWidget {
       error:
           (_, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 12,
+            spacing: PageGrid.space3,
             children: [
               const Text(
                 'This directory is temporarily unavailable.',
                 style: kSiteBodyStyle,
               ),
-              DesktopDialogButton(
+              _DirectoryPill(
                 label: 'Retry',
+                icon: FIcons.refreshCw,
                 onPress: () => ref.invalidate(_directoryProvider),
               ),
             ],
@@ -121,7 +128,6 @@ class SitePublicDirectory extends HookConsumerWidget {
                 }).toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 18,
           children: [
             Center(
               child: Image.asset(
@@ -133,104 +139,185 @@ class SitePublicDirectory extends HookConsumerWidget {
                     'ChessEver app with Favorites, Countrymen, events, and game boards',
               ),
             ),
+            const SizedBox(height: PageGrid.space8),
             const SiteHeadingText(
               text: 'Learn one feature at a time.',
               level: 2,
             ),
+            const SizedBox(height: PageGrid.space3),
             const Text(
               'Follow the written steps, then open the video when you want to see them in action.',
               style: kSiteBodyStyle,
             ),
-            FTheme(
-              data: FThemes.zinc.dark,
-              child: FTextField(
+            const SizedBox(height: PageGrid.space5),
+            Semantics(
+              label: 'Search features',
+              textField: true,
+              child: DesktopSearchField(
                 controller: search,
-                label: const Text('Search features'),
-                hint: 'Try Favorites, openings, PGN…',
-                onChange: (value) {
+                hintText: 'Try Favorites, openings, PGN…',
+                onChanged: (value) {
                   query.value = value.trim().toLowerCase();
+                  limit.value = 20;
+                },
+                onClear: () {
+                  search.clear();
+                  query.value = '';
                   limit.value = 20;
                 },
               ),
             ),
-            if (query.value.isNotEmpty)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: DesktopDialogButton(
-                  label: 'Clear feature search',
-                  onPress: () {
-                    search.clear();
-                    query.value = '';
-                    limit.value = 20;
-                  },
-                ),
-              ),
-            if (categories.isNotEmpty)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final choice in [null, ...categories])
-                    DesktopDialogButton(
-                      label: choice ?? 'All',
-                      tone:
-                          choice == category.value
-                              ? DesktopDialogButtonTone.primary
-                              : DesktopDialogButtonTone.secondary,
-                      onPress: () {
-                        category.value = choice;
-                        limit.value = 20;
-                      },
+            if (categories.isNotEmpty) ...[
+              const SizedBox(height: PageGrid.space3),
+              LayoutBuilder(
+                builder:
+                    (context, constraints) => Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: DesktopSegmentedTabs<String?>(
+                        // Narrow columns flow the categories onto a second
+                        // line instead of squeezing them.
+                        wrap: constraints.maxWidth < 560,
+                        tabs: [
+                          for (final choice in [null, ...categories])
+                            DesktopSegmentedTab(
+                              value: choice,
+                              label: choice ?? 'All',
+                            ),
+                        ],
+                        selected: category.value,
+                        onChanged: (choice) {
+                          category.value = choice;
+                          limit.value = 20;
+                        },
+                      ),
                     ),
-                ],
               ),
+            ],
+            const SizedBox(height: PageGrid.space5),
             Text(
               '${filtered.length} ${filtered.length == 1 ? 'feature' : 'features'}',
-              style: kSiteBodyStyle,
+              style: PageTitleRow.subtitleStyle,
             ),
+            const SizedBox(height: PageGrid.space3),
             if (filtered.isEmpty)
               const Text(
                 'No features match your search.',
                 style: kSiteBodyStyle,
               ),
-            for (final row in filtered.take(limit.value))
-              DecoratedBox(
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: kDividerColor)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 5,
-                    children: [
-                      SiteHeadingText(text: row.title, level: 3),
-                      if (row.summary.isNotEmpty)
-                        Text(row.summary, style: kSiteBodyStyle),
-                      SiteInlineLinks(
-                        links: row.links,
-                        resolve: SitePage.learn.websiteUri.resolve,
-                        onLink: onLink,
-                      ),
-                      if (row.details.isNotEmpty)
-                        SiteFaqItem(
-                          faq: SiteFaq('Written steps', [
-                            SiteSpan(row.details.join('\n')),
-                          ]),
-                          onLink: onLink,
-                        ),
-                    ],
-                  ),
+            for (final (index, row) in filtered.take(limit.value).indexed) ...[
+              if (index > 0) const SizedBox(height: PageGrid.space3),
+              _GuideCard(row: row, onLink: onLink),
+            ],
+            if (filtered.length > limit.value) ...[
+              const SizedBox(height: PageGrid.space4),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _DirectoryPill(
+                  label: 'Show more',
+                  icon: FIcons.chevronDown,
+                  onPress: () => limit.value += 20,
                 ),
               ),
-            if (filtered.length > limit.value)
-              DesktopDialogButton(
-                label: 'Show more',
-                onPress: () => limit.value += 20,
-              ),
+            ],
           ],
         );
       },
     );
   }
+}
+
+/// One feature guide on the app's card: its name, what it does, the video,
+/// and the written steps folded underneath.
+class _GuideCard extends StatelessWidget {
+  const _GuideCard({required this.row, required this.onLink});
+
+  final _DirectoryRow row;
+  final SiteHrefHandler onLink;
+
+  /// The text's inset inside the card. The steps' own row pads its title
+  /// by 14, so it takes the rest to start on the same edge.
+  static const double _pad = PageGrid.space4;
+  static const double _stepsPad = _pad - 14;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: kBlack2Color,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: kDividerColor),
+    ),
+    child: Padding(
+      padding: EdgeInsets.only(
+        top: PageGrid.space4,
+        bottom: row.details.isEmpty ? PageGrid.space3 : PageGrid.space1,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: PageGrid.space1,
+              children: [
+                SiteHeadingText(text: row.title, level: 3),
+                if (row.summary.isNotEmpty)
+                  Text(
+                    row.summary,
+                    style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+                  ),
+                SiteInlineLinks(
+                  links: row.links,
+                  resolve: SitePage.learn.websiteUri.resolve,
+                  onLink: onLink,
+                ),
+              ],
+            ),
+          ),
+          if (row.details.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _stepsPad),
+              child: SiteFaqItem(
+                faq: SiteFaq('Written steps', [
+                  SiteSpan(row.details.join('\n')),
+                ]),
+                onLink: onLink,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The app's toolbar pill, pressable from the keyboard and screen readers.
+class _DirectoryPill extends StatelessWidget {
+  const _DirectoryPill({
+    required this.label,
+    required this.icon,
+    required this.onPress,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    label: label,
+    onTap: onPress,
+    excludeSemantics: true,
+    child: DesktopKeyboardAction(
+      focusRingRadius: 8,
+      onPress: onPress,
+      child: DesktopToolbarPillButton(
+        label: label,
+        icon: icon,
+        height: 38,
+        onPress: onPress,
+      ),
+    ),
+  );
 }

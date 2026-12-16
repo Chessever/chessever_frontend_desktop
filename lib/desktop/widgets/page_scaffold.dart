@@ -285,37 +285,43 @@ class PageTitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (title case final title?)
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: titleStyle,
-          ),
-        if (subtitle case final subtitle?) ...[
-          if (title != null) const SizedBox(height: 6),
-          // One line, so the title row keeps one height whatever the
-          // subtitle: tabs beside or under it never move between pages.
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: subtitleStyle,
-          ),
-        ],
-      ],
-    );
-    final identity = Row(
+    // Beside the tabs the subtitle keeps one line, so the row keeps one
+    // height whatever it says and the tabs never move between pages. With
+    // the tabs under it (narrow pages) it may run to three lines.
+    Widget identityFor(int subtitleLines) => Row(
       children: [
         if (leading case final leading?) ...[
           leading,
           const SizedBox(width: PageGrid.space3),
         ],
-        Flexible(child: text),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (title case final title?)
+                // Announced as the page's heading.
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: titleStyle,
+                  ),
+                ),
+              if (subtitle case final subtitle?) ...[
+                if (title != null) const SizedBox(height: 6),
+                Text(
+                  subtitle,
+                  maxLines: subtitleLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: subtitleStyle,
+                ),
+              ],
+            ],
+          ),
+        ),
       ],
     );
     final end = <Widget>[
@@ -325,14 +331,14 @@ class PageTitleRow extends StatelessWidget {
         action,
       ],
     ];
-    if (end.isEmpty) return identity;
+    if (end.isEmpty) return identityFor(3);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < stackBelow) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              identity,
+              identityFor(3),
               const SizedBox(height: PageGrid.space4),
               // Wraps rather than squeezing: each control keeps its size.
               Wrap(
@@ -349,7 +355,7 @@ class PageTitleRow extends StatelessWidget {
         }
         return Row(
           children: [
-            Expanded(child: identity),
+            Expanded(child: identityFor(1)),
             const SizedBox(width: PageGrid.space6),
             ...end,
           ],

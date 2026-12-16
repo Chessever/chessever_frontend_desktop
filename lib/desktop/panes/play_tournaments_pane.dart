@@ -40,6 +40,7 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_value_slider.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
@@ -105,19 +106,28 @@ class _PlayTournamentsPaneState extends ConsumerState<PlayTournamentsPane> {
         },
       );
     }
+    // The running event reads as the next row of the Play page: its name,
+    // status and controls, then its tabs and boards, all on the page grid
+    // and on the page's own background.
+    final inset = PageInset.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TournamentHeader(
-          state: arena,
-          onNewEvent: () => setState(() => _creating = true),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: _TournamentHeader(
+            key: const ValueKey('play-tournament-console-header'),
+            state: arena,
+            onNewEvent: () => setState(() => _creating = true),
+          ),
         ),
-        const Divider(height: 1, color: kDividerColor),
+        const SizedBox(height: PageGrid.space5),
         Expanded(
           child: _TournamentConsole(
             snapshot: snapshot,
             focusedGameId: _focusedGameId,
             tabId: widget.tabId,
+            inset: inset,
             selectedTab: _tab,
             onTabChanged: (tab) => setState(() => _tab = tab),
             onFocusGame: _focusGameManually,
@@ -336,6 +346,7 @@ class _TournamentConsole extends StatelessWidget {
     required this.snapshot,
     required this.focusedGameId,
     required this.tabId,
+    required this.inset,
     required this.selectedTab,
     required this.onTabChanged,
     required this.onFocusGame,
@@ -344,6 +355,9 @@ class _TournamentConsole extends StatelessWidget {
   final TournamentSnapshot snapshot;
   final String? focusedGameId;
   final String tabId;
+
+  /// The page grid's inset; every board below the tabs keeps to it.
+  final double inset;
   final _TournamentConsoleTab selectedTab;
   final ValueChanged<_TournamentConsoleTab> onTabChanged;
   final ValueChanged<String> onFocusGame;
@@ -351,29 +365,40 @@ class _TournamentConsole extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TournamentConsoleTabs(
-          selected: selectedTab,
-          onChanged: onTabChanged,
-          snapshot: snapshot,
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: _TournamentConsoleTabs(
+            key: const ValueKey('play-tournament-console-tabs'),
+            selected: selectedTab,
+            onChanged: onTabChanged,
+            snapshot: snapshot,
+          ),
         ),
-        const Divider(height: 1, color: kDividerColor),
+        const SizedBox(height: PageGrid.space4),
         Expanded(
           child: switch (selectedTab) {
             _TournamentConsoleTab.live => _LiveBrowser(
               snapshot: snapshot,
               focusedGameId: focusedGameId,
               tabId: tabId,
+              inset: inset,
               onFocusGame: onFocusGame,
             ),
             _TournamentConsoleTab.standings => _StandingsBoard(
               snapshot: snapshot,
+              inset: inset,
             ),
             _TournamentConsoleTab.bracket => _BracketBoard(
               snapshot: snapshot,
+              inset: inset,
               onFocusGame: onFocusGame,
             ),
-            _TournamentConsoleTab.stream => _StreamBoard(snapshot: snapshot),
+            _TournamentConsoleTab.stream => _StreamBoard(
+              snapshot: snapshot,
+              inset: inset,
+            ),
           },
         ),
       ],
@@ -381,8 +406,32 @@ class _TournamentConsole extends StatelessWidget {
   }
 }
 
+/// A rail or panel of the console: the app's card on the page background.
+class _ConsoleCard extends StatelessWidget {
+  const _ConsoleCard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(8);
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border.all(color: kDividerColor),
+        borderRadius: radius,
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: ColoredBox(color: kBlack2Color, child: child),
+      ),
+    );
+  }
+}
+
 class _TournamentConsoleTabs extends StatelessWidget {
   const _TournamentConsoleTabs({
+    super.key,
     required this.selected,
     required this.onChanged,
     required this.snapshot,
@@ -394,37 +443,52 @@ class _TournamentConsoleTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final badge =
+        snapshot.resourceAssessment.shouldWarn
+            ? _ResourceBadge(assessment: snapshot.resourceAssessment)
+            : null;
     return FTheme(
       data: FThemes.zinc.dark,
-      child: Container(
-        color: kBlack2Color,
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        child: Row(
-          children: [
-            DesktopSegmentedTabs<_TournamentConsoleTab>(
-              selected: selected,
-              onChanged: onChanged,
-              tabs: [
-                for (final tab in _TournamentConsoleTab.values)
-                  DesktopSegmentedTab(
-                    value: tab,
-                    label: tab.label,
-                    icon: tab.icon,
-                  ),
-              ],
-            ),
-            const Spacer(),
-            if (snapshot.resourceAssessment.shouldWarn)
-              _ResourceBadge(assessment: snapshot.resourceAssessment),
-          ],
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Narrow pages wrap the tabs instead of squeezing them.
+          final narrow = constraints.maxWidth < 560;
+          final tabs = DesktopSegmentedTabs<_TournamentConsoleTab>(
+            selected: selected,
+            onChanged: onChanged,
+            wrap: narrow,
+            tabs: [
+              for (final tab in _TournamentConsoleTab.values)
+                DesktopSegmentedTab(
+                  value: tab,
+                  label: tab.label,
+                  icon: tab.icon,
+                ),
+            ],
+          );
+          if (narrow) {
+            return Wrap(
+              spacing: PageGrid.space2,
+              runSpacing: PageGrid.space2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [tabs, if (badge != null) badge],
+            );
+          }
+          return Row(
+            children: [tabs, const Spacer(), if (badge != null) badge],
+          );
+        },
       ),
     );
   }
 }
 
 class _TournamentHeader extends ConsumerWidget {
-  const _TournamentHeader({required this.state, required this.onNewEvent});
+  const _TournamentHeader({
+    super.key,
+    required this.state,
+    required this.onNewEvent,
+  });
 
   final TournamentServerState state;
   final VoidCallback onNewEvent;
@@ -439,70 +503,97 @@ class _TournamentHeader extends ConsumerWidget {
       TournamentServerStatus.error => kRedColor,
       TournamentServerStatus.stopped => kSecondaryTextColor,
     };
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-        color: kBlack2Color,
-        child: Row(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: indicator,
-                shape: BoxShape.circle,
+    final identity = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          // Centred on the name's first line.
+          padding: const EdgeInsets.only(top: 6),
+          child: Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: indicator, shape: BoxShape.circle),
+          ),
+        ),
+        const SizedBox(width: PageGrid.space3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                snapshot == null
+                    ? 'Tournament arena: ${_arenaStatusLabel(state.status)}'
+                    : '${snapshot.config.title}: ${snapshot.isRunning ? 'Streaming' : 'Stopped'}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: PageTitleRow.sectionStyle,
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    snapshot == null
-                        ? 'Tournament arena: ${_arenaStatusLabel(state.status)}'
-                        : '${snapshot.config.title}: ${snapshot.isRunning ? 'Streaming' : 'Stopped'}',
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    state.error != null
-                        ? _friendlyArenaError(state.error!)
-                        : snapshot == null
-                        ? _arenaStatusMessage(state.status)
-                        : _snapshotStatusMessage(snapshot),
-                    style: TextStyle(
-                      color:
-                          state.error != null ? kRedColor : kSecondaryTextColor,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            _TournamentRunControl(state: state, onNewEvent: onNewEvent),
-            if (snapshot != null) ...[
-              const SizedBox(width: 8),
-              _TournamentAbortControl(state: state),
-              const SizedBox(width: 8),
-              FButton(
-                style: playSecondaryActionButtonStyle(),
-                prefix: const Icon(Icons.add_circle_outline_rounded),
-                onPress:
-                    state.status == TournamentServerStatus.starting ||
-                            state.status == TournamentServerStatus.stopping
-                        ? null
-                        : onNewEvent,
-                child: const Text('New event'),
+              const SizedBox(height: PageGrid.space1),
+              Text(
+                state.error != null
+                    ? _friendlyArenaError(state.error!)
+                    : snapshot == null
+                    ? _arenaStatusMessage(state.status)
+                    : _snapshotStatusMessage(snapshot),
+                style: TextStyle(
+                  color: state.error != null ? kRedColor : kWhiteColor70,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
               ),
             ],
-          ],
+          ),
         ),
+      ],
+    );
+    final controls = <Widget>[
+      _TournamentRunControl(state: state, onNewEvent: onNewEvent),
+      if (snapshot != null) ...[
+        _TournamentAbortControl(state: state),
+        FButton(
+          mainAxisSize: MainAxisSize.min,
+          style: playSecondaryActionButtonStyle(),
+          prefix: const Icon(Icons.add_circle_outline_rounded),
+          onPress:
+              state.status == TournamentServerStatus.starting ||
+                      state.status == TournamentServerStatus.stopping
+                  ? null
+                  : onNewEvent,
+          child: const Text('New event'),
+        ),
+      ],
+    ];
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // The controls share the name's row when it keeps room to read;
+          // narrower pages put them on their own row under it.
+          if (constraints.maxWidth < 900) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                identity,
+                const SizedBox(height: PageGrid.space3),
+                Wrap(
+                  spacing: PageGrid.space2,
+                  runSpacing: PageGrid.space2,
+                  children: controls,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: identity),
+              const SizedBox(width: PageGrid.space4),
+              for (var i = 0; i < controls.length; i++) ...[
+                if (i > 0) const SizedBox(width: PageGrid.space2),
+                controls[i],
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -543,6 +634,7 @@ class _TournamentRunControl extends ConsumerWidget {
             ? 'Restart tournament'
             : 'Continue tournament';
     return FButton(
+      mainAxisSize: MainAxisSize.min,
       style: style,
       prefix: Icon(icon),
       onPress:
@@ -577,6 +669,7 @@ class _TournamentAbortControl extends ConsumerWidget {
     final snapshot = state.snapshot;
     final completed = snapshot != null && _snapshotCompleted(snapshot);
     return FButton(
+      mainAxisSize: MainAxisSize.min,
       style: playDangerActionButtonStyle(),
       prefix: const Icon(Icons.cancel_outlined),
       onPress:
@@ -790,12 +883,14 @@ class _LiveBrowser extends StatelessWidget {
     required this.snapshot,
     required this.focusedGameId,
     required this.tabId,
+    required this.inset,
     required this.onFocusGame,
   });
 
   final TournamentSnapshot snapshot;
   final String? focusedGameId;
   final String tabId;
+  final double inset;
   final ValueChanged<String> onFocusGame;
 
   @override
@@ -810,28 +905,69 @@ class _LiveBrowser extends StatelessWidget {
           blackId: '',
           status: TournamentGameStatus.scheduled,
         );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 280,
-          child: _LiveGamesRail(
-            snapshot: snapshot,
-            focusedGameId: focused.id,
-            onFocusGame: onFocusGame,
+    Widget rail({bool scrollable = true}) => _ConsoleCard(
+      key: const ValueKey('play-tournament-live-rail'),
+      child: _LiveGamesRail(
+        snapshot: snapshot,
+        focusedGameId: focused.id,
+        onFocusGame: onFocusGame,
+        scrollable: scrollable,
+      ),
+    );
+    Widget board() =>
+        _FocusedGameView(snapshot: snapshot, game: focused, tabId: tabId);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth - 2 * inset;
+        // Wide: games, the board and the standings side by side. Medium:
+        // the standings keep their own tab. Narrow: one column that
+        // scrolls, the board first.
+        if (width >= 640) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: width >= 1000 ? 280 : 260, child: rail()),
+                const SizedBox(width: PageGrid.space4),
+                Expanded(child: board()),
+                if (width >= 1000) ...[
+                  const SizedBox(width: PageGrid.space4),
+                  SizedBox(
+                    width: 260,
+                    child: _ConsoleCard(
+                      child: _StandingsRail(snapshot: snapshot),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
+        // The board keeps its width-bound size; the rest of the focused
+        // game (play-from-here, both players, the move line) gets a
+        // generous budget so nothing under the board is clipped.
+        final boardHeight = min(max(width - 48, 160.0), 640.0) + 300;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(height: boardHeight, child: board()),
+              const SizedBox(height: PageGrid.space4),
+              rail(scrollable: false),
+              const SizedBox(height: PageGrid.space4),
+              SizedBox(
+                height:
+                    _StandingsRail.headerHeight +
+                    snapshot.standings.length * _StandingsRail.rowHeight +
+                    12,
+                child: _ConsoleCard(child: _StandingsRail(snapshot: snapshot)),
+              ),
+            ],
           ),
-        ),
-        const VerticalDivider(width: 1, color: kDividerColor),
-        Expanded(
-          child: _FocusedGameView(
-            snapshot: snapshot,
-            game: focused,
-            tabId: tabId,
-          ),
-        ),
-        const VerticalDivider(width: 1, color: kDividerColor),
-        SizedBox(width: 260, child: _StandingsRail(snapshot: snapshot)),
-      ],
+        );
+      },
     );
   }
 }
@@ -841,16 +977,39 @@ class _LiveGamesRail extends StatelessWidget {
     required this.snapshot,
     required this.focusedGameId,
     required this.onFocusGame,
+    this.scrollable = true,
   });
 
   final TournamentSnapshot snapshot;
   final String focusedGameId;
   final ValueChanged<String> onFocusGame;
 
+  /// False lays every round out in full, for a page that scrolls itself.
+  final bool scrollable;
+
   @override
   Widget build(BuildContext context) {
     final rounds = _roundGroupsForLiveRail(snapshot);
-    return Container(
+    if (!scrollable) {
+      return Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < rounds.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _LiveRoundCard(
+                snapshot: snapshot,
+                round: rounds[i],
+                focusedGameId: focusedGameId,
+                onFocusGame: onFocusGame,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return ColoredBox(
       color: kBlack2Color,
       child: ScrollEdgeArrows(
         background: kBlack2Color,
@@ -1249,7 +1408,7 @@ class _FocusedGameViewState extends ConsumerState<_FocusedGameView> {
           640.0,
         ].reduce((a, b) => a < b ? a : b);
         return Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.only(bottom: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1766,6 +1925,9 @@ class _StandingsRail extends StatefulWidget {
 
   static const double rowHeight = 44.0;
 
+  /// The event name and round above the rows, with its divider.
+  static const double headerHeight = 60.0;
+
   @override
   State<_StandingsRail> createState() => _StandingsRailState();
 }
@@ -1800,7 +1962,7 @@ class _StandingsRailState extends State<_StandingsRail> {
   @override
   Widget build(BuildContext context) {
     final standings = widget.snapshot.standings;
-    return Container(
+    return ColoredBox(
       color: kBlack2Color,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2071,30 +2233,29 @@ class _StandingRowContent extends StatelessWidget {
 }
 
 class _StandingsBoard extends StatelessWidget {
-  const _StandingsBoard({required this.snapshot});
+  const _StandingsBoard({required this.snapshot, required this.inset});
 
   final TournamentSnapshot snapshot;
+  final double inset;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Container(
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          border: Border.all(color: kDividerColor),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: _StandingsRail(snapshot: snapshot),
-      ),
+      padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space6),
+      child: _ConsoleCard(child: _StandingsRail(snapshot: snapshot)),
     );
   }
 }
 
 class _BracketBoard extends StatelessWidget {
-  const _BracketBoard({required this.snapshot, required this.onFocusGame});
+  const _BracketBoard({
+    required this.snapshot,
+    required this.inset,
+    required this.onFocusGame,
+  });
 
   final TournamentSnapshot snapshot;
+  final double inset;
   final ValueChanged<String> onFocusGame;
 
   @override
@@ -2106,7 +2267,7 @@ class _BracketBoard extends StatelessWidget {
     final rounds = byRound.keys.toList()..sort();
     return ScrollEdgeArrows(
       child: ListView.separated(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space6),
         scrollDirection: Axis.horizontal,
         itemCount: rounds.length,
         separatorBuilder: (_, __) => const SizedBox(width: 14),
@@ -2118,14 +2279,7 @@ class _BracketBoard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Round $round',
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+                Text('Round $round', style: PageTitleRow.sectionStyle),
                 const SizedBox(height: 10),
                 Expanded(
                   child: ScrollEdgeArrows(
@@ -2151,9 +2305,10 @@ class _BracketBoard extends StatelessWidget {
 }
 
 class _StreamBoard extends StatelessWidget {
-  const _StreamBoard({required this.snapshot});
+  const _StreamBoard({required this.snapshot, required this.inset});
 
   final TournamentSnapshot snapshot;
+  final double inset;
 
   @override
   Widget build(BuildContext context) {
@@ -2166,56 +2321,70 @@ class _StreamBoard extends StatelessWidget {
                   '${snapshot.participantById(game.blackId)?.identity.displayName ?? 'Black'} '
                   'played ${game.lastMoveUci}',
         ].reversed.toList();
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          Expanded(
-            child: _InfoPanel(
-              title: 'Live action',
-              children: [
-                const Text(
-                  'ChessEver keeps moves, clocks, standings, and watched games live while the tournament runs.',
-                  style: TextStyle(
-                    color: kSecondaryTextColor,
-                    fontSize: 12,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                for (final move in moves.take(18))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      move,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-              ],
+    final action = _InfoPanel(
+      title: 'Live action',
+      children: [
+        const Text(
+          'ChessEver keeps moves, clocks, standings, and watched games live while the tournament runs.',
+          style: TextStyle(
+            color: kSecondaryTextColor,
+            fontSize: 12,
+            height: 1.5,
+          ),
+        ),
+        const SizedBox(height: 14),
+        for (final move in moves.take(18))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              move,
+              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
             ),
           ),
-          const SizedBox(width: 16),
-          SizedBox(
-            width: 340,
-            child: _InfoPanel(
-              title: 'Event performance',
+      ],
+    );
+    final performance = _InfoPanel(
+      title: 'Event performance',
+      children: [
+        _ResourceSummary(assessment: snapshot.resourceAssessment),
+        const SizedBox(height: 14),
+        Text(
+          '${snapshot.config.participants.length} players • '
+          '${snapshot.resourceAssessment.recommendedConcurrency} games at once • '
+          'this computer',
+          style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+        ),
+      ],
+    );
+    final padding = EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space6);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Narrow pages stack the two panels in one scroll.
+        if (constraints.maxWidth - 2 * inset < 700) {
+          return SingleChildScrollView(
+            padding: padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _ResourceSummary(assessment: snapshot.resourceAssessment),
-                const SizedBox(height: 14),
-                Text(
-                  '${snapshot.config.participants.length} players • '
-                  '${snapshot.resourceAssessment.recommendedConcurrency} games at once • '
-                  'this computer',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-                ),
+                action,
+                const SizedBox(height: PageGrid.space4),
+                performance,
               ],
             ),
+          );
+        }
+        return Padding(
+          padding: padding,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: action),
+              const SizedBox(width: PageGrid.space4),
+              SizedBox(width: 340, child: performance),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -2236,16 +2405,10 @@ class _InfoPanel extends StatelessWidget {
       ),
       padding: const EdgeInsets.all(16),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
+          Text(title, style: PageTitleRow.sectionStyle),
           const SizedBox(height: 12),
           ...children,
         ],

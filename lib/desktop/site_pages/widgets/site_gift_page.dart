@@ -12,8 +12,11 @@ import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/content/gift.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
+    show kSiteSectionBodyKey;
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 class SiteGiftPage extends StatelessWidget {
@@ -22,19 +25,21 @@ class SiteGiftPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: kBackgroundColor,
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1160),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 28, 22, 64),
+    child: LayoutBuilder(
+      builder: (context, page) {
+        final inset = PageGrid.inset(page.maxWidth);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(inset, PageGrid.headerTop, inset, 64),
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: kWhiteColor, fontFamily: 'Geist'),
+            style: const TextStyle(color: kWhiteColor),
             child: LayoutBuilder(
+              key: kSiteSectionBodyKey,
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 760;
+                final titleSize = wide ? 44.0 : 32.0;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 24,
+                  spacing: PageGrid.space6,
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
@@ -53,17 +58,16 @@ class SiteGiftPage extends StatelessWidget {
                       header: true,
                       child: Text(
                         kGiftPage.title,
-                        style: TextStyle(
-                          fontSize: wide ? 58 : 37,
-                          fontWeight: FontWeight.w700,
-                          height: 1.05,
-                          letterSpacing: wide ? -2 : -1,
+                        style: PageTitleRow.titleStyle.copyWith(
+                          fontSize: titleSize,
+                          height: 1.12,
+                          letterSpacing: -titleSize * 0.015,
                         ),
                       ),
                     ),
                     Text(
                       kGiftPage.description,
-                      style: _description.copyWith(fontSize: 17),
+                      style: _description.copyWith(fontSize: 16),
                     ),
                     if (isMacAppStore)
                       const Text(
@@ -82,8 +86,8 @@ class SiteGiftPage extends StatelessWidget {
               },
             ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
 }
@@ -271,7 +275,7 @@ class _GiftComposer extends HookWidget {
             const _DividerLine(),
             const Text(
               'A year of ChessEver Premium',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              style: PageTitleRow.sectionStyle,
             ),
             const Text('One payment, it never renews.', style: _description),
             if (error.value case final failure?)
@@ -323,7 +327,7 @@ class _GiftPreview extends StatelessWidget {
         children: [
           Text(
             'What ${recipient.isEmpty ? 'they' : recipient} will open',
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            style: PageTitleRow.sectionStyle,
           ),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -418,9 +422,12 @@ class _GiftPanel extends StatelessWidget {
     decoration: BoxDecoration(
       color: kBlack2Color,
       border: Border.all(color: kDividerColor),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
     ),
-    child: Padding(padding: const EdgeInsets.all(20), child: child),
+    child: Padding(
+      padding: const EdgeInsets.all(PageGrid.space5),
+      child: child,
+    ),
   );
 }
 

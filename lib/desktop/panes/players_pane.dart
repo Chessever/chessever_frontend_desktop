@@ -134,121 +134,124 @@ class _RankingsHub extends HookWidget {
           controller: scroll,
           physics: const DesktopScrollPhysics(),
           child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const heading = _PaneHeading(
-                  title: 'Rankings',
-                  description: 'FIDE player ratings and federation standings.',
-                  icon: FIcons.award,
-                );
-                final search = _RankingsSearch(navigate: navigate);
-                if (isCompactWebLayout(context)) return search;
-                if (constraints.maxWidth >= 760) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Expanded(child: heading),
-                      const SizedBox(width: 20),
-                      SizedBox(width: 340, child: search),
-                    ],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const heading = _PaneHeading(
+                    title: 'Rankings',
+                    description:
+                        'FIDE player ratings and federation standings.',
+                    icon: FIcons.award,
                   );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [heading, const SizedBox(height: 14), search],
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (section, label) in [
-                  (
-                    'players',
-                    isCompactWebLayout(context) ? 'Players' : 'Player rankings',
-                  ),
-                  (
-                    'federations',
-                    isCompactWebLayout(context)
-                        ? 'Countries'
-                        : 'Federation rankings',
-                  ),
-                ])
-                  _Action(label, () {
-                    navigate(
-                      rankingsLocation(RankingsPage.hub, anchor: section),
+                  final search = _RankingsSearch(navigate: navigate);
+                  if (isCompactWebLayout(context)) return search;
+                  if (constraints.maxWidth >= 760) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Expanded(child: heading),
+                        const SizedBox(width: 20),
+                        SizedBox(width: 340, child: search),
+                      ],
                     );
-                    goTo(section);
-                  }, selected: section == (anchor ?? 'players')),
-                _Action(
-                  'Memorial',
-                  () => navigate(rankingsLocation(RankingsPage.memorial)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 26),
-            _SectionHeading(
-              key: players,
-              title: 'Player rankings',
-              action: _Action(
-                'All player lists',
-                () => navigate(rankingsLocation(RankingsPage.players)),
-                link: true,
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [heading, const SizedBox(height: 14), search],
+                  );
+                },
               ),
-            ),
-            const SizedBox(height: 16),
-            _RankingGrid(
-              columns: 3,
-              breakpoint: 930,
-              narrowColumns: 2,
-              gap: 12,
-              children: [
-                for (final list in RankingList.values)
-                  _RankingPreview(list: list, navigate: navigate),
-              ],
-            ),
-            const SizedBox(height: 28),
-            _SectionHeading(
-              key: federations,
-              title: 'Federation rankings',
-              action: _Action(
-                'All countries',
-                () => navigate(rankingsLocation(RankingsPage.federations)),
-                link: true,
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (section, label) in [
+                    (
+                      'players',
+                      isCompactWebLayout(context)
+                          ? 'Players'
+                          : 'Player rankings',
+                    ),
+                    (
+                      'federations',
+                      isCompactWebLayout(context)
+                          ? 'Countries'
+                          : 'Federation rankings',
+                    ),
+                  ])
+                    _Action(label, () {
+                      navigate(
+                        rankingsLocation(RankingsPage.hub, anchor: section),
+                      );
+                      goTo(section);
+                    }, selected: section == (anchor ?? 'players')),
+                  _Action(
+                    'Memorial',
+                    () => navigate(rankingsLocation(RankingsPage.memorial)),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 8),
-            const _BodyCopy(
-              'Official FIDE ranking by the average classical rating of each '
-              'federation’s top 10 active players.',
-            ),
-            const SizedBox(height: 16),
-            _FederationPreview(navigate: navigate),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _Action(
-                  'Browse every federation',
-                  () => navigate(rankingsLocation(RankingsPage.federations)),
-                ),
-                _Action(
-                  'Browse player rankings',
+              const SizedBox(height: 26),
+              _SectionHeading(
+                key: players,
+                title: 'Player rankings',
+                action: _Action(
+                  'All player lists',
                   () => navigate(rankingsLocation(RankingsPage.players)),
+                  link: true,
                 ),
-              ],
-            ),
-            if (isCompactWebLayout(context))
-              _rankingSearchClearance
-            else
-              const SizedBox(height: 24),
-          ],
-        ),
+              ),
+              const SizedBox(height: 16),
+              _RankingGrid(
+                columns: 3,
+                breakpoint: 930,
+                narrowColumns: 2,
+                gap: 12,
+                children: [
+                  for (final list in RankingList.values)
+                    _RankingPreview(list: list, navigate: navigate),
+                ],
+              ),
+              const SizedBox(height: 28),
+              _SectionHeading(
+                key: federations,
+                title: 'Federation rankings',
+                action: _Action(
+                  'All countries',
+                  () => navigate(rankingsLocation(RankingsPage.federations)),
+                  link: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const _BodyCopy(
+                'Official FIDE ranking by the average classical rating of each '
+                'federation’s top 10 active players.',
+              ),
+              const SizedBox(height: 16),
+              _FederationPreview(navigate: navigate),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _Action(
+                    'Browse every federation',
+                    () => navigate(rankingsLocation(RankingsPage.federations)),
+                  ),
+                  _Action(
+                    'Browse player rankings',
+                    () => navigate(rankingsLocation(RankingsPage.players)),
+                  ),
+                ],
+              ),
+              if (isCompactWebLayout(context))
+                _rankingSearchClearance
+              else
+                const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
     );
