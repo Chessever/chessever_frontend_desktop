@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -1436,7 +1437,10 @@ class _PlayerAvatar extends StatelessWidget {
               ),
               builder: (context, snap) {
                 return PlayerInitialsAvatar(
-                  photoUrl: snap.data,
+                  photoUrl: fidePhotoRendition(
+                    snap.data,
+                    (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                  ),
                   initials: initials,
                   size: size,
                   borderRadius: 10,

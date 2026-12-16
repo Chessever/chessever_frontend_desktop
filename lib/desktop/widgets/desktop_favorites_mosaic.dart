@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/supabase/players/players_repository.dart';
 import 'package:chessever/services/fide_photo_service.dart';
@@ -179,8 +180,7 @@ MosaicLayout layoutMosaic({
   // When drifting, build enough columns to cover the box plus one full pattern
   // beyond it; when static (e.g. the 34x34 sticky toolbar dock chip), cover
   // only the visible box so we don't mount dozens of offscreen image widgets.
-  final columns =
-      ((size.width + (loop ? patternWidth : 0)) / step).ceil() + 2;
+  final columns = ((size.width + (loop ? patternWidth : 0)) / step).ceil() + 2;
   // Rows start their faces this far along the list.
   final rowShift = math.max(1, (count / rows).ceil());
   final cells = <MosaicCell>[];
@@ -446,7 +446,11 @@ class _FaceCircle extends StatelessWidget {
       ),
       child: ClipOval(
         child: Image.network(
-          face.photoUrl,
+          // The photo at the circle's size, not the 300 px source.
+          fidePhotoRendition(
+            face.photoUrl,
+            (decodeDiameter * devicePixelRatio).ceil(),
+          )!,
           fit: BoxFit.cover,
           alignment: const Alignment(0, -0.35),
           filterQuality: FilterQuality.medium,
