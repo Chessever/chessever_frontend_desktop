@@ -11,6 +11,7 @@ import 'package:chessever/desktop/site_pages/widgets/site_creators_data.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
 import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
+import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -909,6 +910,24 @@ class _Portrait extends StatelessWidget {
             ? null
             : '$base/storage/v1/render/image/public/player-photos/fide/$id.jpg?width=88&height=88&resize=cover&quality=80';
     final photo = creatorPortraits[id];
+    if (photo == null && reviewedYouTubePlayers.contains(id)) {
+      return CreatorChannelAvatar(
+        key: ValueKey(id),
+        id: id,
+        name: row.name,
+        size: size,
+        radius: size / 2,
+        storageUrl: url,
+        placeholder: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: kBlack3Color,
+            shape: BoxShape.circle,
+          ),
+          child: initials,
+        ),
+        onLink: onLink,
+      );
+    }
     return Container(
       width: size,
       height: size,

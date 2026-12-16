@@ -17,6 +17,7 @@ import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
+import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 
 const _doc = SitePageDocument(
@@ -636,6 +637,93 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, [photo.source]);
   });
+
+  test(
+    'channel avatars trust only reviewed IDs and original YouTube image URLs',
+    () {
+      const channel = 'UCLT1G7fG2LmiQeJ5Em7TprA';
+      const url = 'https://yt3.googleusercontent.com/avatar=s800-c-k';
+      const valid = {'image': url, 'channel': channel};
+      final rows = parseChannelPortraits({
+        '3301346': valid,
+        '123': valid,
+        '146960': {
+          'image': 'https://yt3.ggpht.com.evil.example/a',
+          'channel': channel,
+        },
+        '172545': {'image': url, 'channel': '../bad'},
+        '307424': null,
+      });
+      expect(rows.keys, ['3301346']);
+      expect(rows.values.single.image, url);
+      expect(
+        rows.values.single.channel,
+        'https://www.youtube.com/channel/$channel',
+      );
+      expect(reviewedYouTubePlayers, hasLength(101));
+    },
+  );
+
+  testWidgets(
+    'YouTube photo links to the reviewed channel only when the stored portrait fails',
+    (tester) async {
+      const channel =
+          'https://www.youtube.com/channel/UCLT1G7fG2LmiQeJ5Em7TprA';
+      const avatar = 'https://yt3.googleusercontent.com/avatar=s800-c-k';
+      const stored = 'https://example.test/fide/3301346.jpg';
+      for (final url in [avatar, stored]) {
+        final image =
+            (await tester.runAsync(
+              () => createTestImage(width: 100, height: 100),
+            ))!;
+        final key = NetworkImage(url);
+        imageCache.putIfAbsent(
+          key,
+          () => OneFrameImageStreamCompleter(
+            Future.value(ImageInfo(image: image)),
+          ),
+        );
+        addTearDown(() => imageCache.evict(key));
+      }
+      final opened = <String>[];
+      Future<void> pumpAvatar(String? source, String image) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pump(
+          tester,
+          Center(
+            child: CreatorChannelAvatar(
+              key: ValueKey(source),
+              id: '3301346',
+              name: 'Alexandra Prado',
+              storageUrl: source,
+              size: 40,
+              radius: 20,
+              placeholder: const Text('AP'),
+              onLink: opened.add,
+            ),
+          ),
+          [],
+          extra: [
+            channelPortraitsProvider.overrideWith(
+              (ref) async => {'3301346': (image: image, channel: channel)},
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpAvatar(stored, avatar);
+      expect(find.image(const NetworkImage(stored)), findsOneWidget);
+      expect(find.image(const NetworkImage(avatar)), findsNothing);
+      await pumpAvatar('https://example.test/missing.jpg', avatar);
+      expect(find.image(const NetworkImage(avatar)), findsOneWidget);
+      await tester.tap(find.byType(CreatorChannelAvatar));
+      await tester.pumpAndSettle();
+      expect(opened, [channel]);
+      await pumpAvatar(null, 'https://yt3.ggpht.com/fail');
+      expect(find.text('AP'), findsOneWidget);
+    },
+  );
 
   test('each creator portrait has a source and a valid crop', () {
     for (final entry in creatorPortraits.entries) {
