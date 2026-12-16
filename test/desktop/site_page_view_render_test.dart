@@ -8,6 +8,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
@@ -385,7 +387,13 @@ void main() {
         expect(find.text('Spanish tournament'), findsOneWidget);
         expect(find.text('English tournament'), findsNothing);
 
-        await tester.enterText(find.byType(EditableText).first, 'no event');
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(DesktopSearchField),
+            matching: find.byType(EditableText),
+          ),
+          'no event',
+        );
         await tester.pumpAndSettle();
         expect(find.text('No matching videos'), findsOneWidget);
         await tester.tap(find.text('Clear filters'));
@@ -925,12 +933,21 @@ void main() {
             size: const Size(390, 880),
           );
           await tester.pumpAndSettle();
-          final table = find.byWidgetPredicate(
-            (widget) =>
-                widget is SingleChildScrollView &&
-                widget.scrollDirection == Axis.horizontal,
-          );
-          expect(table, findsNothing);
+          // The list never scrolls sideways (a toolbar control may, on a
+          // row narrower than it).
+          final sideways = find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is SingleChildScrollView &&
+                    widget.scrollDirection == Axis.horizontal,
+              )
+              .evaluate()
+              .where(
+                (element) =>
+                    element.findAncestorWidgetOfExactType<PageToolbar>() ==
+                    null,
+              );
+          expect(sideways, isEmpty);
           expect(find.text('Avg. audience'), findsOneWidget);
           await tester.tap(
             find.bySemanticsLabel('Expand accounts for Chess Creator').first,
@@ -981,10 +998,6 @@ void main() {
             isFalse,
           );
 
-          if (width < 1000) {
-            await tester.tap(find.text('Filters'));
-            await tester.pumpAndSettle();
-          }
           for (final (label, choice) in [
             ('All languages', 'English'),
             ('All genders', 'Women'),

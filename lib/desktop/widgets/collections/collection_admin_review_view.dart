@@ -213,14 +213,12 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                 DesktopToolbarPillButton(
                   label: 'Refresh',
                   icon: Icons.refresh_rounded,
-                  height: 30,
                   onPress: refreshAll,
                 ),
                 const SizedBox(width: 8),
                 DesktopToolbarPillButton(
                   label: 'New collection',
                   icon: Icons.add_rounded,
-                  height: 30,
                   tone: DesktopToolbarPillTone.primary,
                   onPress: () => unawaited(newCollection()),
                 ),
@@ -250,7 +248,6 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                               option == AdminBookFilter.review
                                   ? '${option.label} ($pendingCount)'
                                   : option.label,
-                          height: 28,
                           tone:
                               filter.value == option
                                   ? DesktopToolbarPillTone.primary
@@ -307,7 +304,6 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                           DesktopToolbarPillButton(
                             label: 'Try again',
                             icon: Icons.refresh_rounded,
-                            height: 30,
                             onPress: refreshAll,
                           ),
                         ],
@@ -337,7 +333,6 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                             DesktopToolbarPillButton(
                               label: 'Show all collections',
                               icon: Icons.list_alt_rounded,
-                              height: 30,
                               onPress:
                                   () => filter.value = AdminBookFilter.all,
                             ),
@@ -369,7 +364,6 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                                           ? 'Loading…'
                                           : 'Show more ($remaining left)',
                                   icon: Icons.expand_more_rounded,
-                                  height: 30,
                                   busy: loadingMore.value,
                                   onPress:
                                       loadingMore.value
@@ -510,7 +504,6 @@ class _AdminBookRow extends StatelessWidget {
                 book.inReview
                     ? Icons.fact_check_outlined
                     : Icons.edit_outlined,
-            height: 30,
             tone:
                 book.inReview
                     ? DesktopToolbarPillTone.primary

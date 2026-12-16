@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -23,7 +24,7 @@ enum DesktopToolbarPillTone { neutral, primary }
 /// It is the sidebar-button vocabulary distilled into a reusable primitive so
 /// that every pill in a row is guaranteed the same size and the same motion:
 ///
-///  * rounded-8 pill, height 34, symmetric 12px horizontal padding
+///  * rounded-8 pill, [DesktopButtonMetrics] height (38) and padding
 ///  * [neutral]: transparent → [kBlack3Color] hover fill, [kWhiteColor70] →
 ///    [kWhiteColor] label, thin [kDividerColor] resting border
 ///  * [primary]: [kPrimaryColor]-tinted fill (0.10 → 0.16 on hover), 0.35
@@ -46,7 +47,7 @@ class DesktopToolbarPillButton extends StatefulWidget {
     this.tooltip,
     this.tabularFigures = false,
     this.busy = false,
-    this.height = 34,
+    this.height = DesktopButtonMetrics.height,
     this.trailing,
   }) : assert(
          icon != null || leading != null,
@@ -143,10 +144,12 @@ class _DesktopToolbarPillButtonState extends State<DesktopToolbarPillButton>
 
       return Container(
         height: widget.height,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesktopButtonMetrics.horizontalPadding,
+        ),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
           border: border,
         ),
         child: SingleMotionBuilder(
@@ -162,18 +165,22 @@ class _DesktopToolbarPillButtonState extends State<DesktopToolbarPillButton>
               // pill's colour and size from the icon theme, like an [Icon].
               if (widget.leading case final leading?)
                 IconTheme.merge(
-                  data: IconThemeData(color: fg, size: 16),
+                  data: IconThemeData(
+                    color: fg,
+                    size: DesktopButtonMetrics.iconSize,
+                  ),
                   child: leading,
                 )
               else
-                Icon(widget.icon, size: 16, color: fg),
-              const SizedBox(width: 8),
+                Icon(
+                  widget.icon,
+                  size: DesktopButtonMetrics.iconSize,
+                  color: fg,
+                ),
+              const SizedBox(width: DesktopButtonMetrics.gap),
               Text(
                 widget.label,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                style: DesktopButtonMetrics.label(fg).copyWith(
                   fontFeatures:
                       widget.tabularFigures
                           ? const [FontFeature.tabularFigures()]
@@ -181,7 +188,7 @@ class _DesktopToolbarPillButtonState extends State<DesktopToolbarPillButton>
                 ),
               ),
               if (widget.trailing != null) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: DesktopButtonMetrics.gap),
                 widget.trailing!,
               ],
             ],

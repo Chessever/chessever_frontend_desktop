@@ -310,8 +310,8 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
       );
     }
     void clearDay() => ref.read(reportsDateProvider.notifier).state = null;
-    // The app's page: one title with the search, layout and refresh on its
-    // row, the report types under it, the days on the page grid. The header
+    // The app's page: one title, the report types, layout, refresh and
+    // search on one toolbar row under it, the days on the page grid. The header
     // folds into one bar while the list scrolls and comes back at its top;
     // a new type, day or an empty list (no scroll to unfold with) opens it.
     return PageScaffold(
@@ -319,27 +319,30 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
       collapsible: true,
       resetKey: (gameType, pinnedDay, days.isEmpty),
       padBody: false,
-      actions: [
-        SizedBox(
-          width: 240,
-          child: DesktopSearchField(
-            controller: _search,
-            focusNode: _searchFocus,
-            onChanged: _searchFor,
-            hintText: 'Search players',
-            onClear: _clearSearch,
-          ),
+      // Every control on one toolbar row: the report types, the layout and
+      // refresh, then search taking the rest of the row.
+      controls: [
+        _ReportTypeTabs(selected: gameType, onSelect: _selectType),
+        const GameViewModeToggle(
+          buttonSize: PageGrid.controlHeight,
+          segmented: true,
         ),
-        const GameViewModeToggle(buttonSize: 38),
-        _RefreshButton(
+        DesktopSegmentIconButton(
+          icon: Icons.refresh_rounded,
+          label: 'Refresh',
           onPress:
               () => unawaited(
                 ref.read(reportsPaginationProvider.notifier).refresh(),
               ),
         ),
       ],
-      toolbar:
-          (_) => _ReportTypeTabs(selected: gameType, onSelect: _selectType),
+      search: DesktopSearchField(
+        controller: _search,
+        focusNode: _searchFocus,
+        onChanged: _searchFor,
+        hintText: 'Search players',
+        onClear: _clearSearch,
+      ),
       searchFocus: _searchFocus,
       searchTooltip: 'Search players',
       revealLabel: 'Show report types',
@@ -353,7 +356,6 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
             tooltip: 'Show all dates',
             icon: FIcons.x,
             tone: DesktopToolbarPillTone.primary,
-            height: 34,
             onPress: clearDay,
           ),
       ],
@@ -394,7 +396,6 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                     tooltip: 'Show all dates',
                     icon: FIcons.x,
                     tone: DesktopToolbarPillTone.primary,
-                    height: 34,
                     onPress:
                         () =>
                             ref.read(reportsDateProvider.notifier).state = null,
@@ -624,10 +625,10 @@ class _ReportTypeTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
+    // One strip, scrolling sideways when the row is narrower than it.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       child: DesktopSegmentedTabs<ReportGameType?>(
-        wrap: true,
         selected: selected,
         onChanged: onSelect,
         tabs: [
@@ -638,31 +639,6 @@ class _ReportTypeTabs extends StatelessWidget {
               icon: reportGameTypeIcon(type),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.onPress});
-
-  final VoidCallback onPress;
-
-  @override
-  Widget build(BuildContext context) {
-    return DesktopTooltip(
-      message: 'Refresh',
-      child: FTheme(
-        data: FThemes.zinc.dark,
-        child: FButton.icon(
-          style: FButtonStyle.ghost(),
-          onPress: onPress,
-          child: const Icon(
-            Icons.refresh_rounded,
-            size: 18,
-            semanticLabel: 'Refresh',
-          ),
-        ),
       ),
     );
   }

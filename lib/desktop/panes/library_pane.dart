@@ -1,5 +1,6 @@
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
@@ -2457,13 +2458,14 @@ class _MyDatabasesHeader extends StatelessWidget {
                   LibraryPublishButton(
                     folder: target,
                     onPublish: onPublish,
-                    height: 36,
+                    height: DesktopButtonMetrics.height,
                     compact: narrow,
                   ),
                   gap,
                 ],
+                // Publish, Import and New share the one button size.
                 SizedBox(
-                  height: 36,
+                  height: DesktopButtonMetrics.height,
                   child:
                       narrow
                           ? DesktopHeaderIconButton(

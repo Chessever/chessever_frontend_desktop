@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 const double _kCompactExpandedSegmentWidth = 112;
-const double _kSegmentedTabsHeight = 38;
+const double _kSegmentedTabsHeight = DesktopButtonMetrics.height;
 
 class DesktopSegmentedTab<T> {
   const DesktopSegmentedTab({
@@ -89,14 +90,8 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
   }
 
   Widget _segmentedRow({required bool compact}) {
-    return Container(
+    return DesktopSegmentFrame(
       height: height,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: kDividerColor),
-      ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment:
@@ -160,13 +155,156 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
   }
 }
 
+/// The well every segmented control sits in: the strip of
+/// [DesktopSegmentedTabs] and a single [DesktopSegmentButton] share it, so
+/// a toolbar's toggles, links and tab strips read as one kind of control.
+class DesktopSegmentFrame extends StatelessWidget {
+  const DesktopSegmentFrame({
+    super.key,
+    required this.child,
+    this.height = _kSegmentedTabsHeight,
+  });
+
+  final Widget child;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: height,
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: kBlack2Color,
+      borderRadius: BorderRadius.circular(9),
+      border: Border.all(color: kDividerColor),
+    ),
+    child: child,
+  );
+}
+
+/// One segment on its own: a toggle (Live first) or a link (Chess.com) that
+/// sits on a toolbar row beside [DesktopSegmentedTabs] and looks like one of
+/// its segments, pressed when [selected].
+///
+/// forui's [FButton] gives it a Tab stop that Enter and Space press. With
+/// [toggle], assistive tech reads [selected] as the toggled state.
+class DesktopSegmentButton extends StatelessWidget {
+  const DesktopSegmentButton({
+    super.key,
+    required this.label,
+    required this.onPress,
+    this.selected = false,
+    this.toggle = false,
+    this.icon,
+    this.mark,
+    this.tooltip,
+    this.semanticsLabel,
+    this.height = _kSegmentedTabsHeight,
+  });
+
+  final String label;
+
+  /// `null` disables the segment.
+  final VoidCallback? onPress;
+  final bool selected;
+  final bool toggle;
+  final IconData? icon;
+
+  /// A drawn glyph used instead of [icon]; it reads the segment's colour
+  /// from the icon theme.
+  final Widget? mark;
+  final String? tooltip;
+
+  /// What assistive tech reads instead of [label].
+  final String? semanticsLabel;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final glyph = mark ?? (icon == null ? null : Icon(icon));
+    Widget button = FButton(
+      style: desktopSegmentButtonStyle(selected: selected),
+      mainAxisSize: MainAxisSize.min,
+      selected: selected,
+      onPress: onPress,
+      prefix: glyph,
+      child: _StableWeightLabel(label, semanticsLabel: semanticsLabel),
+    );
+    if (toggle) {
+      button = MergeSemantics(
+        child: Semantics(toggled: selected, child: button),
+      );
+    }
+    if (tooltip case final message?) {
+      button = DesktopTooltip(message: message, child: button);
+    }
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: DesktopSegmentFrame(height: height, child: button),
+    );
+  }
+}
+
+/// An icon segment: a refresh, a step or one of a view switcher's modes.
+/// With [framed] (the default) it stands alone in its own
+/// [DesktopSegmentFrame]; without, several share one frame. [label] is its
+/// tooltip and what assistive tech reads.
+class DesktopSegmentIconButton extends StatelessWidget {
+  const DesktopSegmentIconButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPress,
+    this.selected = false,
+    this.toggle = false,
+    this.framed = true,
+    this.height = _kSegmentedTabsHeight,
+  });
+
+  /// Assistive tech reads [selected] as its state (a view mode, a panel it
+  /// opens); a plain action (refresh, a step) has none.
+  final bool toggle;
+
+  final IconData icon;
+  final String label;
+
+  /// `null` disables the segment.
+  final VoidCallback? onPress;
+  final bool selected;
+  final bool framed;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = DesktopTooltip(
+      message: label,
+      child: MergeSemantics(
+        child: Semantics(
+          selected: toggle ? selected : null,
+          child: FButton.icon(
+            style: desktopSegmentButtonStyle(selected: selected),
+            selected: selected,
+            onPress: onPress,
+            child: Icon(icon, semanticLabel: label),
+          ),
+        ),
+      ),
+    );
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child:
+          framed ? DesktopSegmentFrame(height: height, child: button) : button,
+    );
+  }
+}
+
 /// A segment's label, as wide as its bold (selected) weight in either
 /// state. Selecting a segment then only restyles it: no segment, and no
 /// control beside the strip, moves by a pixel when the selection changes.
 class _StableWeightLabel extends StatelessWidget {
-  const _StableWeightLabel(this.label);
+  const _StableWeightLabel(this.label, {this.semanticsLabel});
 
   final String label;
+  final String? semanticsLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -186,6 +324,7 @@ class _StableWeightLabel extends StatelessWidget {
       constraints: BoxConstraints(minWidth: width),
       child: Text(
         label,
+        semanticsLabel: semanticsLabel,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         softWrap: false,

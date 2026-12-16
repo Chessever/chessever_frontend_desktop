@@ -1146,7 +1146,6 @@ class SitePageUnavailable extends StatelessWidget {
               child: DesktopToolbarPillButton(
                 label: 'Open chessever.com',
                 icon: Icons.north_east_rounded,
-                height: 34,
                 onPress:
                     () => unawaited(openSitePageInBrowser(context, _website)),
               ),

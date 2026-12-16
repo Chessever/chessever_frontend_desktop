@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -21,7 +22,12 @@ class GameViewModeToggle extends ConsumerWidget {
     this.showSelectedState = true,
     this.onSelected,
     this.buttonSize = 28,
+    this.segmented = false,
   });
+
+  /// Drawn as one segmented control (its [buttonSize] is then the
+  /// control's height), for a page toolbar row of segmented controls.
+  final bool segmented;
 
   /// Allows a parent with an additional mutually-exclusive view to suppress
   /// these three selected states while that other view is active.
@@ -50,6 +56,42 @@ class GameViewModeToggle extends ConsumerWidget {
       onSelected?.call(next);
     }
 
+    if (segmented) {
+      // One segmented control of three icons, like the toolbar row's tabs.
+      Widget option(GamesListViewMode value, IconData icon, String label) =>
+          DesktopSegmentIconButton(
+            icon: icon,
+            label: label,
+            framed: false,
+            toggle: true,
+            selected: showSelectedState && mode == value,
+            onPress: () => select(value),
+          );
+      return DesktopSegmentFrame(
+        height: buttonSize,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 3,
+          children: [
+            option(
+              GamesListViewMode.gamesCard,
+              Icons.view_agenda_outlined,
+              'Card view',
+            ),
+            option(
+              GamesListViewMode.chessBoard,
+              Icons.view_list_rounded,
+              'List view',
+            ),
+            option(
+              GamesListViewMode.chessBoardGrid,
+              Icons.grid_view_rounded,
+              'Grid view',
+            ),
+          ],
+        ),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

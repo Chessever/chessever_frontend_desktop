@@ -33,6 +33,7 @@ import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 
@@ -403,10 +404,20 @@ void main() {
         container.read(boardSettingsProviderNew.notifier)
             as _NoEvalBoardSettings;
     final rect = tester.getRect(toggle);
-    // On the title row's end edge (the page grid centres 1320 px), before
-    // the refresh button.
-    expect(rect.right, greaterThan(1440 - PageGrid.inset(1440) - 60));
-    expect(rect.top, lessThan(tester.getTopLeft(find.text('Today')).dy));
+    // On the page's one toolbar row, after the period controls, centred on
+    // the same line as them.
+    expect(rect.height, closeTo(PageGrid.controlHeight, 0.5));
+    expect(
+      rect.center.dy,
+      closeTo(
+        tester
+            .getRect(find.byType(DesktopSegmentedTabs<CommunityLikesPeriod>))
+            .center
+            .dy,
+        0.5,
+      ),
+    );
+    expect(rect.left, greaterThan(tester.getTopRight(find.text('Year')).dx));
 
     for (final (icon, mode, layout) in [
       (
@@ -446,9 +457,10 @@ void main() {
     testWidgets('${mode.name} fits a narrow desktop pane', (tester) async {
       await _pump(tester, viewMode: mode, width: 760);
       expect(tester.takeException(), isNull);
+      // The toolbar row wraps as a whole inside the page grid.
       final toggle = tester.getRect(find.byType(GameViewModeToggle));
       expect(toggle.right, lessThanOrEqualTo(740));
-      expect(toggle.left, greaterThan(350));
+      expect(toggle.left, greaterThanOrEqualTo(20));
       expect(find.byType(DesktopGameCard), findsNWidgets(3));
     });
   }

@@ -215,32 +215,66 @@ class DesktopEventsPane extends HookConsumerWidget {
         );
       },
     );
-    // The three lists as the app's segmented tabs, with Live first beside
-    // them on Current (the same toggle as Home's).
-    // Live first leads, so the tab strip stays put when it comes and goes;
-    // every control on the row shares the toolbar height.
-    Widget periods() => Wrap(
-      spacing: PageGrid.space2,
-      runSpacing: PageGrid.space2,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (selection.period == EventPeriod.current)
-          DesktopLiveFirstButton(
-            pressed: byActivity.value,
-            onPress: toggleLive,
-            subject: 'events',
-            height: _kDirectoryControlHeight,
-          ),
-        DesktopSegmentedTabs<EventPeriod>(
-          tabs: [
-            for (final p in EventPeriod.values)
-              DesktopSegmentedTab(value: p, label: p.label),
-          ],
-          selected: selection.period,
-          onChanged: (period) => apply(switchTo(period)),
-        ),
+    // The three lists as the app's segmented tabs.
+    Widget periodTabs() => DesktopSegmentedTabs<EventPeriod>(
+      tabs: [
+        for (final p in EventPeriod.values)
+          DesktopSegmentedTab(value: p, label: p.label),
       ],
+      selected: selection.period,
+      onChanged: (period) => apply(switchTo(period)),
     );
+    // Live first is on the row for every list, so the tabs after it never
+    // move; only Current has live events to bring first.
+    Widget liveFirst() => DesktopLiveFirstButton(
+      segment: true,
+      pressed: selection.period == EventPeriod.current && byActivity.value,
+      onPress: selection.period == EventPeriod.current ? toggleLive : null,
+      subject: 'events',
+      height: PageGrid.controlHeight,
+    );
+    // The folded bar keeps Live first and the lists.
+    Widget periods() => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: PageGrid.space2,
+      children: [liveFirst(), periodTabs()],
+    );
+    // Every control of the page on one toolbar row, in reading order: the
+    // scope, the Chess.com archive, Live first, the lists, the month, and
+    // search taking the rest of the row.
+    List<Widget> toolbarControls() => [
+      DesktopSegmentedTabs<EventDirectoryFilter>(
+        tabs: [
+          for (final item in EventDirectoryFilter.values)
+            DesktopSegmentedTab(value: item, label: item.label),
+        ],
+        selected: selection.filter,
+        onChanged: (filter) => apply(change(filter: filter)),
+      ),
+      Builder(
+        builder:
+            (context) => DesktopSegmentButton(
+              label: 'Chess.com',
+              semanticsLabel: 'Chess.com events',
+              tooltip: 'Open the Chess.com events archive',
+              onPress:
+                  () => openDesktopWebLocation(
+                    Uri.parse('/events/chesscom'),
+                    ProviderScope.containerOf(context, listen: false),
+                  ),
+            ),
+      ),
+      liveFirst(),
+      periodTabs(),
+      if (selection.period != EventPeriod.current)
+        EventMonthFilter(
+          month: selection.month,
+          today: today,
+          past: selection.period == EventPeriod.past,
+          compact: false,
+          onChanged: selectMonth,
+        ),
+    ];
     // Categories, periods and search fold into one line while the list
     // scrolls, as Home's Discovery grid folds into its toolbar. A new list
     // (another period, filter, month or search) opens with them shown.
@@ -317,21 +351,18 @@ class DesktopEventsPane extends HookConsumerWidget {
         data: FThemes.zinc.dark,
         child:
             phone ??
-            // The app's page: one title, the lists as tabs on its row with
-            // search, the filters under it, the list on the page grid. It
-            // folds into one line while the list scrolls.
+            // The app's page: one title, every control on one toolbar row
+            // under it, the list on the page grid. It folds into one line
+            // while the list scrolls.
             PageScaffold(
               title: 'Events',
               controller: fold,
               collapsible: true,
               resetKey: selection,
               padBody: false,
-              tabs: (_) => periods(),
-              actions: [SizedBox(width: 260, child: wideSearch)],
-              // Stack the lists and search under the title before they
-              // would squeeze it.
-              stackTabsBelow: 900,
-              toolbar: (_) => categories,
+              controls: toolbarControls(),
+              search: wideSearch,
+              collapsedNavigation: (_) => periods(),
               searchFocus: focus,
               searchTooltip: 'Search events',
               revealLabel: 'Show event filters',
@@ -432,36 +463,6 @@ class _DirectoryCategories extends StatelessWidget {
         ),
       ),
     );
-    if (!compact) {
-      // The app's controls on one row: the scope as segmented tabs, the
-      // Chess.com archive as a toolbar pill, then the month.
-      return Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: PageGrid.space2,
-        runSpacing: PageGrid.space2,
-        children: [
-          DesktopSegmentedTabs<EventDirectoryFilter>(
-            tabs: [
-              for (final item in EventDirectoryFilter.values)
-                DesktopSegmentedTab(value: item, label: item.label),
-            ],
-            selected: selection.filter,
-            onChanged: onFilter,
-          ),
-          _directoryPill(
-            label: 'Chess.com',
-            semanticsLabel: 'Chess.com events',
-            icon: Icons.emoji_events_outlined,
-            onPress:
-                () => openDesktopWebLocation(
-                  Uri.parse('/events/chesscom'),
-                  ProviderScope.containerOf(context, listen: false),
-                ),
-          ),
-          if (month != null) month,
-        ],
-      );
-    }
     final label = selection.filter.label;
     return Row(
       children: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -35,10 +36,7 @@ class DesktopHeaderActionButton extends StatelessWidget {
           loading
               ? const SizedBox.square(
                 dimension: 14,
-                child: DesktopSpinner(
-                  strokeWidth: 2,
-                  color: kPrimaryColor,
-                ),
+                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
               )
               : Icon(icon),
       child: Text(label),
@@ -48,10 +46,12 @@ class DesktopHeaderActionButton extends StatelessWidget {
       data: FThemes.zinc.dark,
       child: DesktopTooltip(
         message: tooltip ?? label,
-        child:
-            fillWidth
-                ? SizedBox(width: double.infinity, child: button)
-                : button,
+        // The one button height (DesktopButtonMetrics).
+        child: SizedBox(
+          width: fillWidth ? double.infinity : null,
+          height: DesktopButtonMetrics.height,
+          child: button,
+        ),
       ),
     );
   }
@@ -79,10 +79,14 @@ class DesktopHeaderIconButton extends StatelessWidget {
       data: FThemes.zinc.dark,
       child: DesktopTooltip(
         message: tooltip,
-        child: FButton.icon(
-          style: _iconButtonStyle(selected: selected),
-          onPress: onPress,
-          child: Icon(selected ? (selectedIcon ?? icon) : icon),
+        // Square, as tall as a labelled button beside it.
+        child: SizedBox.square(
+          dimension: DesktopButtonMetrics.height,
+          child: FButton.icon(
+            style: _iconButtonStyle(selected: selected),
+            onPress: onPress,
+            child: Icon(selected ? (selectedIcon ?? icon) : icon),
+          ),
         ),
       ),
     );
@@ -114,7 +118,7 @@ class DesktopFavoriteButton extends StatelessWidget {
       data: FThemes.zinc.dark,
       child: DesktopTooltip(
         message: selected ? 'Remove favorite player' : 'Favorite this player',
-        child: button,
+        child: SizedBox(height: DesktopButtonMetrics.height, child: button),
       ),
     );
   }
@@ -128,8 +132,11 @@ FBaseButtonStyle Function(FButtonStyle style) _labelButtonStyle({
       decoration: _buttonDecoration(accented: accented),
       contentStyle:
           (content) => content.copyWith(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-            spacing: 7,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesktopButtonMetrics.horizontalPadding,
+              vertical: 9,
+            ),
+            spacing: DesktopButtonMetrics.gap,
             textStyle: _buttonTextStyle(accented: accented),
             iconStyle: _buttonIconStyle(accented: accented),
           ),
@@ -160,8 +167,11 @@ FBaseButtonStyle Function(FButtonStyle style) _favoriteButtonStyle({
       decoration: _favoriteButtonDecoration(selected: selected),
       contentStyle:
           (content) => content.copyWith(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            spacing: 7,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesktopButtonMetrics.horizontalPadding,
+              vertical: 9,
+            ),
+            spacing: DesktopButtonMetrics.gap,
             textStyle: _favoriteButtonTextStyle(selected: selected),
             iconStyle: _favoriteButtonIconStyle(selected: selected),
           ),
@@ -188,17 +198,17 @@ FWidgetStateMap<BoxDecoration> _buttonDecoration({
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
       color: kBlack2Color.withValues(alpha: 0.45),
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
       border: Border.all(color: kDividerColor.withValues(alpha: 0.55)),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color: hoverFill,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
       border: Border.all(color: hoverBorder),
     ),
     WidgetState.any: BoxDecoration(
       color: idleFill,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
       border: Border.all(color: idleBorder),
     ),
   });
@@ -212,17 +222,17 @@ FWidgetStateMap<BoxDecoration> _favoriteButtonDecoration({
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
       color: kBlack2Color.withValues(alpha: 0.45),
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
       border: Border.all(color: kDividerColor.withValues(alpha: 0.55)),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color: kRedColor.withValues(alpha: 0.2),
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
       border: Border.all(color: kRedColor.withValues(alpha: 0.62)),
     ),
     WidgetState.any: BoxDecoration(
       color: idleFill,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
       border: Border.all(color: idleBorder),
     ),
   });
@@ -231,48 +241,26 @@ FWidgetStateMap<BoxDecoration> _favoriteButtonDecoration({
 FWidgetStateMap<TextStyle> _buttonTextStyle({required bool accented}) {
   final idle = accented ? kLightYellowColor : kWhiteColor70;
   return FWidgetStateMap({
-    WidgetState.disabled: TextStyle(
-      color: kWhiteColor.withValues(alpha: 0.32),
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-      height: 1,
+    WidgetState.disabled: DesktopButtonMetrics.label(
+      kWhiteColor.withValues(alpha: 0.32),
     ),
-    WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: kWhiteColor,
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-      height: 1,
+    WidgetState.hovered | WidgetState.pressed: DesktopButtonMetrics.label(
+      kWhiteColor,
     ),
-    WidgetState.any: TextStyle(
-      color: idle,
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-      height: 1,
-    ),
+    WidgetState.any: DesktopButtonMetrics.label(idle),
   });
 }
 
 FWidgetStateMap<TextStyle> _favoriteButtonTextStyle({required bool selected}) {
   final idle = selected ? kWhiteColor : kWhiteColor70;
   return FWidgetStateMap({
-    WidgetState.disabled: TextStyle(
-      color: kWhiteColor.withValues(alpha: 0.32),
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
+    WidgetState.disabled: DesktopButtonMetrics.label(
+      kWhiteColor.withValues(alpha: 0.32),
     ),
-    WidgetState.hovered | WidgetState.pressed: const TextStyle(
-      color: kWhiteColor,
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
+    WidgetState.hovered | WidgetState.pressed: DesktopButtonMetrics.label(
+      kWhiteColor,
     ),
-    WidgetState.any: TextStyle(
-      color: idle,
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
-    ),
+    WidgetState.any: DesktopButtonMetrics.label(idle),
   });
 }
 
@@ -282,13 +270,16 @@ FWidgetStateMap<IconThemeData> _buttonIconStyle({required bool accented}) {
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
       color: kWhiteColor.withValues(alpha: 0.32),
-      size: 15,
+      size: DesktopButtonMetrics.iconSize,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(
       color: hover,
-      size: 15,
+      size: DesktopButtonMetrics.iconSize,
     ),
-    WidgetState.any: IconThemeData(color: idle, size: 15),
+    WidgetState.any: IconThemeData(
+      color: idle,
+      size: DesktopButtonMetrics.iconSize,
+    ),
   });
 }
 
@@ -298,12 +289,15 @@ FWidgetStateMap<IconThemeData> _favoriteButtonIconStyle({
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
       color: kWhiteColor.withValues(alpha: 0.32),
-      size: 15,
+      size: DesktopButtonMetrics.iconSize,
     ),
     WidgetState.hovered | WidgetState.pressed: const IconThemeData(
       color: kRedColor,
-      size: 15,
+      size: DesktopButtonMetrics.iconSize,
     ),
-    WidgetState.any: const IconThemeData(color: kRedColor, size: 15),
+    WidgetState.any: const IconThemeData(
+      color: kRedColor,
+      size: DesktopButtonMetrics.iconSize,
+    ),
   });
 }
