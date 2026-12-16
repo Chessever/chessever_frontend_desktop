@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,6 +21,32 @@ String _row(String name, int id) =>
 
 String _page(List<String> rows) =>
     '<section class="sr-directory">${rows.join()}</section>';
+
+/// A schema-1 Creators JSON answer with one minimal row per name.
+String _json(List<String> names) => jsonEncode({
+  'schema': 1,
+  'partial': false,
+  'creators': [
+    for (final (i, name) in names.indexed)
+      {'name': name, 'path': '/player/x/${i + 1}', 'channels': []},
+  ],
+});
+
+final _germanJson = jsonDecode(
+  File('test/fixtures/creators_api_german.json').readAsStringSync(),
+);
+final _germanPage =
+    html
+        .parse(
+          File('test/fixtures/creators_page_german.html').readAsStringSync(),
+        )
+        .querySelector('.sr-directory')!;
+
+Map<String, dynamic> _creator(Map<String, dynamic> changes) => {
+  ...(jsonDecode(jsonEncode(_germanJson)) as Map)['creators'][0]
+      as Map<String, dynamic>,
+  ...changes,
+};
 
 void main() {
   test('search matches the name anywhere, ignoring case, like the website', () {
@@ -101,9 +130,10 @@ void main() {
           open();
           expect(reads, 3);
         },
-        () => MockClient((_) async {
+        () => MockClient((request) async {
           reads++;
-          return http.Response(_page([_row('A', 1)]), 200);
+          expect(request.url.path, '/_rankings/api/watch/creators');
+          return http.Response(_json(['A']), 200);
         }),
       );
     });
@@ -123,9 +153,10 @@ void main() {
           async.elapse(const Duration(milliseconds: 10));
           final again = container.listen(siteCreatorsData(_filter), (_, _) {});
           async.elapse(const Duration(milliseconds: 10));
-          expect(reads, 2);
+          expect(reads, 4);
           again.close();
         },
+        // Each attempt asks the JSON, then the page it falls back to.
         () => MockClient((_) async {
           reads++;
           return http.Response('down', 502);
@@ -151,7 +182,8 @@ void main() {
           final again = container.listen(siteCreatorsData(_filter), (_, _) {});
           async.elapse(const Duration(milliseconds: 10));
           final state = container.read(siteCreatorsData(_filter));
-          expect(reads, 2);
+          // The JSON and the page both failed on the re-read.
+          expect(reads, 3);
           // The page shows its error only when this is null (no rows at all).
           expect(state.hasError, isTrue);
           expect(state.valueOrNull?.rows, hasLength(1));
@@ -160,8 +192,231 @@ void main() {
         () => MockClient((_) async {
           reads++;
           return reads == 1
-              ? http.Response(_page([_row('A', 1)]), 200)
+              ? http.Response(_json(['A']), 200)
               : http.Response('down', 502);
+        }),
+      );
+    });
+  });
+
+  test('the JSON reads exactly as the page it replaces (German, live)', () {
+    final fromJson = parseCreatorsJson(_germanJson).rows;
+    final fromPage = parseCreatorDirectory(_germanPage).rows;
+    expect(fromJson, hasLength(6));
+    expect(fromJson.length, fromPage.length);
+    for (final (i, json) in fromJson.indexed) {
+      final page = fromPage[i];
+      expect(json.name, page.name);
+      expect(json.path, page.path);
+      expect(json.title, page.title);
+      expect(json.country, page.country, reason: json.name);
+      expect(json.countryRanking?.href, page.countryRanking?.href);
+      expect(json.sharedNote, page.sharedNote);
+      expect(
+        [for (final link in json.live) (link.label, link.href)],
+        [for (final link in page.live) (link.label, link.href)],
+      );
+      for (final metric in CreatorMetric.values) {
+        expect(
+          json.metrics[metric],
+          page.metrics[metric],
+          reason: '${json.name} ${metric.name}',
+        );
+      }
+    }
+    // The page lists accounts for its first row only; the JSON for all.
+    expect(fromPage.skip(1).every((row) => row.accounts == null), isTrue);
+    expect(fromJson.every((row) => row.accounts != null), isTrue);
+    final json = fromJson.first.accounts!, page = fromPage.first.accounts!;
+    expect(json.languages, page.languages);
+    expect(json.watch?.href, page.watch?.href);
+    expect(
+      [
+        for (final a in json.links)
+          (a.link.label, a.link.href, a.observed, a.shared, a.audience),
+      ],
+      [
+        for (final a in page.links)
+          (a.link.label, a.link.href, a.observed, a.shared, a.audience),
+      ],
+    );
+    // A display name or handle names the account.
+    expect(
+      fromJson.last.accounts!.links.single.link.label,
+      "YouTube Lara's Chess College",
+    );
+  });
+
+  test('live channels, shared accounts and Watch links read from the JSON', () {
+    final row =
+        parseCreatorsJson({
+          'schema': 1,
+          'creators': [
+            _creator({
+              'watchPath': '/watch/tour/some-tour/video',
+              'channels': [
+                {
+                  'provider': 'youtube',
+                  'url': 'https://www.youtube.com/@shared',
+                  'count': 1500,
+                  'rounded': true,
+                  'observedOn': '2026-12-01',
+                  'shared': true,
+                  'sharedWith': ['Another Creator'],
+                  'live': {
+                    'url': 'https://www.youtube.com/watch?v=abcdefghijk',
+                  },
+                },
+                {
+                  'provider': 'twitch',
+                  'url': 'https://www.twitch.tv/solo',
+                  'count': null,
+                  'live': {'url': 'https://evil.example/stream'},
+                },
+                {'provider': 'myspace', 'url': 'https://myspace.com/x'},
+              ],
+            }),
+          ],
+        }).rows.single;
+    expect(
+      row.sharedNote,
+      'Shared YouTube channel · also linked to Another Creator',
+    );
+    // Only allowed hosts become actions.
+    expect(
+      [for (final l in row.live) (l.label, l.href)],
+      [
+        (
+          'Watch Georgios Souleidis live on YouTube',
+          'https://www.youtube.com/watch?v=abcdefghijk',
+        ),
+      ],
+    );
+    final accounts = row.accounts!;
+    expect(accounts.watch?.label, 'Watch with boards');
+    expect(accounts.watch?.href, '/watch/tour/some-tour/video');
+    expect(
+      [for (final a in accounts.links) a.link.label],
+      ['YouTube @shared', 'Twitch solo'],
+    );
+    final youtube = accounts.links.first;
+    expect(youtube.observed, 'Observed Dec 1, 2026');
+    expect(youtube.shared, 'Shared channel · also linked to Another Creator');
+    expect(
+      youtube.audience,
+      'YouTube · Approximate 1.5K subscribers · observed 2026-12-01 · Shared channel',
+    );
+    expect(
+      accounts.links.last.audience,
+      'Twitch · followers count unavailable',
+    );
+  });
+
+  test('an unknown average explains which platform has no count', () {
+    final row =
+        parseCreatorsJson({
+          'schema': 1,
+          'creators': [
+            _creator({
+              'audience': {
+                'average': null,
+                'total': null,
+                'rounded': false,
+                'platformCount': 2,
+                'knownCount': 1,
+              },
+            }),
+          ],
+        }).rows.single;
+    final average = row.metrics[CreatorMetric.average]!;
+    expect(average.label, '–');
+    expect(average.value, isNull);
+    expect(
+      average.description,
+      'Average recorded YouTube subscribers and Twitch followers unavailable: 1 of 2 recorded primary platforms have a count',
+    );
+  });
+
+  test('rows the app cannot open are left out; other schemas are refused', () {
+    expect(
+      parseCreatorsJson({
+        'schema': 1,
+        'partial': true,
+        'creators': [
+          _creator({'path': 'https://evil.example/player/x/1'}),
+          _creator({'name': ' '}),
+          'not a row',
+          _creator({
+            'title': 'XYZ',
+            'federation': {'code': 'FID'},
+          }),
+        ],
+      }),
+      isA<CreatorDirectoryData>()
+          .having((data) => data.partial, 'partial', isTrue)
+          .having((data) => data.rows.single.title, 'title', '')
+          .having((data) => data.rows.single.country, 'country', isNull),
+    );
+    expect(() => parseCreatorsJson({'schema': 2}), throwsFormatException);
+    expect(() => parseCreatorsJson([]), throwsFormatException);
+  });
+
+  test('counts read as the website writes them', () {
+    expect(formatCreatorCount(null), '–');
+    expect(formatCreatorCount(1298384), '1,298,384');
+    expect(formatCreatorCount(999), '999');
+    expect(formatCreatorCount(999, rounded: true), '999');
+    expect(formatCreatorCount(1000, rounded: true), '1K');
+    expect(formatCreatorCount(1500, rounded: true), '1.5K');
+    expect(formatCreatorCount(70750, rounded: true), '70.75K');
+    expect(formatCreatorCount(122706, rounded: true), '122.71K');
+    expect(formatCreatorCount(999999, rounded: true), '1M');
+    expect(formatCreatorCount(5370000, rounded: true), '5.37M');
+    expect(formatCreatorCount(2.5e9, rounded: true), '2.5B');
+  });
+
+  test('a failed JSON read falls back to the page, by the same filter', () {
+    fakeAsync((async) {
+      final asked = <Uri>[];
+      http.runWithClient(
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          const filter = (
+            language: 'Language unknown',
+            gender: 'women',
+            all: true,
+          );
+          final sub = container.listen(siteCreatorsData(filter), (_, _) {});
+          async.elapse(const Duration(milliseconds: 10));
+          expect(
+            container
+                .read(siteCreatorsData(filter))
+                .valueOrNull
+                ?.rows
+                .single
+                .name,
+            'From page',
+          );
+          expect(asked, [
+            Uri.https('app.chessever.com', '/_rankings/api/watch/creators', {
+              'language': 'language-unknown',
+              'gender': 'women',
+              'activity': 'all',
+            }),
+            Uri.https(
+              'app.chessever.com',
+              '/_rankings/watch/creators/language/language-unknown',
+              {'gender': 'women', 'activity': 'all'},
+            ),
+          ]);
+          sub.close();
+        },
+        () => MockClient((request) async {
+          asked.add(request.url);
+          return request.url.path.contains('/api/')
+              ? http.Response('{"schema":2}', 200)
+              : http.Response(_page([_row('From page', 1)]), 200);
         }),
       );
     });

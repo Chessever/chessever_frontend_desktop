@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -773,7 +774,99 @@ void main() {
     }
   });
 
-  testWidgets('Chess Creators loads the website directory through the app relay', (
+  testWidgets(
+    'Chess Creators reads the directory JSON and opens rows without a request',
+    (tester) async {
+      final requests = <Uri>[];
+      final opened = <Uri>[];
+      await http.runWithClient(
+        () async {
+          await _pump(
+            tester,
+            SitePageView(document: sitePageDocument(SitePage.creators)),
+            opened,
+          );
+          await tester.pumpAndSettle();
+          expect(requests, [
+            Uri.https('app.chessever.com', '/_rankings/api/watch/creators'),
+          ]);
+          expect(find.text('Chess Creator'), findsOneWidget);
+          // Average, total and YouTube.
+          expect(find.text('12.5K'), findsNWidgets(3));
+          expect(find.text('2,150'), findsOneWidget);
+          expect(find.text('Live on YouTube'), findsOneWidget);
+          await tester.tap(
+            find.bySemanticsLabel('Expand accounts for Chess Creator').first,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Chess Channel'), findsOneWidget);
+          expect(
+            find.text('Commentary languages · English, German'),
+            findsOneWidget,
+          );
+          expect(find.text('Watch with boards'), findsOneWidget);
+          // The accounts came with the list.
+          expect(requests, hasLength(1));
+          await tester.tap(find.text('Chess Channel'));
+          await tester.pumpAndSettle();
+          expect(
+            opened.last,
+            Uri.parse('https://www.youtube.com/@chesscreator'),
+          );
+        },
+        () => MockClient((request) async {
+          requests.add(request.url);
+          return http.Response(
+            jsonEncode({
+              'schema': 1,
+              'partial': false,
+              'creators': [
+                {
+                  'name': 'Chess Creator',
+                  'path': '/player/chess-creator/123',
+                  'title': 'IM',
+                  'federation': {'code': 'USA', 'name': 'United States'},
+                  'rating': 2150,
+                  'languages': ['English', 'German'],
+                  'audience': {
+                    'average': 12500,
+                    'total': 12500,
+                    'rounded': true,
+                    'platformCount': 1,
+                    'knownCount': 1,
+                  },
+                  'youtube': {
+                    'count': 12500,
+                    'rounded': true,
+                    'observedOn': '2026-11-28',
+                  },
+                  'twitch': {'count': null},
+                  'watchPath': '/watch/tour/test-tour/video',
+                  'channels': [
+                    {
+                      'provider': 'youtube',
+                      'url': 'https://www.youtube.com/@chesscreator',
+                      'displayName': 'Chess Channel',
+                      'count': 12500,
+                      'rounded': true,
+                      'observedOn': '2026-11-28',
+                      'live': {
+                        'url': 'https://www.youtube.com/watch?v=abcdefghijk',
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+    },
+  );
+
+  testWidgets('Chess Creators falls back to the website page when the JSON fails', (
     tester,
   ) async {
     final opened = <Uri>[];
@@ -836,6 +929,9 @@ void main() {
         );
       },
       () => MockClient((request) async {
+        if (request.url.path == '/_rankings/api/watch/creators') {
+          return http.Response('', 502);
+        }
         expect(
           request.url,
           Uri.https('app.chessever.com', '/_rankings/watch/creators'),
@@ -1031,11 +1127,9 @@ void main() {
           await tester.pumpAndSettle();
           // Search runs over the loaded list; it never asks the website.
           expect(requests, hasLength(before));
-          expect(
-            requests.last.path,
-            '/_rankings/watch/creators/language/english',
-          );
+          expect(requests.last.path, '/_rankings/api/watch/creators');
           expect(requests.last.queryParameters, {
+            'language': 'english',
             'gender': 'women',
             'activity': 'all',
           });
@@ -1043,10 +1137,7 @@ void main() {
         },
         () => MockClient((request) async {
           requests.add(request.url);
-          return http.Response(
-            '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
-            200,
-          );
+          return http.Response('{"schema":1,"creators":[]}', 200);
         }),
       );
     });
@@ -1073,11 +1164,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('French-speaking Chess Creators'), findsOneWidget);
         expect(find.text('Botez'), findsOneWidget);
-        expect(
-          requests.single.path,
-          '/_rankings/watch/creators/language/french',
-        );
+        expect(requests.single.path, '/_rankings/api/watch/creators');
         expect(requests.single.queryParameters, {
+          'language': 'french',
           'gender': 'women',
           'activity': 'all',
         });
@@ -1088,10 +1177,7 @@ void main() {
       },
       () => MockClient((request) async {
         requests.add(request.url);
-        return http.Response(
-          '<section class="sr-directory"><p class="wh-empty">No creators</p></section>',
-          200,
-        );
+        return http.Response('{"schema":1,"creators":[]}', 200);
       }),
     );
   });
