@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -24,7 +25,7 @@ class DesktopSearchField extends StatefulWidget {
     this.hintColor = kLightGreyColor,
     this.trailing,
     this.onClear,
-    this.maxWidth = double.infinity,
+    this.maxWidth,
     this.focusNode,
     this.onEditingComplete,
     this.onDismissEmpty,
@@ -43,7 +44,13 @@ class DesktopSearchField extends StatefulWidget {
   /// callback is responsible for clearing both the controller text and any
   /// upstream search-query state.
   final VoidCallback? onClear;
-  final double maxWidth;
+
+  /// The widest the field gets. Null: [DesktopButtonMetrics.searchFieldWidth]
+  /// on desktop, so a search never stretches across a wide pane (in a wider
+  /// slot it sits on the start edge and the rest stays empty), and the whole
+  /// width on a phone. Pass `double.infinity` for a field that must fill its
+  /// slot.
+  final double? maxWidth;
 
   /// Optional external focus node. When supplied, the field defers ownership
   /// to the caller (used by surfaces that need to drive popovers off focus
@@ -97,8 +104,13 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
   @override
   Widget build(BuildContext context) {
     final hasText = widget.controller.text.isNotEmpty;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: widget.maxWidth),
+    final maxWidth =
+        widget.maxWidth ??
+        (isCompactWebLayout(context)
+            ? double.infinity
+            : DesktopButtonMetrics.searchFieldWidth);
+    final field = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
       // Spring-eased focus glow: when the user enters the field a soft
       // primary-tinted halo blooms around the border, then settles. Done
       // with motor's spring rather than a duration tween so the glow
@@ -217,6 +229,16 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
         ),
       ),
     );
+    // In a slot wider than the field it keeps its width on the start edge
+    // (the rest of the slot stays empty); elsewhere it is as wide as it may.
+    return maxWidth.isFinite
+        ? Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: field,
+        )
+        : field;
   }
 }
 

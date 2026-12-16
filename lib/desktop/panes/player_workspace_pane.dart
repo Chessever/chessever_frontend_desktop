@@ -925,7 +925,7 @@ class _PlayerLibraryToolbar extends StatelessWidget {
               controller: controller,
               focusNode: focusNode,
               hintText: 'Search players',
-              maxWidth: constraints.maxWidth < 920 ? double.infinity : 360,
+              maxWidth: constraints.maxWidth < 920 ? double.infinity : null,
               onChanged: onSearchChanged,
               onClear: () => onSearchChanged(''),
             );

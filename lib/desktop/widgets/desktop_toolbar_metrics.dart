@@ -21,6 +21,10 @@ abstract final class DesktopButtonMetrics {
 
   static const double radius = 8;
 
+  /// A search field's width on desktop: bounded, never stretched across a
+  /// wide pane ([DesktopSearchField]'s default, PageToolbar's search).
+  static const double searchFieldWidth = 320;
+
   static const double labelSize = 13;
   static const FontWeight labelWeight = FontWeight.w600;
 

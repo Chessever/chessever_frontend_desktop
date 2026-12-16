@@ -301,7 +301,7 @@ class _SearchAndFilterBar extends ConsumerWidget {
           Expanded(
             child: DesktopSearchField(
               controller: controller,
-              hintText: 'Search event, city, country, or player',
+              hintText: 'Event, city, country or player',
               onChanged: (query) {
                 ref.read(desktopCalendarSearchQueryProvider.notifier).state =
                     query;

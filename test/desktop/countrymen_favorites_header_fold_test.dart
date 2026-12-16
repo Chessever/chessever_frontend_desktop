@@ -138,8 +138,9 @@ Future<void> _expectFolds(
   await tester.tap(find.byKey(search));
   await tester.pump();
   await tester.pump(const Duration(seconds: 1));
+  // The field keeps its width on the slot's start edge.
   final field = find.byType(DesktopSearchField);
-  expect(field.hitTestable(), findsOneWidget);
+  expect(field.hitTestable(at: Alignment.centerLeft), findsOneWidget);
   expect(Focus.of(tester.element(find.byType(EditableText))).hasFocus, isTrue);
   // A click in the list folds the peek again.
   await tester.tapAt(tester.getCenter(find.byType(CustomScrollView)));

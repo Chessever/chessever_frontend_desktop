@@ -50,6 +50,12 @@ abstract final class PageGrid {
   /// its own.
   static const double searchMinWidth = 220;
 
+  /// The width of a search field on a desktop page: never wider, however
+  /// wide the pane. Controls keep their natural or bounded width and the
+  /// row's spare space stays empty; only a phone gives search its whole
+  /// line.
+  static const double searchFieldWidth = DesktopButtonMetrics.searchFieldWidth;
+
   static double gutterFor(double paneWidth) =>
       paneWidth < compactBelow ? compactGutter : gutter;
 
@@ -184,8 +190,8 @@ class PageScaffold extends StatelessWidget {
   /// never split into a title-row group and a second-row group.
   final List<Widget> controls;
 
-  /// The search field at the end of the [controls] row; it takes the rest
-  /// of the row's width.
+  /// The search field ending the [controls] row, [PageGrid.searchFieldWidth]
+  /// wide on its end edge (a phone's takes its whole line).
   final Widget? search;
 
   /// What the folded bar shows between its title and its buttons. Defaults
@@ -414,15 +420,16 @@ class PageTitleRow extends StatelessWidget {
   }
 }
 
-/// A page's toolbar: its filter controls in order, then [search] taking the
-/// rest of the row, all on one line [height] tall, [gap] apart and centred
-/// on it.
+/// A page's toolbar: its filter controls in order from the start edge, and
+/// [search] at [searchWidth] on the end edge, all on one line [height] tall,
+/// [gap] apart and centred on it. Nothing stretches to fill the row: the
+/// space between the controls and search stays empty.
 ///
 /// When the row is too narrow for every control and [searchMinWidth] of
 /// search, it wraps as a whole, in order, with the same gap between lines:
-/// controls flow onto the next line and search fills what its line has left
-/// (a line of its own when that is less than [searchMinWidth]). Controls are
-/// never regrouped.
+/// controls flow onto the next line and search shrinks to what its line has
+/// left (a line of its own, on the end edge, when that is less than
+/// [searchMinWidth]). Controls are never regrouped.
 ///
 /// With [scroll] (phone pages) the controls stay on one line that scrolls
 /// sideways, with search on the line under it, so the header keeps two
@@ -441,7 +448,11 @@ class PageToolbar extends StatelessWidget {
     this.height = PageGrid.controlHeight,
     this.gap = PageGrid.space2,
     this.searchMinWidth = PageGrid.searchMinWidth,
+    this.searchWidth = PageGrid.searchFieldWidth,
   });
+
+  /// Search's width on a wide row; it never grows past it.
+  final double searchWidth;
 
   final List<Widget> controls;
   final Widget? search;
@@ -502,6 +513,7 @@ class PageToolbar extends StatelessWidget {
             height: height,
             gap: gap,
             searchMinWidth: searchMinWidth,
+            searchWidth: searchWidth,
           ),
         );
       }
@@ -530,6 +542,7 @@ class _PageToolbarFlow extends MultiChildRenderObjectWidget {
     required this.height,
     required this.gap,
     required this.searchMinWidth,
+    required this.searchWidth,
   }) : hasSearch = search != null,
        super(children: [...controls, if (search != null) search]);
 
@@ -537,6 +550,7 @@ class _PageToolbarFlow extends MultiChildRenderObjectWidget {
   final double height;
   final double gap;
   final double searchMinWidth;
+  final double searchWidth;
 
   @override
   RenderPageToolbar createRenderObject(BuildContext context) =>
@@ -545,6 +559,7 @@ class _PageToolbarFlow extends MultiChildRenderObjectWidget {
         height: height,
         gap: gap,
         searchMinWidth: searchMinWidth,
+        searchWidth: searchWidth,
       );
 
   @override
@@ -556,7 +571,8 @@ class _PageToolbarFlow extends MultiChildRenderObjectWidget {
       ..hasSearch = hasSearch
       ..height = height
       ..gap = gap
-      ..searchMinWidth = searchMinWidth;
+      ..searchMinWidth = searchMinWidth
+      ..searchWidth = searchWidth;
   }
 }
 
@@ -572,10 +588,19 @@ class RenderPageToolbar extends RenderBox
     required double height,
     required double gap,
     required double searchMinWidth,
+    double searchWidth = PageGrid.searchFieldWidth,
   }) : _hasSearch = hasSearch,
        _height = height,
        _gap = gap,
-       _searchMinWidth = searchMinWidth;
+       _searchMinWidth = searchMinWidth,
+       _searchWidth = searchWidth;
+
+  double _searchWidth;
+  set searchWidth(double value) {
+    if (value == _searchWidth) return;
+    _searchWidth = value;
+    markNeedsLayout();
+  }
 
   bool _hasSearch;
   set hasSearch(bool value) {
@@ -657,14 +682,19 @@ class RenderPageToolbar extends RenderBox
       child = childAfter(child);
     }
     if (search != null) {
+      // Search ends the row at its own width, on the row's end edge; with
+      // less room than that it shrinks to [searchMinWidth], then takes the
+      // next line (still on the end edge).
       final start = x == 0 ? 0.0 : x + _gap;
-      var searchWidth = width.isFinite ? width - start : _searchMinWidth;
-      var searchX = start;
-      if (x > 0 && searchWidth < _searchMinWidth) {
+      final room = width.isFinite ? width - start : _searchWidth;
+      double searchWidth;
+      if (x > 0 && room < _searchMinWidth) {
         line++;
-        searchX = 0;
-        searchWidth = width.isFinite ? width : _searchMinWidth;
+        searchWidth = math.min(_searchWidth, width);
+      } else {
+        searchWidth = math.min(_searchWidth, room);
       }
+      final searchX = width.isFinite ? width - searchWidth : start;
       search.layout(
         BoxConstraints.tightFor(
           width: math.max(0, searchWidth),

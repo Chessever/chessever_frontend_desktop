@@ -163,97 +163,115 @@ class _RankingsHub extends HookWidget {
             ),
       ),
       search: phone ? null : _RankingsSearch(navigate: navigate),
-      child: DesktopScrollHost(
-        child: SingleChildScrollView(
-          controller: scroll,
-          physics: const DesktopScrollPhysics(),
-          padding: _pageInsets(context, bottom: phone ? 0 : PageGrid.space6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (phone) ...[
-                _RankingsSearch(navigate: navigate),
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+      child: Builder(
+        // Under the page scaffold, so PageInset is the page's.
+        builder:
+            (context) => DesktopScrollHost(
+              child: SingleChildScrollView(
+                controller: scroll,
+                physics: const DesktopScrollPhysics(),
+                padding: _pageInsets(
+                  context,
+                  bottom: phone ? 0 : PageGrid.space6,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final (next, label) in const [
-                      ('players', 'Players'),
-                      ('federations', 'Countries'),
-                    ])
-                      _Action(label, () {
-                        navigate(
-                          rankingsLocation(RankingsPage.hub, anchor: next),
-                        );
-                        goTo(next);
-                      }, selected: next == section),
-                    _Action(
-                      'Memorial',
-                      () => navigate(rankingsLocation(RankingsPage.memorial)),
+                    if (phone) ...[
+                      _RankingsSearch(navigate: navigate),
+                      const SizedBox(height: 20),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final (next, label) in const [
+                            ('players', 'Players'),
+                            ('federations', 'Countries'),
+                          ])
+                            _Action(label, () {
+                              navigate(
+                                rankingsLocation(
+                                  RankingsPage.hub,
+                                  anchor: next,
+                                ),
+                              );
+                              goTo(next);
+                            }, selected: next == section),
+                          _Action(
+                            'Memorial',
+                            () => navigate(
+                              rankingsLocation(RankingsPage.memorial),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 26),
+                    ],
+                    _PageContent(
+                      child: _SectionHeading(
+                        key: players,
+                        title: 'Player rankings',
+                        action: _Action(
+                          'All player lists',
+                          () =>
+                              navigate(rankingsLocation(RankingsPage.players)),
+                          link: true,
+                        ),
+                      ),
                     ),
+                    const SizedBox(height: PageGrid.space4),
+                    _RankingGrid(
+                      columns: 3,
+                      breakpoint: 930,
+                      narrowColumns: 2,
+                      gap: PageGrid.space3,
+                      children: [
+                        for (final list in RankingList.values)
+                          _RankingPreview(list: list, navigate: navigate),
+                      ],
+                    ),
+                    const SizedBox(height: PageGrid.space8),
+                    _SectionHeading(
+                      key: federations,
+                      title: 'Federation rankings',
+                      action: _Action(
+                        'All countries',
+                        () => navigate(
+                          rankingsLocation(RankingsPage.federations),
+                        ),
+                        link: true,
+                      ),
+                    ),
+                    const SizedBox(height: PageGrid.space2),
+                    const _BodyCopy(
+                      'Official FIDE ranking by the average classical rating of each '
+                      'federation’s top 10 active players.',
+                    ),
+                    const SizedBox(height: PageGrid.space4),
+                    _FederationPreview(navigate: navigate),
+                    const SizedBox(height: PageGrid.space3),
+                    Wrap(
+                      spacing: PageGrid.space2,
+                      runSpacing: PageGrid.space2,
+                      children: [
+                        _Action(
+                          'Browse every federation',
+                          () => navigate(
+                            rankingsLocation(RankingsPage.federations),
+                          ),
+                        ),
+                        _Action(
+                          'Browse player rankings',
+                          () =>
+                              navigate(rankingsLocation(RankingsPage.players)),
+                        ),
+                      ],
+                    ),
+                    if (phone) _rankingSearchClearance,
                   ],
                 ),
-                const SizedBox(height: 26),
-              ],
-              _PageContent(
-                child: _SectionHeading(
-                  key: players,
-                  title: 'Player rankings',
-                  action: _Action(
-                    'All player lists',
-                    () => navigate(rankingsLocation(RankingsPage.players)),
-                    link: true,
-                  ),
-                ),
               ),
-              const SizedBox(height: PageGrid.space4),
-              _RankingGrid(
-                columns: 3,
-                breakpoint: 930,
-                narrowColumns: 2,
-                gap: PageGrid.space3,
-                children: [
-                  for (final list in RankingList.values)
-                    _RankingPreview(list: list, navigate: navigate),
-                ],
-              ),
-              const SizedBox(height: PageGrid.space8),
-              _SectionHeading(
-                key: federations,
-                title: 'Federation rankings',
-                action: _Action(
-                  'All countries',
-                  () => navigate(rankingsLocation(RankingsPage.federations)),
-                  link: true,
-                ),
-              ),
-              const SizedBox(height: PageGrid.space2),
-              const _BodyCopy(
-                'Official FIDE ranking by the average classical rating of each '
-                'federation’s top 10 active players.',
-              ),
-              const SizedBox(height: PageGrid.space4),
-              _FederationPreview(navigate: navigate),
-              const SizedBox(height: PageGrid.space3),
-              Wrap(
-                spacing: PageGrid.space2,
-                runSpacing: PageGrid.space2,
-                children: [
-                  _Action(
-                    'Browse every federation',
-                    () => navigate(rankingsLocation(RankingsPage.federations)),
-                  ),
-                  _Action(
-                    'Browse player rankings',
-                    () => navigate(rankingsLocation(RankingsPage.players)),
-                  ),
-                ],
-              ),
-              if (phone) _rankingSearchClearance,
-            ],
-          ),
-        ),
+            ),
       ),
     );
   }
@@ -308,10 +326,8 @@ class _RankingsSearch extends HookConsumerWidget {
       onChanged: (_) {},
       hintText:
           includeFederations
-              ? 'Player name, FIDE ID, country, or federation'
+              ? 'Player, FIDE ID or federation'
               : 'Search by player name or FIDE ID',
-      // On the toolbar row it takes the rest of the row.
-      maxWidth: phone ? 420 : double.infinity,
     );
     final open = matchingFederations.isNotEmpty || query.length >= 3;
     final results = _Panel(
@@ -609,51 +625,58 @@ class _CategoryDirectory extends StatelessWidget {
         tabs: null,
       ),
       search: _RankingsSearch(navigate: navigate, includeFederations: false),
-      child: ListView(
-        padding: _pageInsets(context, bottom: PageGrid.space2),
-        children: [
-          if (phone) ...[
-            const _PaneHeading(
-              title: 'Player rankings',
-              description:
-                  'Browse FIDE rating lists by time control and player group.',
-              icon: FIcons.users,
-            ),
-            const SizedBox(height: 16),
-            _RankingsSearch(navigate: navigate, includeFederations: false),
-            const SizedBox(height: 24),
-          ],
-          for (final (i, (label, categories)) in lists.indexed) ...[
-            if (i == 0)
-              _PageContent(child: _Eyebrow(label, muted: true))
-            else
-              _Eyebrow(label, muted: true),
-            const SizedBox(height: PageGrid.space3),
-            _RankingGrid(
-              columns: 4,
-              breakpoint: 920,
-              narrowColumns: 2,
-              gap: 10,
+      child: Builder(
+        // Under the page scaffold, so PageInset is the page's.
+        builder:
+            (context) => ListView(
+              padding: _pageInsets(context, bottom: PageGrid.space2),
               children: [
-                for (final category in categories)
-                  _CategoryCard(
-                    title: category.label,
-                    description: category.description,
-                    list: category.list,
-                    onTap:
-                        () => navigate(
-                          rankingsLocation(
-                            RankingsPage.category,
-                            slug: category.slug,
-                          ),
-                        ),
+                if (phone) ...[
+                  const _PaneHeading(
+                    title: 'Player rankings',
+                    description:
+                        'Browse FIDE rating lists by time control and player group.',
+                    icon: FIcons.users,
                   ),
+                  const SizedBox(height: 16),
+                  _RankingsSearch(
+                    navigate: navigate,
+                    includeFederations: false,
+                  ),
+                  const SizedBox(height: 24),
+                ],
+                for (final (i, (label, categories)) in lists.indexed) ...[
+                  if (i == 0)
+                    _PageContent(child: _Eyebrow(label, muted: true))
+                  else
+                    _Eyebrow(label, muted: true),
+                  const SizedBox(height: PageGrid.space3),
+                  _RankingGrid(
+                    columns: 4,
+                    breakpoint: 920,
+                    narrowColumns: 2,
+                    gap: 10,
+                    children: [
+                      for (final category in categories)
+                        _CategoryCard(
+                          title: category.label,
+                          description: category.description,
+                          list: category.list,
+                          onTap:
+                              () => navigate(
+                                rankingsLocation(
+                                  RankingsPage.category,
+                                  slug: category.slug,
+                                ),
+                              ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: PageGrid.space6),
+                ],
+                if (phone) _rankingSearchClearance,
               ],
             ),
-            const SizedBox(height: PageGrid.space6),
-          ],
-          if (phone) _rankingSearchClearance,
-        ],
       ),
     );
   }
@@ -794,90 +817,100 @@ class _FederationDirectory extends HookConsumerWidget {
       ),
       controls: [if (count != null) count],
       search: field,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          const gap = 8.0;
-          final columns =
-              _contentWidth(context, constraints.maxWidth) >= 900 ? 2 : 1;
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: _pageInsets(context, bottom: PageGrid.space6),
-                sliver: SliverMainAxisGroup(
+      child: Builder(
+        // Under the page scaffold, so PageInset is the page's.
+        builder:
+            (context) => LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = 8.0;
+                final columns =
+                    _contentWidth(context, constraints.maxWidth) >= 900 ? 2 : 1;
+                return CustomScrollView(
                   slivers: [
-                    if (phone)
-                      SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const _PaneHeading(
-                              title: 'Federations',
-                              description: description,
-                              icon: FIcons.globe,
-                            ),
-                            const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [field, if (count != null) count],
-                            ),
-                            const SizedBox(height: 20),
-                          ],
-                        ),
-                      ),
-                    if (rows == null)
-                      SliverToBoxAdapter(
-                        child: _PageContent(
-                          child: state.when(
-                            data: (_) => const SizedBox.shrink(),
-                            loading: () => const _Loading(),
-                            error:
-                                (_, _) => _Message(
-                                  'Could not load federation rankings.',
-                                  action: _Action(
-                                    'Retry',
-                                    () => ref.invalidate(
-                                      rankedFederationsProvider,
-                                    ),
+                    SliverPadding(
+                      padding: _pageInsets(context, bottom: PageGrid.space6),
+                      sliver: SliverMainAxisGroup(
+                        slivers: [
+                          if (phone)
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const _PaneHeading(
+                                    title: 'Federations',
+                                    description: description,
+                                    icon: FIcons.globe,
                                   ),
-                                ),
-                          ),
-                        ),
-                      )
-                    else if (rows.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: _PageContent(
-                          child: _Message('No matching federations.'),
-                        ),
-                      )
-                    else
-                      SliverGrid(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          mainAxisExtent: 70,
-                          mainAxisSpacing: gap,
-                          crossAxisSpacing: gap,
-                        ),
-                        delegate: SliverChildBuilderDelegate((_, index) {
-                          final row = _Panel(
-                            child: _FederationRow(
-                              rows[index],
-                              navigate,
-                              directory: true,
+                                  const SizedBox(height: 16),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [field, if (count != null) count],
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                              ),
                             ),
-                          );
-                          return index == 0 ? _PageContent(child: row) : row;
-                        }, childCount: rows.length),
+                          if (rows == null)
+                            SliverToBoxAdapter(
+                              child: _PageContent(
+                                child: state.when(
+                                  data: (_) => const SizedBox.shrink(),
+                                  loading: () => const _Loading(),
+                                  error:
+                                      (_, _) => _Message(
+                                        'Could not load federation rankings.',
+                                        action: _Action(
+                                          'Retry',
+                                          () => ref.invalidate(
+                                            rankedFederationsProvider,
+                                          ),
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            )
+                          else if (rows.isEmpty)
+                            const SliverToBoxAdapter(
+                              child: _PageContent(
+                                child: _Message('No matching federations.'),
+                              ),
+                            )
+                          else
+                            SliverGrid(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    mainAxisExtent: 70,
+                                    mainAxisSpacing: gap,
+                                    crossAxisSpacing: gap,
+                                  ),
+                              delegate: SliverChildBuilderDelegate((_, index) {
+                                final row = _Panel(
+                                  child: _FederationRow(
+                                    rows[index],
+                                    navigate,
+                                    directory: true,
+                                  ),
+                                );
+                                return index == 0
+                                    ? _PageContent(child: row)
+                                    : row;
+                              }, childCount: rows.length),
+                            ),
+                          if (phone)
+                            const SliverToBoxAdapter(
+                              child: _rankingSearchClearance,
+                            ),
+                        ],
                       ),
-                    if (phone)
-                      const SliverToBoxAdapter(child: _rankingSearchClearance),
+                    ),
                   ],
-                ),
-              ),
-            ],
-          );
-        },
+                );
+              },
+            ),
       ),
     );
   }
@@ -1351,101 +1384,114 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
             );
     return _RankingPageFrame(
       header: widget.header,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide =
-              _contentWidth(context, constraints.maxWidth) >= _wideRankingTable;
-          return CustomScrollView(
-            // A different list starts at the top, but keeps the search term.
-            key: ValueKey(widget.query),
-            slivers: [
-              SliverPadding(
-                padding: _pageInsets(context),
-                sliver: SliverMainAxisGroup(
+      child: Builder(
+        // Under the page scaffold, so PageInset is the page's.
+        builder:
+            (context) => LayoutBuilder(
+              builder: (context, constraints) {
+                final wide =
+                    _contentWidth(context, constraints.maxWidth) >=
+                    _wideRankingTable;
+                return CustomScrollView(
+                  // A different list starts at the top, but keeps the search term.
+                  key: ValueKey(widget.query),
                   slivers: [
-                    SliverToBoxAdapter(
-                      child: _PageContent(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ...widget.heading(_all.players, search),
-                            if (phone && _expanded)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: field,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    DecoratedSliver(
-                      decoration: BoxDecoration(
-                        color: kBlack2Color,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: kDividerColor),
-                      ),
+                    SliverPadding(
+                      padding: _pageInsets(context),
                       sliver: SliverMainAxisGroup(
                         slivers: [
                           SliverToBoxAdapter(
-                            child: _Row(
-                              rank: '#',
-                              label: 'Player',
-                              value: 'Rating',
-                              extra:
-                                  wide
-                                      ? const [
-                                        'Born',
-                                        'Peak rating',
-                                        'Peak period',
-                                      ]
-                                      : null,
-                              header: true,
+                            child: _PageContent(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ...widget.heading(_all.players, search),
+                                  if (phone && _expanded)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 10,
+                                      ),
+                                      child: field,
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
-                          SliverList.builder(
-                            itemCount: rows.players.length,
-                            itemBuilder:
-                                (_, index) => _PlayerRow(
-                                  rows.players[index],
-                                  widget.query.list,
-                                  rank:
-                                      rows.term.isEmpty
-                                          ? index + 1
-                                          : rows.players[index].listRank,
-                                  showDetails: true,
-                                  wide: wide,
+                          DecoratedSliver(
+                            decoration: BoxDecoration(
+                              color: kBlack2Color,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: kDividerColor),
+                            ),
+                            sliver: SliverMainAxisGroup(
+                              slivers: [
+                                SliverToBoxAdapter(
+                                  child: _Row(
+                                    rank: '#',
+                                    label: 'Player',
+                                    value: 'Rating',
+                                    extra:
+                                        wide
+                                            ? const [
+                                              'Born',
+                                              'Peak rating',
+                                              'Peak period',
+                                            ]
+                                            : null,
+                                    header: true,
+                                  ),
                                 ),
+                                SliverList.builder(
+                                  itemCount: rows.players.length,
+                                  itemBuilder:
+                                      (_, index) => _PlayerRow(
+                                        rows.players[index],
+                                        widget.query.list,
+                                        rank:
+                                            rows.term.isEmpty
+                                                ? index + 1
+                                                : rows.players[index].listRank,
+                                        showDetails: true,
+                                        wide: wide,
+                                      ),
+                                ),
+                                if (status != null)
+                                  SliverToBoxAdapter(child: status),
+                              ],
+                            ),
                           ),
-                          if (status != null) SliverToBoxAdapter(child: status),
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                top: PageGrid.space8,
+                                bottom: PageGrid.space4,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const _Title(
+                                    'About this ranking',
+                                    small: true,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  widget.about(_all.players),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (widget.footer case final footer?)
+                            SliverToBoxAdapter(child: footer),
+                          if (isCompactWebLayout(context))
+                            const SliverToBoxAdapter(
+                              child: _rankingSearchClearance,
+                            ),
                         ],
                       ),
                     ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.only(
-                          top: PageGrid.space8,
-                          bottom: PageGrid.space4,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _Title('About this ranking', small: true),
-                            const SizedBox(height: 10),
-                            widget.about(_all.players),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (widget.footer case final footer?)
-                      SliverToBoxAdapter(child: footer),
-                    if (isCompactWebLayout(context))
-                      const SliverToBoxAdapter(child: _rankingSearchClearance),
                   ],
-                ),
-              ),
-            ],
-          );
-        },
+                );
+              },
+            ),
       ),
     );
   }
