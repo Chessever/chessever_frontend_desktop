@@ -114,4 +114,107 @@ void main() {
     );
     expect(container.read(localGameVideosProvider)['g1'], isNull);
   });
+
+  testWidgets('private YouTube addition stays local and returns its stream id', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    String? poppedStreamId;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: FTheme(
+            data: FThemes.zinc.dark,
+            child: Scaffold(
+              body: Builder(
+                builder:
+                    (context) => TextButton(
+                      onPressed: () async {
+                        poppedStreamId = await Navigator.of(context).push<String>(
+                          MaterialPageRoute<String>(
+                            builder:
+                                (_) => Scaffold(
+                                  body: GameVideoSubmissionBody(
+                                    gameKey: 'pgn:private-study',
+                                    sendForReview: false,
+                                    gameId: 'collection-game-1',
+                                    pgn: '1. e4 c5 *',
+                                    readInfo:
+                                        (_) async => (
+                                          title: 'Private prep review',
+                                          channel: 'Coach',
+                                        ),
+                                  ),
+                                ),
+                          ),
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://youtu.be/dQw4w9WgXcQ',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('stays on this device only: nothing is sent'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    expect(poppedStreamId, 'local-dQw4w9WgXcQ');
+    final videos = container.read(localGameVideosProvider)['pgn:private-study'];
+    expect(videos, hasLength(1));
+    expect(videos!.single.unsent, isFalse);
+  });
+
+  testWidgets('public YouTube addition marks unsent for review, Twitch stays local', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      _host(
+        container,
+        sendForReview: true,
+        readInfo:
+            (_) async => (title: 'Round 5 recap', channel: 'Chess Channel'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://twitch.tv/SomeStreamer',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('on this device only'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ChessEver reviews it too'), findsOneWidget);
+
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    final videos = container.read(localGameVideosProvider)['g1'];
+    expect(videos, hasLength(1));
+    expect(videos!.single.unsent, isTrue);
+  });
 }

@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/game_video_source.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
@@ -125,38 +126,79 @@ String localVideoIdOf(VideoSource source) => switch (source.platform) {
 /// ([LocalGameVideo.toStream]).
 bool isLocalGameVideoId(String id) => id.startsWith(_localIdPrefix);
 
+/// Extracts the stored [LocalGameVideo.videoId] from a local stream [id], or
+/// null when [id] is not a reader-added local stream.
+String? localGameVideoIdFromStreamId(String id) =>
+    isLocalGameVideoId(id) ? id.substring(_localIdPrefix.length) : null;
+
+/// Whether a board tab represents private study material (a collection,
+/// Prep workspace, local PGN file, personal library/saved analysis, likes,
+/// shared book, opening tree or Play game) whose locally attached videos
+/// must stay on this device and never be sent to ChessEver as requests.
+bool isPrivateDesktopVideoContext({
+  required DesktopAccessContext? accessContext,
+  required bool hasLibrarySaveOrigin,
+  required bool hasLocalOpeningTree,
+}) {
+  if (hasLibrarySaveOrigin || hasLocalOpeningTree) return true;
+  if (accessContext == null) return false;
+  if (accessContext.isCollectionContent) return true;
+  if (const {
+    DesktopFeature.collection,
+    DesktopFeature.prepare,
+    DesktopFeature.localFiles,
+    DesktopFeature.ownedDocument,
+    DesktopFeature.likes,
+    DesktopFeature.sharedBook,
+    DesktopFeature.openingTree,
+    DesktopFeature.play,
+  }.contains(accessContext.feature)) {
+    return true;
+  }
+  return const {
+    DesktopDiscoveryOrigin.collection,
+    DesktopDiscoveryOrigin.localFile,
+    DesktopDiscoveryOrigin.ownedDocument,
+    DesktopDiscoveryOrigin.likes,
+    DesktopDiscoveryOrigin.sharedBook,
+  }.contains(accessContext.origin);
+}
+
 /// Whether a video added to a game is also sent to ChessEver for review.
-/// Only public games, which ChessEver itself provides: broadcasts, the
-/// Gamebase and TWIC archive (event, home and player pages), and collection
-/// games, whatever the collection's access. A reader's own games (Prep
-/// downloads, imported PGN, Library databases, likes and saved copies, the
-/// board editor, a line explored on the opening explorer) are private: their
-/// videos stay on the device, and neither the video nor the game is ever
-/// sent ([desktopGameVideoRemoteLookup] keeps the board's video lookup off
-/// them too). Mirrors the phone's `gameVideoSendsForReview`.
+/// Only public games, which ChessEver itself provides: broadcasts and the
+/// Gamebase / TWIC archive (event, home, explorer and player pages). Private
+/// study games (collections, Prep downloads and trees, imported PGN, Library
+/// databases, likes and saved copies, shared books, Play games, the board
+/// editor, scratch lines) keep their videos persistently on this device and
+/// never send requests to ChessEver ([desktopGameVideoRemoteLookup] keeps the
+/// board's video lookup off them too).
 bool desktopGameVideoSendsForReview({
   required bool isCollectionContent,
   required String gameId,
   required GameSource? source,
+  bool isPrivateWorkspace = false,
+  DesktopDiscoveryOrigin? accessOrigin,
 }) {
-  // A collection is public whatever its access: like a broadcast game.
-  if (isCollectionContent) return gameId.isNotEmpty;
+  if (isCollectionContent || isPrivateWorkspace) return false;
   return switch (source) {
     GameSource.supabase => gameId.isNotEmpty,
     GameSource.gamebase || GameSource.twic => true,
     GameSource.openingExplorer ||
     GameSource.boardEditor ||
     GameSource.savedAnalysis ||
-    GameSource.localAnalysis ||
-    null => false,
+    GameSource.localAnalysis => false,
+    null =>
+      gameId.isNotEmpty &&
+      (accessOrigin == DesktopDiscoveryOrigin.gamebase ||
+          accessOrigin == DesktopDiscoveryOrigin.twic),
   };
 }
 
 /// What the board asks Gamebase for when it looks up a game's videos. A
 /// ChessEver game is named by its id (and its PGN once finished, or for an
-/// archive game). A private game sends nothing: no lookup at all, except a
-/// saved copy of a ChessEver game, which asks by that game's public id only.
-/// Mirrors the phone's `gameVideoRemoteLookup`.
+/// archive game). A private game (including collections and Prep) sends
+/// nothing: no lookup at all, except a saved copy of a ChessEver game, which
+/// asks by that game's public id only.
 ({String gameId, String? pgn}) desktopGameVideoRemoteLookup({
   required bool sendsForReview,
   required String gameId,
@@ -164,6 +206,7 @@ bool desktopGameVideoSendsForReview({
   required bool finished,
   required GameSource? source,
   String? sourceGameId,
+  bool isCollectionContent = false,
 }) {
   if (sendsForReview) {
     return (
@@ -174,6 +217,7 @@ bool desktopGameVideoSendsForReview({
               : null,
     );
   }
+  if (isCollectionContent) return (gameId: '', pgn: null);
   final savedId = sourceGameId?.trim() ?? '';
   if (source == GameSource.savedAnalysis && savedId.isNotEmpty) {
     return (gameId: savedId, pgn: null);
@@ -332,6 +376,25 @@ class LocalGameVideosNotifier
     ];
     if (!changed) return;
     state = {...state, gameKey: videos};
+    await _save();
+  }
+
+  /// Removes [videoId] from [gameKey] on this device.
+  Future<void> remove(String gameKey, String videoId) async {
+    final current = state[gameKey];
+    if (current == null) return;
+    final videos = [
+      for (final video in current)
+        if (video.videoId != videoId) video,
+    ];
+    if (videos.length == current.length) return;
+    final next = {...state};
+    if (videos.isEmpty) {
+      next.remove(gameKey);
+    } else {
+      next[gameKey] = videos;
+    }
+    state = next;
     await _save();
   }
 }

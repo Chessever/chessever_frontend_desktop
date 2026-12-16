@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -28,6 +29,8 @@ class CompactBoardWorkspace extends StatefulWidget {
     this.gameId,
     this.games,
     this.buildVideo,
+    this.onAddVideo,
+    this.watchTrigger,
     this.tools,
   });
 
@@ -39,6 +42,8 @@ class CompactBoardWorkspace extends StatefulWidget {
   final ScrollController? pageScrollController;
   final Widget? games;
   final CompactBoardVideoBuilder? buildVideo;
+  final VoidCallback? onAddVideo;
+  final ValueListenable<int>? watchTrigger;
   final Widget? tools;
 
   /// Null outside the phone workspace, where the desktop toolbar owns its layout.
@@ -63,8 +68,29 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
   bool _openedGames = false;
 
   @override
+  void initState() {
+    super.initState();
+    widget.watchTrigger?.addListener(_onWatchTriggered);
+  }
+
+  void _onWatchTriggered() {
+    if (!mounted || widget.buildVideo == null) return;
+    _select(_Surface.watch);
+  }
+
+  @override
+  void dispose() {
+    widget.watchTrigger?.removeListener(_onWatchTriggered);
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant CompactBoardWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.watchTrigger != widget.watchTrigger) {
+      oldWidget.watchTrigger?.removeListener(_onWatchTriggered);
+      widget.watchTrigger?.addListener(_onWatchTriggered);
+    }
     if (widget.gameId != oldWidget.gameId &&
         widget.pageScrollController != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,6 +178,13 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
                   icon: Icons.videocam_outlined,
                   tooltip: 'Watch',
                   onPress: () => _select(_Surface.watch),
+                )
+              else if (widget.onAddVideo != null)
+                DesktopHeaderIconButton(
+                  key: const ValueKey('compact-board-add-video'),
+                  icon: Icons.video_call_outlined,
+                  tooltip: 'Add stream or analysis video',
+                  onPress: widget.onAddVideo,
                 ),
               if (tools != null)
                 DesktopHeaderIconButton(

@@ -114,6 +114,10 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 
+import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart'
+    show BroadcastVideoPreference, broadcastVideoSessionPreferencesProvider;
+import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart'
+    show broadcastVideoVisibilityProvider;
 import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/compact_board_workspace.dart';
@@ -949,6 +953,8 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.broadcastVideoConfig,
     required this.canDockBroadcastVideo,
     required this.buildCompactBroadcastVideo,
+    this.compactWatchTrigger,
+    this.onCompactAddVideo,
     required this.compact,
     required this.gameId,
     this.phoneChrome,
@@ -966,6 +972,8 @@ class _BoardPaneSplitView extends StatelessWidget {
   final Object broadcastVideoConfig;
   final bool canDockBroadcastVideo;
   final CompactBoardVideoBuilder buildCompactBroadcastVideo;
+  final ValueListenable<int>? compactWatchTrigger;
+  final VoidCallback? onCompactAddVideo;
   final bool compact;
   final String? gameId;
 
@@ -1004,6 +1012,7 @@ class _BoardPaneSplitView extends StatelessWidget {
                   .firstOrNull
                   ?.child,
           buildVideo: buildCompactBroadcastVideo,
+          watchTrigger: compactWatchTrigger,
         );
       }
       return CompactBoardWorkspace(
@@ -1016,6 +1025,8 @@ class _BoardPaneSplitView extends StatelessWidget {
                 .firstOrNull
                 ?.child,
         buildVideo: buildCompactBroadcastVideo,
+        onAddVideo: onCompactAddVideo,
+        watchTrigger: compactWatchTrigger,
       );
     }
 
@@ -3493,11 +3504,19 @@ class _BoardPaneContent extends HookConsumerWidget {
       mainlineLen,
     ]);
     final videoSourceGame = boardArgs?.sourceGame;
+    final videoAccess = boardArgs?.accessContext;
+    final videoIsCollection = videoAccess?.isCollectionContent ?? false;
+    final videoIsPrivate = isPrivateDesktopVideoContext(
+      accessContext: videoAccess,
+      hasLibrarySaveOrigin: boardArgs?.librarySaveOrigin != null,
+      hasLocalOpeningTree: boardArgs?.localOpeningTreeIndex != null,
+    );
     final videoSendsForReview = desktopGameVideoSendsForReview(
-      isCollectionContent:
-          boardArgs?.accessContext?.isCollectionContent ?? false,
+      isCollectionContent: videoIsCollection,
       gameId: videoRightGameId,
       source: videoSourceGame?.source,
+      isPrivateWorkspace: videoIsPrivate,
+      accessOrigin: videoAccess?.origin,
     );
     final localVideoKey = useMemoized(
       () => desktopLocalGameVideoKey(
@@ -3516,6 +3535,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         finished: videoFinished,
         source: videoSourceGame?.source,
         sourceGameId: videoSourceGame?.sourceGameId,
+        isCollectionContent: videoIsCollection,
       ),
       [
         videoSendsForReview,
@@ -3524,11 +3544,14 @@ class _BoardPaneContent extends HookConsumerWidget {
         videoFinished,
         videoSourceGame?.source,
         videoSourceGame?.sourceGameId,
+        videoIsCollection,
       ],
     );
     final canAttachVideo =
         gameVideoAddOffered((gameId: videoRightGameId, pgn: videoKeyPgn)) &&
         localVideoKey.isNotEmpty;
+    final compactVideoOpenTrigger = useMemoized(() => ValueNotifier<int>(0));
+    useEffect(() => compactVideoOpenTrigger.dispose, [compactVideoOpenTrigger]);
     useEffect(() {
       if (isAtMainlineTip && hasUnseenMoves.value) {
         Future.microtask(() {
@@ -6929,6 +6952,75 @@ class _BoardPaneContent extends HookConsumerWidget {
       );
     }
 
+    // Broadcasts resolve from an event; author analyses can belong to any game.
+    // Private study games (collections, Prep, Library, local files) never hit
+    // the broadcast API or dock into the tournament rail.
+    final broadcastSourceGame = boardArgs?.sourceGame;
+    final isSupabaseSourceGame =
+        broadcastSourceGame?.source == GameSource.supabase;
+    final broadcastTourId =
+        videoIsPrivate
+            ? ''
+            : (isSupabaseSourceGame &&
+                    broadcastSourceGame!.tourId.trim().isNotEmpty
+                ? broadcastSourceGame.tourId
+                : boardArgs?.eventGamesKey?.tourId.trim().isNotEmpty == true
+                ? boardArgs!.eventGamesKey!.tourId
+                : railSummary?.tourId ?? '')
+                .trim();
+    final broadcastRoundId =
+        videoIsPrivate
+            ? ''
+            : (isSupabaseSourceGame &&
+                    broadcastSourceGame!.roundId.trim().isNotEmpty
+                ? broadcastSourceGame.roundId
+                : boardArgs?.eventGamesKey?.selectedRoundId.trim().isNotEmpty ==
+                    true
+                ? boardArgs!.eventGamesKey!.selectedRoundId
+                : railSummary?.roundId ?? '')
+                .trim();
+    final broadcastEventId =
+        videoIsPrivate ? '' : (boardArgs?.eventBroadcastId ?? '').trim();
+    final isBroadcastBoard =
+        broadcastEventId.isNotEmpty || broadcastTourId.isNotEmpty;
+    // Key the video panel by event/tour (never by roundId) so switching games
+    // or auto-jumping into the next round keeps the live stream iframe mounted.
+    final broadcastPanelScopeKey =
+        broadcastEventId.isNotEmpty ? broadcastEventId : broadcastTourId;
+    final videoStorageId =
+        broadcastEventId.isEmpty
+            ? (broadcastTourId.isEmpty
+                ? 'analysis:${activeTabId ?? ''}'
+                : broadcastTourId)
+            : broadcastEventId;
+    Future<void> openAttachVideoDialog() async {
+      if (!canAttachVideo) return;
+      final addedStreamId = await showGameVideoSubmission(
+        context,
+        gameKey: localVideoKey,
+        sendForReview: videoSendsForReview,
+        gameId: videoRightGameId,
+        pgn: exportGameToPgn(chessGame.value),
+      );
+      if (addedStreamId == null || !context.mounted) return;
+      ref
+          .read(broadcastVideoSessionPreferencesProvider.notifier)
+          .write(
+            'ce-video.v1:$videoStorageId',
+            BroadcastVideoPreference(selectedId: addedStreamId, visible: true),
+          );
+      unawaited(
+        ref
+            .read(broadcastVideoVisibilityProvider(videoStorageId).notifier)
+            .remember(true)
+            .catchError((Object _) {}),
+      );
+      compactVideoOpenTrigger.value++;
+    }
+
+    final VoidCallback? attachVideoAction =
+        canAttachVideo ? () => unawaited(openAttachVideoDialog()) : null;
+
     void openBoardContextMenu(Offset position) {
       final menuActivation = reportActivation.value;
       showBoardContextMenu(
@@ -6966,18 +7058,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             pictureInPictureAvailable &&
             (isLiveGame || currentGameIsInPictureInPicture),
         pictureInPictureSelected: currentGameIsInPictureInPicture,
-        onAttachVideo:
-            canAttachVideo
-                ? () => unawaited(
-                  showGameVideoSubmission(
-                    context,
-                    gameKey: localVideoKey,
-                    sendForReview: videoSendsForReview,
-                    gameId: videoRightGameId,
-                    pgn: exportGameToPgn(chessGame.value),
-                  ),
-                )
-                : null,
+        onAttachVideo: attachVideoAction,
         onCopyPgn: copyPgnAction,
         onCopyFen: copyFenAction,
         onSavePgn: savePgnAction,
@@ -7064,31 +7145,6 @@ class _BoardPaneContent extends HookConsumerWidget {
                       : openPlayFromHereDialog,
             );
 
-    // Broadcasts resolve from an event; author analyses can belong to any game.
-    // An empty source list leaves no video UI on a detached board.
-    final broadcastSourceGame = boardArgs?.sourceGame;
-    final broadcastTourId =
-        (broadcastSourceGame?.tourId.trim().isNotEmpty == true
-                ? broadcastSourceGame!.tourId
-                : boardArgs?.eventGamesKey?.tourId.trim().isNotEmpty == true
-                ? boardArgs!.eventGamesKey!.tourId
-                : railSummary?.tourId ?? '')
-            .trim();
-    final broadcastRoundId =
-        (broadcastSourceGame?.roundId.trim().isNotEmpty == true
-                ? broadcastSourceGame!.roundId
-                : boardArgs?.eventGamesKey?.selectedRoundId.trim().isNotEmpty ==
-                    true
-                ? boardArgs!.eventGamesKey!.selectedRoundId
-                : railSummary?.roundId ?? '')
-            .trim();
-    final broadcastEventId = (boardArgs?.eventBroadcastId ?? '').trim();
-    final isBroadcastBoard =
-        broadcastEventId.isNotEmpty || broadcastTourId.isNotEmpty;
-    // Key the video panel by event/tour (never by roundId) so switching games
-    // or auto-jumping into the next round keeps the live stream iframe mounted.
-    final broadcastPanelScopeKey =
-        broadcastEventId.isNotEmpty ? broadcastEventId : broadcastTourId;
     final videoCompleted = const {
       '1-0',
       '0-1',
@@ -7102,12 +7158,6 @@ class _BoardPaneContent extends HookConsumerWidget {
             : lastAppliedGameId.value == (boardArgs?.gameId ?? activeGameId)
             ? lastAppliedPgn.value
             : null;
-    final videoStorageId =
-        broadcastEventId.isEmpty
-            ? (broadcastTourId.isEmpty
-                ? 'analysis:${activeTabId ?? ''}'
-                : broadcastTourId)
-            : broadcastEventId;
     final broadcastVideoConfig = (
       activeTabId: activeTabId,
       scopeKey: broadcastPanelScopeKey,
@@ -7120,7 +7170,9 @@ class _BoardPaneContent extends HookConsumerWidget {
       active: isForegroundSurface,
       analysisLookup: analysisVideoLookup,
       localVideoKey: localVideoKey,
+      localVideoPgn: videoKeyPgn,
       localVideosSendForReview: videoSendsForReview,
+      canAttachVideo: canAttachVideo,
     );
     Widget buildBroadcastVideo(
       double? maxPlayerHeight, {
@@ -7142,8 +7194,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       surfaceSelected: surfaceSelected,
       onClose: onClose,
       onAvailabilityChanged: onAvailabilityChanged,
+      onAddVideo: attachVideoAction,
       analysisLookup: analysisVideoLookup,
       localVideoKey: localVideoKey,
+      localVideoPgn: videoKeyPgn,
       localVideosSendForReview: videoSendsForReview,
     );
 
@@ -7310,6 +7364,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                   ),
               onToggleEngine: () => unawaited(toggleEngineAction()),
               explorer: phoneExplorer,
+              onAddVideo: attachVideoAction,
               onPreviousGame:
                   showGameRail ? () => navigateGameManually(-1) : null,
               onNextGame: showGameRail ? () => navigateGameManually(1) : null,
@@ -7420,6 +7475,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                       onClose: onClose,
                       onAvailabilityChanged: onAvailabilityChanged,
                     ),
+            compactWatchTrigger: compactVideoOpenTrigger,
+            onCompactAddVideo: attachVideoAction,
             canDockBroadcastVideo: isBroadcastBoard && showGameRail,
             // Storage key flips between contextual and scratch modes so the
             // split view keeps independent persisted widths. Event and

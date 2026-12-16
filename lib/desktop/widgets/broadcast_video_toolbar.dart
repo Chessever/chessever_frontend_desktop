@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/state/local_game_videos.dart'
+    show isLocalGameVideoId;
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/pressable_scale.dart';
@@ -30,6 +32,8 @@ class BroadcastVideoToolbar extends StatefulWidget {
     required this.onSelect,
     required this.onToggle,
     required this.onPin,
+    this.onAddVideo,
+    this.onRemoveLocalVideo,
     this.followedAuthors = const {},
     this.onFollowAuthor,
     this.onMenuVisibilityChanged,
@@ -43,6 +47,13 @@ class BroadcastVideoToolbar extends StatefulWidget {
   final ValueChanged<BroadcastVideoStream> onSelect;
   final VoidCallback onToggle;
   final ValueChanged<String> onPin;
+
+  /// When non-null, places a circular "+" button at the leftmost corner of the
+  /// stream circles row so readers can attach a local stream or analysis video.
+  final VoidCallback? onAddVideo;
+
+  /// Removes a reader-added local video from this device (right-click menu).
+  final ValueChanged<String>? onRemoveLocalVideo;
   final Map<String, bool> followedAuthors;
   final ValueChanged<String>? onFollowAuthor;
   final bool openMenusBelow;
@@ -72,8 +83,21 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   @override
   void didUpdateWidget(covariant BroadcastVideoToolbar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final first = widget.pins.firstOrNull;
-    if (first == null || oldWidget.pins.contains(first)) return;
+    final firstPin = widget.pins.firstOrNull;
+    final newPinAdded = firstPin != null && !oldWidget.pins.contains(firstPin);
+    final newestLocal =
+        widget.streams
+            .where((stream) => isLocalGameVideoId(stream.id))
+            .firstOrNull
+            ?.id;
+    final previousNewestLocal =
+        oldWidget.streams
+            .where((stream) => isLocalGameVideoId(stream.id))
+            .firstOrNull
+            ?.id;
+    final newLocalAdded =
+        newestLocal != null && newestLocal != previousNewestLocal;
+    if (!newPinAdded && !newLocalAdded) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_languageScroll.hasClients) return;
       _languageScroll.jumpTo(_languageScroll.position.minScrollExtent);
@@ -90,35 +114,47 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
     try {
       final pinned = widget.pins.contains(stream.id);
       final followed = widget.followedAuthors[stream.id];
-      final action = await showDesktopContextMenu<bool>(
+      final removable =
+          isLocalGameVideoId(stream.id) && widget.onRemoveLocalVideo != null;
+      final action = await showDesktopContextMenu<_ChannelMenuAction>(
         context: context,
         position: position,
         width: 170,
         entries: [
           DesktopContextMenuItem(
-            value: false,
+            value: _ChannelMenuAction.pin,
             icon: pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
             label: pinned ? 'Unpin' : 'Pin',
           ),
           if (followed != null)
             DesktopContextMenuItem(
-              value: true,
+              value: _ChannelMenuAction.follow,
               icon:
                   followed
                       ? Icons.person_remove_outlined
                       : Icons.person_add_outlined,
               label: followed ? 'Unfollow author' : 'Follow author',
             ),
+          if (removable)
+            const DesktopContextMenuItem(
+              value: _ChannelMenuAction.remove,
+              icon: Icons.delete_outline_rounded,
+              label: 'Remove',
+            ),
         ],
       );
       if (!mounted ||
           action == null ||
-          !widget.streams.any((candidate) => candidate.id == stream.id))
+          !widget.streams.any((candidate) => candidate.id == stream.id)) {
         return;
-      if (action) {
-        widget.onFollowAuthor?.call(stream.id);
-      } else {
-        widget.onPin(stream.id);
+      }
+      switch (action) {
+        case _ChannelMenuAction.pin:
+          widget.onPin(stream.id);
+        case _ChannelMenuAction.follow:
+          widget.onFollowAuthor?.call(stream.id);
+        case _ChannelMenuAction.remove:
+          widget.onRemoveLocalVideo?.call(stream.id);
       }
     } finally {
       _channelMenuOpen = false;
@@ -129,21 +165,47 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   List<BroadcastToolbarVideoGroup> _orderGroups(
     List<BroadcastToolbarVideoGroup> groups,
   ) {
+    // Reader-added local videos lead immediately beside the "+" circle, newest
+    // first (in the order widget.streams supplies them).
+    final localOrder = <String, int>{};
+    for (var i = 0; i < widget.streams.length; i++) {
+      final id = widget.streams[i].id;
+      if (isLocalGameVideoId(id)) localOrder[id] = i;
+    }
+    final localAdded = <BroadcastToolbarVideoGroup>[];
+    final rest = <BroadcastToolbarVideoGroup>[];
+    for (final group in groups) {
+      if (group.streams.length == 1 &&
+          localOrder.containsKey(group.streams.first.id)) {
+        localAdded.add(group);
+      } else {
+        rest.add(group);
+      }
+    }
+    localAdded.sort(
+      (a, b) =>
+          localOrder[a.streams.first.id]!.compareTo(localOrder[b.streams.first.id]!),
+    );
     final byId = {
-      for (final group in groups)
+      for (final group in rest)
         if (group.streams.length == 1) group.streams.first.id: group,
     };
     final pinned = <BroadcastToolbarVideoGroup>{
       for (final id in widget.pins)
         if (byId[id] case final BroadcastToolbarVideoGroup group) group,
     };
-    final unpinned = groups.where((group) => !pinned.contains(group));
+    final unpinned = rest.where((group) => !pinned.contains(group));
     final analysis = unpinned.where((group) => group.streams.first.isAnalysis);
     final broadcasts = unpinned.where(
       (group) => !group.streams.first.isAnalysis,
     );
-    final analysisFirst = widget.streams.firstOrNull?.isAnalysis == true;
+    final firstNonLocal =
+        widget.streams
+            .where((stream) => !isLocalGameVideoId(stream.id))
+            .firstOrNull;
+    final analysisFirst = firstNonLocal?.isAnalysis == true;
     return [
+      ...localAdded,
       ...pinned,
       if (analysisFirst) ...analysis,
       ...broadcasts,
@@ -221,6 +283,8 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
 
   @override
   Widget build(BuildContext context) {
+    final hasStreams = widget.streams.isNotEmpty;
+    final onAddVideo = widget.onAddVideo;
     return DecoratedBox(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: kDividerColor)),
@@ -234,15 +298,19 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
               // Web `.ce-video__toolbar > .ce-video__icon-action`: the camera
               // owns a full 38px slot on the flags' rhythm, unboxed, at 28px
               // so it never reads as a second, smaller flag badge.
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: _VideoToggleAction(
-                  key: const ValueKey<String>('desktop-broadcast-video-toggle'),
-                  visible: widget.visible,
-                  onPress: widget.onToggle,
+              if (hasStreams) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: _VideoToggleAction(
+                    key: const ValueKey<String>(
+                      'desktop-broadcast-video-toggle',
+                    ),
+                    visible: widget.visible,
+                    onPress: widget.onToggle,
+                  ),
                 ),
-              ),
-              const SizedBox(width: BroadcastVideoToolbar.gap),
+                const SizedBox(width: BroadcastVideoToolbar.gap),
+              ],
               Expanded(
                 child: ClipRect(
                   key: const ValueKey<String>(
@@ -258,13 +326,19 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                                       (BroadcastVideoToolbar.slot +
                                           BroadcastVideoToolbar.gap))
                                   .floor();
-                      final grouped = toolbarBroadcastVideoGroups(
-                        widget.streams,
-                        widget.pins,
-                        capacity,
-                        selectedId: widget.selectedId,
-                      );
+                      final addLead = onAddVideo == null ? 0 : 1;
+                      final groupCapacity = math.max(0, capacity - addLead);
+                      final grouped =
+                          hasStreams
+                              ? toolbarBroadcastVideoGroups(
+                                widget.streams,
+                                widget.pins,
+                                groupCapacity,
+                                selectedId: widget.selectedId,
+                              )
+                              : const <BroadcastToolbarVideoGroup>[];
                       final groups = _orderGroups(grouped);
+                      final totalItems = groups.length + addLead;
                       final flags = DesktopScrollHost(
                         child: SingleChildScrollView(
                           controller: _languageScroll,
@@ -273,12 +347,19 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                           padding: const EdgeInsets.only(right: 6),
                           child: Row(
                             children: [
+                              if (onAddVideo != null)
+                                _AddVideoButton(
+                                  key: const ValueKey<String>(
+                                    'desktop-broadcast-video-add',
+                                  ),
+                                  onPress: onAddVideo,
+                                ),
                               for (
                                 var index = 0;
                                 index < groups.length;
                                 index++
                               ) ...[
-                                if (index > 0)
+                                if (index > 0 || onAddVideo != null)
                                   const SizedBox(
                                     width: BroadcastVideoToolbar.gap,
                                   ),
@@ -304,10 +385,10 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                           ),
                         ),
                       );
-                      if (groups.length <= capacity) return flags;
+                      if (totalItems <= capacity) return flags;
                       final groupWidth =
-                          groups.length * BroadcastVideoToolbar.slot +
-                          (groups.length - 1) * BroadcastVideoToolbar.gap +
+                          totalItems * BroadcastVideoToolbar.slot +
+                          (totalItems - 1) * BroadcastVideoToolbar.gap +
                           6;
                       final arrowWidth = _StreamPageButton.width * 2;
                       return Row(
@@ -323,6 +404,67 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _ChannelMenuAction { pin, follow, remove }
+
+/// Circular "+" button placed at the leftmost corner of the stream circles row,
+/// sharing the exact slot size, circle geometry, border and hover ink.
+class _AddVideoButton extends StatelessWidget {
+  const _AddVideoButton({super.key, required this.onPress});
+
+  final VoidCallback onPress;
+
+  static const String _label = 'Add stream or analysis video';
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopTooltip(
+      message: _label,
+      child: SizedBox(
+        width: BroadcastVideoToolbar.slot,
+        height: BroadcastVideoToolbar.slot,
+        child: Center(
+          child: FTheme(
+            data: FThemes.zinc.dark,
+            child: FTappable(
+              style: _withoutForuiBounce,
+              onPress: onPress,
+              semanticsLabel: _label,
+              builder: (context, states, _) {
+                final hovered = states.contains(WidgetState.hovered);
+                final focused = states.contains(WidgetState.focused);
+                final lit = hovered || focused;
+                return _PressScale(
+                  child: SizedBox(
+                    width: BroadcastVideoToolbar.button,
+                    height: BroadcastVideoToolbar.button,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color:
+                            lit ? kPrimaryColor.withValues(alpha: 0.12) : null,
+                        border: Border.all(
+                          color: lit ? kPrimaryColor : kDividerColor,
+                        ),
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: 20,
+                          color: lit ? kPrimaryColor : kWhiteColor70,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -576,13 +718,18 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
     );
     final cameraLabel =
         group.cameraNumber == null ? null : 'Camera ${group.cameraNumber}';
+    final firstName = broadcastToolbarStreamName(group.streams.first);
+    final singleTooltip =
+        group.label == firstName
+            ? '$firstName · ${group.streams.first.provider.displayName}'
+            : '${group.label} · $firstName';
     final tooltip =
         _isCameraGroup
             ? 'Choose among ${group.streams.length} cameras'
             : cameraLabel ??
                 (_multiple
                     ? '${group.label} · ${group.streams.length} streams'
-                    : '${group.label} · ${broadcastToolbarStreamName(group.streams.first)}');
+                    : singleTooltip);
     final mark = SizedBox(
       width: BroadcastVideoToolbar.slot,
       height: BroadcastVideoToolbar.slot,

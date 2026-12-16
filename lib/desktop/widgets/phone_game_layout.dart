@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -114,6 +115,7 @@ class PhoneGameChrome {
     this.onCloseReport,
     this.hasUnseenLiveMove = false,
     this.explorer,
+    this.onAddVideo,
     this.onPreviousGame,
     this.onNextGame,
     this.peekGame,
@@ -141,6 +143,11 @@ class PhoneGameChrome {
 
   /// Null when this board has no Explorer.
   final PhoneExplorerLink? explorer;
+
+  /// When non-null and no stream is attached yet, takes the camera slot in the
+  /// bottom bar so phone browsers can attach a video directly like the phone
+  /// app (Flip stays in the More menu).
+  final VoidCallback? onAddVideo;
 
   /// Null when the board has no games list to move through. A swipe
   /// waits for a returned future before deciding whether the step opened
@@ -242,6 +249,7 @@ class PhoneGameLayout extends StatefulWidget {
     this.gameId,
     this.games,
     this.buildVideo,
+    this.watchTrigger,
   });
 
   final PhoneGameChrome chrome;
@@ -250,6 +258,10 @@ class PhoneGameLayout extends StatefulWidget {
   final String? gameId;
   final Widget? games;
   final CompactBoardVideoBuilder? buildVideo;
+
+  /// Incremented when the reader adds a local video so the video area opens
+  /// automatically and plays it right away.
+  final ValueListenable<int>? watchTrigger;
 
   static void dismissPicker(BuildContext context) {
     final state = context.findAncestorStateOfType<_PhoneGameLayoutState>();
@@ -295,8 +307,23 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
   final Map<int, PhoneGamePeek?> _peeks = {};
 
   @override
+  void initState() {
+    super.initState();
+    widget.watchTrigger?.addListener(_onWatchTriggered);
+  }
+
+  void _onWatchTriggered() {
+    if (!mounted) return;
+    _setWatching(true);
+  }
+
+  @override
   void didUpdateWidget(covariant PhoneGameLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.watchTrigger != widget.watchTrigger) {
+      oldWidget.watchTrigger?.removeListener(_onWatchTriggered);
+      widget.watchTrigger?.addListener(_onWatchTriggered);
+    }
     // Picking a game in the list brings its board into view.
     if (_gamesOpen &&
         (widget.games == null || widget.gameId != oldWidget.gameId)) {
@@ -316,6 +343,7 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
 
   @override
   void dispose() {
+    widget.watchTrigger?.removeListener(_onWatchTriggered);
     _commitFallback?.cancel();
     _committing = 0;
     _slide.dispose();
@@ -1291,6 +1319,14 @@ class PhoneGameBottomBar extends StatelessWidget {
                     selected: watching,
                     onPress: onToggleVideo,
                   )
+                  : chrome.onAddVideo != null
+                  ? PhoneGameIconButton(
+                    key: const ValueKey('phone-game-add-video'),
+                    icon: FIcons.video,
+                    addBadge: true,
+                    label: 'Add stream or analysis video',
+                    onPress: chrome.onAddVideo,
+                  )
                   : PhoneGameIconButton(
                     key: const ValueKey('phone-game-flip'),
                     svg: SvgAsset.refresh,
@@ -1335,6 +1371,7 @@ class PhoneGameIconButton extends StatelessWidget {
     this.onLongPress,
     this.selected = false,
     this.badge = false,
+    this.addBadge = false,
     this.iconSize = 22,
   }) : assert((icon == null) != (svg == null));
 
@@ -1345,6 +1382,7 @@ class PhoneGameIconButton extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selected;
   final bool badge;
+  final bool addBadge;
   final double iconSize;
 
   @override
@@ -1408,6 +1446,18 @@ class PhoneGameIconButton extends StatelessWidget {
                             shape: BoxShape.circle,
                           ),
                         ),
+                      ),
+                    ),
+                  if (addBadge)
+                    Positioned(
+                      top: 7,
+                      right: 8,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: kBackgroundColor,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(FIcons.plus, size: 11, color: ink),
                       ),
                     ),
                 ],

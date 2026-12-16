@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_all/webview_all.dart';
 import 'package:webview_all_windows/webview_all_windows.dart'
     show WindowsWebViewController;
@@ -67,8 +68,10 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.surfaceSelected = true,
     this.onClose,
     this.onAvailabilityChanged,
+    this.onAddVideo,
     this.analysisLookup,
     this.localVideoKey,
+    this.localVideoPgn,
     this.localVideosSendForReview = false,
     this.watch,
   });
@@ -98,9 +101,18 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   /// ([desktopLocalGameVideoKey]). Null shows remote videos only.
   final String? localVideoKey;
 
+  /// Current game PGN for retrying unsent YouTube review requests (even on
+  /// live games where [analysisLookup.pgn] is intentionally null for reads).
+  final String? localVideoPgn;
+
   /// Whether unsent local YouTube videos on this game go to ChessEver for
   /// review (a game ChessEver provides). The panel retries quietly.
   final bool localVideosSendForReview;
+
+  /// When non-null, renders the circular "+" button at the leftmost corner of
+  /// the stream circles row so readers can attach a local stream or analysis
+  /// video (and shows the add bar even before any stream exists on desktop).
+  final VoidCallback? onAddVideo;
 
   /// Whether the owning Board tab is the foreground surface. Inactive tabs
   /// keep rendering the player in place (the tab stack hides them) for a
@@ -247,7 +259,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _lastResolvedBroadcast = null;
       _lastResolvedTourId = null;
     }
-    if (oldWidget.gameId != widget.gameId &&
+    if ((oldWidget.gameId != widget.gameId ||
+            oldWidget.localVideoKey != widget.localVideoKey) &&
         (_loadedEmbedUrl?.contains('/embed/analysis-video') ?? false)) {
       _stopPlaybackNow();
     }
@@ -833,27 +846,43 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           .valueOrNull ??
       const <Map<String, dynamic>>[];
 
-  /// Sends unsent local videos to review, quietly, once per attempt. The
-  /// videos are on the game on this device whatever the answer.
+  /// Sends unsent local videos to review, quietly, once per user/PGN attempt.
+  /// The videos are on the game on this device whatever the answer.
   void _retryUnsentLocalVideos(List<LocalGameVideo> videos) {
     final key = widget.localVideoKey;
     if (key == null || key.isEmpty || videos.isEmpty) return;
+    User? user;
+    try {
+      user = Supabase.instance.client.auth.currentUser;
+    } catch (_) {
+      return;
+    }
+    if (user == null || user.isAnonymous) return;
     final lookup = _lookup;
+    final reviewPgn = (widget.localVideoPgn ?? lookup.pgn ?? '').trim();
+    if (reviewPgn.isEmpty) return;
     final container = ProviderScope.containerOf(context);
     for (final video in videos) {
       if (!video.unsent || !video.reviewable) continue;
-      final attempt = '$key|${video.videoId}|${lookup.pgn?.length ?? 0}';
+      final attempt = '$key|${user.id}|${video.videoId}|${reviewPgn.length}';
       if (!_unsentAttempts.add(attempt)) continue;
       unawaited(
         sendGameVideoForReview(
           container,
           gameKey: key,
           gameId: lookup.gameId,
-          pgn: lookup.pgn ?? '',
+          pgn: reviewPgn,
           video: video,
         ),
       );
     }
+  }
+
+  void _removeLocalVideo(String streamId) {
+    final key = widget.localVideoKey;
+    final videoId = localGameVideoIdFromStreamId(streamId);
+    if (key == null || key.isEmpty || videoId == null) return;
+    unawaited(ref.read(localGameVideosProvider.notifier).remove(key, videoId));
   }
 
   void _toggleAuthorFollow(String streamId) async {
@@ -970,7 +999,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 _lastResolvedTourId == widget.tourId
             ? _lastResolvedBroadcast
             : null);
-    analysisStreams.sort(
+    final localAddedStreams = <BroadcastVideoStream>[
+      for (final stream in analysisStreams)
+        if (isLocalGameVideoId(stream.id)) stream,
+    ];
+    final remoteAnalysisStreams = <BroadcastVideoStream>[
+      for (final stream in analysisStreams)
+        if (!isLocalGameVideoId(stream.id)) stream,
+    ]..sort(
       (a, b) => compareAnalysisVideoRanks(
         a.analysisRank,
         b.analysisRank,
@@ -978,13 +1014,17 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       ),
     );
     final data =
-        broadcast == null && analysisStreams.isEmpty
+        broadcast == null &&
+                localAddedStreams.isEmpty &&
+                remoteAnalysisStreams.isEmpty
             ? null
             : ResolvedBroadcastVideoStreams(
-              streams:
-                  widget.completed
-                      ? [...analysisStreams, ...?broadcast?.streams]
-                      : [...?broadcast?.streams, ...analysisStreams],
+              streams: [
+                ...localAddedStreams,
+                ...(widget.completed
+                    ? [...remoteAnalysisStreams, ...?broadcast?.streams]
+                    : [...?broadcast?.streams, ...remoteAnalysisStreams]),
+              ],
               source: broadcast?.source,
             );
     final streams = _supportedStreams(data);
@@ -999,6 +1039,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _scheduleStopPlayback();
       return const SizedBox.shrink();
     }
+    final showEmptyAddToolbar =
+        widget.onAddVideo != null &&
+        widget.watch == null &&
+        !widget.eventOverview &&
+        widget.onClose == null;
     final keepPlayingLiveBroadcast =
         _hasPreservedPlayer &&
         _loadedStreamIdentity != null &&
@@ -1016,8 +1061,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   preferences.selectedId ??
                   (keepPlayingLiveBroadcast
                       ? _loadedStreamId
-                      : widget.completed && analysisStreams.isNotEmpty
-                      ? analysisStreams.first.id
+                      : localAddedStreams.isNotEmpty
+                      ? localAddedStreams.first.id
+                      : widget.completed && remoteAnalysisStreams.isNotEmpty
+                      ? remoteAnalysisStreams.first.id
                       : null),
               language:
                   languageState.isLoading ? null : languageState.valueOrNull,
@@ -1038,6 +1085,22 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _retryTimer = null;
       _cancelStopGrace();
       _scheduleStopPlayback();
+      if (showEmptyAddToolbar &&
+          streams.isEmpty &&
+          widget.active &&
+          windowVisible) {
+        return _playerSkeleton(
+          stream: null,
+          source: null,
+          mayLoad: false,
+          showPlayer: false,
+          toolbar: _toolbar(
+            streams: const <BroadcastVideoStream>[],
+            selected: null,
+            expanded: false,
+          ),
+        );
+      }
       return const SizedBox.shrink();
     }
     final userHidden = !visibility.requireValue;
@@ -1081,6 +1144,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             toolbar: _toolbar(
               streams: streams,
               selected: selected,
+              expanded: false,
+            ),
+          );
+        }
+        if (showEmptyAddToolbar && streams.isEmpty) {
+          return _playerSkeleton(
+            stream: null,
+            source: null,
+            mayLoad: false,
+            showPlayer: false,
+            toolbar: _toolbar(
+              streams: const <BroadcastVideoStream>[],
+              selected: null,
               expanded: false,
             ),
           );
@@ -1173,7 +1249,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   Widget _toolbar({
     required List<BroadcastVideoStream> streams,
-    required BroadcastVideoStream selected,
+    required BroadcastVideoStream? selected,
     required bool expanded,
   }) {
     final pins =
@@ -1183,12 +1259,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         const <String>[];
     return BroadcastVideoToolbar(
       streams: streams,
-      selectedId: selected.id,
+      selectedId: selected?.id ?? '',
       visible: expanded,
       pins: pins,
       onSelect: _selectStream,
       onToggle: widget.onClose ?? _toggleVisible,
       onPin: _togglePin,
+      onAddVideo: widget.onAddVideo,
+      onRemoveLocalVideo:
+          widget.localVideoKey?.isNotEmpty == true ? _removeLocalVideo : null,
       followedAuthors: {
         for (final source in _authorSources)
           if (source['id'] case final String id
@@ -1298,14 +1377,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         final heightBudget = widget.maxPlayerHeight;
         final tooShort = heightBudget != null && heightBudget < minHeight;
         // Hide (never unmount) when the rail cannot show this provider's
-        // player, when the last load delivered no frame, or when there is
-        // neither a URL nor a kept page to show. A kept player whose scope
-        // lost its source (a refresh anomaly) stays visible: it is still
-        // the stream the spectator was watching.
+        // player, when the last load delivered no frame, when the viewer
+        // explicitly switched to a non-embeddable stream (e.g. a local Twitch
+        // or Kick addition), or when there is neither a URL nor a kept page
+        // to show. A kept player whose scope lost its source (a refresh
+        // anomaly of the same stream) stays visible.
+        final switchedToUnembeddable =
+            stream != null && embedPage == null && stream.id != _loadedStreamId;
+        if (switchedToUnembeddable) _scheduleStopPlayback();
         final hidePlayer =
             tooNarrow ||
             tooShort ||
             _frameFailed ||
+            switchedToUnembeddable ||
             (embedPage == null && !_hasPreservedPlayer);
         // Only a visible slot on the foreground surface may load: a hidden
         // webview must not autoplay (provider policy), a background tab

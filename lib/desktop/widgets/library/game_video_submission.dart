@@ -17,29 +17,35 @@ import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart'
     show movesOnlyPgn;
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/theme/app_theme.dart';
 
-/// Opens the add-video sheet over the board (the reader never leaves the
-/// game). The video is on the game on this device at once
-/// ([localGameVideosProvider], under [gameKey]), shown like every other
-/// video. With [sendForReview] (a game ChessEver provides) a YouTube video
-/// is stored as still to be sent, and the board sends it to ChessEver for
-/// review quietly, again on a later visit if that fails; once approved it
-/// is on the game for everyone. A Twitch or Kick stream, and every video on
-/// a private game, never leaves the device. The sheet says which, before
-/// the reader adds it. Mirrors the phone app's submission sheet.
-Future<void> showGameVideoSubmission(
+/// Opens the add-video dialog over the board (the reader never leaves the
+/// game) and answers the board stream id of the added video, if any.
+///
+/// The video is on the game on this device at once ([localGameVideosProvider],
+/// under [gameKey]), shown like every other video. With [sendForReview] (a
+/// game ChessEver provides) a YouTube video is stored as still to be sent,
+/// and the board sends it to ChessEver for review quietly, again on a later
+/// visit if that fails; once approved it is on the game for everyone. A Twitch
+/// or Kick stream, and every video on a private game (such as collections or
+/// Prep), never leaves the device. The dialog says which, before the reader
+/// adds it. Mirrors the phone app's submission sheet.
+Future<String?> showGameVideoSubmission(
   BuildContext context, {
   required String gameKey,
   required bool sendForReview,
   required String gameId,
   required String pgn,
 }) async {
-  if (sendForReview &&
-      needsWebAccount &&
-      (!await requestWebAccount(context, 'submit a video') || !context.mounted)) {
-    return;
+  // A video on a public ChessEver game is also sent for review, which takes an
+  // account: ask once on the web. Declining still opens the dialog so the
+  // video plays locally right away and sends once signed in later. Private
+  // games never leave the device and never prompt for sign-in.
+  if (sendForReview && needsWebAccount) {
+    await requestWebAccount(context, 'share your video');
+    if (!context.mounted) return null;
   }
-  await showDesktopModal<void>(
+  return showDesktopModal<String>(
     context,
     maxWidth: 600,
     builder:
@@ -64,7 +70,12 @@ Future<bool> sendGameVideoForReview(
   required String pgn,
   required LocalGameVideo video,
 }) async {
-  final user = Supabase.instance.client.auth.currentUser;
+  User? user;
+  try {
+    user = Supabase.instance.client.auth.currentUser;
+  } catch (_) {
+    return false;
+  }
   if (user == null || user.isAnonymous || pgn.trim().isEmpty) return false;
   try {
     await container
@@ -169,6 +180,7 @@ class _GameVideoSubmissionBodyState
   }
 
   Future<void> _loadSubmissions() async {
+    if (!widget.sendForReview || widget.gameId.isEmpty) return;
     try {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null || user.isAnonymous) return;
@@ -262,15 +274,17 @@ class _GameVideoSubmissionBodyState
         // ChessEver's review takes YouTube only.
         unsent: widget.sendForReview && youtube,
       );
+      final container = ProviderScope.containerOf(context, listen: false);
+      final streamId = added.toStream()['id'] as String;
       await ref
           .read(localGameVideosProvider.notifier)
           .add(widget.gameKey, added);
       if (!mounted) return;
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(streamId);
       if (added.unsent) {
         unawaited(
           sendGameVideoForReview(
-            ProviderScope.containerOf(context),
+            container,
             gameKey: widget.gameKey,
             gameId: widget.gameId,
             pgn: widget.pgn,
@@ -321,10 +335,14 @@ class _GameVideoSubmissionBodyState
             const SizedBox(height: 16),
             FTextFormField(
               controller: _link,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
               label: const Text('Video link'),
               hint: 'Paste a video link',
               maxLength: 2048,
               enabled: !_adding,
+              onSubmit: (_) => _add(),
             ),
             const SizedBox(height: 8),
             Align(
@@ -346,17 +364,60 @@ class _GameVideoSubmissionBodyState
             ],
             if (video != null) ...[
               const SizedBox(height: 12),
-              Text(
-                video.platform == VideoPlatform.youtube
-                    ? 'YouTube: ${info?.title.isNotEmpty == true ? info!.title : video.id}'
-                    : '${video.providerName}: ${video.id}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+              Container(
+                key: ValueKey('video_preview_${video.id}'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: kBlack2Color,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: kDividerColor),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.ondemand_video_rounded,
+                      size: 20,
+                      color: kPrimaryColor,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            video.platform == VideoPlatform.youtube
+                                ? 'YouTube: ${info?.title.isNotEmpty == true ? info!.title : video.id}'
+                                : '${video.providerName}: ${video.id}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          if (info?.channel.isNotEmpty == true)
+                            Text(
+                              'Channel: ${info!.channel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: kWhiteColor70,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              if (info?.channel.isNotEmpty == true)
-                Text('Channel: ${info!.channel}'),
             ],
             const SizedBox(height: 12),
-            Semantics(liveRegion: true, child: Text(_whereItGoes(video))),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _whereItGoes(video),
+                key: const ValueKey('video_where_it_goes'),
+              ),
+            ),
             const SizedBox(height: 20),
             FButton(
               onPress: _adding ? null : _add,

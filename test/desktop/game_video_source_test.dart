@@ -1,8 +1,11 @@
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/game_video_source.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('VideoSource.parse', () {
@@ -106,28 +109,126 @@ void main() {
       );
     });
 
-    test('sends-for-review follows the phone rule per source', () {
+    test('sends-for-review keeps collections, Prep and private study off review', () {
       bool sends({
         bool collection = false,
+        bool privateWorkspace = false,
         String gameId = 'g1',
         GameSource? source,
+        DesktopDiscoveryOrigin? accessOrigin,
       }) => desktopGameVideoSendsForReview(
         isCollectionContent: collection,
         gameId: gameId,
         source: source,
+        isPrivateWorkspace: privateWorkspace,
+        accessOrigin: accessOrigin,
       );
-      expect(sends(collection: true), isTrue);
+      // Collections and private workspaces (Prep, Library, local PGNs) are
+      // studied privately: persistent locally, never sent as review requests.
+      expect(sends(collection: true), isFalse);
+      expect(sends(collection: true, source: GameSource.supabase), isFalse);
+      expect(sends(collection: true, source: GameSource.gamebase), isFalse);
       expect(sends(collection: true, gameId: ''), isFalse);
+      expect(sends(privateWorkspace: true, source: GameSource.supabase), isFalse);
+      expect(sends(privateWorkspace: true, source: GameSource.gamebase), isFalse);
+      expect(sends(source: GameSource.savedAnalysis), isFalse);
+      expect(sends(source: GameSource.localAnalysis), isFalse);
+      expect(sends(source: GameSource.boardEditor), isFalse);
+      expect(sends(source: GameSource.openingExplorer), isFalse);
+      expect(sends(), isFalse);
+
+      // Public ChessEver games send YouTube attachments for review.
       expect(sends(source: GameSource.supabase), isTrue);
       expect(sends(source: GameSource.supabase, gameId: ''), isFalse);
       expect(sends(source: GameSource.gamebase), isTrue);
       expect(sends(source: GameSource.twic, gameId: ''), isTrue);
-      expect(sends(source: GameSource.savedAnalysis), isFalse);
-      expect(sends(source: GameSource.boardEditor), isFalse);
-      expect(sends(), isFalse);
+      expect(
+        sends(accessOrigin: DesktopDiscoveryOrigin.gamebase),
+        isTrue,
+      );
+      expect(
+        sends(accessOrigin: DesktopDiscoveryOrigin.twic),
+        isTrue,
+      );
+      expect(
+        sends(accessOrigin: DesktopDiscoveryOrigin.gamebase, gameId: ''),
+        isFalse,
+      );
     });
 
-    test('remote lookup sends PGN only where the phone does', () {
+    test('isPrivateDesktopVideoContext flags collections, Prep and local files', () {
+      expect(
+        isPrivateDesktopVideoContext(
+          accessContext: const DesktopAccessContext(
+            feature: DesktopFeature.collection,
+            action: DesktopAction.openContent,
+            origin: DesktopDiscoveryOrigin.collection,
+          ),
+          hasLibrarySaveOrigin: false,
+          hasLocalOpeningTree: false,
+        ),
+        isTrue,
+      );
+      expect(
+        isPrivateDesktopVideoContext(
+          accessContext: const DesktopAccessContext(
+            feature: DesktopFeature.prepare,
+            action: DesktopAction.openContent,
+            origin: DesktopDiscoveryOrigin.localFile,
+          ),
+          hasLibrarySaveOrigin: false,
+          hasLocalOpeningTree: false,
+        ),
+        isTrue,
+      );
+      expect(
+        isPrivateDesktopVideoContext(
+          accessContext: const DesktopAccessContext(
+            feature: DesktopFeature.gamebase,
+            action: DesktopAction.openContent,
+            origin: DesktopDiscoveryOrigin.gamebase,
+          ),
+          hasLibrarySaveOrigin: false,
+          hasLocalOpeningTree: true,
+        ),
+        isTrue,
+        reason: 'Prep local opening tree games stay private',
+      );
+      expect(
+        isPrivateDesktopVideoContext(
+          accessContext: null,
+          hasLibrarySaveOrigin: true,
+          hasLocalOpeningTree: false,
+        ),
+        isTrue,
+      );
+      expect(
+        isPrivateDesktopVideoContext(
+          accessContext: const DesktopAccessContext(
+            feature: DesktopFeature.broadcast,
+            action: DesktopAction.openContent,
+            origin: DesktopDiscoveryOrigin.broadcast,
+          ),
+          hasLibrarySaveOrigin: false,
+          hasLocalOpeningTree: false,
+        ),
+        isFalse,
+      );
+      expect(
+        isPrivateDesktopVideoContext(
+          accessContext: const DesktopAccessContext(
+            feature: DesktopFeature.gamebase,
+            action: DesktopAction.openContent,
+            origin: DesktopDiscoveryOrigin.gamebase,
+          ),
+          hasLibrarySaveOrigin: false,
+          hasLocalOpeningTree: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('remote lookup sends PGN only for public games and nothing for collections', () {
       // Public, finished: id and PGN.
       expect(
         desktopGameVideoRemoteLookup(
@@ -161,6 +262,19 @@ void main() {
         ),
         (gameId: '', pgn: null),
       );
+      // Collection game: nothing leaves the device even if it carries sourceGameId.
+      expect(
+        desktopGameVideoRemoteLookup(
+          sendsForReview: false,
+          gameId: 'col-1',
+          pgn: pgn,
+          finished: true,
+          source: GameSource.savedAnalysis,
+          sourceGameId: 'pub1',
+          isCollectionContent: true,
+        ),
+        (gameId: '', pgn: null),
+      );
       // A saved copy of a ChessEver game asks by its public id only.
       expect(
         desktopGameVideoRemoteLookup(
@@ -173,6 +287,42 @@ void main() {
         ),
         (gameId: 'pub1', pgn: null),
       );
+    });
+  });
+
+  group('LocalGameVideosNotifier persistence and removal', () {
+    test('persists across restarts and removes by local stream id', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final first = ProviderContainer();
+      final video = LocalGameVideo(
+        videoId: 'dQw4w9WgXcQ',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        authorName: 'Coach',
+        addedAt: DateTime.utc(2026, 12, 16),
+      );
+      await first.read(localGameVideosProvider.notifier).add('pgn:abc', video);
+      first.dispose();
+
+      // Re-reading from SharedPreferences keeps the private game's video.
+      final second = ProviderContainer();
+      addTearDown(second.dispose);
+      second.read(localGameVideosProvider);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      final restored = second.read(localGameVideosProvider)['pgn:abc'];
+      expect(restored, hasLength(1));
+      expect(restored!.single.videoId, 'dQw4w9WgXcQ');
+      expect(restored.single.unsent, isFalse);
+
+      final streamId = restored.single.toStream()['id'] as String;
+      expect(localGameVideoIdFromStreamId(streamId), 'dQw4w9WgXcQ');
+      expect(localGameVideoIdFromStreamId('remote-1'), isNull);
+
+      await second
+          .read(localGameVideosProvider.notifier)
+          .remove('pgn:abc', localGameVideoIdFromStreamId(streamId)!);
+      expect(second.read(localGameVideosProvider)['pgn:abc'], isNull);
     });
   });
 

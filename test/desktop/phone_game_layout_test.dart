@@ -34,6 +34,7 @@ PhoneGameChrome _chrome(
   bool unseen = false,
   bool games = true,
   VoidCallback? closeReport,
+  VoidCallback? onAddVideo,
 }) => PhoneGameChrome(
   title: 'Carlsen vs Nakamura',
   onBack: () => calls('back'),
@@ -50,6 +51,7 @@ PhoneGameChrome _chrome(
   onToggleEngine: () => calls('engine'),
   hasUnseenLiveMove: unseen,
   explorer: explorer,
+  onAddVideo: onAddVideo,
   onPreviousGame: games ? () => calls('previous game') : null,
   onNextGame: games ? () => calls('next game') : null,
 );
@@ -865,6 +867,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, isFalse);
     expect(find.text('Close video').hitTestable(), findsNothing);
+  });
+
+  testWidgets('phone bottom bar shows add-video when no stream exists and opens video on watchTrigger', (
+    tester,
+  ) async {
+    await _viewport(tester, const Size(390, 664));
+    final calls = _Calls();
+    final watchTrigger = ValueNotifier<int>(0);
+    addTearDown(watchTrigger.dispose);
+    late ValueChanged<bool> reportAvailability;
+    var selected = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PhoneGameLayout(
+          chrome: _chrome(calls, onAddVideo: () => calls('add video')),
+          board: const _FakeBoard('Position'),
+          analysis: const SizedBox.expand(),
+          watchTrigger: watchTrigger,
+          buildVideo: (isSelected, onClose, onAvailabilityChanged) {
+            selected = isSelected;
+            reportAvailability = onAvailabilityChanged;
+            return const SizedBox(height: 120, child: Text('Added video'));
+          },
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('phone-game-add-video')), findsOneWidget);
+    expect(find.byKey(const ValueKey('phone-game-flip')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('phone-game-add-video')));
+    await tester.pump();
+    expect(calls.log, ['add video']);
+
+    reportAvailability(true);
+    watchTrigger.value++;
+    await tester.pumpAndSettle();
+    expect(selected, isTrue);
+    expect(find.byKey(const ValueKey('phone-game-video-toggle')), findsOneWidget);
+    expect(find.text('Added video').hitTestable(), findsOneWidget);
   });
 
   testWidgets('the games panel over a playing stream takes touch swipes and '

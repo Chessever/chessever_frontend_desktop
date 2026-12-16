@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
+import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
@@ -778,6 +779,96 @@ void main() {
       expect(_FakeWebViewPlatform.controllers, hasLength(1));
       expect(controllerBefore.loads, hasLength(1));
       expect(_webViewElement(tester, panelKey), same(elementBefore));
+    },
+  );
+
+  testWidgets(
+    'panel renders the plus circle before any stream exists and plays a local YouTube addition immediately',
+    (tester) async {
+      addTearDown(() => disposeTree(tester));
+      var addTapped = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            gameVideoSourcesProvider.overrideWith((ref, key) async => const []),
+          ],
+          child: MaterialApp(
+            theme: ThemeData.dark().copyWith(platform: TargetPlatform.android),
+            home: Scaffold(
+              body: SizedBox(
+                width: 480,
+                child: BroadcastVideoPanel(
+                  tourId: '',
+                  gameId: '',
+                  tournamentStorageId: 'private-study-tab',
+                  localVideoKey: 'pgn:private-prep-game',
+                  localVideosSendForReview: false,
+                  onAddVideo: () => addTapped++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final add = find.byKey(const ValueKey('desktop-broadcast-video-add'));
+      expect(add, findsOneWidget);
+      expect(find.byType(WebViewWidget), findsNothing);
+      await tester.tap(add);
+      await tester.pump();
+      expect(addTapped, 1);
+
+      // Adding a local YouTube stream renders it beside "+" and plays inline.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BroadcastVideoPanel)),
+      );
+      await container
+          .read(localGameVideosProvider.notifier)
+          .add(
+            'pgn:private-prep-game',
+            LocalGameVideo(
+              videoId: 'dQw4w9WgXcQ',
+              url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+              authorName: 'Prep Coach',
+              addedAt: DateTime.utc(2026, 12, 16),
+              unsent: false,
+            ),
+          );
+      await _pumpUntilLoads(tester, 1);
+
+      expect(
+        _FakeWebViewPlatform.controllers.single.loads.single.path,
+        '/embed/analysis-video',
+      );
+      expect(
+        _FakeWebViewPlatform.controllers.single.loads.single.queryParameters['url'],
+        contains('dQw4w9WgXcQ'),
+      );
+
+      // Adding a local Twitch stream stops the YouTube player and offers the
+      // provider link instead of leaving YouTube playing underneath.
+      await container
+          .read(localGameVideosProvider.notifier)
+          .add(
+            'pgn:private-prep-game',
+            LocalGameVideo(
+              videoId: 'twitch-chessstreamer',
+              url: 'https://www.twitch.tv/chessstreamer',
+              authorName: 'chessstreamer',
+              addedAt: DateTime.utc(2026, 12, 16, 1),
+              unsent: false,
+            ),
+          );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Open Twitch'), findsOneWidget);
+      expect(
+        _FakeWebViewPlatform.controllers.single.loads.last,
+        Uri.parse('about:blank'),
+      );
+      await tester.pump(const Duration(seconds: 5));
     },
   );
 }

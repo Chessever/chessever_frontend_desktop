@@ -448,4 +448,140 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     },
   );
+
+  testWidgets(
+    'plus circle sits at the leftmost corner of the stream circles row and local streams lead beside it',
+    (tester) async {
+      var addClicks = 0;
+      final removed = <String>[];
+      final local = BroadcastVideoStream(
+        id: 'local-dQw4w9WgXcQ',
+        label: 'My Coach',
+        authorName: 'My Coach',
+        provider: BroadcastVideoProvider.youtube,
+        sourceId: 'dQw4w9WgXcQ',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+      final en = stream(id: 'en1', label: 'Board · English', countryCode: 'GB');
+      final es = stream(id: 'es1', label: 'Canal · Spanish', countryCode: 'ES');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 420,
+                child: BroadcastVideoToolbar(
+                  streams: <BroadcastVideoStream>[local, en, es],
+                  selectedId: local.id,
+                  visible: true,
+                  pins: const <String>[],
+                  onSelect: (_) {},
+                  onToggle: () {},
+                  onPin: (_) {},
+                  onAddVideo: () => addClicks++,
+                  onRemoveLocalVideo: removed.add,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final toggle = find.byKey(
+        const ValueKey('desktop-broadcast-video-toggle'),
+      );
+      final add = find.byKey(const ValueKey('desktop-broadcast-video-add'));
+      final localFlag = find.byKey(
+        const ValueKey('desktop-broadcast-video-language-stream:local-dQw4w9WgXcQ'),
+      );
+      final enFlag = find.byKey(
+        const ValueKey('desktop-broadcast-video-language-stream:en1'),
+      );
+
+      expect(add, findsOneWidget);
+      expect(
+        find.descendant(of: add, matching: find.byIcon(Icons.add_rounded)),
+        findsOneWidget,
+      );
+      // Camera toggle -> (+) circle -> local stream -> broadcast stream.
+      expect(
+        tester.getRect(toggle).right,
+        lessThanOrEqualTo(tester.getRect(add).left),
+      );
+      expect(
+        tester.getRect(add).right,
+        lessThanOrEqualTo(tester.getRect(localFlag).left),
+      );
+      expect(
+        tester.getRect(localFlag).right,
+        lessThanOrEqualTo(tester.getRect(enFlag).left),
+      );
+
+      await tester.tap(add);
+      await tester.pump();
+      expect(addClicks, 1);
+
+      // Right-clicking a local video offers Remove; broadcast streams do not.
+      await tester.tap(
+        enFlag,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Remove'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        localFlag,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Remove'), findsOneWidget);
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(removed, ['local-dQw4w9WgXcQ']);
+
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets('empty stream row with onAddVideo shows only the plus circle', (
+    tester,
+  ) async {
+    var addClicks = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            child: BroadcastVideoToolbar(
+              streams: const <BroadcastVideoStream>[],
+              selectedId: '',
+              visible: false,
+              pins: const <String>[],
+              onSelect: (_) {},
+              onToggle: () {},
+              onPin: (_) {},
+              onAddVideo: () => addClicks++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('desktop-broadcast-video-toggle')),
+      findsNothing,
+    );
+    final add = find.byKey(const ValueKey('desktop-broadcast-video-add'));
+    expect(add, findsOneWidget);
+    await tester.tap(add);
+    await tester.pump();
+    expect(addClicks, 1);
+    await tester.pump(const Duration(seconds: 5));
+  });
 }
