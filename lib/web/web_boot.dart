@@ -193,13 +193,9 @@ Future<void> _boot() async {
     ],
   );
   // No page shows until WebUrlSync routes the address (web_url_sync.dart),
-  // so a deep link never builds Home and starts its feed first. If routing
-  // never starts (a sign-in gate holds the shell back), the default page
-  // shows after a short while.
+  // so a deep link never builds Home and starts its feed first. The auth
+  // gate clears it after a while if routing never starts once admitted.
   container.read(webArrivalPendingProvider.notifier).state = true;
-  Timer(const Duration(seconds: 6), () {
-    container.read(webArrivalPendingProvider.notifier).state = false;
-  });
 
   // Picture in picture: the browser's PiP window draws a board with its own
   // providers, as the desktop PiP window does with its own engine.

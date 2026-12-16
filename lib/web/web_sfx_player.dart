@@ -22,7 +22,11 @@ class WebSfxPlayer {
       paths.forEach(_element);
       return;
     }
-    _pending.addAll(paths);
+    // The latest set only: a theme changed before the first press replaces
+    // the previous theme's sounds.
+    _pending
+      ..clear()
+      ..addAll(paths);
     if (_onGesture != null) return;
     final listener =
         ((web.Event _) {

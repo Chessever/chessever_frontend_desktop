@@ -360,6 +360,9 @@
     }
     #holiday-preview > * { display: block; height: 100%; }
     .holiday-preview #public-page-preview { top: 36px; }
+    .holiday-preview:not(.flutter-ready) body:has(#boot.message) #public-page-preview {
+      margin-top: 36px;
+    }
     .flutter-ready #holiday-preview, #holiday-preview:empty { display: none; }
     #public-page-preview {
       /* The engine can mount its full-screen view before Flutter paints. Keep
