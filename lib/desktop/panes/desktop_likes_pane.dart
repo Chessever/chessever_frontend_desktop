@@ -519,7 +519,7 @@ _Ranking _watchRanking(
             onAction: retry,
           );
         case CommunityLikesStatus.ranked:
-          final all = [...result.entries, ...paging.entries];
+          final all = mergeCommunityLikesPages(result.entries, paging.entries);
           if (all.isEmpty) {
             placeholder =
                 initialSelection.automatic

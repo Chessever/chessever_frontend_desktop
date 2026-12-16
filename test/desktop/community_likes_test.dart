@@ -180,19 +180,61 @@ void main() {
   });
 
   group('ranking rows', () {
-    test('drop single likes, bad rows and duplicates; order is stable', () {
+    test('drop single likes, bad rows and duplicates; keep backend order', () {
       final rows = parseCommunityLikesRows([
+        {'source_game_id': 'd', 'like_count': 12.0},
         {'source_game_id': 'b', 'like_count': 5},
         {'source_game_id': 'a', 'like_count': '5'},
         {'source_game_id': 'c', 'like_count': 1},
         {'source_game_id': '', 'like_count': 9},
-        {'source_game_id': 'd', 'like_count': 12.0},
         {'source_game_id': 'b', 'like_count': 3},
         'garbage',
       ]);
-      expect([for (final r in rows) r.gameId], ['d', 'a', 'b']);
+      expect([for (final r in rows) r.gameId], ['d', 'b', 'a']);
       expect([for (final r in rows) r.likes], [12, 5, 5]);
       expect(parseCommunityLikesRows(null), isEmpty);
+    });
+
+    test('like ties keep the database collation order, not code units', () {
+      // Week of 2026-11-02 as the ranking returned it. Dart's compareTo puts
+      // MO8vVn5O and N9jJurLt before every lowercase id; re-sorting ended the
+      // page on igaj1wyI, so the next page repeated three games.
+      final rows = parseCommunityLikesRows([
+        {'source_game_id': 'EPpso4x9', 'like_count': 3},
+        {'source_game_id': 'gfxk2vjq', 'like_count': 2},
+        {'source_game_id': 'igaj1wyI', 'like_count': 2},
+        {'source_game_id': 'igEUl8Lw', 'like_count': 2},
+        {'source_game_id': 'MO8vVn5O', 'like_count': 2},
+        {'source_game_id': 'N9jJurLt', 'like_count': 2},
+      ]);
+      expect(rows.last.gameId, 'N9jJurLt');
+      expect(
+        [for (final r in rows) r.gameId],
+        [
+          'EPpso4x9',
+          'gfxk2vjq',
+          'igaj1wyI',
+          'igEUl8Lw',
+          'MO8vVn5O',
+          'N9jJurLt',
+        ],
+      );
+    });
+
+    test('later pages never repeat a game already shown', () {
+      final white = _player('Carlsen', fideId: 1503014);
+      final black = _player('Nakamura', fideId: 2016192);
+      CommunityLikesEntry entry(String id, int rank) => CommunityLikesEntry(
+        rank: rank,
+        likes: 2,
+        game: _game(id, white, black),
+      );
+      final merged = mergeCommunityLikesPages(
+        [entry('a', 1), entry('b', 2), entry('c', 3)],
+        [entry('b', 4), entry('d', 5), entry('c', 6), entry('d', 7)],
+      );
+      expect([for (final e in merged) e.game.gameId], ['a', 'b', 'c', 'd']);
+      expect([for (final e in merged) e.rank], [1, 2, 3, 5]);
     });
 
     test('an unresolved game keeps its rank empty', () {
