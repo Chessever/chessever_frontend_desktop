@@ -5,7 +5,7 @@ import { relayRankings } from './rankings_relay.js';
 import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
-import { isApexAppPage, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
+import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
@@ -231,11 +231,45 @@ async function serveAppDocument(request, url, env) {
   const page = !event && !player && pageDocument(routeRequest, url);
   if (!event && !player && !page) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
 
+  const canonical = (event || player || page).canonical;
+  const documentPath = url.pathname.replace(/\/$/, '');
+  const crawler = isCrawlerRequest(request);
+
+  // Interactive human browsers boot Flutter directly without waiting on
+  // upstream SSR reads, render-blocking ssr.css, or flashing the intermediary
+  // HTML preview shell. Keep canonical/robots headers and Home's synchronous
+  // <head> metadata intact.
+  if (!crawler) {
+    let assetRequest = request;
+    if (page?.period) {
+      const cleanHeaders = new Headers(request.headers);
+      cleanHeaders.delete('If-None-Match');
+      cleanHeaders.delete('If-Modified-Since');
+      assetRequest = new Request(request, { headers: cleanHeaders });
+    }
+    const asset = await serveAsset(assetRequest, env, documentPath);
+    if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
+    if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
+    if (asset.ok || asset.status === 304) asset.headers.append('Vary', 'User-Agent');
+    if (head || !page?.period || !asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) {
+      return asset;
+    }
+    const headers = new Headers(asset.headers);
+    for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
+      headers.delete(header);
+    }
+    const shell = (await asset.text())
+      .replace(/<meta name="description"[^>]*>/, '')
+      .replace('<title>ChessEver</title>',
+        `<title>${page.title.replaceAll('&', '&amp;')}</title>\n${homeHead(page)}`);
+    return new Response(shell, { status: asset.status, headers });
+  }
+
   // The preview can change even when index.html itself is unchanged.
   const headers = new Headers(request.headers);
   headers.delete('If-None-Match');
   headers.delete('If-Modified-Since');
-  const asset = await serveAsset(new Request(request, { headers }), env, url.pathname.replace(/\/$/, ''));
+  const asset = await serveAsset(new Request(request, { headers }), env, documentPath);
   if (!asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) return asset;
 
   // Only the app's small, fixed index.html asset is read here. Send the loader
@@ -250,9 +284,9 @@ async function serveAppDocument(request, url, env) {
   const offset = shell.indexOf(marker);
   if (offset < 0 && !head) return new Response(shell, asset);
 
-  const canonical = (event || player || page).canonical;
   if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
   if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
+  asset.headers.append('Vary', 'User-Agent');
   if (head) return previewHeaders(new Response(null, asset));
 
   const slot = offset + marker.length;

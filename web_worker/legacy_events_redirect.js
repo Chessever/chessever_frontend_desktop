@@ -2,7 +2,7 @@ const DIRECTORY_ALIASES = new Map([
   ['/broadcast', 'all'], ['/broadcasts', 'all'], ['/broadcast/hubs', 'all'],
   ['/calendar', 'fide'], ['/event', 'all'],
 ]);
-const BROADCAST = /^\/broadcast\/([a-z\d_~-]+)(?:\/([a-z\d_~-]+)(?:\/round\/([a-z\d_~-]+))?)?$/i;
+const BROADCAST = /^\/broadcast\/([a-z\d_~.-]+)(?:\/([a-z\d_~.-]+)(?:\/round\/([a-z\d_~.-]+))?)?$/i;
 const CALENDAR = /^\/calendar\/[a-z\d_~-]+\/[a-z\d_~-]+$/i;
 const EVENT = /^\/events\/[a-z\d_~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/i;
 const COVERAGE = new Set(['standings', 'bracket', 'players', 'board-prizes']);
@@ -51,7 +51,7 @@ export async function legacyEventsRedirect(request, url, site, { apex = false } 
   const broadcast = BROADCAST.exec(path);
   if (!broadcast && !CALENDAR.test(path)) return null;
   const [, slug, id, round] = broadcast ?? [];
-  if (id === 'teams') return null;
+  if (id === 'teams' || (slug && slug.endsWith('.png')) || (id && id.endsWith('.png'))) return null;
   if (broadcast && (['editor', 'settings', 'signin'].includes(slug) ||
       (id ? ['game', 'view', 'embed', 'board'].some(key => query.has(key)) : query.size))) return null;
 

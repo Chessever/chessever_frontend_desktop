@@ -103,13 +103,29 @@ class WebFileSystem {
   /// made of chunks from both, which SQLite reads as corrupt. The first tab
   /// holds a Web Lock for as long as it lives; a later one loads what is
   /// stored and saves nothing.
+  static bool _isPageReload() {
+    try {
+      final entries =
+          web.window.performance.getEntriesByType('navigation').toDart;
+      if (entries.isEmpty) return false;
+      return (entries.first['type'] as JSString?)?.toDart == 'reload';
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> _becomeWriter() async {
     final navigator = web.window.navigator;
     if (!(navigator as JSObject).has('locks')) return true;
-    // A reloading tab can ask before the page it replaces has let go.
-    for (var attempt = 0; attempt < 6; attempt++) {
+    // A reloading tab can ask before the page it replaces has let go. A fresh
+    // second tab should not stall boot for over a second on a lock held by an
+    // open tab.
+    final reload = _isPageReload();
+    final attempts = reload ? 4 : 2;
+    final retryDelay = Duration(milliseconds: reload ? 50 : 35);
+    for (var attempt = 0; attempt < attempts; attempt++) {
       if (attempt > 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+        await Future<void>.delayed(retryDelay);
       }
       final granted = Completer<bool>();
       try {

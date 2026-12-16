@@ -242,7 +242,7 @@ test('Home streams its heading and description before the event cards', { timeou
   const decode = new TextDecoder();
   const first = decode.decode((await reader.read()).value);
   assert.match(first, /\{\{flutter_bootstrap_js\}\}/);
-  assert.match(first, /<div id="public-page-preview"><main>/);
+  assert.match(first, /<div id="public-page-preview"><link rel="stylesheet" href="ssr\.css"><main>/);
   assert.match(first, /<h1>Live Chess, Tournaments &amp; Results<\/h1><p>Watch live chess games/);
   assert.doesNotMatch(first, /<\/main>/);
   resolve(new Response('Unavailable', { status: 503 }));

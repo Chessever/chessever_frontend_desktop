@@ -54,8 +54,13 @@ class DesktopAuthGate extends HookConsumerWidget {
     }
 
     final auth = Supabase.instance.client.auth;
-    final session = useState<Session?>(auth.currentSession);
-    final restoring = useState<bool>(true);
+    final initialSession = auth.currentSession;
+    // On web, visitors and non-expired sessions need no async network refresh
+    // before mounting the shell, avoiding a wasted loading frame on cold boot.
+    final needsInitialRestore =
+        !kIsWeb || (initialSession != null && initialSession.isExpired);
+    final session = useState<Session?>(initialSession);
+    final restoring = useState<bool>(needsInitialRestore);
     final bootstrap = useState<DesktopGuestBootstrap>(
       DesktopGuestBootstrap.idle,
     );
@@ -120,28 +125,36 @@ class DesktopAuthGate extends HookConsumerWidget {
         },
       );
 
-      unawaited(
-        Future<void>(() async {
-          final restoredSession = await _restoreDesktopSession();
-          if (disposed) return;
-          if (kIsWeb &&
-              restoredSession != null &&
-              !restoredSession.user.isAnonymous) {
-            restoreWebAuthReturnLocation();
-          }
-          session.value = restoredSession;
-          restoring.value = false;
-          if (shouldBootstrapDesktopGuest(
-            hasSession: restoredSession != null,
-            hasCurrentUser: auth.currentUser != null,
-            signedOutThisRun: signedOutThisRun.value,
-            bootstrap: bootstrap.value,
-            isWeb: kIsWeb,
-          )) {
-            await startGuestSession();
-          }
-        }),
-      );
+      if (!needsInitialRestore) {
+        if (kIsWeb &&
+            initialSession != null &&
+            !initialSession.user.isAnonymous) {
+          restoreWebAuthReturnLocation();
+        }
+      } else {
+        unawaited(
+          Future<void>(() async {
+            final restoredSession = await _restoreDesktopSession();
+            if (disposed) return;
+            if (kIsWeb &&
+                restoredSession != null &&
+                !restoredSession.user.isAnonymous) {
+              restoreWebAuthReturnLocation();
+            }
+            session.value = restoredSession;
+            restoring.value = false;
+            if (shouldBootstrapDesktopGuest(
+              hasSession: restoredSession != null,
+              hasCurrentUser: auth.currentUser != null,
+              signedOutThisRun: signedOutThisRun.value,
+              bootstrap: bootstrap.value,
+              isWeb: kIsWeb,
+            )) {
+              await startGuestSession();
+            }
+          }),
+        );
+      }
 
       return () {
         disposed = true;

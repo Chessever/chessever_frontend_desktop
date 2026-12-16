@@ -33,7 +33,8 @@ void main() {
             'events/current': '/events?filter=all',
             'events/upcoming': '/events?filter=all&status=upcoming',
             'events/past': '/events?filter=all&status=past',
-            'profile': '/account',
+            'profile': '/app/profile',
+            'home/discovery': '/home',
             'my-space/prep': '/players',
             'my-space/likes': '/my-likes',
             'my-space/library': '/databases',
@@ -46,6 +47,8 @@ void main() {
             'library/database': '/databases/twic',
             'inbox/edition': '/app/inbox/edition',
             'players/123/games?name=Test': '/player/123/games?name=Test',
+            'games/chess.com%3A189867634532': '/games/chess.com:189867634532',
+            'games/chess.com:189867634532': '/games/chess.com:189867634532',
             'games/uuid?src=gamebase': '/games/uuid?src=gamebase',
             'collections/book?tab=players': '/collections/book?tab=players',
             'miniatures/games?date=2026-10-10':

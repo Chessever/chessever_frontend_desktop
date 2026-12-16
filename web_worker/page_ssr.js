@@ -30,7 +30,7 @@ const PUBLIC_DETAILS = [
   [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
   [/^\/broadcast\/.+$/, 'Chess broadcast'],
   [/^\/calendar\/.+$/, 'Chess calendar event'],
-  [/^\/games\/[\w.-]+(?:(?:%3A|:)[\w.-]+)?$/i, 'Chess game'],
+  [/^\/games\/[\w.-]+(?:(?:%3A|:)[\w.-]+)*$/i, 'Chess game'],
   [/^\/collections\/[a-z\d][a-z\d-]{0,119}$/, 'Chess collection'],
 ];
 

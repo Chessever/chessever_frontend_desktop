@@ -164,7 +164,7 @@ void main() {
       '/favorites',
       '/rankings',
 
-      '/account',
+      '/app/profile',
       '/play',
       '/app/settings',
       '/app/settings/board',
@@ -192,6 +192,11 @@ void main() {
     final args = container.read(boardTabGameArgsByTabIdProvider.notifier);
     args.state = {id: game('EjfscMGB-1ct01mo')};
     final first = captureDesktopWebPage(container);
+    args.state = {id: game('chess.com:189867634532')};
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/games/chess.com%3A189867634532',
+    );
     args.state = {id: game('UKMTO5qg')};
     final second = captureDesktopWebPage(container);
     expect(container.read(desktopWebLocationProvider), '/games/UKMTO5qg');

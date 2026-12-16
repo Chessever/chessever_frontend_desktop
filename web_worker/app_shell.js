@@ -59,7 +59,7 @@ export function appShell(path, title, body) {
   const nav = routes.map(([href, label, icon]) =>
     `<a href="${destinations[href] ?? href}" title="${label}" aria-label="${label}"${active === href ? ' aria-current="page"' : ''}>` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg><span>${label}</span></a>`).join('');
-  return `<main><aside><a class="brand" href="./" aria-label="ChessEver"><img src="icons/Icon-192.png" alt=""><span>ChessEver</span></a>` +
+  return `<link rel="stylesheet" href="ssr.css"><main><aside><a class="brand" href="./" aria-label="ChessEver"><img src="icons/Icon-192.png" alt=""><span>ChessEver</span></a>` +
     `<nav aria-label="ChessEver">${nav}</nav></aside><div class="workspace">` +
     `<div class="tabbar"><span>${escape(title)}</span><a href="./" aria-label="Home">+</a></div>` +
     `<div class="pane">${body}</div></div></main>`;

@@ -80,7 +80,7 @@ Uri positionSearchUri(String raw, {String? referral}) => Uri(
   },
 );
 
-final _gameId = RegExp(r'^[A-Za-z0-9:_-]{1,128}$');
+final _gameId = RegExp(r'^[A-Za-z0-9:._-]{1,128}$');
 
 bool isPositionSearchGameId(String id) =>
     id != 'search' && _gameId.hasMatch(id);

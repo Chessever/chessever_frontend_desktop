@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -435,15 +435,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     onLink: _openHref,
                     onOpenWebsite:
                         () => unawaited(
-                          openSitePageInBrowser(
-                            context,
-                            website.replace(
-                              queryParameters: {
-                                ...website.queryParameters,
-                                'view': 'website',
-                              },
-                            ),
-                          ),
+                          openSitePageInBrowser(context, website),
                         ),
                   );
                 },
@@ -1051,7 +1043,7 @@ class _SitePageHeader extends StatelessWidget {
             runSpacing: PageGrid.space1,
             children: [
               if (updated != null) Text('Last updated $updated', style: meta),
-              _WebsiteLink(uri: document.page.websiteUri),
+              if (!kIsWeb) _WebsiteLink(uri: document.page.websiteUri),
             ],
           ),
           if (description.isNotEmpty && !subtitle) ...[

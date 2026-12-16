@@ -24,6 +24,7 @@ export async function liveBoards(site, data, event) {
   const query = event.endpoint.searchParams;
   const tour = data.tours?.find(item => item.id === data.tour);
   const valid = /^[a-z0-9_-]{1,160}$/i;
+  const gameIdValid = /^[a-z0-9_.:-]{1,160}$/i;
   if (!tour || data.card.state !== 'live' || event.combined || query.has('tab') ||
       !valid.test(tour.id) || !valid.test(tour.slug) || !tour.slug || !tour.id) return '';
   try {
@@ -43,11 +44,11 @@ export async function liveBoards(site, data, event) {
     const ids = new Set(lobby.liveGameIds);
     const cards = [];
     for (const game of lobby.games) {
-      if (game.status !== '*' || !ids.has(game.id) || !valid.test(game.id) ||
+      if (game.status !== '*' || !ids.has(game.id) || !gameIdValid.test(game.id) ||
           game.tour_id !== tour.id || game.round_id !== round.id || !game.fen) continue;
       const position = board(game.fen);
       if (!position) continue;
-      cards.push(`<a class="panel" href="games/${game.id}">${escape(game.player_black || 'Black')}` +
+      cards.push(`<a class="panel" href="games/${encodeURIComponent(game.id)}">${escape(game.player_black || 'Black')}` +
         `${position}${escape(game.player_white || 'White')}</a>`);
       if (cards.length === 12) break;
     }

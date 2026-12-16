@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from '../../web_worker/index.js';
-import { isApexAppPage } from '../../web_worker/public_routes.js';
+import { isApexAppPage, isCrawlerRequest } from '../../web_worker/public_routes.js';
 
 const apex = 'https://chessever.com';
 const app = 'https://app.chessever.com';
@@ -323,17 +323,13 @@ test('website-only indexed pages, system files and transactions keep their origi
   for (const path of [
     '/sitemap.xml', '/video-sitemap.xml', '/robots.txt', '/rss.xml',
     '/.well-known/assetlinks.json', '/_next/static/image.png',
-    '/watch/round/round-123/stream-456?view=website', '/watch/creators?view=website',
     '/embed/video/round/round-123/stream-456', '/events/chesscom/unknown-series',
     '/events/chesscom/titled-tuesday/unknown-view', '/events/chesscom/editions/invalid_id',
-    '/broadcast/name/teams', '/broadcast/name/tour1234?game=abcdefgh', '/broadcast/name/tour1234/teams',
-    '/news/123', '/news/partners/rookreview/456', '/auxnews/123/article', '/discovery', '/gift/claim?code=GIFT', '/gift/sent',
-    '/download/macos', '/app', '/app/calendar?date=2026-12-14',
+    '/broadcast/name/teams', '/broadcast/name/tour1234?embed=1', '/broadcast/name/tour1234/teams',
+    '/broadcast/name/tour1234/bracket.png', '/broadcast/editor', '/broadcast/signin',
+    '/gift/claim?code=GIFT', '/gift/sent', '/download/macos',
     '/premium?action=checkout&interval=month', '/premium?return_to=desktop', '/account', '/api/pricing',
     '/premium?promo=WINTER', '/apps?promo_code=PARTNER&af_sub1=affiliate',
-    '/player/magnus-carlsen/1503014/streaming', '/player/1503014',
-    '/player/magnus-carlsen/1503014-2',
-    '/player/magnus-carlsen/1503014/games?color=black&eco=C65',
     '/api/events/resolve?slug=event&id=tour',
   ]) {
     const res = await worker.fetch(request(path), environment({
@@ -357,6 +353,159 @@ test('website-only indexed pages, system files and transactions keep their origi
     },
   }));
   assert.equal(post.status, 405);
+});
+
+test('namespaced game IDs and previously leaked routes open Flutter on apex', async () => {
+  for (const path of [
+    '/games/chess.com%3A189867634532',
+    '/games/chess.com:189867634532',
+    '/games/chess.com%3A189867634532?ply=12&flip=1',
+    '/games/fide:12345',
+    '/analysis/standard/rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR_b_KQkq_-_0_1',
+    '/player/1503014',
+    '/player/1503014/games',
+    '/player/magnus-carlsen/1503014/games?color=black&eco=C65&time=classical&page=2',
+    '/player/magnus-carlsen/550e8400-e29b-41d4-a716-446655440000/overview',
+    '/broadcast/chess.com-titled-tuesday/abc12345',
+    '/broadcast/name/tour1234?view=live&board=1',
+    '/broadcast/AbCdEf12',
+    '/calendar/world-open-2026/fide-21440',
+    '/news/123',
+    '/news/partners/rookreview/456',
+    '/auxnews',
+    '/auxnews/123',
+    '/auxnews/123/article',
+    '/discovery',
+    '/explorer',
+    '/positions?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201',
+    '/openings/C65',
+    '/search',
+    '/botvinnik',
+    '/app/my-prep',
+    '/app/my-prep?tab=profiles',
+    '/app/my-prep/profile-1',
+    '/my-prep/profile-1',
+    '/app/miniatures',
+    '/app/miniatures/games',
+    '/app/profile',
+    '/app/events',
+    '/app/events/past',
+    '/app/favorites/events',
+    '/app/countrymen/rankings',
+    '/app/players/1503014/games',
+    '/app/library/database',
+    '/app/databases/folder-1',
+    '/app/folders/folder-1',
+    '/app/collection-authors/account:0123456789abcdef0123456789abcdef',
+    '/app/collection-authors/account%3A0123456789abcdef0123456789abcdef',
+    '/smart-events/super-gm',
+    '/app/smart-events/classical',
+    '/watch/round/round-123/stream-456?view=website',
+    '/watch/creators?view=website',
+  ]) {
+    const res = await worker.fetch(request(path), environment({
+      assets: input => {
+        assert.equal(input.url, apex + '/index.html', path);
+        return new Response('Flutter');
+      },
+      // Legacy broadcast/calendar resolve misses must fall through to Flutter, not the old site.
+      website: input => {
+        assert.match(input.url, /\/api\/events\/resolve\?/, `unexpected website hit for ${path}: ${input.url}`);
+        return new Response(null, { status: 404 });
+      },
+    }));
+    assert.equal(res.status, 200, path);
+    assert.equal(await res.text(), 'Flutter', path);
+  }
+});
+
+test('legacy game, player, broadcast, likes, profile, and legal aliases redirect cleanly on apex', async () => {
+  for (const [path, expected, expectedStatus] of [
+    ['/app/games/chess.com%3A189867634532', '/games/chess.com%3A189867634532', 308],
+    ['/broadcast/name/tour1234?game=chess.com:189867634532&flip=1', '/games/chess.com%3A189867634532?flip=1', 307],
+    ['/player/magnus-carlsen/1503014/streaming', '/player/magnus-carlsen/1503014', 308],
+    ['/player/magnus-carlsen/1503014-2', '/player/magnus-carlsen/1503014', 308],
+    ['/player/magnus-carlsen/1503014-2/games', '/player/magnus-carlsen/1503014/games', 308],
+    ['/app/calendar?date=2026-12-14', '/calendar?date=2026-12-14', 307],
+    ['/likes', '/app/likes', 308],
+    ['/likes/week?view=players', '/app/likes/week?view=players', 308],
+    ['/app', '/mobile', 308],
+    ['/gtc', '/privacy-policy', 308],
+    ['/profile', '/app/profile', 307],
+    ['/prep', '/players', 308],
+  ]) {
+    const res = await worker.fetch(request(path), environment());
+    assert.equal(res.status, expectedStatus, path);
+    assert.equal(res.headers.get('Location'), expected, path);
+  }
+});
+
+test('interactive human browsers skip the intermediary SSR preview while crawlers still receive full SSR', async () => {
+  const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+  const humanUAs = [
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0',
+  ];
+  const crawlerUAs = [
+    'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Chrome-Lighthouse',
+    'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+    'Twitterbot/1.0',
+    'curl/8.7.1',
+  ];
+  for (const ua of humanUAs) {
+    assert.equal(isCrawlerRequest(new Request(apex + '/', { headers: { 'User-Agent': ua } })), false, ua);
+  }
+  for (const ua of crawlerUAs) {
+    assert.equal(isCrawlerRequest(new Request(apex + '/', { headers: { 'User-Agent': ua } })), true, ua);
+  }
+
+  // Human browser on Home: zero upstream RANKINGS_SITE calls, no intermediary
+  // SSR preview or ssr.css, keeps Home <head> metadata and canonical Link.
+  const humanHome = await worker.fetch(
+    new Request(apex + '/', { headers: { 'User-Agent': humanUAs[0], Accept: 'text/html' } }),
+    environment({
+      assets: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }),
+      website: () => assert.fail('Human browser on Home must not wait on RANKINGS_SITE'),
+    }),
+  );
+  assert.equal(humanHome.status, 200);
+  assert.equal(humanHome.headers.get('Link'), '<https://chessever.com/>; rel="canonical"');
+  assert.equal(humanHome.headers.get('Vary'), 'User-Agent');
+  assert.equal(humanHome.headers.get('Content-Encoding'), null);
+  const humanHtml = await humanHome.text();
+  assert.match(humanHtml, /<title>Live Chess, Tournaments &amp; Results \| ChessEver<\/title>/);
+  assert.match(humanHtml, /<div id="public-page-preview"><\/div>/);
+  assert.doesNotMatch(humanHtml, /ssr\.css|<div id="public-page-preview">[^<]*<main>/);
+
+  // Human browser on a game URL: zero upstream calls, clean Flutter shell.
+  const humanGame = await worker.fetch(
+    new Request(apex + '/games/chess.com%3A189867634532', { headers: { 'User-Agent': humanUAs[0], Accept: 'text/html' } }),
+    environment({
+      assets: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }),
+      website: () => assert.fail('Human browser on game URL must not wait on RANKINGS_SITE'),
+    }),
+  );
+  assert.equal(humanGame.status, 200);
+  assert.equal(humanGame.headers.get('Link'), '<https://chessever.com/games/chess.com%3A189867634532>; rel="canonical"');
+  assert.equal(humanGame.headers.get('Vary'), 'User-Agent');
+  assert.equal(await humanGame.text(), shell);
+
+  // Crawler on Home: receives full SSR preview + ssr.css + event cards.
+  const botHome = await worker.fetch(
+    new Request(apex + '/', { headers: { 'User-Agent': crawlerUAs[0], Accept: 'text/html' } }),
+    environment({
+      assets: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }),
+      website: () => Response.json({ groups: [{ title: 'Live', cards: [{ title: 'World Cup', slug: 'world-cup', state: 'live' }] }] }),
+    }),
+  );
+  assert.equal(botHome.status, 200);
+  assert.equal(botHome.headers.get('Vary'), 'User-Agent');
+  const botHtml = await botHome.text();
+  assert.match(botHtml, /<link rel="stylesheet" href="ssr\.css"><main>/);
+  assert.match(botHtml, /<h1>Live Chess, Tournaments &amp; Results<\/h1>/);
+  assert.match(botHtml, /href="events\/world-cup">World Cup/);
 });
 
 test('Premium checkout preserves the signed request and regional pricing cookie', async () => {

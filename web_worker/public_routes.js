@@ -13,10 +13,19 @@ const WORKSPACE_PAGES = new Set([
   '/', '/home', '/events', '/analysis', '/games/search', '/collections',
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
+  '/auxnews', '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
-  '/app/settings/board',
+  '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
+  '/app/board', '/app/learn', '/app/rankings', '/app/events',
+  '/app/events/current', '/app/events/past', '/app/events/upcoming',
+  '/app/favorites', '/app/favorites/games', '/app/favorites/list',
+  '/app/favorites/events', '/app/favorites/players', '/app/countrymen',
+  '/app/countrymen/events', '/app/countrymen/games', '/app/countrymen/rankings',
+  '/app/my-space/prep', '/app/my-space/library', '/app/my-space/likes',
+  '/app/miniatures', '/app/explorer', '/app/positions', '/app/search',
+  '/app/botvinnik', '/app/news', '/app/auxnews',
 ]);
 
 const CHESSCOM_ARCHIVE = '/events/chesscom';
@@ -42,17 +51,28 @@ function chesscomArchivePath(path) {
 
 const MIGRATED_DETAILS = [
   /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/,
-  /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}\/[a-z0-9-]+$/,
+  /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
+  /^\/auxnews\/[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
   /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
-  /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/,
-  /^\/games\/[\w-]+$/,
+  /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(?:overview|about|games|events|news))?$/i,
+  /^\/player\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/,
+  /^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/,
+  /^\/games\/(?!\.{1,2}$)[^/]+$/,
+  /^\/analysis\/.+$/,
   /^\/(?:collections|books|databases|folders)\/[^/]+$/,
-  /^\/broadcast\/[\w~-]+\/[\w~-]+(?:\/(?:round|player|team)\/[^/]+)?$/,
+  /^\/app\/(?:databases|folders)\/[^/]+$/,
+  /^\/broadcast\/(?!editor$|signin$)[\w~.-]+\/(?!teams$)(?!.*\.png$)[\w~.-]+(?:\/(?:round|player|team)\/(?!.*\.png$)[^/]+)?$/,
+  /^\/broadcast\/(?!editor$|signin$)(?!.*\.png$)[\w~]+$/,
+  /^\/calendar\/[\w~.-]+\/[\w~.-]+$/,
   /^\/(?:favorites|countrymen|players)\/[^/]+$/,
   /^\/app\/(?:inbox|likes|reports)\/[^/]+$/,
+  /^\/(?:app\/)?openings\/[A-E]\d{2}$/,
+  /^\/(?:app\/)?smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)$/,
+  /^\/(?:app\/)?collection-authors\/(?:account|credit)(?::|%3A)[a-f0-9]{32}$/i,
+  /^\/(?:app\/)?miniatures\/(?:about|games|players)$/,
   // The phone's Settings sections; the app opens Settings on them.
   /^\/app\/settings\/(?:engine|botvinnik|notifications|customization)$/,
 ];
@@ -77,7 +97,10 @@ const ALIASES = new Map([
   ['/calendar/fdie-world-junior-u20-championships-2027/fide-21433',
     '/calendar/fide-world-junior-u20-championships-2027/fide-21433'],
   ['/board', '/analysis'],
-  ['/profile', '/account'],
+  ['/profile', '/app/profile'],
+  ['/prep', '/players'],
+  ['/app', '/mobile'],
+  ['/gtc', '/privacy-policy'],
   ['/app/home/discovery', '/discovery'],
 ]);
 
@@ -141,11 +164,13 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     location = query.get('section') === 'board' ? '/app/settings/board' : '/app/settings';
     query = new URLSearchParams(query);
     query.delete('section');
-  } else if (path === '/app/calendar' && !query.has('date')) {
+  } else if (path === '/app/calendar') {
     location = '/calendar';
+  } else if (path === '/likes' || /^\/likes\/(?:today|week|month|year|about|games|players)$/.test(path)) {
+    location = '/app' + path;
   } else if (/^\/watch\/streamers\/language\/[a-z]+(?:-[a-z]+){0,4}$/.test(path)) {
     location = path.replace('/watch/streamers/', '/watch/creators/');
-  } else if (/^\/app\/games\/[\w-]+$/.test(path) &&
+  } else if (/^\/app\/games\/(?!\.{1,2}$)[^/]+$/.test(path) &&
       !query.has('fen') && !query.has('src')) {
     location = path.slice('/app'.length);
   } else if (/^\/app\/collections\/[^/]+$/.test(path) && !query.has('tab')) {
@@ -159,8 +184,11 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     // The website treats these old rating suffixes as the default profile.
     // Resolve directly so a redirect doesn't require rendering the profile.
     location = path.slice(0, path.lastIndexOf('/'));
-  } else if (!apex && /^\/player\/[^/]+\/[^/]+\/streaming$/.test(path)) {
+  } else if (/^\/player\/[^/]+\/[^/]+\/streaming$/.test(path)) {
     location = path.slice(0, -'/streaming'.length);
+  } else if (/^\/player\/([^/]+)\/([1-9]\d{0,15})-\d+(?:\/(overview|about|games|events|news))?$/.test(path)) {
+    // Drop accidental -NN suffixes from legacy FIDE profile links in one hop.
+    location = path.replace(/^\/player\/([^/]+)\/([1-9]\d{0,15})-\d+/, '/player/$1/$2');
   } else if (/^\/news\/page\/[^/]+$/.test(path)) {
     location = '/news';
     status = 307;
@@ -194,7 +222,8 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     status = 307;
   }
 
-  // The former website also accepts the Lichess broadcast share format.
+  // The former website also accepts the Lichess broadcast share format and
+  // query-based ?game=<id> spectator links.
   const parts = path.split('/');
   const shortId = /^[A-Za-z0-9]{8}$/;
   if (parts[1] === 'broadcast') {
@@ -204,6 +233,17 @@ export function publicRedirect(request, url, { apex = false } = {}) {
         parts[3] !== 'player' && parts[3] !== 'team' &&
         (/round/i.test(parts[3]) || !shortId.test(parts[3]))) {
       location = `/broadcast/${parts[2]}/${parts[4]}`;
+    } else if (apex && !query.has('embed') && query.has('game')) {
+      const gameId = (query.get('game') ?? '').trim();
+      if (gameId && gameId !== '.' && gameId !== '..' && /^[^/\s]{1,128}$/.test(gameId)) {
+        location = `/games/${encodeURIComponent(gameId)}`;
+        const kept = new URLSearchParams();
+        for (const key of ['flip', 'ply', 'fen', 'src', 'combined']) {
+          if (query.has(key)) kept.set(key, query.get(key));
+        }
+        query = kept;
+        status = 307;
+      }
     }
   }
 
@@ -222,23 +262,26 @@ export function isApexAppPage(url) {
   if (requiresWebsite(path, query)) return false;
   // The slug/teams directory otherwise looks like an event with id "teams".
   if (/^\/broadcast\/[^/]+\/teams$/.test(path)) return false;
-  // The website owns the old player-game filters until the Flutter profile
-  // can restore them from a URL. It also resolves malformed legacy FIDE IDs.
-  if (path.startsWith('/player/') && path.endsWith('/games') &&
-      ['time', 'result', 'color', 'eco', 'page', 'sort', 'dir'].some(key => query.has(key))) {
+  // Explicit broadcast embeds stay on the website spectator embed.
+  if (path.startsWith('/broadcast/') && query.has('embed')) {
     return false;
   }
-  // Query-based board links still need the spectator page that interprets them.
-  if (path.startsWith('/broadcast/') &&
-      ['game', 'view', 'embed', 'board'].some(key => query.has(key))) {
-    return false;
+  if ((path === '/my-prep' || path === '/app/my-prep' || path === '/app/prep') &&
+      (!query.size || query.get('tab') === 'profiles')) {
+    return true;
+  }
+  if (/^\/(?:app\/)?my-prep\/[^/]+$/.test(path) && !query.has('account')) {
+    return true;
+  }
+  if (path === '/app/library/database' && !query.size) {
+    return true;
   }
   return SITE_PAGES.has(path) || WORKSPACE_PAGES.has(path) || chesscomArchivePath(path) !== null ||
     MIGRATED_DETAILS.some(pattern => pattern.test(path)) ||
     /^\/app\/(?:games|collections)\/[^/]+$/.test(path);
 }
 
-// Pricing and player-provider fallbacks use the currently published site.
+// Pricing and affiliate/checkout fallbacks use the currently published site.
 export function requiresWebsite(path, query) {
   if (path === '/premium') {
     return ['action', 'return_to', 'currency', 'affiliate_code', 'af_sub1']
@@ -247,5 +290,18 @@ export function requiresWebsite(path, query) {
   if (path === '/apps') {
     return [...PROMO_QUERY, 'affiliate_code', 'af_sub1'].some(key => query.has(key));
   }
-  return path.startsWith('/watch') && query.get('view') === 'website';
+  return false;
+}
+
+const CRAWLER_UA =
+  /bot\b|crawler|spider|slurp|lighthouse|pagespeed|ptst|inspectiontool|googleother|google-read-aloud|duplexweb-google|feedfetcher|mediapartners-google|adsbot-google|apis-google|bingpreview|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|telegrambot|whatsapp|discordbot|pinterest|embedly|skypeuripreview|vkshare|line-poker|snap url preview|quora link preview|outbrain|w3c_validator|oai-searchbot|gptbot|chatgpt-user|claudebot|claude-web|anthropic-ai|perplexitybot|bytespider|ccbot|amazonbot|meta-externalagent|diffbot|cohere-ai|yandex|baiduspider|duckduck|sogou|exabot|seznambot|qwantify|petalbot|yeti|ia_archiver|ahrefs|semrush|mj12bot|dotbot|rogerbot|screaming frog|sitebulb|gtmetrix|pingdom|headlesschrome|prerender|phantomjs|curl|wget|python-requests|go-http-client|undici/i;
+
+// Search engines, social unfurlers, Lighthouse/PageSpeed and non-browser HTTP
+// clients receive the server-rendered HTML preview (#public-page-preview).
+// Interactive human browsers get the clean Flutter shell directly with zero
+// upstream SSR latency and no intermediary HTML flash.
+export function isCrawlerRequest(request) {
+  const ua = request.headers.get('User-Agent');
+  if (!ua || !/mozilla\/5\.0/i.test(ua)) return true;
+  return CRAWLER_UA.test(ua);
 }

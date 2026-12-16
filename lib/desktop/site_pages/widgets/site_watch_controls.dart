@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
@@ -32,11 +33,12 @@ class SiteWatchUnavailable extends StatelessWidget {
           runSpacing: 8,
           children: [
             DesktopDialogButton(label: 'Retry', onPress: onRetry),
-            DesktopDialogButton(
-              label: 'Open on chessever.com',
-              onPress: onOpenWebsite,
-              icon: FIcons.arrowUpRight,
-            ),
+            if (!kIsWeb)
+              DesktopDialogButton(
+                label: 'Open on chessever.com',
+                onPress: onOpenWebsite,
+                icon: FIcons.arrowUpRight,
+              ),
           ],
         ),
       ],

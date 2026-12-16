@@ -75,6 +75,7 @@
     is parsed so the DNS, TCP and TLS setup is not still pending then.
   -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://oelbsuggrzyqwzmvidju.supabase.co" crossorigin>
 
   <!--
     scripts/build_web.sh replaces the marker below with a script that starts
@@ -179,7 +180,7 @@
         'premium gift events analysis games/search collections books folders databases players favorites countrymen ' +
         'rankings chess-players memorial library settings news broadcast/settings how-to-use play reports repertoire ' +
         'my-likes inbox app/inbox app/likes app/reports app/collections app/repertoire app/library app/my-likes ' +
-        'app/head-to-head app/head-to-head/countries account calendar broadcast').split(' '));
+        'app/head-to-head app/head-to-head/countries app/profile account calendar broadcast').split(' '));
       function pageName(p, q) {
         var parts = p.split('/');
         var tab = /^\?tab=(about|games|players|bracket|standings|roster|board-prizes)(&combined=1)?$/.exec(q);
@@ -381,12 +382,20 @@
       html, body { overscroll-behavior-x: contain; }
     }
     #boot {
-      position: fixed; inset: 0;
+      position: fixed; inset: 0; z-index: 9;
       display: flex; align-items: center; justify-content: center;
+      background: #141416; pointer-events: none;
       font: 500 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
       color: #8a8a90; letter-spacing: 0.01em;
     }
+    .boot-spinner {
+      width: 24px; height: 24px; border-radius: 50%;
+      border: 2px solid #2c2c2e; border-top-color: #0fb4e5;
+      animation: boot-spin 0.75s linear infinite;
+    }
+    @keyframes boot-spin { to { transform: rotate(360deg); } }
     /* flutter_bootstrap.js: unsupported browser or failed load. */
+    #boot.message { pointer-events: auto; z-index: 11; }
     #boot.message > div { max-width: 420px; padding: 0 24px; }
     #boot.message h1 {
       margin: 0 0 12px; font-size: 22px; font-weight: 600; line-height: 1.3;
@@ -395,6 +404,7 @@
     #boot.message p { margin: 0; color: #a6a6a6; line-height: 1.5; }
     #boot.message a { color: #f2f2f2; }
     body:has(#public-page-preview main) #boot:not(.message),
+    .flutter-ready #boot:not(.message),
     .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
     body:has(#public-page-preview main) #boot.message {
       position: relative; z-index: 11; padding-block: 20px; background: #141416;
@@ -424,10 +434,10 @@
       font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
   </style>
-  <link rel="stylesheet" href="ssr.css">
   <script>
     window.addEventListener('flutter-first-frame', function () {
       document.documentElement.classList.add('flutter-ready');
+      document.getElementById('boot')?.remove();
     }, { once: true });
   </script>
 
@@ -584,7 +594,7 @@
   </script>
 </head>
 <body>
-  <div id="boot">Loading ChessEver…</div>
+  <div id="boot" role="status" aria-label="Loading ChessEver"><span class="boot-spinner" aria-hidden="true"></span></div>
   <!-- The Flutter shell mounts only the active holiday message. Native links
        preserve keyboard navigation and the website's separate destinations. -->
   <template id="holiday-strip">
@@ -631,30 +641,49 @@
   </script>
   <div id="holiday-preview"></div>
   <script>
-    // The holiday strip from the first paint, until Flutter's first frame
-    // shows its own (HolidayStripLayout). Same phases and dismissal key as
-    // lib/web/holiday_strip.dart and holiday_strip_web.dart: change both.
-    // Without it the strip appeared only once the app had booted, and as the
-    // page's largest late paint it set its Largest Contentful Paint.
+    // The holiday strip on SSR preview documents (crawlers/Lighthouse), shown
+    // once #public-page-preview receives its <main> shell until Flutter's first
+    // frame draws HolidayStripLayout. Interactive browsers boot straight into
+    // Flutter without fetching holiday/strip.css or flashing a banner over #boot.
+    // Same phases and dismissal key as lib/web/holiday_strip.dart.
     (function () {
-      var now = Date.now();
-      var phase = now < Date.UTC(2026, 11, 1) ? null
-        : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
-        : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
-      var key = 'chessever:holiday-strip:2026:dismissed';
-      try { if (localStorage.getItem(key) === '1') phase = null; } catch (e) {}
-      if (!phase) return;
-      var host = document.getElementById('holiday-preview');
-      var strip = document.createElement('holiday-' + phase);
-      host.appendChild(strip);
-      document.documentElement.classList.add('holiday-preview');
-      var close = strip.shadowRoot &&
-        strip.shadowRoot.querySelector('.site-season__close');
-      if (close) close.addEventListener('click', function () {
-        try { localStorage.setItem(key, '1'); } catch (e) {}
-        host.replaceChildren();
-        document.documentElement.classList.remove('holiday-preview');
+      var mounted = false;
+      function mount() {
+        if (mounted || document.documentElement.classList.contains('flutter-ready')) return;
+        mounted = true;
+        var now = Date.now();
+        var phase = now < Date.UTC(2026, 11, 1) ? null
+          : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
+          : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+        var key = 'chessever:holiday-strip:2026:dismissed';
+        try { if (localStorage.getItem(key) === '1') phase = null; } catch (e) {}
+        if (!phase) return;
+        var host = document.getElementById('holiday-preview');
+        var strip = document.createElement('holiday-' + phase);
+        host.appendChild(strip);
+        document.documentElement.classList.add('holiday-preview');
+        var close = strip.shadowRoot &&
+          strip.shadowRoot.querySelector('.site-season__close');
+        if (close) close.addEventListener('click', function () {
+          try { localStorage.setItem(key, '1'); } catch (e) {}
+          host.replaceChildren();
+          document.documentElement.classList.remove('holiday-preview');
+        });
+      }
+      if (document.querySelector('#public-page-preview main')) {
+        mount();
+        return;
+      }
+      var observer = new MutationObserver(function () {
+        if (document.querySelector('#public-page-preview main')) {
+          observer.disconnect();
+          mount();
+        }
       });
+      observer.observe(document.body, { childList: true, subtree: true });
+      window.addEventListener('flutter-first-frame', function () {
+        observer.disconnect();
+      }, { once: true });
     })();
   </script>
   <!-- Inlined at build time: saves the round trip for flutter_bootstrap.js. -->

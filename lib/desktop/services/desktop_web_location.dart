@@ -57,7 +57,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.boardEditor => '/analysis?editor=1',
   TabKind.watch => '/watch',
   TabKind.playerScoreCard || TabKind.playerProfile => '/chess-players',
-  TabKind.userProfile => '/account',
+  TabKind.userProfile => '/app/profile',
   TabKind.boardSettings => '/app/settings/board',
   TabKind.play => '/play',
   TabKind.teamScoreCard => '/broadcast',
@@ -99,7 +99,7 @@ TabKind? desktopWebListKind(Uri uri) {
         : TabKind.settings;
   }
   return switch (path) {
-    '/' || '/home' => TabKind.tournaments,
+    '/' || '/home' || '/discovery' => TabKind.tournaments,
     '/broadcast' ||
     '/broadcasts' ||
     '/broadcast/hubs' ||
@@ -113,7 +113,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/countrymen' => TabKind.countrymen,
     '/how-to-use' => TabKind.howToUse,
     '/watch' => TabKind.watch,
-    '/account' => TabKind.userProfile,
+    '/account' || '/app/profile' => TabKind.userProfile,
     '/play' => TabKind.play,
     '/collections' => TabKind.collections,
     '/inbox' || '/app/inbox' => TabKind.inbox,

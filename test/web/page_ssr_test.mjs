@@ -34,7 +34,7 @@ test('renders the workspace shell with no account lookup or private identifiers'
     RANKINGS_SITE: { fetch: () => { reads++; return new Response(null, { status: 404 }); } },
   });
   const html = await response.text();
-  assert.match(html, /<div id="public-page-preview"><main>/);
+  assert.match(html, /<div id="public-page-preview"><link rel="stylesheet" href="ssr\.css"><main>/);
   assert.match(html, /<h1>Folders<\/h1>/);
   assert.doesNotMatch(html, /private-share-token|private@example.org|application\/ld\+json/);
   assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, follow');

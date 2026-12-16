@@ -189,48 +189,51 @@ Future<void> _boot() async {
   final stopwatch = Stopwatch()..start();
   String elapsed() => '${stopwatch.elapsedMilliseconds} ms';
 
-  // Supabase keeps its session in SharedPreferences (localStorage), not in
-  // the file system or SQLite below, so its init (which may refresh the
-  // session over the network) runs while those come up instead of after.
-  final supabaseInit = DesktopSupabaseInit.initialize();
-
-  // Local databases, workspaces and caches are files on desktop; here they
-  // live in an IndexedDB-backed filesystem mounted before anything opens one.
-  await WebFileSystem.mount();
   PathProviderPlatform.instance = WebPathProvider();
-  await initializeConvertedDatabaseNames();
-  print('[web] file system mounted (${elapsed()})');
 
-  // The worker-backed factory needs a SharedWorker, which some browsers lack
-  // or refuse; the main-thread factory reads the same IndexedDB storage. A
-  // browser with no SharedWorker at all (Chrome on Android) goes straight to
-  // the main thread instead of waiting for the worker attempt to fail; its
-  // SQLite wasm is already preloaded by index.html (scripts/build_web.sh).
-  final hasSharedWorker = globalContext.has('SharedWorker');
-  databaseFactory = databaseFactoryFfiWeb;
-  try {
-    if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
-    await AppDatabase.instance.database;
-    print('[web] sqlite ready (${elapsed()})');
-  } catch (e) {
-    print('[web] sqlite worker unavailable ($e); using main thread');
-    // This path uses the app's Dart SQLite bindings. The root sqlite3.wasm
-    // is paired with the separately compiled sqflite worker.
-    databaseFactory = createDatabaseFactoryFfiWeb(
-      noWebWorker: true,
-      options: SqfliteFfiWebOptions(sqlite3WasmUri: webSqliteWasmUri),
-    );
+  // Supabase (localStorage/cookies), the IndexedDB file store, and SQLite
+  // (IndexedDB via SharedWorker or sqlite3.wasm) use independent stores;
+  // warm all three in parallel so none waits behind the others.
+  final supabaseInit = DesktopSupabaseInit.initialize();
+  final fsInit = () async {
+    await WebFileSystem.mount();
+    await initializeConvertedDatabaseNames();
+    print('[web] file system mounted (${elapsed()})');
+  }();
+  final dbInit = () async {
+    // The worker-backed factory needs a SharedWorker, which some browsers lack
+    // or refuse; the main-thread factory reads the same IndexedDB storage. A
+    // browser with no SharedWorker at all (Chrome on Android) goes straight to
+    // the main thread instead of waiting for the worker attempt to fail; its
+    // SQLite wasm is already preloaded by index.html (scripts/build_web.sh).
+    final hasSharedWorker = globalContext.has('SharedWorker');
+    databaseFactory = databaseFactoryFfiWeb;
     try {
+      if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
       await AppDatabase.instance.database;
-      print('[web] sqlite ready (main thread, ${elapsed()})');
-    } catch (e, stack) {
-      print('[web] sqlite warm-up failed: $e');
-      ErrorReporter.report(e, stackTrace: stack, tag: 'web.db_warmup');
+      print('[web] sqlite ready (${elapsed()})');
+    } catch (e) {
+      print('[web] sqlite worker unavailable ($e); using main thread');
+      // This path uses the app's Dart SQLite bindings. The root sqlite3.wasm
+      // is paired with the separately compiled sqflite worker.
+      databaseFactory = createDatabaseFactoryFfiWeb(
+        noWebWorker: true,
+        options: SqfliteFfiWebOptions(sqlite3WasmUri: webSqliteWasmUri),
+      );
+      try {
+        await AppDatabase.instance.database;
+        print('[web] sqlite ready (main thread, ${elapsed()})');
+      } catch (e, stack) {
+        print('[web] sqlite warm-up failed: $e');
+        ErrorReporter.report(e, stackTrace: stack, tag: 'web.db_warmup');
+      }
     }
-  }
 
-  // The restored downloads show on the first frame (import jobs).
-  await ImportJobStore.preload();
+    // The restored downloads show on the first frame (import jobs).
+    await ImportJobStore.preload();
+  }();
+
+  await Future.wait([fsInit, dbInit]);
 
   List<Override> webOverrides() => [
     desktopSubscriptionOverride,
@@ -292,14 +295,14 @@ Future<void> _boot() async {
     }
   }
 
-  final boardReady = preloadBoard();
+  // Warm board settings and piece images without blocking the first frame.
+  unawaited(preloadBoard());
   final supabaseReady = await supabaseInit;
   print(
     supabaseReady
         ? '[web] supabase init done (${elapsed()})'
         : '[web] supabase unavailable; starting offline shell',
   );
-  await boardReady;
 
   print('[web] running app (${elapsed()})');
   runApp(

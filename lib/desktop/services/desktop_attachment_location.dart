@@ -109,7 +109,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     return query.containsKey('date') ? handoff() : handoff(path);
   }
   if (page == 'home/discovery' || page == 'discovery') {
-    return handoff(['discovery']);
+    return local('home');
   }
   if (const {'feed', 'my-space', 'streaks', 'versus'}.contains(root)) {
     return handoff();
@@ -141,7 +141,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     });
   }
   if (page == 'board') return local('analysis');
-  if (page == 'profile') return local('account');
+  if (page == 'profile') return local('app/profile');
   if (page == 'prep' || page == 'my-prep') {
     return query.isEmpty || query['tab'] == 'profiles'
         ? local('players')

@@ -90,7 +90,6 @@ enum SitePage {
       apps => query.keys.any(
         const {...promo, 'affiliate_code', 'af_sub1'}.contains,
       ),
-      watch || watchAbout || creators => query['view'] == 'website',
       _ => false,
     };
   }
