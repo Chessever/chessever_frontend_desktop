@@ -23,6 +23,46 @@
 
   <title>ChessEver</title>
   <link rel="manifest" href="manifest.json">
+  <script id="chessever-early-boot">
+    // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart
+    // _startSentry). Keep the page's uncaught errors until then; web_boot.dart
+    // sends them through Sentry and sets the list to null, after which
+    // Sentry's own handlers report them.
+    (function () {
+      var errors = window.__chesseverEarlyErrors = [];
+      function keep(error) {
+        if (window.__chesseverEarlyErrors === errors &&
+            error instanceof Error && errors.length < 10) errors.push(error);
+      }
+      addEventListener("error", function (event) { keep(event.error); });
+      addEventListener("unhandledrejection", function (event) { keep(event.reason); });
+    })();
+
+    // google_sign_in_web adds Google's sign-in script (accounts.google.com/
+    // gsi/client) to <head> from its plugin registrant, before main() runs.
+    // Nothing on the first screen uses it (Google sign-in here is Supabase's
+    // redirect, lib/desktop/services/auth/desktop_auth_service.dart), so it
+    // waits for the first frame instead of downloading beside the app.
+    (function () {
+      var head = document.head;
+      var held = [];
+      head.appendChild = function (node) {
+        if (node && node.tagName === "SCRIPT" &&
+            /^https:\/\/accounts\.google\.com\/gsi\/client/.test(node.src)) {
+          held.push(node);
+          return node;
+        }
+        return Node.prototype.appendChild.call(head, node);
+      };
+      function release() {
+        delete head.appendChild;
+        held.splice(0).forEach(function (node) { head.appendChild(node); });
+      }
+      addEventListener("flutter-first-frame", release, { once: true });
+      // A boot that never draws still gets the script, as it did before.
+      setTimeout(release, 20000);
+    })();
+  </script>
   <script type="module">
     import { installHomeMetadata } from './home_seo.js';
     installHomeMetadata();

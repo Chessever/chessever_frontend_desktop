@@ -65,19 +65,31 @@ Future<void> runChessEverWeb() async {
     WebEvent.featureError.track(WebPlacement.shell);
     print('[web] uncaught error: $error');
     ErrorReporter.report(error, stackTrace: stack, tag: 'web.fatal');
+    // A boot that fails before its first frame still sends what it kept.
+    _startSentryOnce();
   });
 }
+
+Future<void>? _sentryStart;
+
+void _startSentryOnce() => _sentryStart ??= _startSentry();
 
 /// Error reporting for the browser build, with the DSN the desktop app
 /// ships (a DSN only accepts events; it grants nothing else).
 ///
-/// Never awaited: the SDK loads its script from Sentry's CDN, which content
-/// blockers commonly refuse, and startup must not wait on that. Until it is
-/// up, [ErrorReporter] reports are dropped, as they are without a DSN.
+/// Started once ([_startSentryOnce]), after the app's first frame or on an
+/// uncaught error before it, and never awaited: the SDK loads its
+/// script from Sentry's CDN, which content blockers commonly refuse, and
+/// neither startup nor the first screen's downloads should wait on that.
+/// Until it is up, [ErrorReporter] keeps its reports
+/// ([ErrorReporter.holdUntilSentryStarts]) and index.html keeps the page's
+/// uncaught errors; both are sent once it is.
 Future<void> _startSentry() async {
   final dsn = DesktopEnv.maybeGet('SENTRY_FLUTTER');
   if (dsn == null || dsn.isEmpty) {
     print('[web] Sentry disabled; SENTRY_FLUTTER not configured');
+    _sendEarlyPageErrors();
+    ErrorReporter.releaseHeldReports();
     return;
   }
   try {
@@ -106,6 +118,26 @@ Future<void> _startSentry() async {
   } catch (e) {
     print('[web] Sentry unavailable: $e');
   }
+  _sendEarlyPageErrors();
+  ErrorReporter.releaseHeldReports();
+}
+
+/// Sends the uncaught errors index.html kept before Sentry's own page
+/// handlers were installed, through Sentry's browser SDK, and stops keeping
+/// them: from here on those handlers report them. Without the SDK (no DSN, or
+/// its script refused) they are dropped, as they were before.
+void _sendEarlyPageErrors() {
+  final errors = globalContext['__chesseverEarlyErrors'];
+  globalContext['__chesseverEarlyErrors'] = null;
+  final sentry = globalContext['Sentry'];
+  if (errors == null || sentry == null || !sentry.isA<JSObject>()) return;
+  try {
+    for (final error in (errors as JSArray<JSAny?>).toDart) {
+      (sentry as JSObject).callMethod('captureException'.toJS, error);
+    }
+  } catch (_) {
+    // Sentry must never be the cause of a crash.
+  }
 }
 
 void _dropDebugPrint(String? message, {int? wrapWidth}) {}
@@ -116,7 +148,25 @@ Future<void> _boot() async {
   // with no timeout, no cache hits, and unbounded MemoryFileSystem copies) so
   // slow or stalled hosts cannot wedge image loading across the app.
   CachedNetworkImageProvider.defaultCacheManager = WebImageCacheManager();
-  unawaited(_startSentry());
+  // Sentry starts after the first frame (below). Until then reports and
+  // framework errors are kept, then sent; Sentry's own handler takes
+  // framework errors over when it starts and still calls this one, which by
+  // then only prints them.
+  ErrorReporter.holdUntilSentryStarts();
+  // A boot that stalls before its first frame (a database open that never
+  // settles) still starts Sentry and sends what it kept.
+  Timer(const Duration(seconds: 10), _startSentryOnce);
+  final presentError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    if (ErrorReporter.isHoldingReports) {
+      ErrorReporter.report(
+        details.exception,
+        stackTrace: details.stack,
+        tag: 'web.flutter_error',
+      );
+    }
+    presentError?.call(details);
+  };
   // The app has no Flutter routes to mirror; WebUrlSync owns the address bar
   // and history. Flutter's own strategy would add its sentinel entry and
   // answer Back by itself, fighting the entries WebUrlSync pushes.
@@ -262,8 +312,10 @@ Future<void> _boot() async {
   );
   WebFrameStats.startIfEnabled();
   installChessconnectAdapter();
-  // Board sounds are a few small files; fetch them once the shell has drawn.
+  // Error reporting and board sounds wait until the shell has drawn: Sentry's
+  // script and the sounds are downloads the first screen does not need.
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    _startSentryOnce();
     watchWebFileStorage();
     unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
     // URL routing starts after session restoration for all visitors.
