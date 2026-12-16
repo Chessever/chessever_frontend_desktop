@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
-import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
@@ -178,25 +177,22 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
         onSelected: (index) => _showSection(_LikesSection.values[index]),
         trailing:
             current == _LikesSection.games ? const PhoneGameViewButton() : null,
-        pageBuilder: (context, index) {
-          final section = _LikesSection.values[index];
-          if (section == _LikesSection.about) return page(section);
-          // The period controls fold away while the ranking scrolls, as
-          // Home's grid does, and come back at the list's top.
-          return CollapsingHeaderLayout(
-            resetKey: (query, _player?.key),
-            header: _PeriodControl(
-              query: query,
-              now: now,
-              onPeriod: _setPeriod,
-              onStep: _step,
-              compact: true,
-              refresh: () => _refresh(query),
-              onMyLikes: _openMyLikes,
-            ),
-            body: page(section),
-          );
-        },
+        // The period controls fold with the title and sections (the page's
+        // one fold) while a ranking scrolls, and a new period opens them.
+        controls:
+            current == _LikesSection.about
+                ? null
+                : _PeriodControl(
+                  query: query,
+                  now: now,
+                  onPeriod: _setPeriod,
+                  onStep: _step,
+                  compact: true,
+                  refresh: () => _refresh(query),
+                  onMyLikes: _openMyLikes,
+                ),
+        resetKey: (query, _player?.key),
+        pageBuilder: (context, index) => page(_LikesSection.values[index]),
       );
     }
     void selectSection(CommunityLikesSection section) {
@@ -345,7 +341,10 @@ class _PeriodControl extends StatelessWidget {
       ],
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: PageGrid.compactGutter,
+        vertical: 4,
+      ),
       child:
           short && MediaQuery.sizeOf(context).width >= 600
               ? Row(

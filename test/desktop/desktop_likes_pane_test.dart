@@ -1005,6 +1005,8 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       final layout = find.byType(CollapsingHeaderLayout);
+      // One fold per page: on the phone the discovery page folds its title
+      // row, section strip and the period controls together.
       expect(layout, findsOneWidget);
       final week = find.text('Week').hitTestable();
       final reveal = find.byKey(const ValueKey('collapsed-header-reveal'));
@@ -1026,8 +1028,16 @@ void main() {
       await wheel(400);
       expect(week, findsNothing);
       if (phone) {
-        // The phone folds the period controls away entirely, as Home does.
-        expect(reveal, findsNothing);
+        // The folded bar keeps the sections and brings everything back.
+        final back = find.byKey(const ValueKey('discovery-reveal'));
+        expect(back.hitTestable(), findsOneWidget);
+        expect(find.text('Players').hitTestable(), findsOneWidget);
+        await tester.tap(back);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(week, findsOneWidget);
+        await wheel(400);
       } else {
         // The bar keeps the section tabs and the period's arrows.
         expect(reveal.hitTestable(), findsOneWidget);

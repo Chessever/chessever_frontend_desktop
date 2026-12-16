@@ -7,13 +7,23 @@ import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// The pane owns selection and data. A drag can paint the neighboring body
 /// without navigating or creating another entry in the browser's history.
+///
+/// The title row, the section strip and [controls] fold away while the
+/// section's list scrolls (the shared [CollapsingHeaderLayout]), as every
+/// other page's header does. The folded bar keeps Back and the section
+/// strip, so the sections stay one tap (or a swipe) away; a page without
+/// sections keeps its title row and folds only [controls]. Both bars end in
+/// a control that brings the full header back. An open search never folds.
 class PhoneDiscoveryPage extends ConsumerStatefulWidget {
   const PhoneDiscoveryPage({
     super.key,
@@ -31,7 +41,12 @@ class PhoneDiscoveryPage extends ConsumerStatefulWidget {
     this.searchHint = 'Search',
     this.searchTrailing,
     this.canSearch = true,
+    this.resetKey,
   }) : assert(searchController == null || onSearch != null);
+
+  /// A new value (another period, filter or list) opens the header again,
+  /// as a new section does.
+  final Object? resetKey;
 
   final String title;
   final IconData? icon;
@@ -72,20 +87,26 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
     setState(() => _searching = false);
   }
 
-  Widget _title(BuildContext context) {
+  Widget _back() {
     final back = widget.onBack ?? PhoneWebActions.maybeOf(context)?.onBack;
+    return PhoneEventButton(
+      label: 'Back',
+      icon: const Icon(FIcons.chevronLeft, size: 26),
+      onPress: back ?? () => ref.read(desktopTabsProvider.notifier).showHome(),
+    );
+  }
+
+  /// The title row. Folded, it is the bar's height and ends with the
+  /// control that brings the full header (and its [controls]) back.
+  Widget _title(BuildContext context, {bool folded = false}) {
+    final trailing = widget.trailing;
     return SizedBox(
-      height: 48,
+      height: folded ? CollapsedHeaderBar.defaultHeight : 48,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: PageGrid.space2),
         child: NavigationToolbar(
           middleSpacing: 4,
-          leading: PhoneEventButton(
-            label: 'Back',
-            icon: const Icon(FIcons.chevronLeft, size: 26),
-            onPress:
-                back ?? () => ref.read(desktopTabsProvider.notifier).showHome(),
-          ),
+          leading: _back(),
           middle: Semantics(
             header: true,
             child: Row(
@@ -110,11 +131,28 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
               ],
             ),
           ),
-          trailing: widget.trailing,
+          trailing:
+              folded
+                  ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (trailing != null) trailing,
+                      const _RevealButton(),
+                    ],
+                  )
+                  : trailing,
         ),
       ),
     );
   }
+
+  /// The section strip on the page's phone gutter.
+  static const EdgeInsets _stripPadding = EdgeInsets.fromLTRB(
+    PageGrid.compactGutter,
+    PageGrid.space1,
+    PageGrid.compactGutter,
+    PageGrid.space2,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -145,55 +183,142 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
         child: widget.pageBuilder(context, widget.selected),
       ),
     );
+    final header = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (search)
+          PhoneEventSearchBar(
+            closeLabel: 'Close search',
+            onClose: _closeSearch,
+            field: Row(
+              children: [
+                Expanded(
+                  child: DesktopSearchField(
+                    controller: widget.searchController!,
+                    hintText: widget.searchHint,
+                    autofocus: true,
+                    onChanged: widget.onSearch!,
+                    onDismissEmpty: _closeSearch,
+                  ),
+                ),
+                if (widget.searchTrailing case final filters?) filters,
+              ],
+            ),
+          )
+        else
+          _title(context),
+        if (sections.isNotEmpty)
+          Padding(
+            padding: _stripPadding,
+            child: PhoneEventStrip(tabs: sections),
+          ),
+        if (widget.controls case final controls?) controls,
+      ],
+    );
+    final Widget? bar;
+    if (search) {
+      bar = null;
+    } else if (sections.isNotEmpty) {
+      bar = _PhoneDiscoveryBar(
+        back: _back(),
+        strip: PhoneEventStrip(tabs: sections),
+        heading: widget.title,
+      );
+    } else {
+      bar = _PhoneDiscoveryBar(title: _title(context, folded: true));
+    }
     return ColoredBox(
       color: kBackgroundColor,
       child: PhoneEventSwipe(
         tabs: sections,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (search)
-              PhoneEventSearchBar(
-                closeLabel: 'Close search',
-                onClose: _closeSearch,
-                field: Row(
-                  children: [
-                    Expanded(
-                      child: DesktopSearchField(
-                        controller: widget.searchController!,
-                        hintText: widget.searchHint,
-                        autofocus: true,
-                        onChanged: widget.onSearch!,
-                        onDismissEmpty: _closeSearch,
-                      ),
-                    ),
-                    if (widget.searchTrailing case final filters?) filters,
-                  ],
-                ),
-              )
-            else
-              _title(context),
-            if (sections.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
-                child: PhoneEventStrip(tabs: sections),
-              ),
-            if (widget.controls case final controls?) controls,
-            Expanded(
-              key: const ValueKey('discovery-content'),
-              child:
-                  _searchable
-                      ? PhoneEventListFrame(
-                        searchLabel: 'Search ${widget.title.toLowerCase()}',
-                        searching: search,
-                        onSearch: () => setState(() => _searching = true),
-                        child: body,
-                      )
-                      : body,
-            ),
-          ],
+        child: CollapsingHeaderLayout(
+          // Nothing to fold without sections or controls, and an open
+          // search keeps its field in view.
+          enabled: !search && (sections.isNotEmpty || widget.controls != null),
+          // A new section starts with its header open.
+          resetKey: (widget.selected, widget.resetKey),
+          header: header,
+          collapsedBar: bar,
+          body: KeyedSubtree(
+            key: const ValueKey('discovery-content'),
+            child:
+                _searchable
+                    ? PhoneEventListFrame(
+                      searchLabel: 'Search ${widget.title.toLowerCase()}',
+                      searching: search,
+                      onSearch: () => setState(() => _searching = true),
+                      child: body,
+                    )
+                    : body,
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Brings a folded [PhoneDiscoveryPage] header back over the list.
+class _RevealButton extends StatelessWidget {
+  const _RevealButton();
+
+  @override
+  Widget build(BuildContext context) => PhoneEventButton(
+    key: const ValueKey('discovery-reveal'),
+    label: 'Show full header',
+    icon: const Icon(FIcons.chevronsUpDown, size: 20),
+    onPress: () => CollapsingHeaderController.maybeOf(context)?.reveal(),
+  );
+}
+
+/// What a [PhoneDiscoveryPage] keeps while its header is folded: Back, the
+/// section strip and a control that brings the full header back, or, on a
+/// page without sections, its title row ending in that control. The same
+/// chrome as [CollapsedHeaderBar] (app background, divider under it).
+class _PhoneDiscoveryBar extends StatelessWidget {
+  const _PhoneDiscoveryBar({this.back, this.strip, this.title, this.heading})
+    : assert((back != null && strip != null) != (title != null));
+
+  final Widget? back;
+  final Widget? strip;
+  final Widget? title;
+
+  /// The page's name, announced as its heading while the bar replaces the
+  /// title row (the bar itself shows only the section strip).
+  final String? heading;
+
+  @override
+  Widget build(BuildContext context) {
+    final content =
+        title ??
+        SizedBox(
+          height: 56,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: PageGrid.space2),
+            child: Row(
+              children: [
+                back!,
+                if (heading case final heading?)
+                  Semantics(
+                    header: true,
+                    label: heading,
+                    child: const SizedBox(),
+                  ),
+                const SizedBox(width: PageGrid.space1),
+                Expanded(child: strip!),
+                const SizedBox(width: PageGrid.space1),
+                const _RevealButton(),
+              ],
+            ),
+          ),
+        );
+    return DecoratedBox(
+      key: const ValueKey('discovery-folded-bar'),
+      decoration: const BoxDecoration(
+        color: kBackgroundColor,
+        border: Border(bottom: BorderSide(color: kDividerColor)),
+      ),
+      child: content,
     );
   }
 }
