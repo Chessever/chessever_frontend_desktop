@@ -670,8 +670,10 @@ void main() {
       const channel =
           'https://www.youtube.com/channel/UCLT1G7fG2LmiQeJ5Em7TprA';
       const avatar = 'https://yt3.googleusercontent.com/avatar=s800-c-k';
+      // The 40 px avatar asks Google for 80 px, not the 800 px original.
+      const shown = 'https://yt3.googleusercontent.com/avatar=s80-c-k';
       const stored = 'https://example.test/fide/3301346.jpg';
-      for (final url in [avatar, stored]) {
+      for (final url in [shown, stored]) {
         final image =
             (await tester.runAsync(
               () => createTestImage(width: 100, height: 100),
@@ -714,9 +716,9 @@ void main() {
 
       await pumpAvatar(stored, avatar);
       expect(find.image(const NetworkImage(stored)), findsOneWidget);
-      expect(find.image(const NetworkImage(avatar)), findsNothing);
+      expect(find.image(const NetworkImage(shown)), findsNothing);
       await pumpAvatar('https://example.test/missing.jpg', avatar);
-      expect(find.image(const NetworkImage(avatar)), findsOneWidget);
+      expect(find.image(const NetworkImage(shown)), findsOneWidget);
       await tester.tap(find.byType(CreatorChannelAvatar));
       await tester.pumpAndSettle();
       expect(opened, [channel]);
@@ -774,7 +776,14 @@ void main() {
           SitePageView(document: sitePageDocument(SitePage.creators)),
           opened,
         );
+        // The title stands alone: no description while loading, and no
+        // creator or channel count once the list arrives.
+        final subtitle = find.textContaining(
+          RegExp(r'Explore chess creators|^\d+ creators?\b|\d+ channels?$'),
+        );
+        expect(subtitle, findsNothing);
         await tester.pumpAndSettle();
+        expect(subtitle, findsNothing);
         expect(find.text('Chess Creator'), findsOneWidget);
         expect(find.text('12K'), findsOneWidget);
         expect(find.text('Classical'), findsOneWidget);
@@ -1002,10 +1011,13 @@ void main() {
           );
           await tester.ensureVisible(search);
           await tester.pumpAndSettle();
+          final before = requests.length;
           await tester.enterText(search, 'Chess');
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pumpAndSettle();
+          // Search runs over the loaded list; it never asks the website.
+          expect(requests, hasLength(before));
           expect(
             requests.last.path,
             '/_rankings/watch/creators/language/english',
@@ -1013,7 +1025,6 @@ void main() {
           expect(requests.last.queryParameters, {
             'gender': 'women',
             'activity': 'all',
-            'q': 'Chess',
           });
           expect(tester.takeException(), isNull);
         },
@@ -1053,7 +1064,10 @@ void main() {
           requests.single.path,
           '/_rankings/watch/creators/language/french',
         );
-        expect(requests.single.queryParameters, uri.queryParameters);
+        expect(requests.single.queryParameters, {
+          'gender': 'women',
+          'activity': 'all',
+        });
 
         await tester.tap(find.text('About'));
         await tester.pumpAndSettle();

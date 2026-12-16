@@ -148,6 +148,14 @@ Map<String, ChannelPortrait> parseChannelPortraits(Object? data) {
   return portraits;
 }
 
+/// [image] (a YouTube channel photo, served at 800 px) at [size] logical
+/// pixels: twice that, for sharp edges on a Retina display, and at least 48.
+/// Google's photo host draws any `=sN` size; a URL without one is unchanged.
+String sizedChannelPortrait(String image, double size) {
+  final pixels = (size * 2).ceil().clamp(48, 800);
+  return image.replaceFirst(RegExp(r'=s\d+(?=-|$)'), '=s$pixels');
+}
+
 // One request per app session, refreshed on long-lived screens. The server
 // resolves the entire roster in batches. No YouTube key or saved image here.
 final channelPortraitsProvider = FutureProvider<Map<String, ChannelPortrait>>((
@@ -211,7 +219,7 @@ class CreatorChannelAvatar extends ConsumerWidget {
     Widget channelImage() {
       if (portrait == null) return placeholder;
       return Image.network(
-        portrait.image,
+        sizedChannelPortrait(portrait.image, size),
         fit: BoxFit.cover,
         excludeFromSemantics: true,
         errorBuilder: (_, _, _) => placeholder,

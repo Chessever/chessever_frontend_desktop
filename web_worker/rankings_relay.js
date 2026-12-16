@@ -4,7 +4,108 @@ const POSITION_SEARCH = /^\/_rankings(\/api\/games\/search)$/;
 const WATCH_PATH = '/_rankings/watch';
 const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
 
-export async function relayRankings(request, url, site, searchLimiter) {
+// The Watch and Creators pages are rendered by the website on every request
+// (about 3 s each, measured 2026-12-16), and half of each page is the
+// website's own script payload, which the app never reads. A copy without
+// <script> elements is kept in this colo's edge cache: one fresh for
+// DIRECTORY_FRESH_MS is served as is; one up to DIRECTORY_STALE_MS old is
+// served at once while a single background read replaces it (so its live
+// marks are never more than a few minutes old); an older one, or none, is
+// read before answering. The cache holds a copy for DIRECTORY_KEEP_MS, and an
+// old copy is served only when the website cannot be read.
+export const DIRECTORY_FRESH_MS = 30_000;
+export const DIRECTORY_STALE_MS = 5 * 60_000;
+export const DIRECTORY_KEEP_MS = 24 * 60 * 60_000;
+const STORED_AT = 'X-Directory-Stored-At';
+const pendingDirectoryReads = new Map();
+
+/** The page without its <script> elements: what the app parses. */
+export function stripDirectoryScripts(page) {
+  return page.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '');
+}
+
+function directoryBody(body, status = 200) {
+  return new Response(body, { status, headers: {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+  } });
+}
+
+async function readDirectory(destination, site) {
+  const response = await site.fetch(new Request(destination, {
+    method: 'GET',
+    redirect: 'manual',
+    headers: { Accept: 'text/html' },
+  }));
+  if (response.ok && response.headers.get('Content-Type')?.startsWith('text/html')) {
+    return { page: stripDirectoryScripts(await response.text()) };
+  }
+  return { status: response.status === 404 ? 404 : 502 };
+}
+
+async function storeDirectory(cache, key, page, now) {
+  try {
+    await cache?.put(key, new Response(page, { headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=' + DIRECTORY_KEEP_MS / 1000,
+      [STORED_AT]: String(now),
+    } }));
+  } catch {
+    // A cache write failure must not drop a page that was read.
+  }
+}
+
+/**
+ * One read per page per isolate at a time; the others wait for it. Every
+ * caller hands the read to ctx.waitUntil, so it outlives the request that
+ * started it and always settles (a cancelled read would otherwise stay in
+ * pendingDirectoryReads for the life of the isolate).
+ */
+function refreshDirectory(destination, site, cache, key, now, ctx) {
+  const id = destination.toString();
+  let pending = pendingDirectoryReads.get(id);
+  if (!pending) {
+    pending = readDirectory(destination, site)
+      .then(async result => {
+        if (result.page !== undefined) await storeDirectory(cache, key, result.page, now());
+        return result;
+      }, () => ({ status: 502 }))
+      .finally(() => pendingDirectoryReads.delete(id));
+    pendingDirectoryReads.set(id, pending);
+  }
+  if (ctx?.waitUntil) ctx.waitUntil(pending);
+  return pending;
+}
+
+export async function cachedDirectory(destination, site, ctx, host, {
+  cache = globalThis.caches?.default,
+  now = Date.now,
+} = {}) {
+  // Keyed by the serving host, so a test deployment never shares pages with
+  // production.
+  const key = new Request(`https://${host}/_rankings/directory-cache/v1${destination.pathname}${destination.search}`);
+  let cached;
+  try {
+    cached = await cache?.match(key);
+  } catch {
+    // Edge cache reads can fail independently of the website.
+  }
+  const storedAt = Number(cached?.headers.get(STORED_AT));
+  const age = Number.isFinite(storedAt) && storedAt > 0 ? now() - storedAt : Infinity;
+  if (cached && age < DIRECTORY_STALE_MS) {
+    if (age >= DIRECTORY_FRESH_MS) {
+      refreshDirectory(destination, site, cache, key, now, ctx);
+    }
+    return directoryBody(cached.body);
+  }
+  const result = await refreshDirectory(destination, site, cache, key, now, ctx);
+  if (result.page !== undefined) return directoryBody(result.page);
+  // An expired copy still beats an error while the website is down.
+  if (cached) return directoryBody(cached.body);
+  return new Response(null, { status: result.status });
+}
+
+export async function relayRankings(request, url, site, searchLimiter, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
@@ -24,6 +125,7 @@ export async function relayRankings(request, url, site, searchLimiter) {
       }
       destination.searchParams.set(key, value);
     }
+    if (request.method === 'GET') return cachedDirectory(destination, site, ctx, url.host);
     try {
       const response = await site.fetch(new Request(destination, {
         method: request.method,
