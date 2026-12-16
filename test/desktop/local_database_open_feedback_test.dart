@@ -7,6 +7,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/library/local_chess_files_view.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,77 +149,83 @@ void main() {
     },
   );
 
-  testWidgets(
-    'single click previews; Enter opens without awaiting global scan',
-    (tester) async {
-      final pending = Completer<bool>();
-      final library = _DelayedLibrary(pending);
-      final container = ProviderContainer(
-        overrides: [localChessLibraryProvider.overrideWith((ref) => library)],
-      );
-      addTearDown(container.dispose);
-      var previews = 0;
-      final entry = LocalLibraryEntry(
-        path: '/large.pgn',
-        addedAt: DateTime(2026),
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Scaffold(
-              body: Consumer(
-                builder: (context, ref, _) {
-                  return buildLibraryDatabaseCatalogRowForTest(
-                    title: 'Large database',
-                    onSelect: () {
-                      previews++;
-                    },
-                    onOpen:
-                        () => activateLibraryLocalEntry(entry, (path) {
-                          openDatabaseWorkspaceTab(
-                            ref,
-                            DatabaseWorkspaceArgs.local(
-                              localPath: path,
-                              title: 'Large database',
-                            ),
-                          );
-                        }),
-                    onContextMenu: (_) {},
-                  );
-                },
-              ),
+  testWidgets('click and Enter open the same local tab without a global scan', (
+    tester,
+  ) async {
+    final pending = Completer<bool>();
+    final library = _DelayedLibrary(pending);
+    final container = ProviderContainer(
+      overrides: [localChessLibraryProvider.overrideWith((ref) => library)],
+    );
+    addTearDown(container.dispose);
+    var selections = 0;
+    var menus = 0;
+    final entry = LocalLibraryEntry(
+      path: '/large.pgn',
+      addedAt: DateTime(2026),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                return buildLibraryDatabaseCatalogRowForTest(
+                  title: 'Large database',
+                  onSelect: () => selections++,
+                  onOpen:
+                      () => activateLibraryLocalEntry(entry, (path) {
+                        openDatabaseWorkspaceTab(
+                          ref,
+                          DatabaseWorkspaceArgs.local(
+                            localPath: path,
+                            title: 'Large database',
+                          ),
+                        );
+                      }),
+                  onContextMenu: (_) => menus++,
+                );
+              },
             ),
           ),
         ),
-      );
-      final before = container.read(desktopTabsProvider).tabs.length;
-      await tester.tap(find.text('Large database'));
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(previews, 1);
-      expect(container.read(desktopTabsProvider).tabs.length, before);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
-      expect(container.read(desktopTabsProvider).tabs.length, before + 1);
-      expect(
-        library.opens,
-        0,
-        reason: 'workspace owns its load, not global preview',
-      );
-      final openedId = container.read(desktopTabsProvider).activeId;
-      container
-          .read(desktopTabsProvider.notifier)
-          .activate('tournaments-default');
-      await tester.tap(find.text('Large database'));
-      await tester.pump(const Duration(milliseconds: 80));
-      await tester.tap(find.text('Large database'));
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(container.read(desktopTabsProvider).activeId, openedId);
-      expect(container.read(desktopTabsProvider).tabs.length, before + 1);
-      expect(library.opens, 0);
-      pending.complete(false);
-    },
-  );
+      ),
+    );
+    final before = container.read(desktopTabsProvider).tabs.length;
+    final row = find.text('Large database');
+    await tester.tap(row, buttons: kSecondaryMouseButton);
+    await tester.pump();
+    expect(menus, 1);
+    expect(selections, 1);
+    expect(container.read(desktopTabsProvider).tabs.length, before);
+    expect(library.opens, 0);
+
+    await tester.tap(row);
+    await tester.pump();
+    expect(container.read(desktopTabsProvider).tabs.length, before + 1);
+    expect(library.opens, 0, reason: 'The workspace owns the file load');
+    final openedId = container.read(desktopTabsProvider).activeId;
+    expect(
+      container.read(databaseWorkspaceArgsByTabIdProvider)[openedId]?.localPath,
+      entry.path,
+    );
+    container.read(desktopTabsProvider.notifier).showHome();
+    expect(container.read(desktopTabsProvider).isHomeVisible, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(container.read(desktopTabsProvider).activeId, openedId);
+    expect(container.read(desktopTabsProvider).tabs.length, before + 1);
+    container.read(desktopTabsProvider.notifier).showHome();
+    await tester.tap(row);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(row);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(container.read(desktopTabsProvider).activeId, openedId);
+    expect(container.read(desktopTabsProvider).tabs.length, before + 1);
+    expect(library.opens, 0);
+    pending.complete(false);
+  });
 
   testWidgets('failed open stays in its tab and Retry restarts loading', (
     tester,
@@ -268,7 +275,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
-
 }
 
 LocalChessSource _source(String path) => LocalChessSource(

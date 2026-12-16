@@ -40,18 +40,22 @@ void main() {
           'lib/desktop/widgets/library/library_actions_toolbar.dart',
         ).readAsStringSync();
 
-    expect(headerLayout, contains("'Library'"));
+    final catalog =
+        File('lib/desktop/panes/desktop_library_home.dart').readAsStringSync();
+    expect(headerLayout, contains('LibraryNewMenu('));
+    expect(boardLayout, contains('_LibraryShelf('));
+    expect(boardLayout, contains('_CatalogControls('));
     expect(source, contains("'Cloud Library'"));
     expect(headerLayout, contains("hintText: 'Search library'"));
-    expect(source, contains("'All'"));
-    expect(source, contains("'Cloud'"));
-    expect(source, contains("'Local'"));
+    expect(catalog, contains("'All'"));
+    expect(catalog, contains("'Cloud'"));
+    expect(catalog, contains("'Local'"));
     expect(headerLayout, isNot(contains('Icons.view_list_rounded')));
     expect(headerLayout, isNot(contains('Icons.grid_view_rounded')));
     expect(headerLayout, isNot(contains('bottom: LayoutBuilder')));
     expect(headerLayout, isNot(contains('Local & cloud')));
     expect(headerLayout, isNot(contains('_LibraryFolderBreadcrumb')));
-    expect(headerLayout, contains('Icons.collections_bookmark_outlined'));
+    expect(headerLayout, contains('onImportPgnFiles'));
     expect(headerLayout, isNot(contains('Icons.view_sidebar_outlined')));
     expect(boardLayout, contains("label: 'Preview database'"));
     expect(boardLayout, contains("label: 'Open full database'"));
@@ -61,10 +65,10 @@ void main() {
     expect(boardLayout, contains("'Pin database'"));
     expect(boardLayout, contains("'Unpin database'"));
     expect(boardLayout, contains('compareLibraryDatabaseCatalogPinState'));
-    expect(source, contains("'NAME'"));
-    expect(source, contains("'GAMES'"));
-    expect(source, contains("'SOURCE'"));
-    expect(source, contains("'LAST OPENED'"));
+    expect(source, contains("label: 'Name'"));
+    expect(source, contains("label: 'Games'"));
+    expect(source, contains("label: 'Source'"));
+    expect(source, contains("label: 'Last opened'"));
     expect(source, contains('_dragWidth += details.delta.dx'));
     expect(source, isNot(contains("label: 'Sort: Modified'")));
     expect(source, isNot(contains("'Format'")));

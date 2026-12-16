@@ -27,6 +27,32 @@ String? playerWorkspaceIdFromLocalLibraryGroupId(String? groupId) {
   return playerId.isEmpty ? null : playerId;
 }
 
+/// Library is a view of the registry. Prepare still needs its registrations
+/// for source lookup, access checks and profile cleanup. Filter before grouping
+/// so a profile cannot reappear as a folder, a shortcut or a search result.
+List<LocalLibraryEntry> libraryCatalogLocalEntries(
+  List<LocalLibraryEntry> entries,
+) {
+  return entries
+      .where((entry) => !localLibraryEntryBelongsToPlayerWorkspace(entry))
+      .toList(growable: false);
+}
+
+bool localLibraryEntryBelongsToPlayerWorkspace(LocalLibraryEntry entry) =>
+    playerWorkspaceIdFromLocalLibraryGroupId(entry.groupId) != null ||
+    entry.playerWorkspaceSource?.trim().isNotEmpty == true ||
+    localLibraryPathBelongsToPlayerWorkspace(entry.path);
+
+// Legacy registrations may lack metadata. Match the managed directory on
+// either OS, never a PGN name (users can import exports).
+bool localLibraryPathBelongsToPlayerWorkspace(String path) =>
+    _workspaceFile.hasMatch(p.posix.normalize(path.replaceAll(r'\', '/')));
+
+final _workspaceFile = RegExp(
+  r'(?:^|/)player-workspace/[^/]+/[^/]+',
+  caseSensitive: false,
+);
+
 /// Whether [entry] is the generated Combined database for a Players folder.
 ///
 /// New entries carry an explicit source key. The filename fallback keeps
