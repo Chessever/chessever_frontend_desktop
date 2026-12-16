@@ -45,6 +45,7 @@ class _FederationTabs extends StatelessWidget {
 class _FederationNewsPage extends StatelessWidget {
   const _FederationNewsPage({
     super.key,
+    required this.header,
     required this.heading,
     required this.countryName,
     required this.news,
@@ -53,6 +54,7 @@ class _FederationNewsPage extends StatelessWidget {
     required this.onRetry,
   });
 
+  final _RankingHeader header;
   final List<Widget> heading;
   final String countryName;
   final AsyncValue<FederationNews> news;
@@ -62,10 +64,16 @@ class _FederationNewsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _RankingPageFrame(
-    maxWidth: 1152,
+    header: header,
     child: ListView(
+      padding: _pageInsets(context, bottom: PageGrid.space6),
       children: [
-        ...heading,
+        _PageContent(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: heading,
+          ),
+        ),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           spacing: 16,

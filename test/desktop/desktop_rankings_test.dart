@@ -21,7 +21,6 @@ import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:flutter/material.dart';
@@ -940,17 +939,30 @@ void main() {
       expect(find.text('17'), findsOneWidget);
       expect(find.text('FIDE TOP 10 AVERAGE'), findsOneWidget);
       expect(find.text('Follow players representing Norway'), findsNothing);
-      final playerStatus = tester.widget<DesktopRankingsButton>(
-        find.widgetWithText(DesktopRankingsButton, 'All players'),
+      // The country's filters are the category page's: the app's tabs.
+      final playerStatus = find.byType(DesktopSegmentedTabs<bool>);
+      expect(playerStatus, findsOneWidget);
+      expect(
+        tester.widget<DesktopSegmentedTabs<bool>>(playerStatus).selected,
+        isFalse,
       );
-      expect(playerStatus.borderRadius, BorderRadius.zero);
-      expect(playerStatus.outlined, isTrue);
       await showListText('PLAYER');
       await tester.pumpAndSettle();
       expect(find.text('PLAYER').hitTestable(), findsOneWidget);
       expect(
         find.text('How many active rated chess players represent Norway?'),
         findsOneWidget,
+      );
+      // The title row stays put, so the filters may have scrolled out of
+      // the list's cache: scroll back to them.
+      await tester.scrollUntilVisible(
+        find.text('Blitz'),
+        -160,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
       );
       final blitz = find.text('Blitz').first;
       await tester.ensureVisible(blitz);
@@ -978,13 +990,15 @@ void main() {
       expect(find.text('Norwegian chess story'), findsOneWidget);
       expect(find.text('News connected to Norway'), findsOneWidget);
       expect(find.text('25 stories'), findsOneWidget);
+      // Players and News are the title row's tabs.
+      expect(find.text('News (25)'), findsOneWidget);
       expect(
         tester
-            .widget<DesktopRankingsTab>(
-              find.widgetWithText(DesktopRankingsTab, 'News (25)'),
+            .widget<DesktopSegmentedTabs<String>>(
+              find.byType(DesktopSegmentedTabs<String>),
             )
             .selected,
-        isTrue,
+        'news',
       );
 
       await tapVisible('Next');

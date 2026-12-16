@@ -91,111 +91,137 @@ class _MemorialPage extends HookConsumerWidget {
     }, [catalog.valueOrNull, search, sort.value, descending.value]);
 
     return _RankingPageFrame(
-      maxWidth: 1152,
+      header: (
+        title: 'ChessEver Memorial',
+        subtitle: _memorialIntroduction,
+        leading: null,
+        trail: _trail(navigate),
+        tabs: null,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 840;
+          final wide = _contentWidth(context, constraints.maxWidth) >= 840;
           return CustomScrollView(
             slivers: [
-              SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Breadcrumbs(navigate: navigate, current: 'Memorial'),
-                    _MemorialHeader(catalog: catalog.valueOrNull),
-                    const SizedBox(height: 24),
-                    const _Title('Titled players by peak rating', small: true),
-                    const SizedBox(height: 6),
-                    if (catalog.hasValue)
-                      _BodyCopy(
-                        _labelWithCount('Titled players', sorted.length),
-                      ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        DesktopSearchField(
-                          controller: controller,
-                          onChanged: (_) {},
-                          hintText: 'Search names, federations, or ratings',
-                          maxWidth: 400,
-                        ),
-                        SizedBox(
-                          width: 160,
-                          child: FSelect<_MemorialSort>(
-                            initialValue: sort.value,
-                            items: {
-                              for (final item in _MemorialSort.values)
-                                item.label: item,
-                            },
-                            onChange: (value) {
-                              if (value == null || value == sort.value) return;
-                              sort.value = value;
-                              descending.value = value.descending;
-                            },
-                          ),
-                        ),
-                        _Action(
-                          descending.value ? 'Descending' : 'Ascending',
-                          () => descending.value = !descending.value,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-              DecoratedSliver(
-                decoration: BoxDecoration(
-                  color: kBlack2Color,
-                  border: Border.all(color: kDividerColor),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+              SliverPadding(
+                padding: _pageInsets(context),
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverToBoxAdapter(
-                      child: _Row(
-                        rank: '#',
-                        label: 'Titled player',
-                        value: 'Peak rating',
-                        extra:
-                            wide ? const ['Born', 'Died', 'Peak year'] : null,
-                        header: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _PageContent(
+                            child: _MemorialHeader(
+                              catalog: catalog.valueOrNull,
+                            ),
+                          ),
+                          const SizedBox(height: PageGrid.space6),
+                          const _Title(
+                            'Titled players by peak rating',
+                            small: true,
+                          ),
+                          const SizedBox(height: 6),
+                          if (catalog.hasValue)
+                            _BodyCopy(
+                              _labelWithCount('Titled players', sorted.length),
+                            ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              DesktopSearchField(
+                                controller: controller,
+                                onChanged: (_) {},
+                                hintText:
+                                    'Search names, federations, or ratings',
+                                maxWidth: 400,
+                              ),
+                              SizedBox(
+                                width: 160,
+                                child: FSelect<_MemorialSort>(
+                                  initialValue: sort.value,
+                                  items: {
+                                    for (final item in _MemorialSort.values)
+                                      item.label: item,
+                                  },
+                                  onChange: (value) {
+                                    if (value == null || value == sort.value) {
+                                      return;
+                                    }
+                                    sort.value = value;
+                                    descending.value = value.descending;
+                                  },
+                                ),
+                              ),
+                              _Action(
+                                descending.value ? 'Descending' : 'Ascending',
+                                () => descending.value = !descending.value,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                       ),
                     ),
-                    if (catalog.isLoading)
-                      const SliverToBoxAdapter(child: _Loading())
-                    else if (catalog.hasError)
-                      SliverToBoxAdapter(
-                        child: _Message(
-                          'Could not load the Memorial.',
-                          action: _Action(
-                            'Retry',
-                            () => ref.invalidate(memorialCatalogProvider),
-                          ),
-                        ),
-                      )
-                    else if (sorted.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: _Message('No players match your search.'),
-                      )
-                    else
-                      SliverList.builder(
-                        itemCount: sorted.length,
-                        itemBuilder:
-                            (_, index) =>
-                                _MemorialRow(player: sorted[index], wide: wide),
+                    DecoratedSliver(
+                      decoration: BoxDecoration(
+                        color: kBlack2Color,
+                        border: Border.all(color: kDividerColor),
+                        borderRadius: BorderRadius.circular(8),
                       ),
+                      sliver: SliverMainAxisGroup(
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: _Row(
+                              rank: '#',
+                              label: 'Titled player',
+                              value: 'Peak rating',
+                              extra:
+                                  wide
+                                      ? const ['Born', 'Died', 'Peak year']
+                                      : null,
+                              header: true,
+                            ),
+                          ),
+                          if (catalog.isLoading)
+                            const SliverToBoxAdapter(child: _Loading())
+                          else if (catalog.hasError)
+                            SliverToBoxAdapter(
+                              child: _Message(
+                                'Could not load the Memorial.',
+                                action: _Action(
+                                  'Retry',
+                                  () => ref.invalidate(memorialCatalogProvider),
+                                ),
+                              ),
+                            )
+                          else if (sorted.isEmpty)
+                            const SliverToBoxAdapter(
+                              child: _Message('No players match your search.'),
+                            )
+                          else
+                            SliverList.builder(
+                              itemCount: sorted.length,
+                              itemBuilder:
+                                  (_, index) => _MemorialRow(
+                                    player: sorted[index],
+                                    wide: wide,
+                                  ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child:
+                          isCompactWebLayout(context)
+                              ? _rankingSearchClearance
+                              : const SizedBox(height: PageGrid.space6),
+                    ),
                   ],
                 ),
-              ),
-              SliverToBoxAdapter(
-                child:
-                    isCompactWebLayout(context)
-                        ? _rankingSearchClearance
-                        : const SizedBox(height: 24),
               ),
             ],
           );
@@ -205,6 +231,9 @@ class _MemorialPage extends HookConsumerWidget {
   }
 }
 
+const _memorialIntroduction =
+    'Sourced profiles and historical rating records of titled players from the FIDE-rated era.';
+
 class _MemorialHeader extends StatelessWidget {
   const _MemorialHeader({required this.catalog});
 
@@ -213,28 +242,13 @@ class _MemorialHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = catalog;
-    final introduction = _Panel(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _Title('ChessEver Memorial'),
-            const SizedBox(height: 8),
-            const _BodyCopy(
-              'Sourced profiles and historical rating records of titled players from the FIDE-rated era.',
-            ),
-            const SizedBox(height: 12),
-            _BodyCopy(
-              [
-                if (data != null)
-                  '${data.players.length} titled players · ${math.max(0, data.players.length - data.launchCount)} added since launch',
-                'Published rating era: 1967–present',
-              ].join('\n'),
-            ),
-          ],
-        ),
-      ),
+    final phone = isCompactWebLayout(context);
+    final facts = _BodyCopy(
+      [
+        if (data != null)
+          '${data.players.length} titled players · ${math.max(0, data.players.length - data.launchCount)} added since launch',
+        'Published rating era: 1967–present',
+      ].join('\n'),
     );
     final about = _Panel(
       child: Padding(
@@ -244,6 +258,9 @@ class _MemorialHeader extends StatelessWidget {
           children: [
             const _Title('About this Memorial', small: true),
             const SizedBox(height: 8),
+            // Wide pages carry the title and introduction on the title row,
+            // so the Memorial's facts open this panel.
+            if (!phone) ...[facts, const SizedBox(height: 8)],
             const _BodyCopy(
               'Ratings are historical records from the published FIDE rating era. You can submit a missing player, correction, source, photograph, biography, rating record, or PGN.',
             ),
@@ -254,6 +271,22 @@ class _MemorialHeader extends StatelessWidget {
                 () => _openMemorialSource(data.contributionUrl),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+    if (!phone) return about;
+    final introduction = _Panel(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _Title('ChessEver Memorial'),
+            const SizedBox(height: 8),
+            const _BodyCopy(_memorialIntroduction),
+            const SizedBox(height: 12),
+            facts,
           ],
         ),
       ),

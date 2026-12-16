@@ -60,45 +60,97 @@ class _PhoneRankingBar extends StatelessWidget {
   }
 }
 
-class _RankingPageFrame extends StatelessWidget {
-  const _RankingPageFrame({required this.child, required this.maxWidth});
+/// Ancestors of a rankings page, nearest last, shown under its title.
+typedef _Trail = List<(String, VoidCallback)>;
 
+/// The ancestors' links of a page, from Rankings down to [parent].
+_Trail _trail(_Navigate navigate, [(String, RankingsPage)? parent]) => [
+  ('Rankings', () => navigate(rankingsHome)),
+  if (parent case (final label, final page))
+    (label, () => navigate(rankingsLocation(page))),
+];
+
+/// What a rankings page puts on the app's title row.
+typedef _RankingHeader =
+    ({
+      String title,
+      String? subtitle,
+      Widget? leading,
+      _Trail trail,
+      WidgetBuilder? tabs,
+    });
+
+/// Every rankings page on the app's page grid ([PageScaffold]): one title
+/// row (title, subtitle, tabs and actions), the ancestors under it, and a
+/// body that spans the pane and pads itself with [PageInset.of], at most
+/// [PageGrid.maxContentWidth] wide.
+///
+/// Phones keep their own header ([_PhoneRankingBar] and the page's own
+/// heading in the body), on the phone gutter.
+class _RankingPageFrame extends StatelessWidget {
+  const _RankingPageFrame({
+    required this.header,
+    required this.child,
+    this.actions = const [],
+    this.stackTabsBelow = PageGrid.stackTabsBelow,
+  });
+
+  final _RankingHeader header;
+  final List<Widget> actions;
+  final double stackTabsBelow;
+
+  /// The page's scroll view. It reads its inset from [PageInset.of].
   final Widget child;
-  final double maxWidth;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final phone = isCompactWebLayout(context);
-      final gutter =
-          phone
-              ? 12.0
-              : constraints.maxWidth < 650
-              ? 16.0
-              : 24.0;
-      return Align(
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          width: math.max(
-            0.0,
-            math.min(maxWidth, constraints.maxWidth - 2 * gutter),
-          ),
-          child: Padding(
-            padding: EdgeInsets.only(
-              top:
-                  phone
-                      ? 4
-                      : constraints.maxWidth >= 940
-                      ? 28
-                      : 18,
-            ),
-            child: child,
-          ),
-        ),
+  Widget build(BuildContext context) {
+    if (isCompactWebLayout(context)) {
+      return PageInset(
+        value: PageGrid.compactGutter,
+        child: Padding(padding: const EdgeInsets.only(top: 4), child: child),
       );
-    },
-  );
+    }
+    return PageScaffold(
+      title: header.title,
+      subtitle: header.subtitle,
+      leading: header.leading,
+      tabs: header.tabs,
+      actions: actions,
+      stackTabsBelow: stackTabsBelow,
+      toolbar:
+          header.trail.isEmpty
+              ? null
+              : (_) => _Breadcrumbs(trail: header.trail),
+      padBody: false,
+      body: child,
+    );
+  }
 }
+
+/// The page's first content block: the grid test finds the content edge
+/// by it.
+class _PageContent extends StatelessWidget {
+  const _PageContent({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      KeyedSubtree(key: const ValueKey('rankings-page-content'), child: child);
+}
+
+/// Horizontal padding that keeps a pane-wide scroll view on the page grid.
+EdgeInsets _pageInsets(BuildContext context, {double bottom = 0}) =>
+    EdgeInsets.fromLTRB(
+      PageInset.of(context),
+      0,
+      PageInset.of(context),
+      bottom,
+    );
+
+/// The content width inside a pane-wide scroll view of [paneWidth].
+double _contentWidth(BuildContext context, double paneWidth) =>
+    paneWidth - 2 * PageInset.of(context);
 
 class _RankingGrid extends StatelessWidget {
   const _RankingGrid({
@@ -138,66 +190,43 @@ class _RankingGrid extends StatelessWidget {
   );
 }
 
+/// The page's ancestors as links, under its title (wide pages only: the
+/// phone bar carries them on phones).
 class _Breadcrumbs extends StatelessWidget {
-  const _Breadcrumbs({required this.navigate, this.current, this.parent});
+  const _Breadcrumbs({required this.trail});
 
-  final _Navigate navigate;
-  final String? current;
-  final (String, RankingsPage)? parent;
+  final _Trail trail;
 
   @override
-  Widget build(BuildContext context) =>
-      isCompactWebLayout(context)
-          ? const SizedBox.shrink()
-          : Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _Action(
-                  'Rankings',
-                  () => navigate(rankingsHome),
-                  link: true,
-                  compact: true,
-                ),
-                const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
-                if (parent case (final label, final page)?) ...[
-                  _Action(
-                    label,
-                    () => navigate(rankingsLocation(page)),
-                    link: true,
-                    compact: true,
-                  ),
-                ],
-                if (current != null) ...[
-                  if (parent != null)
-                    const Icon(
-                      FIcons.chevronRight,
-                      size: 13,
-                      color: kWhiteColor70,
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Text(
-                      current!,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          );
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: 'Breadcrumbs',
+    // The links' hover fill reaches past the text; the text itself sits on
+    // the title's edge.
+    child: Transform.translate(
+      offset: const Offset(-6, 0),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final (i, (label, onPress)) in trail.indexed) ...[
+            if (i > 0)
+              const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
+            _Action(label, onPress, link: true, compact: true, crumb: true),
+          ],
+        ],
+      ),
+    ),
+  );
 }
 
+/// The facts about a ranking under its title. Wide pages carry the title,
+/// the list and the artwork on the title row; phones show a heading row
+/// here, with the details behind its info button.
 class _RankingHero extends HookWidget {
   const _RankingHero({
     required this.title,
     required this.eyebrow,
     required this.description,
-    required this.icon,
     required this.players,
     required this.list,
     this.note,
@@ -211,7 +240,6 @@ class _RankingHero extends HookWidget {
   final String title;
   final String eyebrow;
   final String description;
-  final Widget icon;
   final String? note;
   final List<RankedPlayer> players;
   final RankingList list;
@@ -285,37 +313,24 @@ class _RankingHero extends HookWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!phone) ...[icon, const SizedBox(width: 16)],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!phone) ...[_Title(title), const SizedBox(height: 5)],
-                      Text(
-                        eyebrow,
-                        style: const TextStyle(
-                          color: kPrimaryColor,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _BodyCopy(description),
-                      if (note != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          note!,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ],
+                if (phone) ...[
+                  Text(
+                    eyebrow,
+                    style: const TextStyle(color: kPrimaryColor, fontSize: 12),
                   ),
-                ),
+                  const SizedBox(height: 8),
+                ],
+                _BodyCopy(description),
+                if (note != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    note!,
+                    style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  ),
+                ],
               ],
             ),
             if (facts.isNotEmpty) ...[
@@ -685,33 +700,24 @@ class _ScopeOptions extends StatelessWidget {
   );
 }
 
+/// A heading inside a rankings page: the app's section style. The page
+/// title itself is the scaffold's; phones, whose shell bar names the page,
+/// use the larger size for their own heading.
 class _Title extends StatelessWidget {
   const _Title(this.label, {this.small = false});
   final String label;
   final bool small;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final size =
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      label,
+      style:
           small
-              ? 17.0
-              : constraints.maxWidth >= 580
-              ? 28.0
-              : 22.0;
-      return Semantics(
-        header: true,
-        child: Text(
-          label,
-          style: TextStyle(
-            color: kWhiteColor,
-            fontWeight: FontWeight.w700,
-            fontSize: size,
-            height: 1.12,
-          ),
-        ),
-      );
-    },
+              ? PageTitleRow.sectionStyle
+              : PageTitleRow.sectionStyle.copyWith(fontSize: 22, height: 1.12),
+    ),
   );
 }
 
@@ -830,25 +836,26 @@ class _Action extends StatelessWidget {
     this.selected = false,
     this.link = false,
     this.compact = false,
-    this.square = false,
     this.mark,
     this.segment = false,
+    this.crumb = false,
   });
   final String label;
   final VoidCallback onPress;
   final bool selected;
   final bool link;
   final bool compact;
-  final bool square;
   final Widget? mark;
   final bool segment;
+
+  /// A breadcrumb link: tight padding, so the text lines up with the title.
+  final bool crumb;
 
   @override
   Widget build(BuildContext context) => DesktopRankingsButton(
     onPress: onPress,
     selected: selected,
     outlined: !link,
-    borderRadius: square ? BorderRadius.zero : null,
     child: ConstrainedBox(
       constraints: BoxConstraints(
         minHeight:
@@ -863,11 +870,11 @@ class _Action extends StatelessWidget {
           horizontal:
               segment
                   ? 2
-                  : square
-                  ? 16
+                  : crumb
+                  ? 6
                   : (compact ? 9 : 12),
           vertical:
-              segment
+              segment || crumb
                   ? 4
                   : compact
                   ? 7
