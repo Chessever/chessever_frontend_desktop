@@ -3547,8 +3547,10 @@ class _TreeTargetCard extends HookConsumerWidget {
     final buildState = ref.watch(_playerTreeBuildProvider);
     final progress = buildState.progressFor(target.path);
     final builtIndex = buildState.indexFor(target.path);
-    final localState = ref.watch(localChessLibraryProvider);
-    final node = localState.source?.nodeForPath(target.path);
+    final localSource = ref.watch(
+      localChessLibraryProvider.select((state) => state.source),
+    );
+    final node = localSource?.nodeForPath(target.path);
     final liveIndex =
         node is LocalChessFileNode && node.openingTreeIndex?.isUsable == true
             ? node.openingTreeIndex

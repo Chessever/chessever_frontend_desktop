@@ -9,6 +9,7 @@ import 'package:chessever/desktop/services/board_share_service.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/team_share_url.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/active_team.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -49,6 +50,9 @@ class TeamScoreCardPane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final args = ref.watch(teamScoreCardByTabIdProvider)[tabId];
+    // Coming back to this tab re-runs the event sync below. The workspace
+    // reuses this pane's widget, so the shell no longer rebuilds it for us.
+    ref.watch(desktopTabsProvider.select((tabs) => tabs.activeId == tabId));
     if (args == null) {
       return const _Message(text: 'Open a team from an event standings table.');
     }

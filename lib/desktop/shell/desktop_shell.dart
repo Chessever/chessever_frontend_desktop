@@ -50,7 +50,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_feedback_dialog.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart'
-    show LocalChessScanProgress, localChessDatabaseDisplayNameForPaths;
+    show localChessDatabaseDisplayNameForPaths;
 import 'package:chessever/desktop/widgets/paywall/desktop_billing_issue_dialog.dart';
 import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
 import 'package:chessever/desktop/services/pgn_file_picker.dart';
@@ -152,10 +152,16 @@ class DesktopShell extends HookConsumerWidget {
     });
     final tabsState = ref.watch(desktopTabsProvider);
     final tabsNotifier = ref.read(desktopTabsProvider.notifier);
-    final boardArgsByTabId = ref.watch(boardTabGameArgsByTabIdProvider);
-    final derivedSidebarPane = sidebarPaneForActiveTab(
+    // Only whether the active tab holds a game matters here. Watching the
+    // whole map rebuilt the shell on every live move of an open game.
+    final activeTabHasBoardArgs = ref.watch(
+      boardTabGameArgsByTabIdProvider.select(
+        (argsByTabId) => argsByTabId.containsKey(tabsState.activeId),
+      ),
+    );
+    final derivedSidebarPane = sidebarPaneForTab(
       tabsState.active,
-      boardArgsByTabId: boardArgsByTabId,
+      hasBoardArgs: activeTabHasBoardArgs,
     );
     final activeSidebarPane =
         !tabsState.isHomeVisible &&
@@ -167,9 +173,6 @@ class DesktopShell extends HookConsumerWidget {
         activeSidebarPane != DesktopPane.boardEditor;
     final isLocalPgnLoading = ref.watch(
       localChessLibraryProvider.select((state) => state.isScanning),
-    );
-    final localPgnProgress = ref.watch(
-      localChessLibraryProvider.select((state) => state.scanProgress),
     );
     final boardShortcutsActive = tabsState.active?.kind == TabKind.board;
     final boardFocusMode = ref.watch(boardFocusModeProvider);
@@ -987,8 +990,7 @@ class DesktopShell extends HookConsumerWidget {
                           ),
                         ),
                       ),
-                      if (isLocalPgnLoading)
-                        _DesktopPgnLoadingOverlay(progress: localPgnProgress),
+                      if (isLocalPgnLoading) const _DesktopPgnLoadingOverlay(),
                     ],
                   ),
                 ),
@@ -1061,16 +1063,19 @@ class _ShellWorkspaces extends ConsumerWidget {
   }
 }
 
-class _DesktopPgnLoadingOverlay extends StatelessWidget {
-  const _DesktopPgnLoadingOverlay({this.progress});
-
-  final LocalChessScanProgress? progress;
+/// Watches the scan progress itself, so a progress tick repaints this card
+/// and not the whole shell.
+class _DesktopPgnLoadingOverlay extends ConsumerWidget {
+  const _DesktopPgnLoadingOverlay();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      localChessLibraryProvider.select((state) => state.scanProgress),
+    );
     final fraction = progress?.fraction;
     final percentLabel =
-        progress == null ? null : '${progress!.percent.clamp(0, 100)}%';
+        progress == null ? null : '${progress.percent.clamp(0, 100)}%';
     final phase = progress?.message.trim();
     final title = _localProgressTitle(phase);
     return Positioned.fill(
@@ -1183,7 +1188,14 @@ String _localProgressTitle(String? phase) {
 }
 
 /// Home is a retained sibling of real tabs, never an item in their strip.
-class DesktopWorkspaceStack extends StatelessWidget {
+///
+/// Each page's content widget is made once per tab id and kind and reused
+/// while the tab stays open. A pane depends only on those two (and the stable
+/// screenshot key), and handing Flutter the identical instance lets it skip
+/// the pane's build when the shell rebuilds, so a tab switch or a rename no
+/// longer re-runs every open pane, hidden ones included. Panes still rebuild
+/// from their own watches.
+class DesktopWorkspaceStack extends StatefulWidget {
   const DesktopWorkspaceStack({
     super.key,
     required this.tabs,
@@ -1205,14 +1217,46 @@ class DesktopWorkspaceStack extends StatelessWidget {
   final ValueChanged<String>? onActivateCell;
 
   @override
+  State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
+}
+
+class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
+  final Map<String, Widget> _content = <String, Widget>{};
+  Widget Function(DesktopTab tab)? _contentBuilder;
+  GlobalKey? _feedbackScreenshotKey;
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    // Hot reload: let edited panes rebuild with their new code.
+    _content.clear();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tabs = widget.tabs;
+    final activeId = widget.activeId;
+    final split = widget.split;
+    final onActivateCell = widget.onActivateCell;
+    final contentBuilder = widget.contentBuilder;
+    final feedbackScreenshotKey = widget.feedbackScreenshotKey;
+    // A new builder or screenshot key may make different content: start over.
+    if (!identical(contentBuilder, _contentBuilder) ||
+        feedbackScreenshotKey != _feedbackScreenshotKey) {
+      _content.clear();
+      _contentBuilder = contentBuilder;
+      _feedbackScreenshotKey = feedbackScreenshotKey;
+    }
     final activeIndex = tabs.indexWhere((tab) => tab.id == activeId);
-    Widget content(DesktopTab tab) =>
-        contentBuilder?.call(tab) ??
-        resolveDesktopTabContent(
-          tab,
-          feedbackScreenshotKey: feedbackScreenshotKey,
-        );
+    Widget content(DesktopTab tab) => _content.putIfAbsent(
+      '${tab.id}:${tab.kind.name}',
+      () =>
+          contentBuilder?.call(tab) ??
+          resolveDesktopTabContent(
+            tab,
+            feedbackScreenshotKey: feedbackScreenshotKey,
+          ),
+    );
     const home = DesktopTab(
       id: desktopHomeTabId,
       kind: TabKind.tournaments,
@@ -1221,6 +1265,8 @@ class DesktopWorkspaceStack extends StatelessWidget {
     );
     final pages = [home, ...tabs];
     final openIds = {for (final tab in tabs) tab.id};
+    final pageKeys = {for (final tab in pages) '${tab.id}:${tab.kind.name}'};
+    _content.removeWhere((key, _) => !pageKeys.contains(key));
     final candidate = split;
     final visibleSplit =
         candidate != null &&

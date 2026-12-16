@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
@@ -36,6 +37,9 @@ class PlayerScoreCardPane extends ConsumerWidget {
     final player = byTab[tabId];
     final contextByTab = ref.watch(playerScoreCardContextByTabIdProvider);
     final tabContext = contextByTab[tabId];
+    // Coming back to this tab re-runs the legacy sync below. The workspace
+    // reuses this pane's widget, so the shell no longer rebuilds it for us.
+    ref.watch(desktopTabsProvider.select((tabs) => tabs.activeId == tabId));
     if (player == null) {
       return const _EmptyState(
         message: 'Tap a player name to open their score card.',
