@@ -31,7 +31,21 @@ class SitePageFrame extends StatelessWidget {
     this.searchTooltip = 'Search',
     this.revealLabel = 'Show full header',
     this.stackTabsBelow = PageGrid.stackTabsBelow,
+    this.controls = const [],
+    this.search,
+    this.toolbarRow = false,
   });
+
+  /// Keeps [tabs] on the toolbar row even while there are no [controls]
+  /// (a view with nothing to filter), so they never jump between rows.
+  final bool toolbarRow;
+
+  /// The page's filter controls on ONE toolbar row under the title
+  /// ([PageScaffold.controls]), after its [tabs]; [search] ends the row and
+  /// takes the rest of it. A page with filters uses these, not [actions]
+  /// and [toolbar].
+  final List<Widget> controls;
+  final Widget? search;
 
   final String title;
   final String? subtitle;
@@ -48,13 +62,31 @@ class SitePageFrame extends StatelessWidget {
   /// The page's content, laid out between the grid's two edges.
   final Widget body;
 
+  bool get _hasToolbarRow =>
+      toolbarRow || controls.isNotEmpty || search != null;
+
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: title,
     subtitle: subtitle,
-    tabs: tabs,
+    tabs: _hasToolbarRow ? null : tabs,
     actions: actions,
     toolbar: toolbar,
+    controls: [
+      // The tabs lead the row as one strip, scrolling sideways on a row
+      // narrower than they are.
+      if (_hasToolbarRow && tabs != null)
+        Builder(
+          builder:
+              (context) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: tabs!(context),
+              ),
+        ),
+      ...controls,
+    ],
+    search: search,
+    collapsedNavigation: _hasToolbarRow ? tabs : null,
     collapsible: true,
     resetKey: resetKey,
     searchFocus: searchFocus,

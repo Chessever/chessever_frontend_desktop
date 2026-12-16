@@ -214,76 +214,43 @@ class _DesktopLikesPaneState extends ConsumerState<DesktopLikesPane> {
       foldEnabled: browsing,
       resetKey: (current, query, _player?.key),
       padBody: false,
-      tabs:
-          (_) => _LikesSectionTabs(current: current, onChanged: selectSection),
-      actions: [
-        _LikesActionButton(
+      // Every control on one toolbar row: the sections, then (while a
+      // ranking shows) its period, view and refresh, then My Likes.
+      controls: [
+        _LikesSectionTabs(current: current, onChanged: selectSection),
+        if (browsing) ...[
+          _PeriodControl(
+            query: query,
+            now: now,
+            onPeriod: _setPeriod,
+            onStep: _step,
+            compact: false,
+          ),
+          _PeriodSteps(query: query, now: now, onStep: _step, framed: true),
+          if (current == _LikesSection.games)
+            const GameViewModeToggle(
+              buttonSize: PageGrid.controlHeight,
+              segmented: true,
+            ),
+          DesktopSegmentIconButton(
+            icon: Icons.refresh_rounded,
+            label: 'Refresh',
+            onPress: () => _refresh(query),
+          ),
+        ],
+        DesktopSegmentButton(
           label: 'My Likes',
           icon: Icons.favorite_rounded,
           tooltip: 'Open the games you liked',
-          height: 38,
           onPress: _openMyLikes,
         ),
       ],
-      toolbar:
-          browsing
-              ? (_) => _RankingToolbar(
-                period: _PeriodControl(
-                  query: query,
-                  now: now,
-                  onPeriod: _setPeriod,
-                  onStep: _step,
-                  compact: false,
-                ),
-                controls: [
-                  if (current == _LikesSection.games)
-                    const GameViewModeToggle(buttonSize: 38),
-                  _StepButton(
-                    icon: Icons.refresh_rounded,
-                    tooltip: 'Refresh',
-                    onPress: () => _refresh(query),
-                    iconSize: 18,
-                  ),
-                ],
-              )
-              : null,
+      collapsedNavigation:
+          (_) => _LikesSectionTabs(current: current, onChanged: selectSection),
       revealLabel: 'Show all likes controls',
       collapsedTrailingMinWidth: 640,
       collapsedTrailing: [_PeriodSteps(query: query, now: now, onStep: _step)],
       body: page(current),
-    );
-  }
-}
-
-/// The ranking's period on the start edge, its view and refresh on the end
-/// edge; a narrow page puts them on their own row under the period.
-class _RankingToolbar extends StatelessWidget {
-  const _RankingToolbar({required this.period, required this.controls});
-
-  final Widget period;
-  final List<Widget> controls;
-
-  @override
-  Widget build(BuildContext context) {
-    final end = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: PageGrid.space2,
-      children: controls,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < PageGrid.stackTabsBelow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(alignment: AlignmentDirectional.centerStart, child: period),
-              const SizedBox(height: PageGrid.space2),
-              Align(alignment: AlignmentDirectional.centerEnd, child: end),
-            ],
-          );
-        }
-        return Row(children: [period, const Spacer(), end]);
-      },
     );
   }
 }
@@ -359,12 +326,8 @@ class _PeriodControl extends StatelessWidget {
       onStep: onStep,
       compact: compact,
     );
-    if (!compact) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [periods, const SizedBox(width: 14), arrows],
-      );
-    }
+    // On a page toolbar the steps are a control of their own beside it.
+    if (!compact) return periods;
     final short = MediaQuery.sizeOf(context).height < 500;
     final controls = Row(
       children: [
@@ -404,12 +367,16 @@ class _PeriodSteps extends StatelessWidget {
     required this.now,
     required this.onStep,
     this.compact = false,
+    this.framed = false,
   });
 
   final CommunityLikesQuery query;
   final DateTime now;
   final ValueChanged<CommunityLikesQuery?> onStep;
   final bool compact;
+
+  /// In a segment frame, as a control on the page's toolbar row.
+  final bool framed;
 
   @override
   Widget build(BuildContext context) {
@@ -429,6 +396,28 @@ class _PeriodSteps extends StatelessWidget {
         fontFeatures: [FontFeature.tabularFigures()],
       ),
     );
+    if (framed) {
+      return DesktopSegmentFrame(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DesktopSegmentIconButton(
+              icon: Icons.chevron_left_rounded,
+              label: 'Previous $unit',
+              framed: false,
+              onPress: previous == null ? null : () => onStep(previous),
+            ),
+            SizedBox(width: 132, child: label),
+            DesktopSegmentIconButton(
+              icon: Icons.chevron_right_rounded,
+              label: 'Next $unit',
+              framed: false,
+              onPress: next == null ? null : () => onStep(next),
+            ),
+          ],
+        ),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -459,14 +448,12 @@ class _StepButton extends StatelessWidget {
     required this.tooltip,
     required this.onPress,
     this.compact = false,
-    this.iconSize = 20,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPress;
   final bool compact;
-  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -477,7 +464,7 @@ class _StepButton extends StatelessWidget {
         child: FButton.icon(
           style: FButtonStyle.ghost(),
           onPress: onPress,
-          child: Icon(icon, size: iconSize, semanticLabel: tooltip),
+          child: Icon(icon, size: 20, semanticLabel: tooltip),
         ),
       ),
     );
@@ -1711,14 +1698,12 @@ class _LikesActionButton extends StatelessWidget {
     required this.icon,
     required this.onPress,
     this.height = 34,
-    this.tooltip,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPress;
   final double height;
-  final String? tooltip;
 
   @override
   Widget build(BuildContext context) => DesktopKeyboardAction(
@@ -1728,7 +1713,6 @@ class _LikesActionButton extends StatelessWidget {
       label: label,
       icon: icon,
       height: height,
-      tooltip: tooltip,
       onPress: onPress,
     ),
   );

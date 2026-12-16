@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/live_first_mark.dart';
@@ -20,9 +21,14 @@ class DesktopLiveFirstButton extends StatelessWidget {
     this.subject = 'games',
     this.height = desktopToolbarControlHeight,
     this.pillKey,
+    this.segment = false,
   });
 
   final bool pressed;
+
+  /// Drawn as a [DesktopSegmentButton], for a page toolbar row whose other
+  /// controls are segmented tabs: one kind of control on the row.
+  final bool segment;
 
   /// `null` renders the muted, disabled pill.
   final VoidCallback? onPress;
@@ -37,6 +43,21 @@ class DesktopLiveFirstButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (segment) {
+      return DesktopSegmentButton(
+        key: pillKey,
+        label: 'Live first',
+        mark: const LiveFirstMark(),
+        selected: pressed,
+        toggle: true,
+        height: height,
+        tooltip:
+            pressed
+                ? 'Live $subject are shown first'
+                : 'Show live $subject first',
+        onPress: onPress,
+      );
+    }
     return _QuickToggleChrome(
       pressed: pressed,
       onPress: onPress,

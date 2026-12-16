@@ -258,97 +258,64 @@ class SiteWatchDirectory extends HookConsumerWidget {
       filterReset.value++;
     }
 
-    // The app's search field and a language select on the toolbar row, the
-    // count at its end.
-    Widget toolbar(BuildContext context) => LayoutBuilder(
-      builder: (context, bounds) {
-        // The wide row needs 524 px (search, language and their gaps).
-        final narrow = bounds.maxWidth < 540;
-        final search = Semantics(
-          container: true,
-          label: 'Search',
-          child: DesktopSearchField(
-            controller: controller,
-            focusNode: searchFocus,
-            hintText: 'Events or channels',
-            inputFormatters: [LengthLimitingTextInputFormatter(100)],
-            onChanged: (value) => query.value = value.trim().toLowerCase(),
-            onClear: () => query.value = '',
-          ),
-        );
-        final languageSelect = Semantics(
-          container: true,
-          label: 'Language',
-          child: FTheme(
-            data: sitePageControlsTheme,
-            child: FSelect<String>.rich(
-              key: ValueKey(filterReset.value),
-              initialValue: language.value,
-              enabled: options.isNotEmpty,
-              format: (code) => languages[code] ?? 'All languages',
-              popoverConstraints: FPortalConstraints(
-                maxWidth: math.min(bounds.maxWidth, 260),
-                maxHeight: 280,
-              ),
-              children: [
-                const FSelectItem(value: 'all', title: Text('All languages')),
-                for (final option in options)
-                  FSelectItem(value: option.key, title: Text(option.value)),
-              ],
-              onChange: (value) => language.value = value ?? 'all',
+    // The Watch tabs, a language select and search on one toolbar row; the
+    // count heads the list.
+    final search = Semantics(
+      container: true,
+      label: 'Search',
+      child: DesktopSearchField(
+        controller: controller,
+        focusNode: searchFocus,
+        hintText: 'Events or channels',
+        inputFormatters: [LengthLimitingTextInputFormatter(100)],
+        onChanged: (value) => query.value = value.trim().toLowerCase(),
+        onClear: () => query.value = '',
+      ),
+    );
+    final languageSelect = SizedBox(
+      width: 200,
+      child: Semantics(
+        container: true,
+        label: 'Language',
+        child: FTheme(
+          data: sitePageControlsTheme,
+          child: FSelect<String>.rich(
+            key: ValueKey(filterReset.value),
+            initialValue: language.value,
+            enabled: options.isNotEmpty,
+            format: (code) => languages[code] ?? 'All languages',
+            popoverConstraints: const FPortalConstraints(
+              maxWidth: 260,
+              maxHeight: 280,
             ),
-          ),
-        );
-        final count = Text(
-          '${filtered.length} ${filtered.length == 1 ? 'event' : 'events'}'
-          '${query.value.isNotEmpty || language.value != 'all' ? ' matching your filters' : ''}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: kWhiteColor70,
-          ),
-        );
-        if (narrow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: PageGrid.space2,
             children: [
-              search,
-              Row(
-                spacing: PageGrid.space3,
-                children: [
-                  Expanded(child: languageSelect),
-                  if (result.hasValue) Flexible(child: count),
-                ],
-              ),
+              const FSelectItem(value: 'all', title: Text('All languages')),
+              for (final option in options)
+                FSelectItem(value: option.key, title: Text(option.value)),
             ],
-          );
-        }
-        return Row(
-          spacing: PageGrid.space2,
-          children: [
-            SizedBox(width: 300, child: search),
-            SizedBox(width: 200, child: languageSelect),
-            const Spacer(),
-            if (result.hasValue)
-              Flexible(
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: count,
-                ),
-              ),
-          ],
-        );
-      },
+            onChange: (value) => language.value = value ?? 'all',
+          ),
+        ),
+      ),
+    );
+    final count = Text(
+      '${filtered.length} ${filtered.length == 1 ? 'event' : 'events'}'
+      '${query.value.isNotEmpty || language.value != 'all' ? ' matching your filters' : ''}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: kWhiteColor70,
+      ),
     );
 
     return SitePageFrame(
       title: 'Watch',
       subtitle: kWatchPage.description,
       tabs: tabs,
-      toolbar: toolbar,
+      controls: [languageSelect],
+      search: search,
       scroll: scroll,
       searchFocus: searchFocus,
       searchTooltip: 'Search events or channels',
@@ -362,6 +329,11 @@ class SiteWatchDirectory extends HookConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (result.hasValue)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: PageGrid.space3),
+                  child: count,
+                ),
               if (result.valueOrNull?.partial ?? false)
                 const Padding(
                   padding: EdgeInsets.only(bottom: PageGrid.space3),

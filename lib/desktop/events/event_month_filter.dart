@@ -6,6 +6,7 @@ import 'package:forui/forui.dart';
 import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// The directory owns the selected UTC month, including shared links.
@@ -30,7 +31,14 @@ class EventMonthFilter extends StatelessWidget {
     final selected = month == null ? null : DateTime.parse('$month-01');
     final label =
         selected == null ? 'Month' : DateFormat.yMMM('en_US').format(selected);
-    final color = selected == null ? kWhiteColor70 : kPrimaryColor;
+    // On a page toolbar it is one of the row's segments: white when set,
+    // like a selected tab. The phone row marks a set month in the accent.
+    final color =
+        selected == null
+            ? kWhiteColor70
+            : compact
+            ? kPrimaryColor
+            : kWhiteColor;
     final trigger = Semantics(
       label:
           selected == null
@@ -82,21 +90,26 @@ class EventMonthFilter extends StatelessWidget {
                 onChanged(value);
               },
             ),
-        builder:
-            (context, popover, child) => FButton.raw(
-              selected: selected != null,
-              style: desktopDialogButtonStyle(
-                tone:
-                    selected == null
-                        ? DesktopDialogButtonTone.secondary
-                        : DesktopDialogButtonTone.primary,
-              ),
-              onPress: () {
-                FocusScope.of(context).unfocus();
-                popover.toggle();
-              },
-              child: child!,
-            ),
+        builder: (context, popover, child) {
+          final button = FButton.raw(
+            selected: selected != null,
+            style:
+                compact
+                    ? desktopDialogButtonStyle(
+                      tone:
+                          selected == null
+                              ? DesktopDialogButtonTone.secondary
+                              : DesktopDialogButtonTone.primary,
+                    )
+                    : desktopSegmentButtonStyle(selected: selected != null),
+            onPress: () {
+              FocusScope.of(context).unfocus();
+              popover.toggle();
+            },
+            child: child!,
+          );
+          return compact ? button : DesktopSegmentFrame(child: button);
+        },
         child: trigger,
       ),
     );

@@ -5,6 +5,7 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 /// The page grid every pane lines up on: one side gutter, one maximum
 /// content width, one spacing scale. The title row, its tabs and the
@@ -39,6 +40,14 @@ abstract final class PageGrid {
 
   /// Below this content width the title and its tabs stack.
   static const double stackTabsBelow = 760;
+
+  /// Height of every control on a page's toolbar row: segmented tabs,
+  /// toggles, links, selects and the search field.
+  static const double controlHeight = 38;
+
+  /// The narrowest a toolbar's search field gets before it takes a line of
+  /// its own.
+  static const double searchMinWidth = 220;
 
   static double gutterFor(double paneWidth) =>
       paneWidth < compactBelow ? compactGutter : gutter;
@@ -102,7 +111,15 @@ class PageScaffold extends StatelessWidget {
     this.showTitleWhenCompact = false,
     this.controller,
     this.stackTabsBelow = PageGrid.stackTabsBelow,
-  });
+    this.controls = const [],
+    this.search,
+    this.collapsedNavigation,
+  }) : assert(
+         (controls.length == 0 && search == null) ||
+             (tabs == null && actions.length == 0 && toolbar == null),
+         'A page with a toolbar row puts every control on it: pass its tabs '
+         'and actions in controls, and collapsedNavigation for the folded bar.',
+       );
 
   final String title;
   final String? subtitle;
@@ -158,6 +175,21 @@ class PageScaffold extends StatelessWidget {
   /// Pages with wide end controls raise it so they never squeeze the title.
   final double stackTabsBelow;
 
+  /// The page's filter controls, in order, on ONE toolbar row under the
+  /// title ([PageToolbar]): every control [PageGrid.controlHeight] tall,
+  /// one gap apart, starting on the grid's start edge. A page with filters
+  /// uses this instead of [tabs], [actions] and [toolbar], so its controls
+  /// never split into a title-row group and a second-row group.
+  final List<Widget> controls;
+
+  /// The search field at the end of the [controls] row; it takes the rest
+  /// of the row's width.
+  final Widget? search;
+
+  /// What the folded bar shows between its title and its buttons. Defaults
+  /// to [tabs]; a page with [controls] names its tab strip here.
+  final WidgetBuilder? collapsedNavigation;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -168,28 +200,42 @@ class PageScaffold extends StatelessWidget {
         );
         final compact = isCompactWebLayout(context);
         final titled = !compact || showTitleWhenCompact;
+        final side = EdgeInsets.symmetric(horizontal: inset);
+        // The toolbar spans the pane and insets itself, so a phone's
+        // scrolling line runs (and takes taps) from screen edge to edge.
         final header = Padding(
-          padding: EdgeInsets.fromLTRB(
-            inset,
-            compact ? PageGrid.space4 : PageGrid.headerTop,
-            inset,
-            compact ? PageGrid.space4 : PageGrid.headerBottom,
+          padding: EdgeInsets.only(
+            top: compact ? PageGrid.space4 : PageGrid.headerTop,
+            bottom: compact ? PageGrid.space4 : PageGrid.headerBottom,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              PageTitleRow(
-                title: titled ? title : null,
-                subtitle: subtitle,
-                leading: titled ? leading : null,
-                tabs: tabs?.call(context),
-                actions: actions,
-                stackBelow: stackTabsBelow,
+              Padding(
+                padding: side,
+                child: PageTitleRow(
+                  title: titled ? title : null,
+                  subtitle: subtitle,
+                  leading: titled ? leading : null,
+                  tabs: tabs?.call(context),
+                  actions: actions,
+                  stackBelow: stackTabsBelow,
+                ),
               ),
               if (toolbar case final toolbar?) ...[
                 const SizedBox(height: PageGrid.space3),
-                toolbar(context),
+                Padding(padding: side, child: toolbar(context)),
+              ],
+              if (controls.isNotEmpty || search != null) ...[
+                if (titled || subtitle != null)
+                  const SizedBox(height: PageGrid.space4),
+                PageToolbar(
+                  controls: controls,
+                  search: search,
+                  scroll: compact,
+                  inset: inset,
+                ),
               ],
             ],
           ),
@@ -221,7 +267,7 @@ class PageScaffold extends StatelessWidget {
               title: title,
               leading: leading,
               horizontalPadding: inset,
-              navigation: tabs?.call(context),
+              navigation: (collapsedNavigation ?? tabs)?.call(context),
               trailing: collapsedTrailing,
               trailingMinWidth: collapsedTrailingMinWidth,
               searchFocus: searchFocus,
@@ -363,4 +409,284 @@ class PageTitleRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// A page's toolbar: its filter controls in order, then [search] taking the
+/// rest of the row, all on one line [height] tall, [gap] apart and centred
+/// on it.
+///
+/// When the row is too narrow for every control and [searchMinWidth] of
+/// search, it wraps as a whole, in order, with the same gap between lines:
+/// controls flow onto the next line and search fills what its line has left
+/// (a line of its own when that is less than [searchMinWidth]). Controls are
+/// never regrouped.
+///
+/// With [scroll] (phone pages) the controls stay on one line that scrolls
+/// sideways, with search on the line under it, so the header keeps two
+/// lines however many filters the page has.
+///
+/// Every control is laid out exactly [height] tall, so a control's own
+/// height never makes the row uneven. A control that adapts to the row
+/// reads its width with [PageToolbar.widthOf].
+class PageToolbar extends StatelessWidget {
+  const PageToolbar({
+    super.key,
+    required this.controls,
+    this.search,
+    this.scroll = false,
+    this.inset = 0,
+    this.height = PageGrid.controlHeight,
+    this.gap = PageGrid.space2,
+    this.searchMinWidth = PageGrid.searchMinWidth,
+  });
+
+  final List<Widget> controls;
+  final Widget? search;
+  final bool scroll;
+
+  /// The page's side inset, which the toolbar applies itself: it spans the
+  /// pane, and its controls rest on the grid.
+  final double inset;
+  final double height;
+  final double gap;
+  final double searchMinWidth;
+
+  /// The width of the toolbar row [context] sits on (the page's content
+  /// width), or infinity outside one.
+  static double widthOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PageToolbarScope>()?.width ??
+      double.infinity;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final side = EdgeInsets.symmetric(horizontal: inset);
+      final Widget row;
+      if (scroll) {
+        row = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          spacing: gap,
+          children: [
+            if (controls.isNotEmpty)
+              // One line scrolling from screen edge to screen edge, resting
+              // on the grid.
+              SizedBox(
+                height: height,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: side,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: gap,
+                    children: controls,
+                  ),
+                ),
+              ),
+            if (search case final search?)
+              Padding(
+                padding: side,
+                child: SizedBox(height: height, child: search),
+              ),
+          ],
+        );
+      } else {
+        row = Padding(
+          padding: side,
+          child: _PageToolbarFlow(
+            controls: controls,
+            search: search,
+            height: height,
+            gap: gap,
+            searchMinWidth: searchMinWidth,
+          ),
+        );
+      }
+      return _PageToolbarScope(
+        width: math.max(0, constraints.maxWidth - 2 * inset),
+        child: row,
+      );
+    },
+  );
+}
+
+class _PageToolbarScope extends InheritedWidget {
+  const _PageToolbarScope({required this.width, required super.child});
+
+  final double width;
+
+  @override
+  bool updateShouldNotify(_PageToolbarScope oldWidget) =>
+      width != oldWidget.width;
+}
+
+class _PageToolbarFlow extends MultiChildRenderObjectWidget {
+  _PageToolbarFlow({
+    required List<Widget> controls,
+    required Widget? search,
+    required this.height,
+    required this.gap,
+    required this.searchMinWidth,
+  }) : hasSearch = search != null,
+       super(children: [...controls, if (search != null) search]);
+
+  final bool hasSearch;
+  final double height;
+  final double gap;
+  final double searchMinWidth;
+
+  @override
+  RenderPageToolbar createRenderObject(BuildContext context) =>
+      RenderPageToolbar(
+        hasSearch: hasSearch,
+        height: height,
+        gap: gap,
+        searchMinWidth: searchMinWidth,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderPageToolbar renderObject,
+  ) {
+    renderObject
+      ..hasSearch = hasSearch
+      ..height = height
+      ..gap = gap
+      ..searchMinWidth = searchMinWidth;
+  }
+}
+
+class _PageToolbarParentData extends ContainerBoxParentData<RenderBox> {}
+
+/// The wrapping layout of [PageToolbar].
+class RenderPageToolbar extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _PageToolbarParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _PageToolbarParentData> {
+  RenderPageToolbar({
+    required bool hasSearch,
+    required double height,
+    required double gap,
+    required double searchMinWidth,
+  }) : _hasSearch = hasSearch,
+       _height = height,
+       _gap = gap,
+       _searchMinWidth = searchMinWidth;
+
+  bool _hasSearch;
+  set hasSearch(bool value) {
+    if (value == _hasSearch) return;
+    _hasSearch = value;
+    markNeedsLayout();
+  }
+
+  double _height;
+  set height(double value) {
+    if (value == _height) return;
+    _height = value;
+    markNeedsLayout();
+  }
+
+  double _gap;
+  set gap(double value) {
+    if (value == _gap) return;
+    _gap = value;
+    markNeedsLayout();
+  }
+
+  double _searchMinWidth;
+  set searchMinWidth(double value) {
+    if (value == _searchMinWidth) return;
+    _searchMinWidth = value;
+    markNeedsLayout();
+  }
+
+  /// How many lines the last layout used (1 when everything fit).
+  int get lineCount => _lineCount;
+  int _lineCount = 0;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _PageToolbarParentData) {
+      child.parentData = _PageToolbarParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final width =
+        constraints.hasBoundedWidth ? constraints.maxWidth : double.infinity;
+    final search = _hasSearch ? lastChild : null;
+    var line = 0;
+    var x = 0.0;
+    double top(int line) => line * (_height + _gap);
+    var child = firstChild;
+    while (child != null && child != search) {
+      child.layout(
+        BoxConstraints(
+          maxWidth: width.isFinite ? width : double.infinity,
+          minHeight: _height,
+          maxHeight: _height,
+        ),
+        parentUsesSize: true,
+      );
+      final w = child.size.width;
+      if (w == 0) {
+        // A control with nothing to show at this width takes no gap.
+        (child.parentData! as _PageToolbarParentData).offset = Offset(
+          x,
+          top(line),
+        );
+        child = childAfter(child);
+        continue;
+      }
+      if (x > 0 && x + _gap + w > width) {
+        line++;
+        x = 0;
+      }
+      final start = x == 0 ? 0.0 : x + _gap;
+      (child.parentData! as _PageToolbarParentData).offset = Offset(
+        start,
+        top(line),
+      );
+      x = start + w;
+      child = childAfter(child);
+    }
+    if (search != null) {
+      final start = x == 0 ? 0.0 : x + _gap;
+      var searchWidth = width.isFinite ? width - start : _searchMinWidth;
+      var searchX = start;
+      if (x > 0 && searchWidth < _searchMinWidth) {
+        line++;
+        searchX = 0;
+        searchWidth = width.isFinite ? width : _searchMinWidth;
+      }
+      search.layout(
+        BoxConstraints.tightFor(
+          width: math.max(0, searchWidth),
+          height: _height,
+        ),
+        parentUsesSize: true,
+      );
+      (search.parentData! as _PageToolbarParentData).offset = Offset(
+        searchX,
+        top(line),
+      );
+      x = searchX + searchWidth;
+    }
+    _lineCount = firstChild == null ? 0 : line + 1;
+    final usedWidth = width.isFinite ? width : x;
+    size = constraints.constrain(
+      Size(usedWidth, _lineCount == 0 ? 0 : top(line) + _height),
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }

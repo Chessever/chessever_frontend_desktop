@@ -146,81 +146,64 @@ class _ArchivePage extends HookWidget {
       },
     };
 
-    Widget toolbar(BuildContext context) => FTheme(
-      data: sitePageControlsTheme,
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final field = Semantics(
-            container: true,
-            label: 'Search players or editions',
-            child: DesktopSearchField(
-              controller: search,
-              focusNode: searchFocus,
-              hintText: 'Search players or editions',
-              inputFormatters: [LengthLimitingTextInputFormatter(100)],
-              onChanged: (_) => limit.value = 20,
-              onClear: () => limit.value = 20,
-            ),
-          );
-          final competition = Semantics(
-            container: true,
-            label: 'Competition',
-            child: FSelect<String>(
-              initialValue: series ?? 'all',
-              items: {
-                'All competitions': 'all',
-                for (final entry in chesscomCompetitions.entries)
-                  entry.value: entry.key,
-              },
-              onChange: (choice) {
-                if (choice != null) {
-                  navigate(view, choice == 'all' ? null : choice);
-                }
-              },
-            ),
-          );
-          final yearSelect = Semantics(
-            container: true,
-            label: 'Year',
-            child: FSelect<String>(
-              key: ValueKey(years.length),
-              initialValue: year,
-              items: {
-                for (final item in years)
-                  (item == 'all' ? 'Since 2026' : item): item,
-              },
-              onChange: (value) {
-                yearChoice.value = value ?? defaultYear;
-                limit.value = 20;
-              },
-            ),
-          );
-          // The wide row needs 686 px (search, both selects, their gaps).
-          if (bounds.maxWidth < 700) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: PageGrid.space2,
-              children: [
-                field,
-                Row(
-                  spacing: PageGrid.space2,
-                  children: [
-                    Expanded(flex: 3, child: competition),
-                    Expanded(flex: 2, child: yearSelect),
-                  ],
-                ),
-              ],
-            );
-          }
-          return Row(
-            spacing: PageGrid.space2,
-            children: [
-              SizedBox(width: 300, child: field),
-              SizedBox(width: 220, child: competition),
-              SizedBox(width: 150, child: yearSelect),
-            ],
-          );
-        },
+    // The archive's views, competition, year and search on one toolbar
+    // row; the views alone where there is no list to filter.
+    final filtering = list && archive != null;
+    final field = Semantics(
+      container: true,
+      label: 'Search players or editions',
+      child: DesktopSearchField(
+        controller: search,
+        focusNode: searchFocus,
+        hintText: 'Search players or editions',
+        inputFormatters: [LengthLimitingTextInputFormatter(100)],
+        onChanged: (_) => limit.value = 20,
+        onClear: () => limit.value = 20,
+      ),
+    );
+    final competition = SizedBox(
+      width: 220,
+      child: FTheme(
+        data: sitePageControlsTheme,
+        child: Semantics(
+          container: true,
+          label: 'Competition',
+          child: FSelect<String>(
+            initialValue: series ?? 'all',
+            items: {
+              'All competitions': 'all',
+              for (final entry in chesscomCompetitions.entries)
+                entry.value: entry.key,
+            },
+            onChange: (choice) {
+              if (choice != null) {
+                navigate(view, choice == 'all' ? null : choice);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+    final yearSelect = SizedBox(
+      width: 150,
+      child: FTheme(
+        data: sitePageControlsTheme,
+        child: Semantics(
+          container: true,
+          label: 'Year',
+          child: FSelect<String>(
+            key: ValueKey(years.length),
+            initialValue: year,
+            items: {
+              for (final item in years)
+                (item == 'all' ? 'Since 2026' : item): item,
+            },
+            onChange: (value) {
+              yearChoice.value = value ?? defaultYear;
+              limit.value = 20;
+            },
+          ),
+        ),
       ),
     );
 
@@ -303,8 +286,10 @@ class _ArchivePage extends HookWidget {
               if (tab != view) navigate(tab, list ? series : null);
             },
           ),
-      toolbar: list && archive != null ? toolbar : null,
-      searchFocus: list && archive != null ? searchFocus : null,
+      toolbarRow: true,
+      controls: filtering ? [competition, yearSelect] : const [],
+      search: filtering ? field : null,
+      searchFocus: filtering ? searchFocus : null,
       searchTooltip: 'Search players or editions',
       revealLabel: 'Show archive filters',
       body: body,

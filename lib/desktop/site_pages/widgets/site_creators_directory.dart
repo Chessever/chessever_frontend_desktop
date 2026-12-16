@@ -17,7 +17,6 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
-import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -115,7 +114,6 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     // typed search, the open filters) lives here.
     final searchText = useTextEditingController(text: initialQuery);
     final searchFocus = useFocusNode(debugLabel: 'creators-search');
-    final showFilters = useState(false);
     final details = useState(false);
     final query = useState(initialQuery);
     final expanded = useState(<String>{});
@@ -171,6 +169,58 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
             ? 'Chess Creators'
             : '${language.value}-speaking Chess Creators';
 
+    final filters = _CreatorFilters(
+      search: searchText,
+      searchFocus: searchFocus,
+      showDetails: details.value,
+      onToggleDetails: () => details.value = !details.value,
+      sort: sort.value,
+      onSort: changeSort,
+      language: language.value,
+      gender: gender.value,
+      all: all.value,
+      liveFirst: liveFirst.value,
+      onSearch: (value) {
+        query.value = value.trim().characters.take(160).toString();
+        limit.value = 40;
+      },
+      onLanguage: (value) {
+        if (location != null) {
+          final languagePath =
+              value == 'All languages'
+                  ? ''
+                  : '/language/${value.toLowerCase().replaceAll(' ', '-')}';
+          final filters = {
+            if (query.value.isNotEmpty) 'q': query.value,
+            if (gender.value != 'all') 'gender': gender.value,
+            if (all.value) 'activity': 'all',
+            if (!liveFirst.value) 'live': '0',
+            if (sort.value.metric != CreatorMetric.average)
+              'metric': sort.value.metric.name,
+            if (sort.value.ascending) 'asc': '1',
+          };
+          onLink(
+            Uri(
+              path: '${SitePage.creators.path}$languagePath',
+              queryParameters: filters.isEmpty ? null : filters,
+            ).toString(),
+          );
+        } else {
+          language.value = value;
+          resetListing();
+        }
+      },
+      onGender: (value) {
+        gender.value = value;
+        resetListing();
+      },
+      onActivity: (value) {
+        all.value = value;
+        resetListing();
+      },
+      onLiveFirst: (value) => liveFirst.value = value,
+    );
+
     return SitePageFrame(
       title: heading,
       tabs: tabs,
@@ -178,60 +228,8 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       searchFocus: searchFocus,
       searchTooltip: 'Search creators',
       revealLabel: 'Show creator filters',
-      toolbar:
-          (_) => _CreatorFilters(
-            search: searchText,
-            searchFocus: searchFocus,
-            showFilters: showFilters.value,
-            onToggleFilters: () => showFilters.value = !showFilters.value,
-            showDetails: details.value,
-            onToggleDetails: () => details.value = !details.value,
-            sort: sort.value,
-            onSort: changeSort,
-            language: language.value,
-            gender: gender.value,
-            all: all.value,
-            liveFirst: liveFirst.value,
-            onSearch: (value) {
-              query.value = value.trim().characters.take(160).toString();
-              limit.value = 40;
-            },
-            onLanguage: (value) {
-              if (location != null) {
-                final languagePath =
-                    value == 'All languages'
-                        ? ''
-                        : '/language/${value.toLowerCase().replaceAll(' ', '-')}';
-                final filters = {
-                  if (query.value.isNotEmpty) 'q': query.value,
-                  if (gender.value != 'all') 'gender': gender.value,
-                  if (all.value) 'activity': 'all',
-                  if (!liveFirst.value) 'live': '0',
-                  if (sort.value.metric != CreatorMetric.average)
-                    'metric': sort.value.metric.name,
-                  if (sort.value.ascending) 'asc': '1',
-                };
-                onLink(
-                  Uri(
-                    path: '${SitePage.creators.path}$languagePath',
-                    queryParameters: filters.isEmpty ? null : filters,
-                  ).toString(),
-                );
-              } else {
-                language.value = value;
-                resetListing();
-              }
-            },
-            onGender: (value) {
-              gender.value = value;
-              resetListing();
-            },
-            onActivity: (value) {
-              all.value = value;
-              resetListing();
-            },
-            onLiveFirst: (value) => liveFirst.value = value,
-          ),
+      controls: filters.controls,
+      search: filters.searchField,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -315,12 +313,13 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
   }
 }
 
-class _CreatorFilters extends StatelessWidget {
+/// The directory's filters as controls of the page's one toolbar row:
+/// language, gender, activity, Live first, the sort (when the table has no
+/// sortable header) and the rankings' method, then search.
+class _CreatorFilters {
   const _CreatorFilters({
     required this.search,
     required this.searchFocus,
-    required this.showFilters,
-    required this.onToggleFilters,
     required this.showDetails,
     required this.onToggleDetails,
     required this.sort,
@@ -338,8 +337,6 @@ class _CreatorFilters extends StatelessWidget {
 
   final TextEditingController search;
   final FocusNode searchFocus;
-  final bool showFilters;
-  final VoidCallback onToggleFilters;
 
   /// The rankings' method, shown above the list.
   final bool showDetails;
@@ -351,171 +348,132 @@ class _CreatorFilters extends StatelessWidget {
   final ValueChanged<String> onSearch, onLanguage, onGender;
   final ValueChanged<bool> onActivity, onLiveFirst;
 
-  @override
-  Widget build(BuildContext context) {
-    final count =
-        [
-          language != 'All languages',
-          gender != 'all',
-          all,
-        ].where((active) => active).length;
-    return FTheme(
-      data: sitePageControlsTheme,
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final wide = bounds.maxWidth >= 980;
-          final field = Semantics(
-            container: true,
-            label: 'Search creators',
-            child: DesktopSearchField(
-              controller: search,
-              focusNode: searchFocus,
-              hintText: 'Search creators',
-              inputFormatters: [LengthLimitingTextInputFormatter(160)],
-              onChanged: onSearch,
-              onClear: () => onSearch(''),
+  Widget get searchField => Semantics(
+    container: true,
+    label: 'Search creators',
+    child: DesktopSearchField(
+      controller: search,
+      focusNode: searchFocus,
+      hintText: 'Search creators',
+      inputFormatters: [LengthLimitingTextInputFormatter(160)],
+      onChanged: onSearch,
+      onClear: () => onSearch(''),
+    ),
+  );
+
+  List<Widget> get controls => [
+    SizedBox(
+      width: 190,
+      child: FTheme(
+        data: sitePageControlsTheme,
+        child: Semantics(
+          label: 'Commentary language',
+          child: FSelect<String>.search(
+            initialValue: language,
+            items: {
+              for (final item in {..._languages, language}) item: item,
+            },
+            searchFieldProperties: const FSelectSearchFieldProperties(
+              hint: 'Search languages',
             ),
-          );
-          final languages = Semantics(
-            label: 'Commentary language',
-            child: FSelect<String>.search(
-              initialValue: language,
-              items: {
-                for (final item in {..._languages, language}) item: item,
-              },
-              searchFieldProperties: const FSelectSearchFieldProperties(
-                hint: 'Search languages',
-              ),
-              onChange: (value) {
-                if (value != null) onLanguage(value);
-              },
-            ),
-          );
-          final genders = Semantics(
-            label: 'Gender',
-            child: FSelect<String>(
-              initialValue: gender,
-              items: const {
-                'All genders': 'all',
-                'Women': 'women',
-                'Men': 'men',
-              },
-              onChange: (value) {
-                if (value != null) onGender(value);
-              },
-            ),
-          );
-          Widget activity({bool expand = false}) => DesktopSegmentedTabs<bool>(
-            expand: expand,
-            tabs: const [
-              DesktopSegmentedTab(value: false, label: 'Active creators'),
-              DesktopSegmentedTab(value: true, label: 'All creators'),
-            ],
-            selected: all,
-            onChanged: onActivity,
-          );
-          final about = DesktopDialogIconButton(
-            icon: showDetails ? FIcons.chevronUp : FIcons.info,
-            tooltip: 'About the rankings',
-            onPress: onToggleDetails,
-          );
-          final live = DesktopLiveFirstButton(
-            pressed: liveFirst,
-            onPress: () => onLiveFirst(!liveFirst),
-            subject: 'creators',
-            height: kSitePageControlHeight,
-          );
-          if (wide) {
-            return Row(
-              spacing: PageGrid.space2,
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 300),
-                      child: field,
-                    ),
-                  ),
-                ),
-                SizedBox(width: 190, child: languages),
-                SizedBox(width: 150, child: genders),
-                activity(),
-                live,
-                about,
-              ],
-            );
-          }
-          final sortControls = [
-            Expanded(
-              child: Semantics(
-                label: 'Sort by',
-                child: FSelect<CreatorMetric>(
-                  initialValue: sort.metric,
-                  items: {
-                    for (final metric in CreatorMetric.values)
-                      metric.label: metric,
-                  },
-                  onChange: (key) {
-                    if (key != null && key != sort.metric) onSort(key);
-                  },
-                ),
-              ),
-            ),
-            DesktopDialogIconButton(
-              icon: sort.ascending ? FIcons.arrowUp : FIcons.arrowDown,
-              tooltip: sort.ascending ? 'Sort descending' : 'Sort ascending',
-              onPress: () => onSort(sort.metric),
-            ),
-          ];
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: PageGrid.space2,
-            children: [
-              Row(
-                spacing: PageGrid.space2,
-                children: [
-                  Expanded(child: field),
-                  sitePagePill(
-                    label: count == 0 ? 'Filters' : 'Filters ($count)',
-                    icon: FIcons.slidersHorizontal,
-                    tone:
-                        showFilters
-                            ? DesktopToolbarPillTone.primary
-                            : DesktopToolbarPillTone.neutral,
-                    onPress: onToggleFilters,
-                  ),
-                ],
-              ),
-              if (showFilters) ...[
-                if (bounds.maxWidth < 340) ...[
-                  languages,
-                  genders,
-                ] else
-                  Row(
+            onChange: (value) {
+              if (value != null) onLanguage(value);
+            },
+          ),
+        ),
+      ),
+    ),
+    SizedBox(
+      width: 150,
+      child: FTheme(
+        data: sitePageControlsTheme,
+        child: Semantics(
+          label: 'Gender',
+          child: FSelect<String>(
+            initialValue: gender,
+            items: const {'All genders': 'all', 'Women': 'women', 'Men': 'men'},
+            onChange: (value) {
+              if (value != null) onGender(value);
+            },
+          ),
+        ),
+      ),
+    ),
+    // Scrolls sideways on a row narrower than it (a phone).
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DesktopSegmentedTabs<bool>(
+        tabs: const [
+          DesktopSegmentedTab(value: false, label: 'Active creators'),
+          DesktopSegmentedTab(value: true, label: 'All creators'),
+        ],
+        selected: all,
+        onChanged: onActivity,
+      ),
+    ),
+    DesktopLiveFirstButton(
+      segment: true,
+      pressed: liveFirst,
+      onPress: () => onLiveFirst(!liveFirst),
+      subject: 'creators',
+      height: PageGrid.controlHeight,
+    ),
+    // The table sorts from its header on wide pages; narrower ones list
+    // cards and sort here. The row is as wide as the table.
+    Builder(
+      builder:
+          (context) =>
+              PageToolbar.widthOf(context) >= _kCreatorTableMinWidth
+                  ? const SizedBox.shrink()
+                  : Row(
+                    mainAxisSize: MainAxisSize.min,
                     spacing: PageGrid.space2,
                     children: [
-                      Expanded(flex: 6, child: languages),
-                      Expanded(flex: 5, child: genders),
+                      SizedBox(
+                        width: 170,
+                        child: FTheme(
+                          data: sitePageControlsTheme,
+                          child: Semantics(
+                            label: 'Sort by',
+                            child: FSelect<CreatorMetric>(
+                              initialValue: sort.metric,
+                              items: {
+                                for (final metric in CreatorMetric.values)
+                                  metric.label: metric,
+                              },
+                              onChange: (key) {
+                                if (key != null && key != sort.metric) {
+                                  onSort(key);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                      DesktopSegmentIconButton(
+                        icon:
+                            sort.ascending ? FIcons.arrowUp : FIcons.arrowDown,
+                        label:
+                            sort.ascending
+                                ? 'Sort descending'
+                                : 'Sort ascending',
+                        onPress: () => onSort(sort.metric),
+                      ),
                     ],
                   ),
-                activity(expand: true),
-              ],
-              if (bounds.maxWidth < 300) ...[
-                Row(children: [live, const Spacer(), about]),
-                Row(spacing: PageGrid.space1, children: sortControls),
-              ] else
-                Row(
-                  spacing: PageGrid.space2,
-                  children: [live, ...sortControls, about],
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+    ),
+    DesktopSegmentIconButton(
+      icon: showDetails ? FIcons.chevronUp : FIcons.info,
+      label: 'About the rankings',
+      toggle: true,
+      selected: showDetails,
+      onPress: onToggleDetails,
+    ),
+  ];
 }
+
+/// Below this width the table lists cards without a sortable header.
+const double _kCreatorTableMinWidth = 980;
 
 class _CreatorTable extends StatelessWidget {
   const _CreatorTable({
@@ -539,7 +497,7 @@ class _CreatorTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
-      final compact = bounds.maxWidth < 980;
+      final compact = bounds.maxWidth < _kCreatorTableMinWidth;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

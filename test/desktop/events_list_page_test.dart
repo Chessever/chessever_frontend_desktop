@@ -5,7 +5,9 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -183,7 +185,73 @@ void main() {
     final current = tester.getRect(tabs);
     await tester.tap(find.text('Upcoming'));
     await tester.pumpAndSettle();
-    expect(tester.getRect(tabs).right, closeTo(current.right, 0.5));
+    expect(tester.getRect(tabs).left, closeTo(current.left, 0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  // Berkay's rule: every control on ONE row under the title, in reading
+  // order, one height, one gap, centred on one line, search taking the
+  // rest of the row up to the grid's end edge.
+  testWidgets('every Events control sits on one toolbar row', (tester) async {
+    await _mount(tester, const Size(1280, 820));
+    final row = find.byType(PageToolbar);
+    expect(row, findsOneWidget);
+    final title = tester.getRect(find.text('Events').first);
+    final scope = tester.getRect(
+      find.byType(DesktopSegmentedTabs<EventDirectoryFilter>),
+    );
+    final archive = tester.getRect(
+      find.widgetWithText(DesktopSegmentButton, 'Chess.com'),
+    );
+    final live = tester.getRect(
+      find.widgetWithText(DesktopSegmentButton, 'Live first'),
+    );
+    final lists = tester.getRect(
+      find.byType(DesktopSegmentedTabs<EventPeriod>),
+    );
+    final search = tester.getRect(find.byType(DesktopSearchField));
+    final controls = [scope, archive, live, lists, search];
+    for (final rect in controls) {
+      expect(rect.height, closeTo(PageGrid.controlHeight, 0.5));
+      expect(rect.center.dy, closeTo(scope.center.dy, 0.5));
+    }
+    // Under the title, on its start edge.
+    expect(scope.top, greaterThan(title.bottom));
+    expect(scope.left, closeTo(title.left, 0.5));
+    // In order, one gap apart.
+    for (var i = 1; i < controls.length; i++) {
+      expect(
+        controls[i].left - controls[i - 1].right,
+        closeTo(PageGrid.space2, 0.5),
+      );
+    }
+    // Search fills the row to the grid's end edge.
+    expect(search.right, closeTo(1280 - 24, 0.5));
+    expect(search.width, greaterThan(PageGrid.searchMinWidth));
+    expect(
+      tester.allRenderObjects
+          .whereType<RenderPageToolbar>()
+          .toSet()
+          .single
+          .lineCount,
+      1,
+    );
+  });
+
+  testWidgets('the toolbar row wraps as a whole on a narrow pane', (
+    tester,
+  ) async {
+    await _mount(tester, const Size(700, 820), compact: false);
+    final row =
+        tester.allRenderObjects.whereType<RenderPageToolbar>().toSet().single;
+    expect(row.lineCount, greaterThan(1));
+    final scope = tester.getRect(
+      find.byType(DesktopSegmentedTabs<EventDirectoryFilter>),
+    );
+    final search = tester.getRect(find.byType(DesktopSearchField));
+    // Lines keep the grid's edges; search ends on the end edge.
+    expect(scope.left, closeTo(24, 0.5));
+    expect(search.right, closeTo(700 - 24, 0.5));
     expect(tester.takeException(), isNull);
   });
 }
