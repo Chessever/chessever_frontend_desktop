@@ -48,6 +48,7 @@ import 'package:chessever/desktop/utils/event_game_card_keyboard_navigation.dart
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
+import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/default_games_table.dart';
@@ -1054,7 +1055,9 @@ class _ProfileAvatarState extends State<_ProfileAvatar> {
       builder: (context, snapshot) {
         final id = widget.fideId?.toString();
         final photo = creatorPortraits[id];
-        if (photo != null && widget.memorialSourceIdentity == null) {
+        if (id != null &&
+            widget.memorialSourceIdentity == null &&
+            (photo != null || reviewedYouTubePlayers.contains(id))) {
           final placeholder = PlayerInitialsAvatar(
             initials: initials,
             size: widget.size,
@@ -1062,6 +1065,26 @@ class _ProfileAvatarState extends State<_ProfileAvatar> {
           );
           if (snapshot.connectionState != ConnectionState.done) {
             return placeholder;
+          }
+          void openChannel(String href) {
+            final open = ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(desktopEditorialLinkOpenerProvider);
+            unawaited(open(context, Uri.parse(href)));
+          }
+
+          if (photo == null) {
+            return CreatorChannelAvatar(
+              key: ValueKey(id),
+              id: id,
+              name: widget.name,
+              size: widget.size,
+              radius: 10,
+              storageUrl: snapshot.data,
+              placeholder: placeholder,
+              onLink: openChannel,
+            );
           }
           return CreditedPlayerPortrait(
             key: ValueKey(id),
@@ -1071,13 +1094,7 @@ class _ProfileAvatarState extends State<_ProfileAvatar> {
             size: widget.size,
             radius: 10,
             placeholder: placeholder,
-            onLink: (href) {
-              final open = ProviderScope.containerOf(
-                context,
-                listen: false,
-              ).read(desktopEditorialLinkOpenerProvider);
-              unawaited(open(context, Uri.parse(href)));
-            },
+            onLink: openChannel,
           );
         }
         return PlayerInitialsAvatar(
