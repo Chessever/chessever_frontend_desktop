@@ -11,7 +11,7 @@ import 'package:chessever/desktop/services/desktop_local_day_clock.dart';
 import 'package:chessever/desktop/services/miniature_game_open.dart';
 import 'package:chessever/desktop/services/miniatures_access.dart';
 import 'package:chessever/desktop/state/desktop_miniature_players.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_lock_reasons.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -475,7 +475,7 @@ class _ScorecardGames extends ConsumerWidget {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(24, i == 0 ? 0 : 14, 24, 6),
                   sliver: SliverToBoxAdapter(
-                    child: DesktopDateGroupCard(
+                    child: DesktopGameSectionHeading(
                       label: groups[i].label,
                       gameCount: groups[i].games.length,
                     ),

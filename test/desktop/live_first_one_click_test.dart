@@ -3,7 +3,7 @@ import 'support/current_broadcast_games.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
 import 'package:chessever/desktop/state/game_list_live_first.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -24,6 +24,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_vi
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:country_picker/country_picker.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -480,8 +481,8 @@ Future<void> _expectLiveFirstPressFlow(
   await tester.pump(const Duration(seconds: 1));
   expect(
     [
-      for (final day in tester.widgetList<DesktopDateGroupCard>(
-        find.byType(DesktopDateGroupCard),
+      for (final day in tester.widgetList<DesktopGameSectionHeading>(
+        find.byType(DesktopGameSectionHeading),
       ))
         day.label,
     ],
@@ -489,6 +490,36 @@ Future<void> _expectLiveFirstPressFlow(
   );
   // By rating, the finished game leads the day until Live first is on.
   expect(_listedGameIds(tester), ['finished', 'live']);
+  final heading = find.byType(DesktopGameSectionHeading);
+  final title = find.descendant(of: heading, matching: find.text('Today'));
+  final count = find.descendant(of: heading, matching: find.text('2 games'));
+  final firstCard = find.byType(LiveDesktopGameCard).first;
+  expect(tester.getTopLeft(title).dx, tester.getTopLeft(firstCard).dx);
+  expect(tester.getTopLeft(count).dx - tester.getTopRight(title).dx, 10);
+  expect(tester.getSize(heading).height, lessThan(30));
+
+  await tester.tap(title, kind: PointerDeviceKind.mouse);
+  await tester.pump();
+  expect(_listedGameIds(tester), ['finished', 'live']);
+  await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+  await tester.pump();
+  expect(
+    tester
+        .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard).last)
+        .selected,
+    isTrue,
+  );
+  await tester.tapAt(
+    tester.getRect(heading).centerRight - const Offset(8, 0),
+    kind: PointerDeviceKind.mouse,
+  );
+  await tester.pump();
+  expect(
+    tester
+        .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard).last)
+        .selected,
+    isTrue,
+  );
 
   await tester.tap(button);
   await tester.pump(const Duration(seconds: 1));

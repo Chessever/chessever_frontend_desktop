@@ -50,6 +50,124 @@ class _GroupedBoardIdentityProbeState
 }
 
 void main() {
+  testWidgets('static headings keep pointer and arrow selection on games', (
+    tester,
+  ) async {
+    String? opened;
+    final groups = [
+      const DesktopGameKeyboardGroup(id: 'empty', games: []),
+      DesktopGameKeyboardGroup(
+        id: 'today',
+        games: [for (var i = 1; i <= 5; i++) _game('a$i')],
+      ),
+      DesktopGameKeyboardGroup(
+        id: 'hidden',
+        games: [_game('x')],
+        expanded: false,
+      ),
+      DesktopGameKeyboardGroup(
+        id: 'yesterday',
+        games: [_game('b1'), _game('b2'), _game('b3')],
+      ),
+      const DesktopGameKeyboardGroup(id: 'older', games: []),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DesktopGroupedGameKeyboardFocus(
+          scopeId: 'dates',
+          selectableHeaders: false,
+          groups: groups,
+          resolveColumnCount: (_) => 3,
+          onActivateGame: (game) => opened = game.gameId,
+          builder: (_, selection, _, selectGame, keyForGroup, keyForGame) {
+            return Scaffold(
+              body: Column(
+                children: [
+                  Text('selected:${selection?.gameId}'),
+                  for (final group in groups) ...[
+                    Text(group.id, key: keyForGroup(group.id)),
+                    if (group.expanded)
+                      for (final game in group.games)
+                        DesktopGroupedGameKeyboardItem(
+                          itemKey: keyForGame(group.id, game.gameId),
+                          groupId: group.id,
+                          gameId: game.gameId,
+                          onSelect: selectGame,
+                          child: Text(game.gameId),
+                        ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    Future<void> move(LogicalKeyboardKey key, String id) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      expect(find.text('selected:$id'), findsOneWidget);
+    }
+
+    expect(find.text('selected:a1'), findsOneWidget);
+    await tester.tap(find.text('a3'));
+    await tester.pump();
+    expect(find.text('selected:a3'), findsOneWidget);
+    await move(LogicalKeyboardKey.arrowDown, 'a5');
+    await move(LogicalKeyboardKey.arrowRight, 'a5');
+    await move(LogicalKeyboardKey.arrowDown, 'b2');
+    await tester.tap(find.text('today'));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, 'b2');
+    await move(LogicalKeyboardKey.arrowUp, 'a5');
+    await move(LogicalKeyboardKey.end, 'b3');
+    await move(LogicalKeyboardKey.arrowDown, 'b3');
+    await move(LogicalKeyboardKey.home, 'a1');
+    await move(LogicalKeyboardKey.arrowUp, 'a1');
+  });
+
+  testWidgets('static headings page through rows and recover after filtering', (
+    tester,
+  ) async {
+    DesktopGroupedGameSelection? selected;
+    Future<void> render(List<GamesTourModel> games) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DesktopGroupedGameKeyboardFocus(
+            scopeId: 'dates',
+            selectableHeaders: false,
+            groups: [DesktopGameKeyboardGroup(id: 'day', games: games)],
+            onActivateGame: (_) {},
+            builder: (_, selection, _, _, _, _) {
+              selected = selection;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    await render([for (var i = 0; i < 10; i++) _game('g$i')]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pump();
+    expect(selected?.gameId, 'g4');
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pump();
+    expect(selected?.gameId, 'g8');
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.pump();
+    expect(selected?.gameId, 'g4');
+    await render([_game('g1'), _game('g4')]);
+    expect(selected?.gameId, 'g4');
+    await render([_game('g1')]);
+    expect(selected?.gameId, 'g1');
+    await render([]);
+    expect(selected, isNull);
+  });
+
   testWidgets('group headers and boards form one keyboard hierarchy', (
     tester,
   ) async {

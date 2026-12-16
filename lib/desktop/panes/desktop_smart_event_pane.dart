@@ -18,7 +18,7 @@ import 'package:chessever/desktop/state/smart_collection_access.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
     show DesktopCardLayout;
@@ -109,7 +109,6 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
   final ScrollController _gamesScroll = DesktopScrollController();
   final ScrollController _eventsScroll = DesktopScrollController();
   final ScrollController _aboutScroll = DesktopScrollController();
-  final Set<String> _collapsedDays = <String>{};
 
   Timer? _searchDebounce;
   String _search = '';
@@ -556,54 +555,46 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                     10,
                   ),
                   sliver: SliverToBoxAdapter(
-                    child: DesktopDateGroupCard(
+                    child: DesktopGameSectionHeading(
                       label: formatSmartEventDayLabel(days[i].day),
                       gameCount: days[i].games.length,
-                      collapsed: _collapsedDays.contains(days[i].key),
-                      onToggle:
-                          () => setState(() {
-                            if (!_collapsedDays.remove(days[i].key)) {
-                              _collapsedDays.add(days[i].key);
-                            }
-                          }),
                     ),
                   ),
                 ),
-                if (!_collapsedDays.contains(days[i].key))
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: gutter),
-                    sliver: SliverGrid(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        mainAxisSpacing: spacing,
-                        crossAxisSpacing: spacing,
-                        childAspectRatio: 0.95,
-                      ),
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final game = days[i].games[index];
-                          return LiveDesktopGameCard(
-                            key: ValueKey<String>('smart-event:${game.gameId}'),
-                            game: game,
-                            tournamentTitle:
-                                event.gameEventNames[game.gameId] ??
-                                request.displayName,
-                            routeTitle: request.displayName,
-                            routeGames: event.games,
-                            layout: DesktopCardLayout.grid,
-                            viewSource: ChessboardView.tour,
-                            accessContext: smartCollectionAccessContext(
-                              SmartCollectionContentAction.openGame,
-                            ),
-                            enableContextMenu: contextMenuAllowed,
-                            onTap: () => _openGame(game, event, request),
-                          );
-                        },
-                        childCount: days[i].games.length,
-                        addAutomaticKeepAlives: false,
-                      ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: gutter),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: spacing,
+                      crossAxisSpacing: spacing,
+                      childAspectRatio: 0.95,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final game = days[i].games[index];
+                        return LiveDesktopGameCard(
+                          key: ValueKey<String>('smart-event:${game.gameId}'),
+                          game: game,
+                          tournamentTitle:
+                              event.gameEventNames[game.gameId] ??
+                              request.displayName,
+                          routeTitle: request.displayName,
+                          routeGames: event.games,
+                          layout: DesktopCardLayout.grid,
+                          viewSource: ChessboardView.tour,
+                          accessContext: smartCollectionAccessContext(
+                            SmartCollectionContentAction.openGame,
+                          ),
+                          enableContextMenu: contextMenuAllowed,
+                          onTap: () => _openGame(game, event, request),
+                        );
+                      },
+                      childCount: days[i].games.length,
+                      addAutomaticKeepAlives: false,
                     ),
                   ),
+                ),
               ],
               if (event.isLoadingMore)
                 const SliverToBoxAdapter(

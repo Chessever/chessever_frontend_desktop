@@ -17,9 +17,8 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
-import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
@@ -703,9 +702,7 @@ class _FavoritesGamesList extends ConsumerStatefulWidget {
 class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList>
     with LiveCardsScrollPause<_FavoritesGamesList> {
   final ScrollController _scrollController = DesktopScrollController();
-  final Set<String> _collapsedGroups = <String>{};
-  // On-screen column count of the compact/list flow, stashed from its layout
-  // pass so ArrowUp/ArrowDown travel whole rows instead of single cards.
+  // Follow the number of columns resolved by the current layout.
   int _keyboardColumns = 1;
 
   @override
@@ -746,204 +743,57 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList>
       widget.games,
       liveFirst: widget.liveFirst,
     );
-    final keyboardGroups = [
-      for (final group in groups)
-        DesktopGameKeyboardGroup(
-          id: group.key,
-          games: group.games,
-          expanded: !_collapsedGroups.contains(group.key),
-        ),
-    ];
-    void toggleGroup(String groupId) {
-      setState(() {
-        if (!_collapsedGroups.remove(groupId)) {
-          _collapsedGroups.add(groupId);
-        }
-      });
-    }
-
-    const cardStreamingEnabled = true;
-    if (layout == DesktopCardLayout.grid) {
-      // Compute column count first so PageUp/PageDown can stride by a full
-      // page (~3 rows of `columns` cards) — `pageStride: 9` was hardcoded to
-      // an assumed 3×3 grid and broke on every other window width.
-      // Rebuilds only when the column count changes, not on every resize
-      // frame; the grid itself still re-lays out at the new width.
-      return BucketedLayoutBuilder<int>(
-        bucket:
-            (constraints) => DesktopGameCardsFlow.columnCountForWidth(
-              DesktopCardLayout.grid,
-              constraints.maxWidth,
-            ),
-        builder: (context, columns) {
-          return DesktopGroupedGameKeyboardFocus(
-            scopeId: 'favorites-games',
-            groups: keyboardGroups,
-            scrollController: _scrollController,
-            resolveColumnCount: (_) => columns,
-            onActivateGroup: toggleGroup,
-            onActivateGame:
-                (game) => _openFavoriteGame(ref, game, widget.games),
-            builder: (
-              context,
-              selection,
-              selectGroup,
-              selectGame,
-              keyForGroup,
-              keyForGame,
-            ) {
-              return CustomScrollView(
-                controller: _scrollController,
-                physics: const DesktopScrollPhysics(),
-                slivers: [
-                  for (
-                    var groupIndex = 0;
-                    groupIndex < groups.length;
-                    groupIndex++
-                  ) ...[
-                    SliverPadding(
-                      padding: EdgeInsets.only(
-                        top: groupIndex == 0 ? 0 : 16,
-                        bottom: 8,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: DesktopGroupedGameKeyboardHeader(
-                          itemKey: keyForGroup(groups[groupIndex].key),
-                          groupId: groups[groupIndex].key,
-                          onSelect: selectGroup,
-                          child: DesktopDateGroupCard(
-                            label: groups[groupIndex].label,
-                            gameCount: groups[groupIndex].games.length,
-                            collapsed: _collapsedGroups.contains(
-                              groups[groupIndex].key,
-                            ),
-                            selected:
-                                selection?.isGroup == true &&
-                                selection?.groupId == groups[groupIndex].key,
-                            onToggle: () => toggleGroup(groups[groupIndex].key),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (!_collapsedGroups.contains(groups[groupIndex].key))
-                      SliverGrid(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 0.95,
-                        ),
-                        delegate: SliverChildBuilderDelegate(
-                          (context, i) {
-                            final game = groups[groupIndex].games[i];
-                            return DesktopGroupedGameKeyboardItem(
-                              itemKey: keyForGame(
-                                groups[groupIndex].key,
-                                game.gameId,
-                              ),
-                              groupId: groups[groupIndex].key,
-                              gameId: game.gameId,
-                              onSelect: selectGame,
-                              child: _FavoriteLiveGameCard(
-                                game: game,
-                                layout: DesktopCardLayout.grid,
-                                allGames: widget.games,
-                                selected:
-                                    selection?.groupId ==
-                                        groups[groupIndex].key &&
-                                    selection?.gameId == game.gameId,
-                                streamEnabled: cardStreamingEnabled,
-                              ),
-                            );
-                          },
-                          childCount: groups[groupIndex].games.length,
-                          addAutomaticKeepAlives: false,
-                        ),
-                      ),
-                  ],
-                  if (widget.isLoading)
-                    const SliverToBoxAdapter(child: _InlineLoader()),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
-              );
-            },
-          );
-        },
-      );
-    }
-
     return DesktopGroupedGameKeyboardFocus(
       scopeId: 'favorites-games',
-      groups: keyboardGroups,
+      groups: [
+        for (final group in groups)
+          DesktopGameKeyboardGroup(id: group.key, games: group.games),
+      ],
+      selectableHeaders: false,
       scrollController: _scrollController,
       resolveColumnCount: (_) => _keyboardColumns,
-      onActivateGroup: toggleGroup,
       onActivateGame: (game) => _openFavoriteGame(ref, game, widget.games),
-      builder: (
-        context,
-        selection,
-        selectGroup,
-        selectGame,
-        keyForGroup,
-        keyForGame,
-      ) {
+      builder: (context, selection, _, selectGame, keyForGroup, keyForGame) {
         return CustomScrollView(
           controller: _scrollController,
           physics: const DesktopScrollPhysics(),
           slivers: [
-            for (
-              var groupIndex = 0;
-              groupIndex < groups.length;
-              groupIndex++
-            ) ...[
+            for (final (groupIndex, group) in groups.indexed) ...[
               SliverPadding(
                 padding: EdgeInsets.only(
                   top: groupIndex == 0 ? 0 : 16,
                   bottom: 8,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: DesktopGroupedGameKeyboardHeader(
-                    itemKey: keyForGroup(groups[groupIndex].key),
-                    groupId: groups[groupIndex].key,
-                    onSelect: selectGroup,
-                    child: DesktopDateGroupCard(
-                      label: groups[groupIndex].label,
-                      gameCount: groups[groupIndex].games.length,
-                      collapsed: _collapsedGroups.contains(
-                        groups[groupIndex].key,
-                      ),
-                      selected:
-                          selection?.isGroup == true &&
-                          selection?.groupId == groups[groupIndex].key,
-                      onToggle: () => toggleGroup(groups[groupIndex].key),
-                    ),
+                  child: DesktopGameSectionHeading(
+                    key: keyForGroup(group.key),
+                    label: group.label,
+                    gameCount: group.games.length,
                   ),
                 ),
               ),
-              if (!_collapsedGroups.contains(groups[groupIndex].key))
-                DesktopGameCardsSliverFlow(
-                  layout: layout,
-                  onColumnsResolved: (c) => _keyboardColumns = c,
-                  itemCount: groups[groupIndex].games.length,
-                  itemBuilder: (context, i) {
-                    final game = groups[groupIndex].games[i];
-                    return DesktopGroupedGameKeyboardItem(
-                      itemKey: keyForGame(groups[groupIndex].key, game.gameId),
-                      groupId: groups[groupIndex].key,
-                      gameId: game.gameId,
-                      onSelect: selectGame,
-                      child: _FavoriteLiveGameCard(
-                        game: game,
-                        layout: layout,
-                        allGames: widget.games,
-                        selected:
-                            selection?.groupId == groups[groupIndex].key &&
-                            selection?.gameId == game.gameId,
-                        streamEnabled: cardStreamingEnabled,
-                      ),
-                    );
-                  },
-                ),
+              DesktopGameCardsSliverFlow(
+                layout: layout,
+                onColumnsResolved: (c) => _keyboardColumns = c,
+                itemCount: group.games.length,
+                itemBuilder: (context, i) {
+                  final game = group.games[i];
+                  return DesktopGroupedGameKeyboardItem(
+                    itemKey: keyForGame(group.key, game.gameId),
+                    groupId: group.key,
+                    gameId: game.gameId,
+                    onSelect: selectGame,
+                    child: _FavoriteLiveGameCard(
+                      game: game,
+                      layout: layout,
+                      allGames: widget.games,
+                      selected:
+                          selection?.groupId == group.key &&
+                          selection?.gameId == game.gameId,
+                    ),
+                  );
+                },
+              ),
             ],
             if (widget.isLoading)
               const SliverToBoxAdapter(child: _InlineLoader()),
@@ -977,13 +827,11 @@ class _FavoriteLiveGameCard extends ConsumerWidget {
     required this.layout,
     required this.allGames,
     this.selected = false,
-    this.streamEnabled = true,
   });
 
   final GamesTourModel game;
   final DesktopCardLayout layout;
   final bool selected;
-  final bool streamEnabled;
 
   /// Full favorites feed at tap time — handed to [LiveDesktopGameCard] so
   /// the resulting board tab's left rail keeps the favorites context (day-
@@ -1007,8 +855,8 @@ class _FavoriteLiveGameCard extends ConsumerWidget {
       selected: selected,
       viewSource: ChessboardView.favScorecard,
       accessContext: desktopFavoritesFeedAccessContext,
-      streamingEnabled: streamingEnabled && streamEnabled,
-      allowStockfishFallback: streamEnabled,
+      streamingEnabled: streamingEnabled,
+      allowStockfishFallback: true,
     );
   }
 }

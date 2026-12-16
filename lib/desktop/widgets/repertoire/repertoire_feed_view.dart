@@ -20,7 +20,7 @@ import 'package:chessever/desktop/shell/phone_web_home.dart'
     show PhoneGlassButton;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
@@ -444,7 +444,7 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                     10,
                   ),
                   sliver: SliverToBoxAdapter(
-                    child: DesktopDateGroupCard(
+                    child: DesktopGameSectionHeading(
                       label: groups[i].label,
                       gameCount: groups[i].games.length,
                     ),

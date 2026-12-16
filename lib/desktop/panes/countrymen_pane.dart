@@ -14,9 +14,8 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
-import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -1951,13 +1950,7 @@ class _StatChipState extends State<_StatChip> {
   }
 }
 
-/// Live games view. Each cell is a [LiveDesktopGameCard] (so PGN / FEN /
-/// clocks / status all stream from Supabase Realtime, and white/black
-/// names already render with their federation flags) wrapped in a
-/// staggered cue mount animation so items cascade in instead of dumping
-/// all at once. Reads the persisted layout out of the global game-card
-/// view-mode provider so the toolbar toggle here drives the same record
-/// the Library and Tournaments toggles do.
+/// Groups live cards by date in the same layout as Library and Tournaments.
 class _CountrymenGames extends ConsumerStatefulWidget {
   const _CountrymenGames({
     super.key,
@@ -1985,9 +1978,7 @@ class _CountrymenGames extends ConsumerStatefulWidget {
 class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
     with LiveCardsScrollPause<_CountrymenGames> {
   final ScrollController _scrollController = DesktopScrollController();
-  final Set<String> _collapsedGroups = <String>{};
-  // On-screen column count of the compact/list flow, stashed from its layout
-  // pass so ArrowUp/ArrowDown travel whole rows instead of single cards.
+  // Follow the number of columns resolved by the current layout.
   int _keyboardColumns = 1;
 
   @override
@@ -2027,186 +2018,28 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
     final streamingEnabled = ref.watch(
       activeTabKindProvider.select((kind) => kind == TabKind.countrymen),
     );
-    final cardStreamingEnabled = streamingEnabled;
     final groups = buildDesktopGameDateGroups(
       widget.games,
       liveFirst: widget.liveFirst,
     );
-    final keyboardGroups = [
-      for (final group in groups)
-        DesktopGameKeyboardGroup(
-          id: group.key,
-          games: group.games,
-          expanded: !_collapsedGroups.contains(group.key),
-        ),
-    ];
-    void toggleGroup(String groupId) {
-      setState(() {
-        if (!_collapsedGroups.remove(groupId)) {
-          _collapsedGroups.add(groupId);
-        }
-      });
-    }
-
-    if (layout == DesktopCardLayout.grid) {
-      // Compute column count first so PageUp/PageDown can stride by a full
-      // page (~3 rows of `columns` cards). The previous `pageStride: 9`
-      // was hardcoded to an assumed 3×3 grid.
-      // Rebuilds only when the column count changes, not on every resize
-      // frame; the grid itself still re-lays out at the new width.
-      return BucketedLayoutBuilder<int>(
-        bucket:
-            (constraints) => DesktopGameCardsFlow.columnCountForWidth(
-              DesktopCardLayout.grid,
-              constraints.maxWidth - 48,
-            ),
-        builder: (context, columns) {
-          return DesktopGroupedGameKeyboardFocus(
-            scopeId: 'countrymen-games',
-            groups: keyboardGroups,
-            scrollController: _scrollController,
-            resolveColumnCount: (_) => columns,
-            onActivateGroup: toggleGroup,
-            onActivateGame:
-                (game) => _openCountrymenGame(
-                  ref,
-                  game,
-                  widget.routeTitle,
-                  widget.games,
-                ),
-            builder: (
-              context,
-              selection,
-              selectGroup,
-              selectGame,
-              keyForGroup,
-              keyForGame,
-            ) {
-              return CustomScrollView(
-                controller: _scrollController,
-                physics: const DesktopScrollPhysics(),
-                slivers: [
-                  for (
-                    var groupIndex = 0;
-                    groupIndex < groups.length;
-                    groupIndex++
-                  ) ...[
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        24,
-                        groupIndex == 0 ? 4 : 16,
-                        24,
-                        8,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: DesktopGroupedGameKeyboardHeader(
-                          itemKey: keyForGroup(groups[groupIndex].key),
-                          groupId: groups[groupIndex].key,
-                          onSelect: selectGroup,
-                          child: DesktopDateGroupCard(
-                            label: groups[groupIndex].label,
-                            gameCount: groups[groupIndex].games.length,
-                            collapsed: _collapsedGroups.contains(
-                              groups[groupIndex].key,
-                            ),
-                            selected:
-                                selection?.isGroup == true &&
-                                selection?.groupId == groups[groupIndex].key,
-                            onToggle: () => toggleGroup(groups[groupIndex].key),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (!_collapsedGroups.contains(groups[groupIndex].key))
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columns,
-                                mainAxisSpacing: 8,
-                                crossAxisSpacing: 8,
-                                childAspectRatio: 0.95,
-                              ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, i) {
-                              final game = groups[groupIndex].games[i];
-                              // Cards are visible from their first frame: an
-                              // on-mount fade ran every card (mini board
-                              // included) through an offscreen layer as it
-                              // scrolled in.
-                              return DesktopGroupedGameKeyboardItem(
-                                itemKey: keyForGame(
-                                  groups[groupIndex].key,
-                                  game.gameId,
-                                ),
-                                groupId: groups[groupIndex].key,
-                                gameId: game.gameId,
-                                onSelect: selectGame,
-                                child: LiveDesktopGameCard(
-                                  game: game,
-                                  tournamentTitle:
-                                      game.tourSlug ?? 'Countrymen',
-                                  routeTitle: widget.routeTitle,
-                                  routeGames: widget.games,
-                                  routeGamesContinuation:
-                                      const BoardTabGamesContinuation.countrymen(),
-                                  layout: DesktopCardLayout.grid,
-                                  selected:
-                                      selection?.groupId ==
-                                          groups[groupIndex].key &&
-                                      selection?.gameId == game.gameId,
-                                  viewSource: ChessboardView.countryman,
-                                  streamingEnabled: cardStreamingEnabled,
-                                  allowStockfishFallback: true,
-                                ),
-                              );
-                            },
-                            childCount: groups[groupIndex].games.length,
-                            addAutomaticKeepAlives: false,
-                          ),
-                        ),
-                      ),
-                  ],
-                  if (widget.isLoading)
-                    const SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: 24),
-                      sliver: SliverToBoxAdapter(child: _InlineLoader()),
-                    ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
-              );
-            },
-          );
-        },
-      );
-    }
     return DesktopGroupedGameKeyboardFocus(
       scopeId: 'countrymen-games',
-      groups: keyboardGroups,
+      groups: [
+        for (final group in groups)
+          DesktopGameKeyboardGroup(id: group.key, games: group.games),
+      ],
+      selectableHeaders: false,
       scrollController: _scrollController,
       resolveColumnCount: (_) => _keyboardColumns,
-      onActivateGroup: toggleGroup,
       onActivateGame:
           (game) =>
               _openCountrymenGame(ref, game, widget.routeTitle, widget.games),
-      builder: (
-        context,
-        selection,
-        selectGroup,
-        selectGame,
-        keyForGroup,
-        keyForGame,
-      ) {
+      builder: (context, selection, _, selectGame, keyForGroup, keyForGame) {
         return CustomScrollView(
           controller: _scrollController,
           physics: const DesktopScrollPhysics(),
           slivers: [
-            for (
-              var groupIndex = 0;
-              groupIndex < groups.length;
-              groupIndex++
-            ) ...[
+            for (final (groupIndex, group) in groups.indexed) ...[
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   24,
@@ -2215,55 +2048,43 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                   8,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: DesktopGroupedGameKeyboardHeader(
-                    itemKey: keyForGroup(groups[groupIndex].key),
-                    groupId: groups[groupIndex].key,
-                    onSelect: selectGroup,
-                    child: DesktopDateGroupCard(
-                      label: groups[groupIndex].label,
-                      gameCount: groups[groupIndex].games.length,
-                      collapsed: _collapsedGroups.contains(
-                        groups[groupIndex].key,
-                      ),
-                      selected:
-                          selection?.isGroup == true &&
-                          selection?.groupId == groups[groupIndex].key,
-                      onToggle: () => toggleGroup(groups[groupIndex].key),
-                    ),
+                  child: DesktopGameSectionHeading(
+                    key: keyForGroup(group.key),
+                    label: group.label,
+                    gameCount: group.games.length,
                   ),
                 ),
               ),
-              if (!_collapsedGroups.contains(groups[groupIndex].key))
-                DesktopGameCardsSliverFlow(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  layout: layout,
-                  onColumnsResolved: (c) => _keyboardColumns = c,
-                  itemCount: groups[groupIndex].games.length,
-                  itemBuilder: (context, i) {
-                    final game = groups[groupIndex].games[i];
-                    return DesktopGroupedGameKeyboardItem(
-                      itemKey: keyForGame(groups[groupIndex].key, game.gameId),
-                      groupId: groups[groupIndex].key,
-                      gameId: game.gameId,
-                      onSelect: selectGame,
-                      child: LiveDesktopGameCard(
-                        game: game,
-                        tournamentTitle: game.tourSlug ?? 'Countrymen',
-                        routeTitle: widget.routeTitle,
-                        routeGames: widget.games,
-                        routeGamesContinuation:
-                            const BoardTabGamesContinuation.countrymen(),
-                        layout: layout,
-                        selected:
-                            selection?.groupId == groups[groupIndex].key &&
-                            selection?.gameId == game.gameId,
-                        viewSource: ChessboardView.countryman,
-                        streamingEnabled: cardStreamingEnabled,
-                        allowStockfishFallback: true,
-                      ),
-                    );
-                  },
-                ),
+              DesktopGameCardsSliverFlow(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                layout: layout,
+                onColumnsResolved: (c) => _keyboardColumns = c,
+                itemCount: group.games.length,
+                itemBuilder: (context, i) {
+                  final game = group.games[i];
+                  return DesktopGroupedGameKeyboardItem(
+                    itemKey: keyForGame(group.key, game.gameId),
+                    groupId: group.key,
+                    gameId: game.gameId,
+                    onSelect: selectGame,
+                    child: LiveDesktopGameCard(
+                      game: game,
+                      tournamentTitle: game.tourSlug ?? 'Countrymen',
+                      routeTitle: widget.routeTitle,
+                      routeGames: widget.games,
+                      routeGamesContinuation:
+                          const BoardTabGamesContinuation.countrymen(),
+                      layout: layout,
+                      selected:
+                          selection?.groupId == group.key &&
+                          selection?.gameId == game.gameId,
+                      viewSource: ChessboardView.countryman,
+                      streamingEnabled: streamingEnabled,
+                      allowStockfishFallback: true,
+                    ),
+                  );
+                },
+              ),
             ],
             if (widget.isLoading)
               const SliverPadding(

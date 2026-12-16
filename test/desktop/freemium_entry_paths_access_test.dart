@@ -27,6 +27,7 @@ import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/miniatures_access.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/game_like_count.dart';
@@ -180,6 +181,12 @@ class _QuietBoardSettings extends BoardSettingsNotifierNew {
     state = const AsyncValue.data(settings);
     return settings;
   }
+}
+
+class _PausedAnalysis extends BoardAnalysisSettings {
+  @override
+  BoardAnalysisPreferences build() =>
+      const BoardAnalysisPreferences(paused: true);
 }
 
 class _QuietEngineSettings extends EngineSettingsNotifierNew {
@@ -481,6 +488,7 @@ void main() {
                   ]),
             ),
             gamebaseRepositoryProvider.overrideWithValue(_MiniatureGamebase()),
+            boardAnalysisPreferencesProvider.overrideWith(_PausedAnalysis.new),
             likedGamesProvider.overrideWith(_SeededLikes.new),
             desktopGameLikeCountProvider.overrideWith(
               (ref, id) async => switch (id) {

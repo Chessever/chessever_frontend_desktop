@@ -3,7 +3,6 @@ import 'package:chessever/desktop/panes/desktop_smart_games_pane.dart'
         kSmartGamesLoadMoreThreshold,
         kSmartGamesMaxViewportFillLoads,
         shouldAutoFillSmartGamesViewport,
-        shouldLoadMoreForCollapsedMiniatures,
         smartGamesBoardContinuationFor,
         visibleDesktopSmartGames;
 import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
@@ -254,7 +253,7 @@ void main() {
       ]);
     });
 
-    test('keeps separate expandable sections per classical event day', () {
+    test('keeps separate sections per classical event day', () {
       final now = DateTime(2026, 6, 22, 12);
       final sections = buildDesktopSmartGameSections(
         [
@@ -475,74 +474,6 @@ void main() {
         isEmpty,
       );
     });
-
-    test(
-      'collapsed miniatures request another page when nothing is expanded',
-      () {
-        expect(
-          shouldLoadMoreForCollapsedMiniatures(
-            type: PremiumGamesType.miniatures,
-            sectionCount: 2,
-            expandedGameCount: 0,
-            hasMore: true,
-            isLoading: false,
-          ),
-          isTrue,
-        );
-      },
-    );
-
-    test(
-      'collapsed miniature pagination waits when already loading or exhausted',
-      () {
-        expect(
-          shouldLoadMoreForCollapsedMiniatures(
-            type: PremiumGamesType.miniatures,
-            sectionCount: 2,
-            expandedGameCount: 0,
-            hasMore: true,
-            isLoading: true,
-          ),
-          isFalse,
-        );
-        expect(
-          shouldLoadMoreForCollapsedMiniatures(
-            type: PremiumGamesType.miniatures,
-            sectionCount: 2,
-            expandedGameCount: 0,
-            hasMore: false,
-            isLoading: false,
-          ),
-          isFalse,
-        );
-      },
-    );
-
-    test(
-      'collapsed miniature pagination keeps visible expanded games stable',
-      () {
-        expect(
-          shouldLoadMoreForCollapsedMiniatures(
-            type: PremiumGamesType.miniatures,
-            sectionCount: 2,
-            expandedGameCount: 3,
-            hasMore: true,
-            isLoading: false,
-          ),
-          isFalse,
-        );
-        expect(
-          shouldLoadMoreForCollapsedMiniatures(
-            type: PremiumGamesType.live,
-            sectionCount: 2,
-            expandedGameCount: 0,
-            hasMore: true,
-            isLoading: false,
-          ),
-          isFalse,
-        );
-      },
-    );
 
     test('smart collections paginate by day, other collections do not', () {
       expect(isDayPaginatedSmartGamesType(PremiumGamesType.gm), isTrue);

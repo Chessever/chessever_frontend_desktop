@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
@@ -41,9 +41,9 @@ typedef DesktopGroupedGameKeyboardFocusBuilder =
       Key Function(String groupId, String gameId) keyForGame,
     );
 
-/// Keyboard host for feeds made of a selectable group header followed by games.
+/// Keyboard host for grouped game feeds.
 ///
-/// Up/Down follows the visual hierarchy: header -> board rows -> next header.
+/// Up/Down visits actionable headers and skips static headings.
 /// Left/Right always moves exactly one board and never crosses a group boundary.
 /// Enter activates the highlighted header or game.
 class DesktopGroupedGameKeyboardFocus extends StatefulWidget {
@@ -54,6 +54,7 @@ class DesktopGroupedGameKeyboardFocus extends StatefulWidget {
     required this.builder,
     required this.onActivateGame,
     this.onActivateGroup,
+    this.selectableHeaders = true,
     this.resolveColumnCount,
     this.resolveVerticalGameIndex,
     this.gameRectFromHeader,
@@ -67,6 +68,7 @@ class DesktopGroupedGameKeyboardFocus extends StatefulWidget {
   final DesktopGroupedGameKeyboardFocusBuilder builder;
   final ValueChanged<GamesTourModel> onActivateGame;
   final ValueChanged<String>? onActivateGroup;
+  final bool selectableHeaders;
   final int Function(String groupId)? resolveColumnCount;
   final int? Function(String groupId, int gameIndex, int columns, bool forward)?
   resolveVerticalGameIndex;
@@ -75,6 +77,8 @@ class DesktopGroupedGameKeyboardFocus extends StatefulWidget {
   /// in that header's coordinate system, even if the row is outside cache.
   final Rect Function(Size header, int index)? gameRectFromHeader;
   final ScrollController? scrollController;
+
+  /// Page keys step through groups with selectable headers, otherwise rows.
   final int pageGroupStride;
   final bool ensureInitialSelectionVisible;
 
@@ -149,6 +153,7 @@ class _DesktopGroupedGameKeyboardFocusState
   void didUpdateWidget(covariant DesktopGroupedGameKeyboardFocus oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.scopeId == widget.scopeId &&
+        oldWidget.selectableHeaders == widget.selectableHeaders &&
         _sameGroups(oldWidget.groups, widget.groups)) {
       return;
     }
@@ -171,25 +176,42 @@ class _DesktopGroupedGameKeyboardFocusState
   }
 
   void _syncSelection() {
-    if (widget.groups.isEmpty) {
-      _selection = null;
-      return;
-    }
     final current = _selection;
-    if (current == null) {
-      _selection = DesktopGroupedGameSelection.group(widget.groups.first.id);
+    final group = current == null ? null : _groupById(current.groupId);
+    if (current == null || group == null) {
+      _selection = _edgeSelection();
       return;
     }
-    final group = _groupById(current.groupId);
-    if (group == null) {
-      _selection = DesktopGroupedGameSelection.group(widget.groups.first.id);
+    if (current.isGroup && widget.selectableHeaders) return;
+    if (group.expanded &&
+        group.games.any((game) => game.gameId == current.gameId)) {
       return;
     }
-    if (current.isGame &&
-        (!group.expanded ||
-            !group.games.any((game) => game.gameId == current.gameId))) {
+    if (widget.selectableHeaders) {
       _selection = DesktopGroupedGameSelection.group(group.id);
+    } else if (group.expanded && group.games.isNotEmpty) {
+      _selection = DesktopGroupedGameSelection.game(
+        group.id,
+        group.games.first.gameId,
+      );
+    } else {
+      _selection = _edgeSelection();
     }
+  }
+
+  DesktopGroupedGameSelection? _edgeSelection({bool end = false}) {
+    for (final group in end ? widget.groups.reversed : widget.groups) {
+      if ((end || !widget.selectableHeaders) &&
+          group.expanded &&
+          group.games.isNotEmpty) {
+        final game = end ? group.games.last : group.games.first;
+        return DesktopGroupedGameSelection.game(group.id, game.gameId);
+      }
+      if (widget.selectableHeaders) {
+        return DesktopGroupedGameSelection.group(group.id);
+      }
+    }
+    return null;
   }
 
   DesktopGameKeyboardGroup? _groupById(String groupId) {
@@ -231,6 +253,9 @@ class _DesktopGroupedGameKeyboardFocusState
     if (!unchanged) setState(() => _selection = selection);
     _focusNode.requestFocus();
     if (ensureVisible) {
+      // Home or End can target the current game after a manual scroll. In
+      // that case no selection change would schedule the reveal frame.
+      if (unchanged) WidgetsBinding.instance.ensureVisualUpdate();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _ensureSelectedVisible(
@@ -242,6 +267,7 @@ class _DesktopGroupedGameKeyboardFocusState
   }
 
   void _selectGroup(String groupId) {
+    if (!widget.selectableHeaders) return;
     _select(DesktopGroupedGameSelection.group(groupId));
   }
 
@@ -350,32 +376,19 @@ class _DesktopGroupedGameKeyboardFocusState
     final groups = widget.groups;
     if (groups.isEmpty) return null;
     final current = _selection;
-    if (current == null) {
-      return DesktopGroupedGameSelection.group(groups.first.id);
+    if (current == null || key == LogicalKeyboardKey.home) {
+      return _edgeSelection();
     }
+    if (key == LogicalKeyboardKey.end) return _edgeSelection(end: true);
     final groupIndex = groups.indexWhere(
       (group) => group.id == current.groupId,
     );
-    if (groupIndex < 0) {
-      return DesktopGroupedGameSelection.group(groups.first.id);
-    }
+    if (groupIndex < 0) return _edgeSelection();
     final group = groups[groupIndex];
 
-    if (key == LogicalKeyboardKey.home) {
-      return DesktopGroupedGameSelection.group(groups.first.id);
-    }
-    if (key == LogicalKeyboardKey.end) {
-      final last = groups.last;
-      if (last.expanded && last.games.isNotEmpty) {
-        return DesktopGroupedGameSelection.game(
-          last.id,
-          last.games.last.gameId,
-        );
-      }
-      return DesktopGroupedGameSelection.group(last.id);
-    }
-    if (key == LogicalKeyboardKey.pageUp ||
-        key == LogicalKeyboardKey.pageDown) {
+    final paging =
+        key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.pageDown;
+    if (widget.selectableHeaders && paging) {
       final direction = key == LogicalKeyboardKey.pageUp ? -1 : 1;
       final target =
           (groupIndex + direction * math.max(1, widget.pageGroupStride))
@@ -412,7 +425,11 @@ class _DesktopGroupedGameKeyboardFocusState
     final gameIndex = group.games.indexWhere(
       (game) => game.gameId == current.gameId,
     );
-    if (gameIndex < 0) return DesktopGroupedGameSelection.group(group.id);
+    if (gameIndex < 0) {
+      return widget.selectableHeaders
+          ? DesktopGroupedGameSelection.group(group.id)
+          : _edgeSelection();
+    }
     if (key == LogicalKeyboardKey.arrowLeft) {
       if (gameIndex > 0) {
         return DesktopGroupedGameSelection.game(
@@ -431,7 +448,35 @@ class _DesktopGroupedGameKeyboardFocusState
       }
       return current;
     }
-    final columns = math.max(1, widget.resolveColumnCount?.call(group.id) ?? 1);
+    final columns = _columns(group);
+    if (!widget.selectableHeaders) {
+      // Each date starts a fresh row. Keep the column across dates, clamping
+      // to the final game when a row is only partially filled.
+      final step = _isBackward(key) ? -1 : 1;
+      final column = gameIndex % columns;
+      final stride = paging ? math.max(1, widget.pageGroupStride) : 1;
+      var row = gameIndex ~/ columns + step * stride;
+      for (var i = groupIndex; i >= 0 && i < groups.length; i += step) {
+        final target = groups[i];
+        if (!target.expanded || target.games.isEmpty) continue;
+        final width = i == groupIndex ? columns : _columns(target);
+        final rows = (target.games.length - 1) ~/ width + 1;
+        if (step < 0 && i != groupIndex) row += rows;
+        if (row >= 0 && row < rows) {
+          final targetColumn = math.min(column, width - 1);
+          final index = math.min(
+            row * width + targetColumn,
+            target.games.length - 1,
+          );
+          return DesktopGroupedGameSelection.game(
+            target.id,
+            target.games[index].gameId,
+          );
+        }
+        if (step > 0) row -= rows;
+      }
+      return paging ? _edgeSelection(end: step > 0) : current;
+    }
     if (key == LogicalKeyboardKey.arrowUp) {
       final target =
           widget.resolveVerticalGameIndex == null
@@ -473,6 +518,9 @@ class _DesktopGroupedGameKeyboardFocusState
     return current;
   }
 
+  int _columns(DesktopGameKeyboardGroup group) =>
+      math.max(1, widget.resolveColumnCount?.call(group.id) ?? 1);
+
   void _ensureSelectedVisible({
     LogicalKeyboardKey? navigationKey,
     DesktopGroupedGameSelection? expected,
@@ -485,7 +533,7 @@ class _DesktopGroupedGameKeyboardFocusState
     final selection = expected ?? _selection;
     if (selection == null) return;
     final selectedContext =
-        selection.isGroup
+        selection.isGroup || navigationKey == LogicalKeyboardKey.home
             ? _keyForGroup(selection.groupId).currentContext
             : widget.gameRectFromHeader == null
             ? _keyForGame(selection.groupId, selection.gameId!).currentContext

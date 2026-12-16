@@ -20,7 +20,7 @@ import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
-import 'package:chessever/desktop/widgets/desktop_date_group_card.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart'
@@ -489,15 +489,12 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
     with LiveCardsScrollPause<_SmartGamesList> {
   static const _sectionGap = 8.0;
   final ScrollController _scrollController = DesktopScrollController();
-  final Set<String> _collapsedGroups = <String>{};
-  bool _emptyMiniaturesPageLoadQueued = false;
   bool _viewportFillCheckQueued = false;
   // Guards the viewport auto-fill loop: pages that arrive fully filtered out
   // would otherwise keep `hasMore` true forever with nothing new to render.
   int _viewportFillLoads = 0;
   int _viewportFillGameCount = -1;
-  // On-screen column count of the compact flow, stashed from its layout pass
-  // so ArrowUp/ArrowDown travel whole rows instead of single cards.
+  // Follow the number of columns resolved by the current card layout.
   int _keyboardColumns = 1;
 
   @override
@@ -574,52 +571,6 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
     });
   }
 
-  int _expandedGameCount(List<DesktopSmartGameSection> sections) {
-    var count = 0;
-    for (final section in sections) {
-      if (!_collapsedGroups.contains(section.key)) {
-        count += section.games.length;
-      }
-    }
-    return count;
-  }
-
-  void _maybeLoadMoreForCollapsedMiniatures(
-    List<DesktopSmartGameSection> sections,
-  ) {
-    final expandedGameCount = _expandedGameCount(sections);
-    if (!shouldLoadMoreForCollapsedMiniatures(
-      type: widget.type,
-      sectionCount: sections.length,
-      expandedGameCount: expandedGameCount,
-      hasMore: widget.hasMore,
-      isLoading: widget.isLoading,
-    )) {
-      _emptyMiniaturesPageLoadQueued = false;
-      return;
-    }
-
-    if (_emptyMiniaturesPageLoadQueued) return;
-    _emptyMiniaturesPageLoadQueued = true;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-
-      final currentExpandedGameCount = _expandedGameCount(sections);
-      final shouldLoad = shouldLoadMoreForCollapsedMiniatures(
-        type: widget.type,
-        sectionCount: sections.length,
-        expandedGameCount: currentExpandedGameCount,
-        hasMore: widget.hasMore,
-        isLoading: widget.isLoading,
-      );
-      _emptyMiniaturesPageLoadQueued = false;
-      if (shouldLoad) {
-        widget.onLoadMore();
-      }
-    });
-  }
-
   List<DesktopSmartGameSection> _buildMiniatureSections(
     List<GamesTourModel> games,
     MiniatureGamesFilter filter,
@@ -672,7 +623,6 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
     final streamingEnabled = ref.watch(
       desktopTabsProvider.select((state) => state.activeId == widget.tabId),
     );
-    final cardStreamingEnabled = streamingEnabled;
     final isMiniatures = widget.type == PremiumGamesType.miniatures;
     // Miniatures are free only when dated today: redraw locks at local
     // midnight, on resume and when the membership changes.
@@ -689,27 +639,16 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
           entitlement: entitlement,
         );
     final sections =
-        widget.type == PremiumGamesType.miniatures
+        isMiniatures
             ? _buildMiniatureSections(
               widget.games,
               ref.watch(miniatureGamesFilterProvider),
             )
             : buildDesktopSmartGameSections(widget.games, type: widget.type);
-    final groupedGames =
-        widget.type == PremiumGamesType.miniatures
-            ? <GamesTourModel>[for (final section in sections) ...section.games]
-            : orderedDesktopSmartGames(widget.games, type: widget.type);
-    final keyboardGroups = <DesktopGameKeyboardGroup>[
-      for (final section in sections)
-        DesktopGameKeyboardGroup(
-          id: section.key,
-          games: section.games,
-          expanded: !_collapsedGroups.contains(section.key),
-        ),
+    final groupedGames = <GamesTourModel>[
+      for (final section in sections) ...section.games,
     ];
-    _maybeLoadMoreForCollapsedMiniatures(sections);
     _scheduleViewportFillCheck();
-    final scopeId = 'smart-games-${widget.type.name}';
 
     if (sections.isEmpty) {
       return const _PaneMessage(
@@ -719,222 +658,29 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
       );
     }
 
-    if (layout == DesktopCardLayout.grid) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final columns = DesktopGameCardsFlow.columnCountForWidth(
-            DesktopCardLayout.grid,
-            constraints.maxWidth - 48,
-          );
-          return DesktopGroupedGameKeyboardFocus(
-            scopeId: scopeId,
-            groups: keyboardGroups,
-            scrollController: _scrollController,
-            resolveColumnCount: (_) => columns,
-            ensureInitialSelectionVisible: false,
-            onActivateGroup: _toggleGroup,
-            onActivateGame:
-                (game) => _openSmartGame(
-                  context,
-                  ref,
-                  game,
-                  widget.type,
-                  widget.routeTitle,
-                  groupedGames,
-                ),
-            builder: (
-              context,
-              selection,
-              selectGroup,
-              selectGame,
-              keyForGroup,
-              keyForGame,
-            ) {
-              return CustomScrollView(
-                controller: _scrollController,
-                physics: const DesktopScrollPhysics(),
-                slivers: [
-                  for (
-                    var sectionIndex = 0;
-                    sectionIndex < sections.length;
-                    sectionIndex++
-                  ) ...[
-                    _sectionHeader(
-                      sections[sectionIndex],
-                      sectionIndex,
-                      selected:
-                          selection?.isGroup == true &&
-                          selection?.groupId == sections[sectionIndex].key,
-                      onSelect: selectGroup,
-                      itemKey: keyForGroup(sections[sectionIndex].key),
-                    ),
-                    if (!_collapsedGroups.contains(sections[sectionIndex].key))
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columns,
-                                mainAxisSpacing: 8,
-                                crossAxisSpacing: 8,
-                                childAspectRatio: 0.95,
-                              ),
-                          delegate: SliverChildBuilderDelegate((context, i) {
-                            final game = sections[sectionIndex].games[i];
-                            return DesktopGroupedGameKeyboardItem(
-                              itemKey: keyForGame(
-                                sections[sectionIndex].key,
-                                game.gameId,
-                              ),
-                              groupId: sections[sectionIndex].key,
-                              gameId: game.gameId,
-                              onSelect: selectGame,
-                              child: LiveDesktopGameCard(
-                                lockedReason:
-                                    lockedAtRest(game)
-                                        ? kMiniatureLockedReason
-                                        : null,
-                                game: game,
-                                accessContext: smartGamesAccessContextFor(
-                                  widget.type,
-                                  game,
-                                ),
-                                onTap:
-                                    isMiniatures
-                                        ? () => _openSmartGame(
-                                          context,
-                                          ref,
-                                          game,
-                                          widget.type,
-                                          widget.routeTitle,
-                                          groupedGames,
-                                        )
-                                        : null,
-                                // Its Open entries would bypass the
-                                // Miniatures gate.
-                                enableContextMenu: !isMiniatures,
-                                tournamentTitle: _smartGameTournamentTitle(
-                                  game,
-                                  widget.routeTitle,
-                                ),
-                                routeTitle: widget.routeTitle,
-                                routeGames: groupedGames,
-                                routeGamesContinuation:
-                                    smartGamesBoardContinuationFor(widget.type),
-                                layout: DesktopCardLayout.grid,
-                                selected:
-                                    selection?.groupId ==
-                                        sections[sectionIndex].key &&
-                                    selection?.gameId == game.gameId,
-                                viewSource: ChessboardView.tour,
-                                streamingEnabled: cardStreamingEnabled,
-                                allowStockfishFallback: true,
-                              ),
-                            );
-                          }, childCount: sections[sectionIndex].games.length),
-                        ),
-                      ),
-                  ],
-                  if (widget.isLoading)
-                    const SliverToBoxAdapter(child: _InlineLoader()),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
-              );
-            },
-          );
-        },
-      );
-    }
-    if (layout == DesktopCardLayout.list) {
-      return DesktopGroupedGameKeyboardFocus(
-        scopeId: scopeId,
-        groups: keyboardGroups,
-        gameRectFromHeader:
-            (header, index) => Rect.fromLTWH(
-              0,
-              header.height +
-                  _sectionGap +
-                  _SmartGamesTableHeader.height +
-                  index * _SmartGamesTableRow.height,
-              header.width,
-              _SmartGamesTableRow.height,
-            ),
-        scrollController: _scrollController,
-        onActivateGroup: _toggleGroup,
-        onActivateGame:
-            (game) => _openSmartGame(
-              context,
-              ref,
-              game,
-              widget.type,
-              widget.routeTitle,
-              groupedGames,
-            ),
-        builder: (
-          context,
-          selection,
-          selectGroup,
-          selectGame,
-          keyForGroup,
-          keyForGame,
-        ) {
-          return CustomScrollView(
-            controller: _scrollController,
-            physics: const DesktopScrollPhysics(),
-            slivers: [
-              for (
-                var sectionIndex = 0;
-                sectionIndex < sections.length;
-                sectionIndex++
-              ) ...[
-                _sectionHeader(
-                  sections[sectionIndex],
-                  sectionIndex,
-                  selected:
-                      selection?.isGroup == true &&
-                      selection?.groupId == sections[sectionIndex].key,
-                  onSelect: selectGroup,
-                  itemKey: keyForGroup(sections[sectionIndex].key),
-                ),
-                if (!_collapsedGroups.contains(sections[sectionIndex].key))
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    sliver: _SmartGamesTable(
-                      type: widget.type,
-                      lockedAtRest: lockedAtRest,
-                      games: sections[sectionIndex].games,
-                      routeTitle: widget.routeTitle,
-                      routeGames: groupedGames,
-                      streamingEnabled: cardStreamingEnabled,
-                      selectedGameId:
-                          selection?.groupId == sections[sectionIndex].key
-                              ? selection?.gameId
-                              : null,
-                      onSelectGame:
-                          (gameId) =>
-                              selectGame(sections[sectionIndex].key, gameId),
-                      keyForGame:
-                          (gameId) =>
-                              keyForGame(sections[sectionIndex].key, gameId),
-                    ),
-                  ),
-              ],
-              if (widget.isLoading)
-                const SliverToBoxAdapter(child: _InlineLoader()),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            ],
-          );
-        },
-      );
-    }
-
+    final isTable = layout == DesktopCardLayout.list;
+    final byEvent = !isMiniatures && widget.type != PremiumGamesType.gm;
     return DesktopGroupedGameKeyboardFocus(
-      scopeId: scopeId,
-      groups: keyboardGroups,
+      scopeId: 'smart-games-${widget.type.name}',
+      groups: [
+        for (final section in sections)
+          DesktopGameKeyboardGroup(id: section.key, games: section.games),
+      ],
+      selectableHeaders: false,
       scrollController: _scrollController,
-      resolveColumnCount: (_) => _keyboardColumns,
-      ensureInitialSelectionVisible: false,
-      onActivateGroup: _toggleGroup,
+      resolveColumnCount: (_) => isTable ? 1 : _keyboardColumns,
+      gameRectFromHeader:
+          isTable
+              ? (header, index) => Rect.fromLTWH(
+                0,
+                header.height +
+                    _sectionGap +
+                    _SmartGamesTableHeader.height +
+                    index * _SmartGamesTableRow.height,
+                header.width,
+                _SmartGamesTableRow.height,
+              )
+              : null,
       onActivateGame:
           (game) => _openSmartGame(
             context,
@@ -944,46 +690,66 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
             widget.routeTitle,
             groupedGames,
           ),
-      builder: (
-        context,
-        selection,
-        selectGroup,
-        selectGame,
-        keyForGroup,
-        keyForGame,
-      ) {
+      builder: (context, selection, _, selectGame, keyForGroup, keyForGame) {
         return CustomScrollView(
           controller: _scrollController,
           physics: const DesktopScrollPhysics(),
           slivers: [
-            for (
-              var sectionIndex = 0;
-              sectionIndex < sections.length;
-              sectionIndex++
-            ) ...[
-              _sectionHeader(
-                sections[sectionIndex],
-                sectionIndex,
-                selected:
-                    selection?.isGroup == true &&
-                    selection?.groupId == sections[sectionIndex].key,
-                onSelect: selectGroup,
-                itemKey: keyForGroup(sections[sectionIndex].key),
+            for (final (index, section) in sections.indexed) ...[
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  index == 0 ? 4 : 16,
+                  24,
+                  _sectionGap,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: DesktopGameSectionHeading(
+                    key: keyForGroup(section.key),
+                    label: section.title,
+                    gameCount: widget.showCounts ? section.gameCount : null,
+                    liveCount: byEvent ? section.liveCount : 0,
+                    details: [
+                      if (byEvent) ...[
+                        section.dateLabel,
+                        if (section.timeControlLabel case final control?)
+                          control,
+                        if (section.eventAverageRating > 0)
+                          'Avg ${section.eventAverageRating}',
+                      ],
+                    ],
+                  ),
+                ),
               ),
-              if (!_collapsedGroups.contains(sections[sectionIndex].key))
+              if (isTable)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  sliver: _SmartGamesTable(
+                    type: widget.type,
+                    lockedAtRest: lockedAtRest,
+                    games: section.games,
+                    routeTitle: widget.routeTitle,
+                    routeGames: groupedGames,
+                    streamingEnabled: streamingEnabled,
+                    selectedGameId:
+                        selection?.groupId == section.key
+                            ? selection?.gameId
+                            : null,
+                    onSelectGame: (gameId) => selectGame(section.key, gameId),
+                    keyForGame: (gameId) => keyForGame(section.key, gameId),
+                  ),
+                )
+              else
                 DesktopGameCardsSliverFlow(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   layout: layout,
                   onColumnsResolved: (c) => _keyboardColumns = c,
-                  itemCount: sections[sectionIndex].games.length,
+                  itemCount: section.games.length,
                   itemBuilder: (context, i) {
-                    final game = sections[sectionIndex].games[i];
+                    final game = section.games[i];
                     return DesktopGroupedGameKeyboardItem(
-                      itemKey: keyForGame(
-                        sections[sectionIndex].key,
-                        game.gameId,
-                      ),
-                      groupId: sections[sectionIndex].key,
+                      itemKey: keyForGame(section.key, game.gameId),
+                      groupId: section.key,
                       gameId: game.gameId,
                       onSelect: selectGame,
                       child: LiveDesktopGameCard(
@@ -1005,8 +771,7 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
                                   groupedGames,
                                 )
                                 : null,
-                        // Its Open entries would bypass the
-                        // Miniatures gate.
+                        // Its Open entries would bypass the Miniatures gate.
                         enableContextMenu: !isMiniatures,
                         tournamentTitle: _smartGameTournamentTitle(
                           game,
@@ -1019,10 +784,10 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
                         ),
                         layout: layout,
                         selected:
-                            selection?.groupId == sections[sectionIndex].key &&
+                            selection?.groupId == section.key &&
                             selection?.gameId == game.gameId,
                         viewSource: ChessboardView.tour,
-                        streamingEnabled: cardStreamingEnabled,
+                        streamingEnabled: streamingEnabled,
                         allowStockfishFallback: true,
                       ),
                     );
@@ -1035,240 +800,6 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
           ],
         );
       },
-    );
-  }
-
-  void _toggleGroup(String groupId) {
-    setState(() {
-      if (!_collapsedGroups.remove(groupId)) {
-        _collapsedGroups.add(groupId);
-      }
-    });
-  }
-
-  SliverPadding _sectionHeader(
-    DesktopSmartGameSection section,
-    int sectionIndex, {
-    required bool selected,
-    required ValueChanged<String> onSelect,
-    required Key itemKey,
-  }) {
-    final collapsed = _collapsedGroups.contains(section.key);
-    void toggleCollapsed() => _toggleGroup(section.key);
-
-    final usesDateHeader =
-        widget.type == PremiumGamesType.miniatures ||
-        widget.type == PremiumGamesType.gm;
-    final header =
-        usesDateHeader
-            ? DesktopDateGroupCard(
-              label: section.title,
-              gameCount: section.gameCount,
-              showCount: widget.showCounts,
-              collapsed: collapsed,
-              selected: selected,
-              onToggle: toggleCollapsed,
-            )
-            : _SmartEventSectionCard(
-              section: section,
-              showCount: widget.showCounts,
-              collapsed: collapsed,
-              selected: selected,
-              onToggle: toggleCollapsed,
-            );
-
-    return SliverPadding(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        sectionIndex == 0 ? 4 : 16,
-        24,
-        _sectionGap,
-      ),
-      sliver: SliverToBoxAdapter(
-        child: DesktopGroupedGameKeyboardHeader(
-          itemKey: itemKey,
-          groupId: section.key,
-          onSelect: onSelect,
-          child: header,
-        ),
-      ),
-    );
-  }
-}
-
-class _SmartEventSectionCard extends StatelessWidget {
-  const _SmartEventSectionCard({
-    required this.section,
-    required this.collapsed,
-    required this.selected,
-    required this.onToggle,
-    this.showCount = true,
-  });
-
-  final DesktopSmartGameSection section;
-  final bool collapsed;
-  final bool selected;
-  final VoidCallback onToggle;
-
-  /// Whether to render the game-count badge. Hidden while the feed is still
-  /// paginating and the total would be misleading.
-  final bool showCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final meta = <String>[
-      section.dateLabel,
-      if (section.timeControlLabel != null) section.timeControlLabel!,
-      if (section.eventAverageRating > 0) 'Avg ${section.eventAverageRating}',
-    ];
-
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onToggle,
-        child: Semantics(
-          button: true,
-          toggled: !collapsed,
-          label: section.title,
-          child: FCard.raw(
-            style:
-                (style) => style.copyWith(
-                  decoration: BoxDecoration(
-                    color: selected ? kBlack3Color : kBlack2Color,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color:
-                          selected
-                              ? kPrimaryColor.withValues(alpha: 0.58)
-                              : section.hasLiveGames
-                              ? kPrimaryColor.withValues(alpha: 0.32)
-                              : kDividerColor,
-                    ),
-                  ),
-                ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              child: Row(
-                children: [
-                  Container(
-                    width: 3,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color:
-                          section.hasLiveGames ? kPrimaryColor : kWhiteColor70,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Icon(
-                    section.hasLiveGames
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.event_note_rounded,
-                    size: 16,
-                    color: section.hasLiveGames ? kPrimaryColor : kWhiteColor70,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          section.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          meta.join('  •  '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: kWhiteColor.withValues(alpha: 0.58),
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  if (section.liveCount > 0) ...[
-                    _SmartHeaderBadge(
-                      label:
-                          section.liveCount == 1
-                              ? '1 live'
-                              : '${section.liveCount} live',
-                      accent: kPrimaryColor,
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (showCount) ...[
-                    _SmartHeaderBadge(
-                      label:
-                          section.gameCount == 1
-                              ? '1 game'
-                              : '${section.gameCount} games',
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Icon(
-                    collapsed
-                        ? Icons.keyboard_arrow_right_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: kWhiteColor70,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SmartHeaderBadge extends StatelessWidget {
-  const _SmartHeaderBadge({required this.label, this.accent});
-
-  final String label;
-  final Color? accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = accent ?? kWhiteColor70;
-    return FBadge(
-      style: FBadgeStyle.outline(
-        (style) => style.copyWith(
-          decoration: BoxDecoration(
-            color: (accent ?? kBlack3Color).withValues(
-              alpha: accent == null ? 1 : 0.12,
-            ),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: accent?.withValues(alpha: 0.42) ?? kDividerColor,
-            ),
-          ),
-          contentStyle:
-              (content) => content.copyWith(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                labelTextStyle: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-        ),
-      ),
-      child: Text(label),
     );
   }
 }
@@ -1409,21 +940,6 @@ bool shouldAutoFillSmartGamesViewport({
       !isLoading &&
       remainingScrollExtent <= kSmartGamesLoadMoreThreshold &&
       autoFillLoads < maxAutoFillLoads;
-}
-
-@visibleForTesting
-bool shouldLoadMoreForCollapsedMiniatures({
-  required PremiumGamesType type,
-  required int sectionCount,
-  required int expandedGameCount,
-  required bool hasMore,
-  required bool isLoading,
-}) {
-  return type == PremiumGamesType.miniatures &&
-      sectionCount > 0 &&
-      expandedGameCount == 0 &&
-      hasMore &&
-      !isLoading;
 }
 
 class _SmartGamesTable extends ConsumerWidget {
@@ -2016,36 +1532,15 @@ class _SmartSkeletonSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
-      ),
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        child: Row(
-          children: [
-            Bone(width: 3, height: 30, uniRadius: 2),
-            SizedBox(width: 10),
-            Bone.circle(size: 16),
-            SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Bone(width: 220, height: 14, uniRadius: 4),
-                  SizedBox(height: 7),
-                  Bone(width: 150, height: 10, uniRadius: 4),
-                ],
-              ),
-            ),
-            SizedBox(width: 12),
-            Bone(width: 62, height: 22, uniRadius: 999),
-            SizedBox(width: 8),
-            Bone.circle(size: 18),
-          ],
-        ),
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 3),
+      child: Wrap(
+        spacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Bone(width: 88, height: 14, uniRadius: 4),
+          Bone(width: 56, height: 11, uniRadius: 4),
+        ],
       ),
     );
   }

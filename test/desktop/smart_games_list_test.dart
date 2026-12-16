@@ -5,6 +5,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
+import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/l10n/app_localizations.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
@@ -77,6 +78,7 @@ Future<_Games> _mount(
   WidgetTester tester,
   List<GamesTourModel> games, {
   Stream<Map<String, LiveGameUpdate>> updates = const Stream.empty(),
+  PremiumGamesType type = PremiumGamesType.gm,
 }) async {
   tester.view.physicalSize = const Size(1200, 720);
   tester.view.devicePixelRatio = 1;
@@ -94,13 +96,11 @@ Future<_Games> _mount(
               SubscriptionNotifier.stub(SubscriptionState(isSubscribed: true)),
         ),
         desktopTabsProvider.overrideWith((ref) => tabs),
-        desktopSmartGamesTypeByTabIdProvider.overrideWith(
-          (ref) => {tab: PremiumGamesType.gm},
-        ),
+        desktopSmartGamesTypeByTabIdProvider.overrideWith((ref) => {tab: type}),
         gamesListViewModeProvider.overrideWithValue(
           GamesListViewMode.chessBoard,
         ),
-        premiumGamesProvider(PremiumGamesType.gm).overrideWith((ref) => source),
+        premiumGamesProvider(type).overrideWith((ref) => source),
         gameUpdatesBatchStreamProvider.overrideWith((ref, key) => updates),
       ],
       child: WidgetsApp(
@@ -221,7 +221,6 @@ void main() {
       final top = find.text('White 0');
       final position = Scrollable.of(tester.element(top)).position;
       await _key(tester, LogicalKeyboardKey.home);
-      await _key(tester, LogicalKeyboardKey.arrowDown);
       position.jumpTo(2700);
       await tester.pump();
       await _key(tester, LogicalKeyboardKey.arrowDown);
@@ -317,7 +316,7 @@ void main() {
   });
 
   testWidgets(
-    'Smart Games List keeps groups, collapse and replaced rows in sync',
+    'Date headings stay visible with their games and follow replaced rows',
     (tester) async {
       final source = await _mount(tester, [
         _game(2),
@@ -326,17 +325,60 @@ void main() {
       ]);
       expect(_mounted(tester), ['g0', 'g1', 'g2']);
       expect(find.text('WHITE'), findsNWidgets(2));
-      await _key(tester, LogicalKeyboardKey.home);
-      await _key(tester, LogicalKeyboardKey.enter);
-      expect(_mounted(tester), ['g2']);
-      await _key(tester, LogicalKeyboardKey.enter);
+      expect(find.byType(DesktopGameSectionHeading), findsNWidgets(2));
+      await tester.tap(find.text('2 games'));
+      await tester.pump();
       expect(_mounted(tester), ['g0', 'g1', 'g2']);
       source.replace([_game(4, day: 2), _game(1, day: 2), _game(3, day: 2)]);
       await tester.pump();
       await tester.pump();
       expect(find.text('WHITE'), findsOneWidget);
+      expect(find.byType(DesktopGameSectionHeading), findsOneWidget);
+      expect(find.text('3 games'), findsOneWidget);
       expect(_mounted(tester), ['g1', 'g3', 'g4']);
       expect(find.text('White 0'), findsNothing);
     },
   );
+
+  testWidgets('Event sections keep their details beside the title', (
+    tester,
+  ) async {
+    await _mount(tester, [
+      _game(0),
+      _game(1),
+    ], type: PremiumGamesType.classical);
+    final heading = find.byType(DesktopGameSectionHeading);
+    for (final label in ['Winter Open', '2 games', '2 live', 'Avg 2700']) {
+      expect(
+        find.descendant(of: heading, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.text('2 live'));
+    await tester.pump();
+    expect(_mounted(tester), ['g0', 'g1']);
+  });
+
+  testWidgets('Enter opens the first game under a date after Home', (
+    tester,
+  ) async {
+    await _mount(tester, [
+      for (var i = 0; i < 3; i++)
+        _game(
+          i,
+          day: i < 2 ? 2 : 1,
+          source: GameSource.twic,
+        ).copyWith(gameStatus: GameStatus.draw),
+    ]);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopSmartGamesPane)),
+      listen: false,
+    );
+    await _key(tester, LogicalKeyboardKey.end);
+    await _key(tester, LogicalKeyboardKey.home);
+    await _key(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final tab = container.read(desktopTabsProvider).activeId;
+    expect(container.read(boardTabGameArgsByTabIdProvider)[tab]?.gameId, 'g0');
+  });
 }
