@@ -2,6 +2,8 @@
 // only signal in the browser console when startup goes wrong.
 // ignore_for_file: avoid_print
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:cached_network_image/cached_network_image.dart'
     show CachedNetworkImageProvider;
@@ -150,9 +152,14 @@ Future<void> _boot() async {
   print('[web] file system mounted (${elapsed()})');
 
   // The worker-backed factory needs a SharedWorker, which some browsers lack
-  // or refuse; the main-thread factory reads the same IndexedDB storage.
+  // or refuse; the main-thread factory reads the same IndexedDB storage. A
+  // browser with no SharedWorker at all (Chrome on Android) goes straight to
+  // the main thread instead of waiting for the worker attempt to fail; its
+  // SQLite wasm is already preloaded by index.html (scripts/build_web.sh).
+  final hasSharedWorker = globalContext.has('SharedWorker');
   databaseFactory = databaseFactoryFfiWeb;
   try {
+    if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
     await AppDatabase.instance.database;
     print('[web] sqlite ready (${elapsed()})');
   } catch (e) {

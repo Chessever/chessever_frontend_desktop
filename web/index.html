@@ -36,6 +36,13 @@
   -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 
+  <!--
+    scripts/build_web.sh replaces the marker below with a script that starts
+    the app's own code (main.dart.<hash>.mjs and .wasm) downloading while the
+    head is parsed, instead of after flutter_bootstrap.js asks for it.
+  -->
+  <!-- flutter-entry-preloads -->
+
   <script id="chessever-web-analytics">
     // Browser-only GA4 for the Flutter document. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
