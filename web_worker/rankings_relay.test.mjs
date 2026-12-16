@@ -182,3 +182,45 @@ test('filters are still validated before any read', async () => {
   assert.equal(unknown.status, 404);
   assert.equal(site.calls.length, 0);
 });
+
+function jsonSite(bodies) {
+  const calls = [];
+  return {
+    calls,
+    async fetch(request) {
+      calls.push({ url: request.url, accept: request.headers.get('Accept') });
+      const next = bodies.shift();
+      if (typeof next === 'number') return new Response('{"error":"x"}', { status: next, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(next), { headers: { 'Content-Type': 'application/json' } });
+    },
+  };
+}
+
+test('the Creators JSON is relayed, normalised and edge cached', async () => {
+  const cache = fakeCache();
+  const site = jsonSite([{ schema: 1, creators: [{ name: '<script>x</script>' }] }]);
+  const response = await relay('/_rankings/api/watch/creators?activity=all&language=german&gender=all', site, waiter(), cache, 1_000);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'application/json; charset=utf-8');
+  // JSON is passed through untouched (no script stripping).
+  assert.deepEqual(await response.json(), { schema: 1, creators: [{ name: '<script>x</script>' }] });
+  // Defaults dropped, the rest in one order.
+  assert.deepEqual(site.calls, [{ url: 'https://chessever.com/api/watch/creators?language=german&activity=all', accept: 'application/json' }]);
+  const again = await relay('/_rankings/api/watch/creators?language=german&activity=all', jsonSite([]), waiter(), cache, 2_000);
+  assert.equal((await again.json()).schema, 1);
+});
+
+test('the Creators JSON keeps the website 404 and rejects unknown filters', async () => {
+  const site = jsonSite([404, 500]);
+  const unknown = await relay('/_rankings/api/watch/creators?language=klingon', site, waiter(), fakeCache(), 1_000);
+  assert.equal(unknown.status, 404);
+  const broken = await relay('/_rankings/api/watch/creators', site, waiter(), fakeCache(), 1_000);
+  assert.equal(broken.status, 502);
+  for (const query of ['gender=x', 'activity=none', 'language=Bad%20Name', 'language=a&language=b']) {
+    const bad = await relay('/_rankings/api/watch/creators?' + query, site, waiter(), fakeCache(), 1_000);
+    assert.equal(bad.status, 400, query);
+  }
+  const extra = await relay('/_rankings/api/watch/creators?q=x', site, waiter(), fakeCache(), 1_000);
+  assert.equal(extra.status, 404);
+  assert.equal(site.calls.length, 2);
+});

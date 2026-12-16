@@ -3,11 +3,15 @@ const ARTICLE_EVENTS = /^\/_rankings(\/api\/news\/[1-9][0-9]{0,15}\/events)$/;
 const POSITION_SEARCH = /^\/_rankings(\/api\/games\/search)$/;
 const WATCH_PATH = '/_rankings/watch';
 const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
+const CREATORS_API_PATH = '/_rankings/api/watch/creators';
+const LANGUAGE_SLUG = /^[a-z]+(?:-[a-z]+){0,4}$/;
 
 // The Watch and Creators pages are rendered by the website on every request
 // (about 3 s each, measured 2026-12-16), and half of each page is the
-// website's own script payload, which the app never reads. A copy without
-// <script> elements is kept in this colo's edge cache: one fresh for
+// website's own script payload, which the app never reads. The website's
+// Creators JSON (/api/watch/creators) answers in 1-1.7 s even from its own
+// cache. A copy of each (pages without their <script> elements) is kept in
+// this colo's edge cache: one fresh for
 // DIRECTORY_FRESH_MS is served as is; one up to DIRECTORY_STALE_MS old is
 // served at once while a single background read replaces it (so its live
 // marks are never more than a few minutes old); an older one, or none, is
@@ -24,29 +28,41 @@ export function stripDirectoryScripts(page) {
   return page.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '');
 }
 
-function directoryBody(body, status = 200) {
-  return new Response(body, { status, headers: {
-    'Content-Type': 'text/plain; charset=utf-8',
+/** What a cached directory is read as and served as. */
+export const DIRECTORY_PAGE = {
+  accept: 'text/html',
+  type: 'text/plain; charset=utf-8',
+  read: stripDirectoryScripts,
+};
+export const DIRECTORY_JSON = {
+  accept: 'application/json',
+  type: 'application/json; charset=utf-8',
+  read: body => body,
+};
+
+function directoryBody(body, format) {
+  return new Response(body, { headers: {
+    'Content-Type': format.type,
     'X-Content-Type-Options': 'nosniff',
   } });
 }
 
-async function readDirectory(destination, site) {
+async function readDirectory(destination, site, format) {
   const response = await site.fetch(new Request(destination, {
     method: 'GET',
     redirect: 'manual',
-    headers: { Accept: 'text/html' },
+    headers: { Accept: format.accept },
   }));
-  if (response.ok && response.headers.get('Content-Type')?.startsWith('text/html')) {
-    return { page: stripDirectoryScripts(await response.text()) };
+  if (response.ok && response.headers.get('Content-Type')?.startsWith(format.accept)) {
+    return { page: format.read(await response.text()) };
   }
   return { status: response.status === 404 ? 404 : 502 };
 }
 
-async function storeDirectory(cache, key, page, now) {
+async function storeDirectory(cache, key, page, now, format) {
   try {
     await cache?.put(key, new Response(page, { headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Type': format.type,
       'Cache-Control': 'public, max-age=' + DIRECTORY_KEEP_MS / 1000,
       [STORED_AT]: String(now),
     } }));
@@ -61,13 +77,13 @@ async function storeDirectory(cache, key, page, now) {
  * started it and always settles (a cancelled read would otherwise stay in
  * pendingDirectoryReads for the life of the isolate).
  */
-function refreshDirectory(destination, site, cache, key, now, ctx) {
+function refreshDirectory(destination, site, cache, key, now, ctx, format) {
   const id = destination.toString();
   let pending = pendingDirectoryReads.get(id);
   if (!pending) {
-    pending = readDirectory(destination, site)
+    pending = readDirectory(destination, site, format)
       .then(async result => {
-        if (result.page !== undefined) await storeDirectory(cache, key, result.page, now());
+        if (result.page !== undefined) await storeDirectory(cache, key, result.page, now(), format);
         return result;
       }, () => ({ status: 502 }))
       .finally(() => pendingDirectoryReads.delete(id));
@@ -80,6 +96,7 @@ function refreshDirectory(destination, site, cache, key, now, ctx) {
 export async function cachedDirectory(destination, site, ctx, host, {
   cache = globalThis.caches?.default,
   now = Date.now,
+  format = DIRECTORY_PAGE,
 } = {}) {
   // Keyed by the serving host, so a test deployment never shares pages with
   // production.
@@ -94,20 +111,43 @@ export async function cachedDirectory(destination, site, ctx, host, {
   const age = Number.isFinite(storedAt) && storedAt > 0 ? now() - storedAt : Infinity;
   if (cached && age < DIRECTORY_STALE_MS) {
     if (age >= DIRECTORY_FRESH_MS) {
-      refreshDirectory(destination, site, cache, key, now, ctx);
+      refreshDirectory(destination, site, cache, key, now, ctx, format);
     }
-    return directoryBody(cached.body);
+    return directoryBody(cached.body, format);
   }
-  const result = await refreshDirectory(destination, site, cache, key, now, ctx);
-  if (result.page !== undefined) return directoryBody(result.page);
+  const result = await refreshDirectory(destination, site, cache, key, now, ctx, format);
+  if (result.page !== undefined) return directoryBody(result.page, format);
   // An expired copy still beats an error while the website is down.
-  if (cached) return directoryBody(cached.body);
+  if (cached) return directoryBody(cached.body, format);
   return new Response(null, { status: result.status });
 }
 
 export async function relayRankings(request, url, site, searchLimiter, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (url.pathname === CREATORS_API_PATH) {
+    // Defaults are dropped and the rest set in one order, so equal filters
+    // share one cached copy.
+    const destination = new URL('/api/watch/creators', 'https://chessever.com');
+    const allowed = {
+      language: value => value === 'all' || (value.length <= 48 && LANGUAGE_SLUG.test(value)),
+      gender: value => ['all', 'women', 'men'].includes(value),
+      activity: value => ['active', 'all'].includes(value),
+    };
+    const defaults = { language: 'all', gender: 'all', activity: 'active' };
+    for (const key of url.searchParams.keys()) {
+      if (!(key in allowed)) return new Response('Not found', { status: 404 });
+    }
+    for (const key of Object.keys(allowed)) {
+      const values = url.searchParams.getAll(key);
+      if (values.length > 1 || (values.length && !allowed[key](values[0]))) {
+        return new Response('Invalid creator filters', { status: 400 });
+      }
+      if (values.length && values[0] !== defaults[key]) destination.searchParams.set(key, values[0]);
+    }
+    if (request.method === 'HEAD') return new Response(null, { headers: { 'Content-Type': DIRECTORY_JSON.type } });
+    return cachedDirectory(destination, site, ctx, url.host, { format: DIRECTORY_JSON });
   }
   const creators = CREATORS_PATH.exec(url.pathname);
   const watch = url.pathname === WATCH_PATH && url.search === '';
