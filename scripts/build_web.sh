@@ -41,8 +41,12 @@ PY
 # emits a JavaScript build; web/flutter_bootstrap.js never selects it and shows
 # an HTML unsupported-browser notice instead.
 # Extra flags (e.g. --no-strip-wasm for readable stack traces) pass through.
-# Keep the complete icon fonts: Flutter 3.47 Wasm tree shaking drops glyphs
-# used by the signed-in UI, leaving controls visually blank.
+# Icon fonts are tree-shaken to the glyphs the app uses (MaterialIcons and
+# lucide ship ~830 KB whole, all downloaded before the first frame). Flutter
+# 3.47's Wasm shaking dropped glyphs of the signed-in UI; checked again on
+# Flutter 3.51 against the signed-in screens before turning it back on.
+# After a Flutter upgrade, look over the signed-in screens again for blank
+# icons; a dynamic (non-const) IconData fails the build instead.
 # --web-content-hash puts a content hash in the name of main.dart.* and of
 # every file under assets/, and lists them in precache_manifest.json.
 # web_worker/index.js serves those names as immutable, so a returning browser
@@ -50,7 +54,7 @@ PY
 # (index.html, flutter_bootstrap.js, version.json, the web/ copies) keeps
 # Workers' default revalidate-every-time caching, so a deploy is picked up on
 # the next load.
-flutter build web --wasm --release --no-tree-shake-icons --web-content-hash \
+flutter build web --wasm --release --web-content-hash \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
   --output="$web_output" \
