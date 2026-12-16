@@ -2902,7 +2902,6 @@ class _BotEngineStatus extends ConsumerWidget {
           DesktopToolbarPillButton(
             label: 'Try again',
             icon: Icons.refresh,
-            height: 30,
             onPress:
                 () => unawaited(
                   ref

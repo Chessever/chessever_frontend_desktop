@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 const double _kCompactExpandedSegmentWidth = 112;
-const double _kSegmentedTabsHeight = 38;
+const double _kSegmentedTabsHeight = DesktopButtonMetrics.height;
 
 class DesktopSegmentedTab<T> {
   const DesktopSegmentedTab({

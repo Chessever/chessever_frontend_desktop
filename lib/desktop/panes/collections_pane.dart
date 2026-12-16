@@ -758,14 +758,12 @@ class _MyBooksView extends ConsumerWidget {
                 DesktopToolbarPillButton(
                   label: 'Refresh',
                   icon: Icons.refresh_rounded,
-                  height: 30,
                   onPress: () => ref.invalidate(ownBooksProvider),
                 ),
                 const SizedBox(width: 8),
                 DesktopToolbarPillButton(
                   label: 'New collection',
                   icon: Icons.add_rounded,
-                  height: 30,
                   tone: DesktopToolbarPillTone.primary,
                   onPress: () => _newCollection(context, ref),
                 ),
@@ -799,7 +797,6 @@ class _MyBooksView extends ConsumerWidget {
                         DesktopToolbarPillButton(
                           label: 'Try again',
                           icon: Icons.refresh_rounded,
-                          height: 30,
                           onPress: () => ref.invalidate(ownBooksProvider),
                         ),
                       ],
@@ -822,7 +819,6 @@ class _MyBooksView extends ConsumerWidget {
                                 DesktopToolbarPillButton(
                                   label: 'New collection',
                                   icon: Icons.add_rounded,
-                                  height: 30,
                                   tone: DesktopToolbarPillTone.primary,
                                   onPress: () => _newCollection(context, ref),
                                 ),
@@ -923,7 +919,6 @@ class _OwnBookRow extends StatelessWidget {
             DesktopToolbarPillButton(
               label: 'Edit',
               icon: Icons.edit_outlined,
-              height: 30,
               onPress: onOpen,
             ),
           ],
@@ -960,7 +955,6 @@ class _RailNote extends StatelessWidget {
             DesktopToolbarPillButton(
               label: action!,
               icon: Icons.refresh_rounded,
-              height: 30,
               onPress: onAction,
             ),
           ],
@@ -1377,7 +1371,6 @@ class _CatalogFooter extends StatelessWidget {
       child: DesktopToolbarPillButton(
         label: "Couldn't load more. Try again",
         icon: Icons.refresh_rounded,
-        height: 30,
         onPress: onRetry,
       ),
     );
@@ -2252,7 +2245,6 @@ class _GamesScopeBar extends StatelessWidget {
                     (context) => DesktopToolbarPillButton(
                       label: sectionLabel!,
                       icon: Icons.segment_rounded,
-                      height: 30,
                       tooltip: 'Select chapter or round',
                       trailing: const Icon(
                         Icons.expand_more_rounded,
@@ -2276,7 +2268,6 @@ class _GamesScopeBar extends StatelessWidget {
               child: DesktopToolbarPillButton(
                 label: playerName!,
                 icon: Icons.person_outline_rounded,
-                height: 30,
                 tone: DesktopToolbarPillTone.primary,
                 tooltip: 'Show every player again',
                 trailing: const Icon(Icons.close_rounded, size: 14),

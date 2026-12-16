@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
@@ -24,7 +25,9 @@ class LibraryNewMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const radius = BorderRadius.all(Radius.circular(8));
+    const radius = BorderRadius.all(
+      Radius.circular(DesktopButtonMetrics.radius),
+    );
     return FTheme(
       data: FThemes.zinc.dark,
       child: FPopoverMenu(
@@ -83,27 +86,33 @@ class LibraryNewMenu extends StatelessWidget {
                   onPress: controller.toggle,
                   borderRadius: radius,
                   hoverColor: kWhiteColor.withValues(alpha: 0.14),
+                  // A primary button of the one size (DesktopButtonMetrics):
+                  // the same height, padding, icon and label as Import.
                   child: SizedBox(
-                    height: 36,
+                    height: DesktopButtonMetrics.height,
+                    width: compact ? DesktopButtonMetrics.height : null,
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: compact ? 10 : 14,
+                        horizontal:
+                            compact
+                                ? 0
+                                : DesktopButtonMetrics.horizontalPadding,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: DesktopButtonMetrics.gap,
                         children: [
-                          const Icon(FIcons.plus, size: 16, color: kBlackColor),
+                          const Icon(
+                            FIcons.plus,
+                            size: DesktopButtonMetrics.iconSize,
+                            color: kBlackColor,
+                          ),
                           if (!compact) ...[
-                            const SizedBox(width: 7),
-                            const Text(
+                            Text(
                               'New',
-                              style: TextStyle(
-                                color: kBlackColor,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: DesktopButtonMetrics.label(kBlackColor),
                             ),
-                            const SizedBox(width: 7),
                             const Icon(
                               FIcons.chevronDown,
                               size: 14,

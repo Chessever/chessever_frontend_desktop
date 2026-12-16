@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -47,8 +48,12 @@ class DesktopDialogButton extends StatelessWidget {
       child: contentChild,
     );
 
-    final wrapped =
-        fillWidth ? SizedBox(width: double.infinity, child: button) : button;
+    // The one button height (DesktopButtonMetrics), whatever the tone.
+    final wrapped = SizedBox(
+      width: fillWidth ? double.infinity : null,
+      height: DesktopButtonMetrics.height,
+      child: button,
+    );
 
     return FTheme(
       data: FThemes.zinc.dark,
@@ -93,10 +98,10 @@ class DesktopDialogIconButton extends StatelessWidget {
 FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
   DesktopDialogButtonTone tone = DesktopDialogButtonTone.secondary,
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
-    horizontal: 13,
+    horizontal: DesktopButtonMetrics.horizontalPadding,
     vertical: 9,
   ),
-  double radius = 8,
+  double radius = DesktopButtonMetrics.radius,
 }) {
   final palette = _paletteFor(tone);
   return FButtonStyle.ghost(
@@ -111,7 +116,7 @@ FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
       contentStyle:
           (content) => content.copyWith(
             padding: padding,
-            spacing: 7,
+            spacing: DesktopButtonMetrics.gap,
             textStyle: _dialogButtonTextStyle(
               idle: palette.foreground,
               hover: palette.hoverForeground,
@@ -128,7 +133,7 @@ FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
 FBaseButtonStyle Function(FButtonStyle style) desktopDialogIconButtonStyle({
   DesktopDialogButtonTone tone = DesktopDialogButtonTone.ghost,
   EdgeInsetsGeometry padding = const EdgeInsets.all(8),
-  double radius = 8,
+  double radius = DesktopButtonMetrics.radius,
 }) {
   final palette = _paletteFor(tone);
   return FButtonStyle.ghost(
@@ -241,24 +246,13 @@ FWidgetStateMap<TextStyle> _dialogButtonTextStyle({
   required Color hover,
 }) {
   return FWidgetStateMap({
-    WidgetState.disabled: TextStyle(
-      color: kWhiteColor.withValues(alpha: 0.32),
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
+    WidgetState.disabled: DesktopButtonMetrics.label(
+      kWhiteColor.withValues(alpha: 0.32),
     ),
-    WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: hover,
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
+    WidgetState.hovered | WidgetState.pressed: DesktopButtonMetrics.label(
+      hover,
     ),
-    WidgetState.any: TextStyle(
-      color: idle,
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
-    ),
+    WidgetState.any: DesktopButtonMetrics.label(idle),
   });
 }
 
@@ -269,12 +263,15 @@ FWidgetStateMap<IconThemeData> _dialogButtonIconStyle({
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
       color: kWhiteColor.withValues(alpha: 0.32),
-      size: 15,
+      size: DesktopButtonMetrics.iconSize,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(
       color: hover,
-      size: 15,
+      size: DesktopButtonMetrics.iconSize,
     ),
-    WidgetState.any: IconThemeData(color: idle, size: 15),
+    WidgetState.any: IconThemeData(
+      color: idle,
+      size: DesktopButtonMetrics.iconSize,
+    ),
   });
 }

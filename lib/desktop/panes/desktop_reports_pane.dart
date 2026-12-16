@@ -356,7 +356,6 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
             tooltip: 'Show all dates',
             icon: FIcons.x,
             tone: DesktopToolbarPillTone.primary,
-            height: 34,
             onPress: clearDay,
           ),
       ],
@@ -397,7 +396,6 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                     tooltip: 'Show all dates',
                     icon: FIcons.x,
                     tone: DesktopToolbarPillTone.primary,
-                    height: 34,
                     onPress:
                         () =>
                             ref.read(reportsDateProvider.notifier).state = null,

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -43,7 +44,7 @@ abstract final class PageGrid {
 
   /// Height of every control on a page's toolbar row: segmented tabs,
   /// toggles, links, selects and the search field.
-  static const double controlHeight = 38;
+  static const double controlHeight = DesktopButtonMetrics.height;
 
   /// The narrowest a toolbar's search field gets before it takes a line of
   /// its own.
@@ -374,7 +375,8 @@ class PageTitleRow extends StatelessWidget {
       if (tabs case final tabs?) tabs,
       for (final action in actions) ...[
         const SizedBox(width: PageGrid.space2),
-        action,
+        // Every header action is a button of the one height.
+        SizedBox(height: PageGrid.controlHeight, child: action),
       ],
     ];
     if (end.isEmpty) return identityFor(3);
