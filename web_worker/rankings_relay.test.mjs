@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DIRECTORY_FRESH_MS,
+  DIRECTORY_KEEP_MS,
   DIRECTORY_STALE_MS,
   relayRankings,
   stripDirectoryScripts,
@@ -79,6 +80,16 @@ test('a miss reads the website once and stores the page without scripts', async 
   assert.ok(!body.includes('<script'));
   assert.deepEqual(site.calls, ['https://chessever.com/watch/creators?gender=women']);
   assert.equal(cache.entries.size, 1);
+  const [entry] = cache.entries.values();
+  // Kept longer than it is served as is, so an old copy can cover an outage.
+  assert.equal(entry.headers.get('Cache-Control'), `public, max-age=${DIRECTORY_KEEP_MS / 1000}`);
+  assert.ok(DIRECTORY_KEEP_MS > DIRECTORY_STALE_MS);
+});
+
+test('a read before answering is handed to waitUntil, so it always settles', async () => {
+  const ctx = waiter();
+  await relay('/_rankings/watch/creators', fakeSite([page('A')]), ctx, fakeCache(), 1_000);
+  assert.equal(ctx.pending.length, 1);
 });
 
 test('a fresh copy is served without reading the website', async () => {
@@ -124,6 +135,7 @@ test('an expired copy is read again, and served only when the website fails', as
   const fresh = await relay('/_rankings/watch/creators', fakeSite([page('B')]), waiter(), cache, expired);
   assert.ok((await fresh.text()).includes('sr-row">B'));
   const down = await relay('/_rankings/watch/creators', fakeSite([503]), waiter(), cache, expired + DIRECTORY_STALE_MS + 1);
+  // (The edge drops a copy after DIRECTORY_KEEP_MS; this one is younger.)
   assert.equal(down.status, 200);
   assert.ok((await down.text()).includes('sr-row">B'));
 });

@@ -130,8 +130,11 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     // A new filter keeps the rows on screen, dimmed, until its own arrive.
     final shown = useRef<CreatorDirectoryData?>(null);
     if (result.valueOrNull case final loaded?) shown.value = loaded;
+    // A failed refresh behind loaded rows keeps them; only a list that never
+    // arrived shows the error.
     final directory =
         result.valueOrNull ?? (result.hasError ? null : shown.value);
+    final failed = result.hasError && result.valueOrNull == null;
     final updating = result.valueOrNull == null && directory != null;
     final rows = [...searchCreators(directory?.rows ?? const [], query.value)]
       ..sort((a, b) {
@@ -247,7 +250,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                 ),
               ),
             ),
-          if (result.hasError)
+          if (failed)
             SiteWatchUnavailable(
               message: 'Creator profiles are temporarily unavailable.',
               onRetry: () => ref.invalidate(provider),

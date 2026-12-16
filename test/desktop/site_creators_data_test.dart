@@ -134,6 +134,39 @@ void main() {
     });
   });
 
+  test('a failed re-read behind kept rows keeps the rows', () {
+    fakeAsync((async) {
+      final start = DateTime(2026, 12, 16);
+      creatorDirectoryClock = () => start.add(async.elapsed);
+      addTearDown(() => creatorDirectoryClock = DateTime.now);
+      var reads = 0;
+      http.runWithClient(
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          final first = container.listen(siteCreatorsData(_filter), (_, _) {});
+          async.elapse(const Duration(milliseconds: 10));
+          first.close();
+          async.elapse(kCreatorDirectoryRefresh + const Duration(seconds: 1));
+          final again = container.listen(siteCreatorsData(_filter), (_, _) {});
+          async.elapse(const Duration(milliseconds: 10));
+          final state = container.read(siteCreatorsData(_filter));
+          expect(reads, 2);
+          // The page shows its error only when this is null (no rows at all).
+          expect(state.hasError, isTrue);
+          expect(state.valueOrNull?.rows, hasLength(1));
+          again.close();
+        },
+        () => MockClient((_) async {
+          reads++;
+          return reads == 1
+              ? http.Response(_page([_row('A', 1)]), 200)
+              : http.Response('down', 502);
+        }),
+      );
+    });
+  });
+
   test('YouTube photos are asked for at twice their drawn size', () {
     expect(
       sizedChannelPortrait(

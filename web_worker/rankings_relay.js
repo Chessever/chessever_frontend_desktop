@@ -8,11 +8,14 @@ const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a
 // (about 3 s each, measured 2026-12-16), and half of each page is the
 // website's own script payload, which the app never reads. A copy without
 // <script> elements is kept in this colo's edge cache: one fresh for
-// DIRECTORY_FRESH_MS is served as is; an older one is served at once while a
-// single background read replaces it; one older than DIRECTORY_STALE_MS, or
-// none, is read before answering. A failed read keeps the copy there was.
+// DIRECTORY_FRESH_MS is served as is; one up to DIRECTORY_STALE_MS old is
+// served at once while a single background read replaces it (so its live
+// marks are never more than a few minutes old); an older one, or none, is
+// read before answering. The cache holds a copy for DIRECTORY_KEEP_MS, and an
+// old copy is served only when the website cannot be read.
 export const DIRECTORY_FRESH_MS = 30_000;
-export const DIRECTORY_STALE_MS = 24 * 60 * 60_000;
+export const DIRECTORY_STALE_MS = 5 * 60_000;
+export const DIRECTORY_KEEP_MS = 24 * 60 * 60_000;
 const STORED_AT = 'X-Directory-Stored-At';
 const pendingDirectoryReads = new Map();
 
@@ -44,7 +47,7 @@ async function storeDirectory(cache, key, page, now) {
   try {
     await cache?.put(key, new Response(page, { headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'public, max-age=' + DIRECTORY_STALE_MS / 1000,
+      'Cache-Control': 'public, max-age=' + DIRECTORY_KEEP_MS / 1000,
       [STORED_AT]: String(now),
     } }));
   } catch {
@@ -52,8 +55,13 @@ async function storeDirectory(cache, key, page, now) {
   }
 }
 
-/** One read per page per isolate at a time; the others wait for it. */
-function refreshDirectory(destination, site, cache, key, now) {
+/**
+ * One read per page per isolate at a time; the others wait for it. Every
+ * caller hands the read to ctx.waitUntil, so it outlives the request that
+ * started it and always settles (a cancelled read would otherwise stay in
+ * pendingDirectoryReads for the life of the isolate).
+ */
+function refreshDirectory(destination, site, cache, key, now, ctx) {
   const id = destination.toString();
   let pending = pendingDirectoryReads.get(id);
   if (!pending) {
@@ -65,6 +73,7 @@ function refreshDirectory(destination, site, cache, key, now) {
       .finally(() => pendingDirectoryReads.delete(id));
     pendingDirectoryReads.set(id, pending);
   }
+  if (ctx?.waitUntil) ctx.waitUntil(pending);
   return pending;
 }
 
@@ -85,12 +94,11 @@ export async function cachedDirectory(destination, site, ctx, host, {
   const age = Number.isFinite(storedAt) && storedAt > 0 ? now() - storedAt : Infinity;
   if (cached && age < DIRECTORY_STALE_MS) {
     if (age >= DIRECTORY_FRESH_MS) {
-      const refresh = refreshDirectory(destination, site, cache, key, now);
-      if (ctx?.waitUntil) ctx.waitUntil(refresh);
+      refreshDirectory(destination, site, cache, key, now, ctx);
     }
     return directoryBody(cached.body);
   }
-  const result = await refreshDirectory(destination, site, cache, key, now);
+  const result = await refreshDirectory(destination, site, cache, key, now, ctx);
   if (result.page !== undefined) return directoryBody(result.page);
   // An expired copy still beats an error while the website is down.
   if (cached) return directoryBody(cached.body);
