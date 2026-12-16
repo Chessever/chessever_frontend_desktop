@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart'
@@ -18,6 +19,7 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
 import 'package:chessever/desktop/widgets/player_profile_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
@@ -31,6 +33,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/png_asset.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -775,6 +778,61 @@ void main() {
     expect(find.byType(CollapsedHeaderBar), findsNothing);
     expect(find.text('2880').hitTestable(), findsOneWidget);
   });
+
+  for (final size in const [Size(1280, 800), Size(960, 800), Size(768, 1024)]) {
+    testWidgets('the desktop tabs and Games search start on the header edge '
+        'at $size', (tester) async {
+      await _profile(tester, size, []);
+      await tester.tap(find.text('Games').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final avatar = tester.getRect(
+        find
+            .ancestor(of: find.text('MC'), matching: find.byType(Container))
+            .first,
+      );
+      expect(avatar.left, 20);
+      expect(tester.getTopLeft(find.text('About').first).dx, 20);
+      expect(tester.getTopLeft(find.byType(DesktopSearchField)).dx, 20);
+      expect(
+        tester.getTopRight(find.byType(DesktopSearchField)).dx,
+        lessThan(size.width - 20),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  final wave2 = Platform.environment['WAVE2_SHOTS_DIR'];
+  if (wave2 != null) {
+    for (final (name, size) in [
+      ('1280', const Size(1280, 800)),
+      ('768', const Size(768, 1024)),
+      ('375', const Size(375, 812)),
+    ]) {
+      testWidgets('capture the profile sections at $name', (tester) async {
+        await _profile(tester, size, []);
+        for (final section in ['Overview', 'Games']) {
+          await tester.tap(find.text(section).first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          // Without the precache: a phone games card waits on an image
+          // the test never serves.
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(phoneShotKey),
+          );
+          final image = await tester.runAsync(() => boundary.toImage());
+          final bytes = await tester.runAsync(
+            () => image!.toByteData(format: ui.ImageByteFormat.png),
+          );
+          image!.dispose();
+          Directory(wave2).createSync(recursive: true);
+          File(
+            '$wave2/profile-$name-${section.toLowerCase()}.png',
+          ).writeAsBytesSync(bytes!.buffer.asUint8List());
+        }
+      });
+    }
+  }
 
   testWidgets('wide profile keeps desktop actions and rating cards', (
     tester,

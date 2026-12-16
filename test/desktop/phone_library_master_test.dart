@@ -306,6 +306,10 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -310));
       await _settle(tester);
       expect(archive.pages, contains(2));
+      // The search and filter fold away with the header while the list
+      // scrolls; the folded bar brings them back.
+      await tester.tap(find.byKey(const ValueKey('discovery-reveal')));
+      await _settle(tester);
       await tester.tap(button('Filter games'));
       await _settle(tester);
       await tester.tap(find.text('Rapid'));

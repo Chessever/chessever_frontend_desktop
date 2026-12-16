@@ -1005,7 +1005,9 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       final layout = find.byType(CollapsingHeaderLayout);
-      expect(layout, findsOneWidget);
+      // On the phone the discovery page folds its title row and section
+      // strip; the ranking's own fold holds the period controls.
+      expect(layout, phone ? findsNWidgets(2) : findsOneWidget);
       final week = find.text('Week').hitTestable();
       final reveal = find.byKey(const ValueKey('collapsed-header-reveal'));
       expect(week, findsOneWidget);

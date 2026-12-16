@@ -810,7 +810,10 @@ class _Header extends StatelessWidget {
     final flag = _federationMark(context, federation);
     return Container(
       constraints: const BoxConstraints(minHeight: 98),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: _profileEdge,
+        vertical: 12,
+      ),
       decoration: const BoxDecoration(color: kBackgroundColor),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -2428,6 +2431,13 @@ class _ProfileCollapsedBar extends StatelessWidget {
   }
 }
 
+/// The desktop profile's side edge: the header, the tab labels and the
+/// Games search row all start on it.
+const double _profileEdge = 20;
+
+/// A desktop tab's label inset inside its underline.
+const double _tabLabelInset = 14;
+
 class _TabStrip extends StatelessWidget {
   const _TabStrip({
     required this.current,
@@ -2487,7 +2497,11 @@ class _TabStrip extends StatelessWidget {
               : const BoxDecoration(
                 border: Border(bottom: BorderSide(color: kDividerColor)),
               ),
-      padding: EdgeInsets.symmetric(horizontal: inBar ? 0 : 16),
+      // Each tab pads its label by [_tabLabelInset], so the first label
+      // starts on the profile header's edge.
+      padding: EdgeInsets.symmetric(
+        horizontal: inBar ? 0 : _profileEdge - _tabLabelInset,
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -2597,7 +2611,10 @@ class _TabUnderlineItemState extends State<_TabUnderlineItem> {
   Widget _tabUnderlineBody(bool selected, Color fg) {
     final phone = isCompactWebLayout(context);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: phone ? 3 : 14, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: phone ? 3 : _tabLabelInset,
+        vertical: 12,
+      ),
       height: phone ? 44 : null,
       decoration: BoxDecoration(
         border: Border(
@@ -4831,7 +4848,13 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
             padding:
                 phone
                     ? const EdgeInsets.fromLTRB(12, 8, 12, 8)
-                    : const EdgeInsets.fromLTRB(0, 12, 20, 8),
+                    // On the profile header's edge, as the tabs above it.
+                    : const EdgeInsets.fromLTRB(
+                      _profileEdge,
+                      12,
+                      _profileEdge,
+                      8,
+                    ),
             child: Row(
               children: [
                 Expanded(
