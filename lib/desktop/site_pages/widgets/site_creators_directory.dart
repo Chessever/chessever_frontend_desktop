@@ -7,10 +7,10 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_creator_portraits.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_creators_data.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_controls.dart';
+import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -896,74 +896,6 @@ class _Portrait extends StatelessWidget {
   final double size;
   final SiteHrefHandler onLink;
 
-  void _showCredit(BuildContext context, CreatorPortrait photo) {
-    unawaited(
-      showFDialog<void>(
-        context: context,
-        builder: (ctx, _, animation) {
-          void open(String href) {
-            Navigator.of(ctx).pop();
-            onLink(href);
-          }
-
-          return FTheme(
-            data: FThemes.zinc.dark,
-            child: FDialog(
-              animation: animation,
-              constraints: const BoxConstraints(maxWidth: 360),
-              title: Row(
-                children: [
-                  Expanded(child: Text(row.name, textAlign: TextAlign.start)),
-                  DesktopDialogIconButton(
-                    icon: FIcons.x,
-                    tooltip: 'Close photo credit',
-                    onPress: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              body: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
-                children: [
-                  Text('Photo by ${photo.credit}', textAlign: TextAlign.start),
-                  if (photo.attribution case final details?) ...[
-                    Text(
-                      details.title,
-                      style: _caption,
-                      textAlign: TextAlign.start,
-                    ),
-                    Text(
-                      'Cropped for display under ${details.license.label}.',
-                      textAlign: TextAlign.start,
-                      style: _caption,
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                DesktopDialogButton(
-                  label: 'Original photo',
-                  icon: FIcons.arrowUpRight,
-                  fillWidth: true,
-                  onPress: () => open(photo.source),
-                ),
-                if (photo.attribution case final details?)
-                  DesktopDialogButton(
-                    label: details.license.label,
-                    icon: FIcons.arrowUpRight,
-                    fillWidth: true,
-                    tone: DesktopDialogButtonTone.ghost,
-                    onPress: () => open(details.license.url),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final id = row.path.split('/').last;
@@ -972,37 +904,11 @@ class _Portrait extends StatelessWidget {
       child: Center(child: Text(getPlayerInitials(row.name), style: _label)),
     );
 
-    Widget fallback() {
-      final photo = creatorPortraits[id];
-      if (photo == null) return initials;
-      return Image.network(
-        photo.thumbnail,
-        fit: BoxFit.cover,
-        alignment: photo.alignment,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) => initials,
-        frameBuilder: (_, image, frame, _) {
-          if (frame == null) return initials;
-          return DesktopTooltip(
-            message: 'Photo: ${photo.credit}',
-            child: DesktopKeyboardAction(
-              label:
-                  'Photo of ${row.name} by ${photo.credit}. View photo credit',
-              onPress: () => _showCredit(context, photo),
-              focusRingRadius: size / 2,
-              child: ClipOval(
-                child: Transform.scale(
-                  scale: photo.zoom,
-                  alignment: photo.alignment,
-                  child: SizedBox.square(dimension: size, child: image),
-                ),
-              ),
-            ),
-          );
-        },
-      );
-    }
-
+    final url =
+        base.isEmpty || !RegExp(r'^\d{4,12}$').hasMatch(id)
+            ? null
+            : '$base/storage/v1/render/image/public/player-photos/fide/$id.jpg?width=88&height=88&resize=cover&quality=80';
+    final photo = creatorPortraits[id];
     return Container(
       width: size,
       height: size,
@@ -1011,16 +917,27 @@ class _Portrait extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child:
-          base.isEmpty || !RegExp(r'^\d{4,12}$').hasMatch(id)
-              ? fallback()
+          photo != null
+              ? CreditedPlayerPortrait(
+                key: ValueKey(id),
+                photo: photo,
+                name: row.name,
+                storageUrl: url,
+                size: size,
+                radius: size / 2,
+                placeholder: initials,
+                onLink: onLink,
+              )
+              : url == null
+              ? initials
               : Image.network(
-                '$base/storage/v1/render/image/public/player-photos/fide/$id.jpg?width=88&height=88&resize=cover&quality=80',
+                url,
                 fit: BoxFit.cover,
                 excludeFromSemantics: true,
                 frameBuilder:
                     (_, image, frame, _) =>
                         frame == null ? initials : ClipOval(child: image),
-                errorBuilder: (_, _, _) => fallback(),
+                errorBuilder: (_, _, _) => initials,
               ),
     );
   }

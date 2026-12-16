@@ -16,7 +16,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_creator_portraits.dart';
+import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 
 const _doc = SitePageDocument(
@@ -590,6 +590,52 @@ void main() {
       );
     },
   );
+
+  testWidgets('shared player photo keeps its credit without a second crop', (
+    tester,
+  ) async {
+    final photo = creatorPortraits['2614324']!;
+    const url = 'https://example.test/fide/2614324.jpg';
+    const key = NetworkImage(url);
+    final image =
+        (await tester.runAsync(
+          () => createTestImage(width: 100, height: 100),
+        ))!;
+    imageCache.putIfAbsent(
+      key,
+      () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+    );
+    addTearDown(() => imageCache.evict(key));
+    final opened = <String>[];
+    await _pump(
+      tester,
+      Center(
+        child: CreditedPlayerPortrait(
+          photo: photo,
+          name: 'Andrea Botez',
+          storageUrl: url,
+          size: 68,
+          radius: 10,
+          placeholder: const Text('AB'),
+          onLink: opened.add,
+        ),
+      ),
+      [],
+    );
+    await tester.pumpAndSettle();
+    expect(find.image(key), findsOneWidget);
+    expect(find.image(NetworkImage(photo.thumbnail)), findsNothing);
+    expect(
+      tester.widget<RawImage>(find.byType(RawImage)).alignment,
+      Alignment.center,
+    );
+    await tester.tap(find.image(key));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo by MattKC'), findsOneWidget);
+    await tester.tap(find.text('Original photo'));
+    await tester.pumpAndSettle();
+    expect(opened, [photo.source]);
+  });
 
   test('each creator portrait has a source and a valid crop', () {
     for (final entry in creatorPortraits.entries) {

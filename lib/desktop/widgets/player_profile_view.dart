@@ -41,10 +41,13 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart'
+    show desktopEditorialLinkOpenerProvider;
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/utils/event_game_card_keyboard_navigation.dart';
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/default_games_table.dart';
@@ -1049,6 +1052,34 @@ class _ProfileAvatarState extends State<_ProfileAvatar> {
     return FutureBuilder<String?>(
       future: _photoFuture,
       builder: (context, snapshot) {
+        final id = widget.fideId?.toString();
+        final photo = creatorPortraits[id];
+        if (photo != null && widget.memorialSourceIdentity == null) {
+          final placeholder = PlayerInitialsAvatar(
+            initials: initials,
+            size: widget.size,
+            borderRadius: 10,
+          );
+          if (snapshot.connectionState != ConnectionState.done) {
+            return placeholder;
+          }
+          return CreditedPlayerPortrait(
+            key: ValueKey(id),
+            photo: photo,
+            name: widget.name,
+            storageUrl: snapshot.data,
+            size: widget.size,
+            radius: 10,
+            placeholder: placeholder,
+            onLink: (href) {
+              final open = ProviderScope.containerOf(
+                context,
+                listen: false,
+              ).read(desktopEditorialLinkOpenerProvider);
+              unawaited(open(context, Uri.parse(href)));
+            },
+          );
+        }
         return PlayerInitialsAvatar(
           photoUrl: snapshot.data,
           initials: initials,

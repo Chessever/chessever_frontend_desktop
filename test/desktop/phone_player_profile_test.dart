@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/credited_player_portrait.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
 import 'package:chessever/desktop/widgets/player_profile_view.dart';
@@ -59,6 +60,7 @@ Future<void> _profile(
   Size size,
   List<String> actions, {
   String name = 'Carlsen, Magnus',
+  int fideId = 1503014,
   bool empty = false,
   Widget? downloadedDatabaseDetails,
   Map<String, GroupEventCardModel> eventCards = const {},
@@ -89,7 +91,7 @@ Future<void> _profile(
   final phone = isCompactWebViewport(size);
   final profile = PlayerProfileView(
     tabId: 'profile',
-    args: PlayerProfileArgs(playerName: name, fideId: 1503014),
+    args: PlayerProfileArgs(playerName: name, fideId: fideId),
     downloadedDatabaseDetails: downloadedDatabaseDetails,
   );
   await tester.pumpWidget(
@@ -197,7 +199,7 @@ Future<void> _profile(
         ),
         playerProfileDataKeyProvider.overrideWith(
           (_, _) async => PlayerProfileData(
-            fideId: 1503014,
+            fideId: fideId,
             name: name,
             federation: 'NOR',
             title: 'GM',
@@ -285,6 +287,37 @@ Future<void> _profile(
 }
 
 void main() {
+  testWidgets('the phone player profile keeps the creator photo credit', (
+    tester,
+  ) async {
+    final photo = creatorPortraits['2614324']!;
+    final key = NetworkImage(photo.thumbnail);
+    final image =
+        (await tester.runAsync(() => createTestImage(width: 40, height: 60)))!;
+    imageCache.putIfAbsent(
+      key,
+      () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+    );
+    addTearDown(() => imageCache.evict(key));
+    await _profile(
+      tester,
+      const Size(390, 850),
+      [],
+      name: 'Botez, Andrea',
+      fideId: 2614324,
+    );
+    await tester.pumpAndSettle();
+    final avatar = find.byType(CreditedPlayerPortrait);
+    expect(avatar, findsOneWidget);
+    expect(tester.widget<CreditedPlayerPortrait>(avatar).photo, photo);
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    expect(find.text('Photo by MattKC'), findsOneWidget);
+    expect(find.text('CC BY-SA 4.0'), findsOneWidget);
+    await tester.tap(find.byIcon(FIcons.x).last);
+    await tester.pumpAndSettle();
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadPhoneFonts);
   for (final size in [const Size(390, 664), const Size(1280, 900)]) {
