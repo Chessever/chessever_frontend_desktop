@@ -14,6 +14,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
@@ -191,6 +192,10 @@ Future<void> _boot() async {
       ),
     ],
   );
+  // No page shows until WebUrlSync routes the address (web_url_sync.dart),
+  // so a deep link never builds Home and starts its feed first. The auth
+  // gate clears it after a while if routing never starts once admitted.
+  container.read(webArrivalPendingProvider.notifier).state = true;
 
   // Picture in picture: the browser's PiP window draws a board with its own
   // providers, as the desktop PiP window does with its own engine.

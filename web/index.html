@@ -353,6 +353,17 @@
       position: relative; z-index: 11; padding-block: 20px; background: #141416;
     }
     body:has(#boot.message) #public-page-preview { position: relative; }
+    /* The holiday strip, shown from the first paint (see the script after
+       the strip's templates) until Flutter draws its own in its place. */
+    #holiday-preview {
+      position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 12;
+    }
+    #holiday-preview > * { display: block; height: 100%; }
+    .holiday-preview #public-page-preview { top: 36px; }
+    .holiday-preview:not(.flutter-ready) body:has(#boot.message) #public-page-preview {
+      margin-top: 36px;
+    }
+    .flutter-ready #holiday-preview, #holiday-preview:empty { display: none; }
     #public-page-preview {
       /* The engine can mount its full-screen view before Flutter paints. Keep
          public HTML above it until the first frame replaces the preview. */
@@ -570,6 +581,34 @@
         }
       });
     }
+  </script>
+  <div id="holiday-preview"></div>
+  <script>
+    // The holiday strip from the first paint, until Flutter's first frame
+    // shows its own (HolidayStripLayout). Same phases and dismissal key as
+    // lib/web/holiday_strip.dart and holiday_strip_web.dart: change both.
+    // Without it the strip appeared only once the app had booted, and as the
+    // page's largest late paint it set its Largest Contentful Paint.
+    (function () {
+      var now = Date.now();
+      var phase = now < Date.UTC(2026, 11, 1) ? null
+        : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
+        : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+      var key = 'chessever:holiday-strip:2026:dismissed';
+      try { if (localStorage.getItem(key) === '1') phase = null; } catch (e) {}
+      if (!phase) return;
+      var host = document.getElementById('holiday-preview');
+      var strip = document.createElement('holiday-' + phase);
+      host.appendChild(strip);
+      document.documentElement.classList.add('holiday-preview');
+      var close = strip.shadowRoot &&
+        strip.shadowRoot.querySelector('.site-season__close');
+      if (close) close.addEventListener('click', function () {
+        try { localStorage.setItem(key, '1'); } catch (e) {}
+        host.replaceChildren();
+        document.documentElement.classList.remove('holiday-preview');
+      });
+    })();
   </script>
   <!-- Inlined at build time: saves the round trip for flutter_bootstrap.js. -->
   <script>

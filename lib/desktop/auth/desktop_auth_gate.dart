@@ -6,6 +6,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/desktop/auth/desktop_guest_interaction_gate.dart';
 import 'package:chessever/desktop/auth/desktop_welcome_screen.dart';
@@ -162,8 +163,16 @@ class DesktopAuthGate extends HookConsumerWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!disposed && context.mounted) unawaited(startWebUrlSync(container));
       });
+      // WebUrlSync shows the arrival page once routed; should routing never
+      // finish, show the default page rather than none.
+      final fallback = Timer(const Duration(seconds: 6), () {
+        if (!disposed) {
+          container.read(webArrivalPendingProvider.notifier).state = false;
+        }
+      });
       return () {
         disposed = true;
+        fallback.cancel();
         stopWebUrlSync();
       };
     }, [browserAdmitted, container]);

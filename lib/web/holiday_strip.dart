@@ -9,6 +9,8 @@ import 'holiday_strip_stub.dart'
 
 /// Mirrors seasonal-skin.ts and premium-offer.ts on chessever.com.
 /// Both Central time cutoffs fall on the following day in UTC.
+/// web/index.html shows the same strip before the app boots: keep its
+/// dates and dismissal key in step with these.
 enum HolidayPhase {
   before,
   sale,
