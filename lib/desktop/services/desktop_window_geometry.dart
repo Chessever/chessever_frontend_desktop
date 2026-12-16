@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 // Runs on screen_retriever's nativeapi-backed legacy bridge.
 // ignore_for_file: deprecated_member_use
-import 'package:screen_retriever/legacy.dart';
+import 'package:chessever/web/shims/screen_retriever.dart';
 import 'package:chessever/utils/host_platform.dart';
 
 const EdgeInsets desktopWindowSafePadding = EdgeInsets.all(24);

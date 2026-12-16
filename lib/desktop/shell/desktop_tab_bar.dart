@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';

@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 // Runs on window_manager's nativeapi-backed legacy bridge.
 // ignore_for_file: deprecated_member_use
-import 'package:window_manager/legacy.dart';
+import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';

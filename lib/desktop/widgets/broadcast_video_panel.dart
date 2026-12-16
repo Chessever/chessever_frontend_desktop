@@ -17,7 +17,7 @@ import 'package:webview_all_wkwebview/webview_all_wkwebview.dart'
     show PlaybackMediaTypes, WebKitWebViewControllerCreationParams;
 // Runs on window_manager's nativeapi-backed legacy bridge.
 // ignore_for_file: deprecated_member_use
-import 'package:window_manager/legacy.dart';
+import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
@@ -858,7 +858,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   void _toggleAuthorFollow(String streamId) async {
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'follow video authors') || !mounted)) {
+        (!await requestWebAccount(context, 'follow video authors') ||
+            !mounted)) {
       return;
     }
     final raw =
