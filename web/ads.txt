@@ -1,4 +1,5 @@
 google.com, pub-3681310687796023, DIRECT, f08c47fec0942fa0
+google.com, pub-9980184559333678, DIRECT, f08c47fec0942fa0
 
 # Setupad
 MANAGERDOMAIN=setupad.com
