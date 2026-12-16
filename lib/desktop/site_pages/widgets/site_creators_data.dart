@@ -8,6 +8,7 @@ import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/web/web_mount.dart';
 
 enum CreatorMetric {
@@ -135,10 +136,15 @@ final siteCreatorsData = FutureProvider.autoDispose
     .family<CreatorDirectoryData, CreatorFilter>((ref, filter) async {
       final client = http.Client();
       ref.onDispose(client.close);
-      return _kept(
-        ref,
-        () async => parseCreatorDirectory(await _readCreators(client, filter)),
-      );
+      return _kept(ref, () async {
+        try {
+          return await _readCreatorsJson(client, filter);
+        } on Object {
+          // An older relay, an outage of the website's JSON or a schema this
+          // build does not know: the page the app read before still works.
+          return parseCreatorDirectory(await _readCreators(client, filter));
+        }
+      });
     });
 
 /// The `.sr-directory` section of a website Creators page, as rows.
@@ -182,6 +188,334 @@ final siteCreatorAccounts = FutureProvider.autoDispose.family<
   });
 });
 
+Uri _relayUri(String path) =>
+    kIsWeb
+        ? webOwnUrl(Uri.base, path, webMountPath)
+        : SitePage.creators.webAppUri.resolve(path);
+
+String _languageSlug(String language) =>
+    language.toLowerCase().replaceAll(' ', '-');
+
+/// The website's Creators JSON (`/api/watch/creators`, schema 1) through the
+/// app's relay: every row with its accounts, so opening one reads nothing.
+Future<CreatorDirectoryData> _readCreatorsJson(
+  http.Client client,
+  CreatorFilter filter,
+) async {
+  final uri = _relayUri('/_rankings/api/watch/creators');
+  final params = {
+    if (filter.language != 'All languages')
+      'language': _languageSlug(filter.language),
+    if (filter.gender != 'all') 'gender': filter.gender,
+    if (filter.all) 'activity': 'all',
+  };
+  final response = await client
+      .get(params.isEmpty ? uri : uri.replace(queryParameters: params))
+      .timeout(const Duration(seconds: 30));
+  if (response.statusCode != 200) {
+    throw StateError('Creators JSON request failed (${response.statusCode})');
+  }
+  return parseCreatorsJson(jsonDecode(utf8.decode(response.bodyBytes)));
+}
+
+const _platformLabels = {
+  'youtube': 'YouTube',
+  'twitch': 'Twitch',
+  'kick': 'Kick',
+  'instagram': 'Instagram',
+  'x': 'X',
+  'facebook': 'Facebook',
+  'tiktok': 'TikTok',
+};
+
+const _metricTitles = {
+  CreatorMetric.average:
+      'Average recorded YouTube subscribers and Twitch followers',
+  CreatorMetric.total: 'Recorded YouTube subscribers plus Twitch followers',
+  CreatorMetric.youtube: 'YouTube subscribers',
+  CreatorMetric.twitch: 'Twitch followers',
+  CreatorMetric.rating: 'FIDE classical rating',
+};
+
+const _months = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/// A count as the website shows it: `–` when unknown, compact (`70.75K`,
+/// `5.37M`) when the source rounds it, else in full with commas (`1,298,384`).
+String formatCreatorCount(num? value, {bool rounded = false}) {
+  if (value == null) return '–';
+  if (rounded) return _compact(value);
+  final digits = value.round().abs().toString();
+  final grouped = digits.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+  return value < 0 ? '-$grouped' : grouped;
+}
+
+// `Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 2})`.
+String _compact(num value) {
+  const units = ['', 'K', 'M', 'B', 'T'];
+  final sign = value < 0 ? '-' : '';
+  var magnitude = value.abs().toDouble();
+  var unit = 0;
+  while (magnitude >= 1000 && unit < units.length - 1) {
+    magnitude /= 1000;
+    unit++;
+  }
+  var hundredths = (magnitude * 100).round();
+  if (hundredths >= 100000 && unit < units.length - 1) {
+    // 999,999 rounds to 1000K; the website writes 1M.
+    hundredths = 100;
+    unit++;
+  }
+  final whole = hundredths ~/ 100;
+  final fraction = (hundredths % 100).toString().padLeft(2, '0');
+  final trimmed = fraction.replaceFirst(RegExp(r'0+$'), '');
+  return '$sign$whole${trimmed.isEmpty ? '' : '.$trimmed'}${units[unit]}';
+}
+
+String? _observed(String? day) {
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(day ?? '');
+  if (match == null) return null;
+  final month = int.parse(match[2]!);
+  if (month < 1 || month > 12) return null;
+  return 'Observed ${_months[month - 1]} ${int.parse(match[3]!)}, ${match[1]}';
+}
+
+String _joinPlatforms(List<String> labels) => switch (labels.length) {
+  1 => labels.single,
+  2 => '${labels[0]} and ${labels[1]}',
+  _ => '${labels.sublist(0, labels.length - 1).join(', ')}, and ${labels.last}',
+};
+
+T? _as<T>(Object? value) => value is T ? value : null;
+
+/// The account name the website shows: the display name or handle (never a
+/// raw YouTube channel id), else one read from the channel's address.
+String _accountHandle(String provider, Map<String, dynamic> channel) {
+  bool rawYouTubeId(String value) =>
+      RegExp(r'^UC[A-Za-z0-9_-]{20,}$').hasMatch(value);
+  for (final key in ['displayName', 'handle']) {
+    final value = _as<String>(channel[key])?.trim();
+    if (value != null &&
+        value.isNotEmpty &&
+        !(provider == 'youtube' && rawYouTubeId(value))) {
+      return value;
+    }
+  }
+  final label = _platformLabels[provider] ?? provider;
+  final url = Uri.tryParse(_as<String>(channel['url']) ?? '');
+  if (url == null) return '$label channel';
+  final parts = [
+    for (final part in url.pathSegments)
+      if (part.isNotEmpty) part,
+  ];
+  final first = parts.firstOrNull ?? '';
+  if (provider == 'youtube') {
+    return first.startsWith('@') ? first : 'YouTube channel';
+  }
+  if (first.isNotEmpty &&
+      !const {'channel', 'c', 'user', 'profile.php'}.contains(first)) {
+    return first;
+  }
+  if (const {'channel', 'c', 'user'}.contains(first) && parts.length > 1) {
+    return parts[1];
+  }
+  final id = url.queryParameters['id'];
+  return id == null ? '$label channel' : 'profile $id';
+}
+
+/// One schema-1 Creators JSON answer as the rows the table shows. Every value
+/// is checked as the page reader checks it; a row it cannot read is left out.
+CreatorDirectoryData parseCreatorsJson(Object? json) {
+  if (json is! Map<String, dynamic> || json['schema'] != 1) {
+    throw const FormatException('Unknown Creators JSON');
+  }
+  final creators = json['creators'];
+  if (creators is! List) {
+    throw const FormatException('Creators JSON has no rows');
+  }
+  return CreatorDirectoryData([
+    for (final creator in creators)
+      if (creator is Map<String, dynamic>)
+        if (_jsonCreatorRow(creator) case final row?) row,
+  ], json['partial'] == true);
+}
+
+CreatorRow? _jsonCreatorRow(Map<String, dynamic> creator) {
+  final name = _as<String>(creator['name'])?.trim() ?? '';
+  final path = _as<String>(creator['path']);
+  if (path == null || !_creatorPath.hasMatch(path) || name.isEmpty) return null;
+  final title = _as<String>(creator['title']) ?? '';
+  final audience = _as<Map<String, dynamic>>(creator['audience']) ?? const {};
+  final platformCount = _as<num>(audience['platformCount']) ?? 0;
+  final knownCount = _as<num>(audience['knownCount']) ?? 0;
+  final channels = [
+    for (final channel in _as<List>(creator['channels']) ?? const [])
+      if (channel is Map<String, dynamic>)
+        if (_platformLabels.containsKey(channel['provider'])) channel,
+  ];
+
+  ({num? value, bool rounded, String? observed}) figure(CreatorMetric metric) {
+    switch (metric) {
+      case CreatorMetric.average || CreatorMetric.total:
+        return (
+          value: _as<num>(
+            audience[metric == CreatorMetric.average ? 'average' : 'total'],
+          ),
+          rounded: audience['rounded'] == true,
+          observed: null,
+        );
+      case CreatorMetric.youtube || CreatorMetric.twitch:
+        final platform =
+            _as<Map<String, dynamic>>(creator[metric.name]) ?? const {};
+        return (
+          value: _as<num>(platform['count']),
+          rounded: platform['rounded'] == true,
+          observed: _as<String>(platform['observedOn']),
+        );
+      case CreatorMetric.rating:
+        return (
+          value: _as<num>(creator['rating']),
+          rounded: false,
+          observed: null,
+        );
+    }
+  }
+
+  final metrics =
+      <CreatorMetric, ({String label, num? value, String? description})>{};
+  for (final metric in CreatorMetric.values) {
+    final (:value, :rounded, :observed) = figure(metric);
+    final label = formatCreatorCount(value, rounded: rounded);
+    final heading = _metricTitles[metric]!;
+    metrics[metric] = (
+      label: label,
+      value: value,
+      description:
+          (metric == CreatorMetric.average || metric == CreatorMetric.total) &&
+                  value == null &&
+                  platformCount > knownCount
+              ? '$heading unavailable: $knownCount of $platformCount recorded primary platforms have a count'
+              : '$heading: $label${rounded ? ' (approximate)' : ''}'
+                  '${observed != null ? ' · observed $observed' : ''}',
+    );
+  }
+
+  final shared = [
+    for (final channel in channels)
+      if (channel['shared'] == true) channel,
+  ];
+  String? sharedNote;
+  if (shared.isNotEmpty) {
+    final providers =
+        {
+          for (final channel in shared) _platformLabels[channel['provider']]!,
+        }.toList();
+    final owners = {
+      for (final channel in shared)
+        for (final owner in _as<List>(channel['sharedWith']) ?? const [])
+          if (owner is String && owner.trim().isNotEmpty) owner.trim(),
+    };
+    final label =
+        'Shared ${_joinPlatforms(providers)} channel${providers.length == 1 ? '' : 's'}';
+    sharedNote =
+        owners.isEmpty
+            ? '$label · audience belongs to the channel, not one owner'
+            : '$label · also linked to ${owners.join(', ')}';
+  }
+
+  final federation = _as<Map<String, dynamic>>(creator['federation']);
+  final code = _as<String>(federation?['code']);
+  final iso = code == null ? null : CountryUtils.toIso2Code(code);
+  final rankingPath = _as<String>(federation?['rankingPath']);
+  final federationName = _as<String>(federation?['name']);
+  final watchPath = _as<String>(creator['watchPath']);
+  final languages = [
+    for (final language in _as<List>(creator['languages']) ?? const [])
+      if (language is String && language.trim().isNotEmpty) language.trim(),
+  ];
+
+  return CreatorRow(
+    name: name,
+    path: path,
+    title: _title.hasMatch(title) ? title : '',
+    country:
+        iso != null && RegExp(r'^[A-Z]{2}$').hasMatch(iso) && iso != 'XX'
+            ? iso
+            : null,
+    countryRanking:
+        rankingPath != null &&
+                rankingPath.startsWith('/rankings') &&
+                federationName != null
+            ? SiteLink(
+              label: 'Browse $federationName players',
+              href: rankingPath,
+            )
+            : null,
+    sharedNote: sharedNote,
+    metrics: metrics,
+    live: [
+      for (final channel in channels)
+        if (_as<Map<String, dynamic>>(channel['live']) case final live?)
+          if (_creatorChannel(_as<String>(live['url'])) case final href?)
+            SiteLink(
+              label:
+                  'Watch $name live on ${_platformLabels[channel['provider']]}',
+              href: href,
+            ),
+    ],
+    accounts: CreatorAccounts(
+      [
+        for (final channel in channels)
+          if (_creatorChannel(_as<String>(channel['url'])) case final href?)
+            _jsonAccount(channel, href),
+      ],
+      languages: languages.isEmpty ? null : languages.join(', '),
+      watch:
+          watchPath != null && watchPath.startsWith('/watch/')
+              ? SiteLink(label: 'Watch with boards', href: watchPath)
+              : null,
+    ),
+  );
+}
+
+CreatorAccount _jsonAccount(Map<String, dynamic> channel, String href) {
+  final provider = channel['provider'] as String;
+  final platform = _platformLabels[provider]!;
+  final count = _as<num>(channel['count']);
+  final rounded = channel['rounded'] == true;
+  final observedOn = _as<String>(channel['observedOn']);
+  final shared = channel['shared'] == true;
+  final unit = provider == 'youtube' ? 'subscribers' : 'followers';
+  final owners = [
+    for (final owner in _as<List>(channel['sharedWith']) ?? const [])
+      if (owner is String && owner.trim().isNotEmpty) owner.trim(),
+  ];
+  final figure =
+      count == null
+          ? '$unit count unavailable'
+          : '${rounded ? 'Approximate ' : ''}${formatCreatorCount(count, rounded: rounded)} $unit';
+  return CreatorAccount(
+    SiteLink(
+      label: '$platform ${_accountHandle(provider, channel)}',
+      href: href,
+    ),
+    observed: _observed(observedOn),
+    shared:
+        shared
+            ? 'Shared channel${owners.isEmpty ? '' : ' · also linked to ${owners.join(', ')}'}'
+            : null,
+    audience:
+        '$platform · $figure'
+        '${observedOn != null ? ' · observed $observedOn' : ''}'
+        '${shared ? ' · Shared channel' : ''}',
+  );
+}
+
 Future<Element> _readCreators(
   http.Client client,
   CreatorFilter filter, {
@@ -190,12 +524,8 @@ Future<Element> _readCreators(
   final languagePath =
       filter.language == 'All languages'
           ? ''
-          : '/language/${filter.language.toLowerCase().replaceAll(' ', '-')}';
-  final path = '/_rankings/watch/creators$languagePath';
-  final uri =
-      kIsWeb
-          ? webOwnUrl(Uri.base, path, webMountPath)
-          : SitePage.creators.webAppUri.resolve(path);
+          : '/language/${_languageSlug(filter.language)}';
+  final uri = _relayUri('/_rankings/watch/creators$languagePath');
   final params = {
     if (filter.gender != 'all') 'gender': filter.gender,
     if (filter.all) 'activity': 'all',
