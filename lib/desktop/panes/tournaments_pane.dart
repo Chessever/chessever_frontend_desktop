@@ -3229,7 +3229,6 @@ Color _categoryColor(TourEventCategory category) {
 const double kEventCardCoverAspect = 16 / 10;
 const double kEventCardStatusHeight = 16;
 const double kEventCardBodyHeight = 108;
-const Color kEventCardEdgeColor = Color(0xFF2A2A2D);
 
 /// "Dec 1 – 11 · Blitz · Avg 2576": dates (this year's without the year),
 /// the time control unless it is the default Standard, and the average.

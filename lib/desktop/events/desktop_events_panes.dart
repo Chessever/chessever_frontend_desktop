@@ -43,6 +43,10 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
@@ -64,39 +68,6 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/theme/app_theme.dart';
 
 part 'event_directory.dart';
-
-class _EventTabGroup<T> extends StatelessWidget {
-  const _EventTabGroup({
-    required this.options,
-    required this.value,
-    required this.onChange,
-  });
-  final Map<T, String> options;
-  final T value;
-  final ValueChanged<T> onChange;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(4),
-    decoration: BoxDecoration(
-      color: kPopUpColor,
-      border: Border.all(color: kDividerColor),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Wrap(
-      spacing: 2,
-      runSpacing: 2,
-      children: [
-        for (final option in options.entries)
-          _EventTextButton(
-            label: option.value,
-            selected: option.key == value,
-            onPress: () => onChange(option.key),
-          ),
-      ],
-    ),
-  );
-}
 
 FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle({
   bool selected = false,

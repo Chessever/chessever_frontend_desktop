@@ -139,6 +139,25 @@ class DesktopEventsPane extends HookConsumerWidget {
     EventDirectorySelection switchTo(EventPeriod period) =>
         change(period: period);
 
+    // The app's search field on wide pages (the phone keeps its own row).
+    final wideSearch = DesktopSearchField(
+      controller: search,
+      focusNode: focus,
+      hintText: 'Search events',
+      inputFormatters: [LengthLimitingTextInputFormatter(100)],
+      onChanged: (_) {
+        pendingSearch.value?.cancel();
+        if (search.value.composing.isCollapsed) {
+          pendingSearch.value = Timer(
+            const Duration(milliseconds: 300),
+            () => apply(change()),
+          );
+        }
+      },
+      onEditingComplete: () => apply(change()),
+      onClear: closeSearch,
+    );
+
     Widget results(EventDirectorySelection value, {bool preview = false}) {
       return _DirectoryResults(
         key: ValueKey((tabId, value)),
@@ -196,21 +215,30 @@ class DesktopEventsPane extends HookConsumerWidget {
         );
       },
     );
+    // The three lists as the app's segmented tabs, with Live first beside
+    // them on Current (the same toggle as Home's).
+    // Live first leads, so the tab strip stays put when it comes and goes;
+    // every control on the row shares the toolbar height.
     Widget periods() => Wrap(
-      spacing: 8,
+      spacing: PageGrid.space2,
+      runSpacing: PageGrid.space2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _EventTabGroup(
-          options: {for (final p in EventPeriod.values) p: p.label},
-          value: selection.period,
-          onChange: (period) => apply(switchTo(period)),
-        ),
         if (selection.period == EventPeriod.current)
-          _EventTextButton(
-            label: 'Live first',
-            selected: byActivity.value,
+          DesktopLiveFirstButton(
+            pressed: byActivity.value,
             onPress: toggleLive,
+            subject: 'events',
+            height: _kDirectoryControlHeight,
           ),
+        DesktopSegmentedTabs<EventPeriod>(
+          tabs: [
+            for (final p in EventPeriod.values)
+              DesktopSegmentedTab(value: p, label: p.label),
+          ],
+          selected: selection.period,
+          onChanged: (period) => apply(switchTo(period)),
+        ),
       ],
     );
     // Categories, periods and search fold into one line while the list
@@ -223,7 +251,6 @@ class DesktopEventsPane extends HookConsumerWidget {
     }) => CollapsingHeaderLayout(
       controller: fold,
       resetKey: selection,
-      backgroundColor: kBlackColor,
       header: header,
       collapsedBar: bar,
       body: body,
@@ -249,7 +276,12 @@ class DesktopEventsPane extends HookConsumerWidget {
                       child: phoneTitles(),
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 5, 12, 6),
+                      padding: const EdgeInsets.fromLTRB(
+                        PageGrid.compactGutter,
+                        5,
+                        PageGrid.compactGutter,
+                        6,
+                      ),
                       child: Column(
                         children: [
                           if (!searchVisible ||
@@ -268,7 +300,7 @@ class DesktopEventsPane extends HookConsumerWidget {
                 ),
                 bar: CollapsedHeaderBar(
                   title: 'Events',
-                  horizontalPadding: 12,
+                  horizontalPadding: PageGrid.compactGutter,
                   revealLabel: 'Show event filters',
                   navigation: phoneTitles(),
                   scrollNavigation: false,
@@ -280,67 +312,30 @@ class DesktopEventsPane extends HookConsumerWidget {
             )
             : null;
     return ColoredBox(
-      color: kBlackColor,
+      color: kBackgroundColor,
       child: FTheme(
         data: FThemes.zinc.dark,
         child:
             phone ??
-            Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1220),
-                child: folding(
-                  header: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        categories,
-                        const SizedBox(height: 10),
-                        LayoutBuilder(
-                          builder: (context, box) {
-                            if (box.maxWidth < 650) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  periods(),
-                                  const SizedBox(height: 8),
-                                  searchField,
-                                ],
-                              );
-                            }
-                            return Row(
-                              children: [
-                                Expanded(
-                                  child: Align(
-                                    alignment: AlignmentDirectional.centerStart,
-                                    child: periods(),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                SizedBox(width: 264, child: searchField),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  bar: CollapsedHeaderBar(
-                    title: 'Events',
-                    horizontalPadding: 20,
-                    revealLabel: 'Show event filters',
-                    navigation: periods(),
-                    searchFocus: focus,
-                    searchTooltip: 'Search events',
-                  ),
-                  body: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: list,
-                  ),
-                ),
-              ),
+            // The app's page: one title, the lists as tabs on its row with
+            // search, the filters under it, the list on the page grid. It
+            // folds into one line while the list scrolls.
+            PageScaffold(
+              title: 'Events',
+              controller: fold,
+              collapsible: true,
+              resetKey: selection,
+              padBody: false,
+              tabs: (_) => periods(),
+              actions: [SizedBox(width: 260, child: wideSearch)],
+              // Stack the lists and search under the title before they
+              // would squeeze it.
+              stackTabsBelow: 900,
+              toolbar: (_) => categories,
+              searchFocus: focus,
+              searchTooltip: 'Search events',
+              revealLabel: 'Show event filters',
+              body: list,
             ),
       ),
     );
@@ -438,19 +433,31 @@ class _DirectoryCategories extends StatelessWidget {
       ),
     );
     if (!compact) {
+      // The app's controls on one row: the scope as segmented tabs, the
+      // Chess.com archive as a toolbar pill, then the month.
       return Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 10,
-        runSpacing: 8,
+        spacing: PageGrid.space2,
+        runSpacing: PageGrid.space2,
         children: [
-          _EventTabGroup(
-            options: {
-              for (final item in EventDirectoryFilter.values) item: item.label,
-            },
-            value: selection.filter,
-            onChange: onFilter,
+          DesktopSegmentedTabs<EventDirectoryFilter>(
+            tabs: [
+              for (final item in EventDirectoryFilter.values)
+                DesktopSegmentedTab(value: item, label: item.label),
+            ],
+            selected: selection.filter,
+            onChanged: onFilter,
           ),
-          archive,
+          _directoryPill(
+            label: 'Chess.com',
+            semanticsLabel: 'Chess.com events',
+            icon: Icons.emoji_events_outlined,
+            onPress:
+                () => openDesktopWebLocation(
+                  Uri.parse('/events/chesscom'),
+                  ProviderScope.containerOf(context, listen: false),
+                ),
+          ),
           if (month != null) month,
         ],
       );
@@ -858,112 +865,141 @@ class _DirectoryResults extends HookConsumerWidget {
       },
       child: LayoutBuilder(
         builder: (context, bounds) {
-          final columns = !compact && bounds.maxWidth >= 760 ? 2 : 1;
-          final gap = compact ? 9.0 : 12.0;
+          // Wide pages span the pane and keep the cards on the page grid.
+          final inset = compact ? 0.0 : PageInset.of(context);
+          final columns =
+              !compact && bounds.maxWidth - 2 * inset >= 760 ? 2 : 1;
+          final gap = compact ? 9.0 : 14.0;
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
             physics: const DesktopScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
-              if (selection.date case final day?)
-                SliverToBoxAdapter(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: _EventTextButton(
-                      label: 'Clear ${_eventDate(day)} ×',
-                      onPress: onClearDay,
-                    ),
-                  ),
-                ),
-              if (selection.page > 0)
-                SliverToBoxAdapter(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: _EventTextButton(
-                      label: 'Previous',
-                      onPress: onPrevious,
-                    ),
-                  ),
-                ),
-              if (first.hasError && !first.hasValue)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _EventsMessage(
-                    'Events could not be loaded.',
-                    onRetry: retry,
-                  ),
-                )
-              else if (pages.isEmpty)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _EventsLoading(),
-                )
-              else if (groups.isEmpty)
-                const SliverToBoxAdapter(
-                  child: _EventsMessage('No events match these filters.'),
-                ),
-              for (final MapEntry(:key, :value) in groups.entries) ...[
-                if (key != selection.period.label)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(2, compact ? 7 : 10, 2, 10),
-                      child: Text(
-                        key,
-                        style: TextStyle(
-                          fontSize: compact ? 15 : 19,
-                          fontWeight: FontWeight.w600,
-                          color: kWhiteColor,
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    if (selection.date case final day?)
+                      SliverToBoxAdapter(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _directoryPill(
+                            label: 'Clear ${_eventDate(day)}',
+                            icon: FIcons.x,
+                            onPress: onClearDay,
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                SliverList.builder(
-                  addAutomaticKeepAlives: false,
-                  itemCount: (value.length / columns).ceil(),
-                  itemBuilder:
-                      (context, index) => Padding(
-                        padding: EdgeInsets.only(bottom: gap),
-                        child: Row(
-                          spacing: gap,
-                          children: [
-                            for (
-                              int i = index * columns;
-                              i < (index + 1) * columns;
-                              i++
-                            )
-                              Expanded(
-                                child:
-                                    i >= value.length
-                                        ? const SizedBox.shrink()
-                                        : EventDirectoryCard(
-                                          card: value[i],
-                                          compact: compact,
-                                          now: now,
-                                          onOpen: () => select(value[i]),
-                                        ),
+                    if (selection.page > 0)
+                      SliverToBoxAdapter(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _directoryPill(
+                            label: 'Previous',
+                            icon: FIcons.chevronUp,
+                            onPress: onPrevious,
+                          ),
+                        ),
+                      ),
+                    if (first.hasError && !first.hasValue)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _EventsMessage(
+                          'Events could not be loaded.',
+                          onRetry: retry,
+                        ),
+                      )
+                    else if (pages.isEmpty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _EventsLoading(),
+                      )
+                    else if (groups.isEmpty)
+                      const SliverToBoxAdapter(
+                        child: _EventsMessage('No events match these filters.'),
+                      ),
+                    for (final MapEntry(:key, :value) in groups.entries) ...[
+                      if (key != selection.period.label)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              compact ? 2 : 0,
+                              compact ? 7 : PageGrid.space2,
+                              compact ? 2 : 0,
+                              compact ? 10 : PageGrid.space3,
+                            ),
+                            child: Text(
+                              key,
+                              style:
+                                  compact
+                                      ? const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        color: kWhiteColor,
+                                      )
+                                      : PageTitleRow.sectionStyle,
+                            ),
+                          ),
+                        ),
+                      SliverList.builder(
+                        addAutomaticKeepAlives: false,
+                        itemCount: (value.length / columns).ceil(),
+                        itemBuilder:
+                            (context, index) => Padding(
+                              padding: EdgeInsets.only(bottom: gap),
+                              child: Row(
+                                spacing: gap,
+                                children: [
+                                  for (
+                                    int i = index * columns;
+                                    i < (index + 1) * columns;
+                                    i++
+                                  )
+                                    Expanded(
+                                      child:
+                                          i >= value.length
+                                              ? const SizedBox.shrink()
+                                              : EventDirectoryCard(
+                                                card: value[i],
+                                                compact: compact,
+                                                now: now,
+                                                onOpen: () => select(value[i]),
+                                              ),
+                                    ),
+                                ],
                               ),
-                          ],
+                            ),
+                      ),
+                    ],
+                    if (showMore)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: _directoryPill(
+                            label:
+                                loading.value
+                                    ? 'Loading…'
+                                    : failed.value
+                                    ? 'Retry loading events'
+                                    : 'Load more',
+                            icon: FIcons.chevronDown,
+                            busy: loading.value,
+                            onPress: loading.value ? null : loadMore,
+                          ),
                         ),
                       ),
-                ),
-              ],
-              if (showMore)
-                SliverToBoxAdapter(
-                  child: Center(
-                    child: _EventTextButton(
-                      label:
-                          loading.value
-                              ? 'Loading…'
-                              : failed.value
-                              ? 'Retry loading events'
-                              : 'Load more',
-                      onPress: loading.value ? null : loadMore,
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height:
+                            tools
+                                ? (current ? 136 : 74)
+                                : compact
+                                ? 18
+                                : PageGrid.space6,
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              SliverToBoxAdapter(
-                child: SizedBox(height: tools ? (current ? 136 : 74) : 18),
               ),
             ],
           );
@@ -978,12 +1014,14 @@ class _DirectoryResults extends HookConsumerWidget {
         fit: StackFit.expand,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: PageGrid.compactGutter,
+            ),
             child: content,
           ),
           if (tools)
             PositionedDirectional(
-              end: 12,
+              end: PageGrid.compactGutter,
               bottom: 10,
               child: PhoneFloatingActions(
                 child: Flex(
@@ -1016,3 +1054,34 @@ class _DirectoryResults extends HookConsumerWidget {
     );
   }
 }
+
+/// The app's toolbar pill, reachable and pressable from the keyboard (Enter
+/// and Space) and announced as a button with a tap action.
+Widget _directoryPill({
+  required String label,
+  required IconData icon,
+  required VoidCallback? onPress,
+  String? semanticsLabel,
+  bool busy = false,
+}) => Semantics(
+  container: true,
+  button: true,
+  enabled: onPress != null,
+  label: semanticsLabel ?? label,
+  onTap: onPress,
+  excludeSemantics: true,
+  child: DesktopKeyboardAction(
+    focusRingRadius: 8,
+    onPress: onPress,
+    child: DesktopToolbarPillButton(
+      label: label,
+      icon: icon,
+      busy: busy,
+      height: _kDirectoryControlHeight,
+      onPress: onPress,
+    ),
+  ),
+);
+
+/// The header controls share the app's segmented-tab height (Home's too).
+const double _kDirectoryControlHeight = 38;
