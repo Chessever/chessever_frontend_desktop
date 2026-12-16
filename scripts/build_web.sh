@@ -197,6 +197,55 @@ for asset, stub in loaded_by_name.items():
         raise SystemExit(f'Expected one hashed copy of {asset}, found {hashed}')
     plain.write_bytes(stub)
 
+# 6a. Entry preloads. flutter.js fetches main.dart.<hash>.wasm with a plain
+# fetch() (CORS mode, same-origin credentials) and import()s the .mjs, both
+# resolved against document.baseURI; `as="fetch" crossorigin` and
+# modulepreload match those requests exactly, so nothing downloads twice.
+# Added from script only where the Wasm build can run (Flutter's own WasmGC
+# check), so a browser shown the unsupported notice never fetches 5 MB. A
+# browser without SharedWorker opens the app database on the main thread
+# (lib/web/web_boot.dart), which fetches the SQLite wasm with a plain fetch()
+# too; preload it there alongside the app.
+def single(pattern):
+    found = sorted(web.glob(pattern))
+    if len(found) != 1:
+        raise SystemExit(f'Expected one {pattern}, found {found}')
+    return found[0].name
+entry_wasm = single('main.dart.*.wasm')
+entry_mjs = single('main.dart.*.mjs')
+sqlite_asset = re.search(r"_wasmAsset = '([^']+)'",
+                         Path('lib/web/shims/local_sqlite_web.dart').read_text())
+if not sqlite_asset or not (web / sqlite_asset.group(1)).is_file():
+    raise SystemExit('lib/web/shims/local_sqlite_web.dart names no SQLite '
+                     'wasm present in the build')
+entry_script = f"""<script>
+    (function () {{
+      try {{
+        if (!WebAssembly.validate(new Uint8Array(
+            [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]))) return;
+      }} catch (e) {{ return; }}
+      function link(rel, href, fetchLike) {{
+        var el = document.createElement("link");
+        el.rel = rel;
+        el.href = href;
+        if (fetchLike) {{
+          el.as = "fetch";
+          el.crossOrigin = "anonymous";
+        }}
+        document.head.appendChild(el);
+      }}
+      link("modulepreload", "{entry_mjs}");
+      link("preload", "{entry_wasm}", true);
+      if (!("SharedWorker" in window)) link("preload", "{sqlite_asset.group(1)}", true);
+    }})();
+  </script>"""
+entry_marker = '<!-- flutter-entry-preloads -->'
+index = web / 'index.html'
+html = index.read_text()
+if html.count(entry_marker) != 1:
+    raise SystemExit(f'{index} must contain {entry_marker} exactly once')
+index.write_text(html.replace(entry_marker, entry_script))
+
 # 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match
 # the engine's.
 links = []
