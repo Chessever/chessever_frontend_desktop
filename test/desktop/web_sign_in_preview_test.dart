@@ -171,7 +171,6 @@ void main() {
         SitePage.mobile => 'Follow live chess\nwith ChessEver',
         SitePage.watch => 'Watch',
         SitePage.watchAbout => 'Event coverage',
-        SitePage.chesscomEvents => 'Chess.com Events',
         _ => view.document.title,
       };
       expect(find.text(title).hitTestable(), findsOneWidget);

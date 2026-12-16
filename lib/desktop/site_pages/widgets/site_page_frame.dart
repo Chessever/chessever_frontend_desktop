@@ -103,7 +103,9 @@ class SitePageTabs<T> extends StatelessWidget {
           tabs: tabs,
           selected: selected,
           onChanged: onChanged,
-          expand:
+          // On a narrow row the tabs wrap instead of squeezing their
+          // labels into equal shares.
+          wrap:
               constraints.hasBoundedWidth &&
               constraints.maxWidth < _kShareRowBelow,
         ),

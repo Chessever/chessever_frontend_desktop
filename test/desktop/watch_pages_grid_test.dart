@@ -155,13 +155,13 @@ void main() {
       'chesscom',
       SitePage.chesscomEvents,
       Uri.parse('/events/chesscom'),
-      'Chess.com Events',
+      'Chess.com Events, Results & Prizes',
     ),
     (
       'chesscom-series',
       SitePage.chesscomEvents,
       Uri.parse('/events/chesscom/titled-tuesday/results'),
-      'Chess.com Events',
+      'Chess.com Events, Results & Prizes',
     ),
   ];
 

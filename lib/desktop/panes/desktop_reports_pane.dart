@@ -267,7 +267,9 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
               ),
             );
 
-    final body = _buildBody(
+    // Built below the scaffold, so the body reads the page grid's inset
+    // from the PageScaffold rather than the 24 px fallback above it.
+    Widget buildBody(BuildContext context) => _buildBody(
       context,
       phone: phone,
       gameType: gameType,
@@ -276,6 +278,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
       days: days,
       active: active,
     );
+    final body = Builder(builder: buildBody);
     if (phone) {
       return FTheme(
         data: FThemes.zinc.dark,

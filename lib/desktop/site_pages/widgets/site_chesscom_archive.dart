@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -195,7 +195,8 @@ class _ArchivePage extends HookWidget {
               },
             ),
           );
-          if (bounds.maxWidth < 640) {
+          // The wide row needs 686 px (search, both selects, their gaps).
+          if (bounds.maxWidth < 700) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: PageGrid.space2,
@@ -276,7 +277,8 @@ class _ArchivePage extends HookWidget {
     };
 
     return SitePageFrame(
-      title: 'Chess.com Events',
+      // The website's heading, verbatim.
+      title: kChesscomEventsPage.title,
       subtitle: subtitle,
       scroll: scroll,
       resetKey: uri,
@@ -564,14 +566,15 @@ class _ArchiveList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: PageGrid.space3,
       children: [
-        if (overview && series == null)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Text(
-              kChesscomEventsPage.description,
-              style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
-            ),
+        // On every view: it carries the note that reported awards do not
+        // confirm payment, next to the money it qualifies.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Text(
+            kChesscomEventsPage.description,
+            style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
           ),
+        ),
         Text(
           '${selected.length} recorded editions · ${players.length} prize recipients · '
           '${_money(players.values.fold(0, (total, row) => total + row.cents))} USD in documented awards',

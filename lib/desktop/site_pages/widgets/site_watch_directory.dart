@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -262,7 +262,8 @@ class SiteWatchDirectory extends HookConsumerWidget {
     // count at its end.
     Widget toolbar(BuildContext context) => LayoutBuilder(
       builder: (context, bounds) {
-        final narrow = bounds.maxWidth < 520;
+        // The wide row needs 524 px (search, language and their gaps).
+        final narrow = bounds.maxWidth < 540;
         final search = Semantics(
           container: true,
           label: 'Search',

@@ -6770,8 +6770,7 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     // A fast broadcast can supply the event and round before its PGN tags.
     // Keep fallback labels local to the viewer, out of the exported game.
-    final railGameId =
-        boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
+    final railGameId = boardArgs?.gameListSelectedId ?? boardArgs?.gameId ?? '';
     final railSummary =
         railGameId.isEmpty
             ? null
@@ -6779,11 +6778,12 @@ class _BoardPaneContent extends HookConsumerWidget {
               boardArgs?.eventGames ?? const <TournamentGameSummary>[],
               railGameId,
             );
-    String? firstLabel(List<String?> candidates) => candidates
-        .whereType<String>()
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty && s != '?' && s != '-')
-        .firstOrNull;
+    String? firstLabel(List<String?> candidates) =>
+        candidates
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty && s != '?' && s != '-')
+            .firstOrNull;
 
     NotationLadderView buildNotationLadder({
       required ScrollController scrollController,
@@ -13204,8 +13204,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                       ),
                     ),
                   ),
-                if (!compact &&
-                    header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
+                if (!compact && header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
                   Container(
                     key: const ValueKey<String>('desktop-board-player-avatar'),
                     width: 38,
@@ -13264,38 +13263,38 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                         height: 1.15,
                       );
                       return Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            if (resolvedTitle.isNotEmpty &&
-                                constraints.maxWidth >= 60) ...[
-                              Text(
-                                resolvedTitle,
-                                style: detailStyle.copyWith(
-                                  color: kPrimaryColor,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          if (resolvedTitle.isNotEmpty &&
+                              constraints.maxWidth >= 60) ...[
+                            Text(
+                              resolvedTitle,
+                              style: detailStyle.copyWith(
+                                color: kPrimaryColor,
+                                fontWeight: FontWeight.w600,
                               ),
-                              const SizedBox(width: 4),
-                            ],
-                            Flexible(child: hoverPreview(wide)),
-                            if (rating > 0 &&
-                                constraints.maxWidth >=
-                                    (compact ? 118 : 176)) ...[
-                              const SizedBox(width: 5),
-                              Text(
-                                '$rating',
-                                style: detailStyle.copyWith(
-                                  color: kWhiteColor70,
-                                  fontWeight: FontWeight.w500,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ],
+                            ),
+                            const SizedBox(width: 4),
                           ],
-                        );
+                          Flexible(child: hoverPreview(wide)),
+                          if (rating > 0 &&
+                              constraints.maxWidth >=
+                                  (compact ? 118 : 176)) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              '$rating',
+                              style: detailStyle.copyWith(
+                                color: kWhiteColor70,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
                     },
                   ),
                 ),
@@ -14295,90 +14294,90 @@ class _PlayerClock extends StatelessWidget {
         value: isToMove && result == null ? 1.0 : 0.0,
         motion: DesktopMotion.layout,
         builder: (context, t, _) {
-        final bg = Color.lerp(
-          const Color(0xFF24262A),
-          const Color(0xFF153A46),
-          t,
-        );
-        final borderColor =
-            result == null
-                ? Color.lerp(kDividerColor, kPrimaryColor, t)!
-                : kDividerColor;
-        final textColor =
-            result != null
-                ? kWhiteColor.withValues(alpha: 0.92)
-                : Color.lerp(
-                  const Color(0xFFC7CBD3),
-                  const Color(0xFF9BEAFF),
-                  t,
-                );
-        final textStyle = TextStyle(
-          color: textColor,
-          fontSize: compact ? 14 : 18,
-          fontWeight: compact ? FontWeight.w700 : FontWeight.w600,
-          letterSpacing: compact ? null : -0.3,
-          fontFeatures: const [FontFeature.tabularFigures()],
-          height: 1.0,
-        );
-        final clockText = _ClockText(
-          countdownActive: countdownActive,
-          liveClockSeconds: liveClockSeconds,
-          liveLastMoveTime: liveLastMoveTime,
-          fallbackText: fallbackText,
-          style: textStyle,
-        );
-        return Container(
-          key: const Key('desktop-board-result-clock-capsule'),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: borderColor),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (result != null)
-                Container(
-                  key: const Key('desktop-board-result-status'),
-                  width: compact ? 42 : 52,
-                  height: compact ? 28 : 32,
-                  color: _desktopBoardResultColor(result!),
-                  alignment: Alignment.center,
-                  child: Text(
-                    parseAwardedPoints(customPoints) == null
-                        ? _desktopBoardResultLabel(result!)
-                        : formatAwardedPoints(customPoints!),
-                    style: TextStyle(
-                      color: kWhiteColor,
-                      fontSize: compact ? 10 : 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.15,
-                      height: 1,
+          final bg = Color.lerp(
+            const Color(0xFF24262A),
+            const Color(0xFF153A46),
+            t,
+          );
+          final borderColor =
+              result == null
+                  ? Color.lerp(kDividerColor, kPrimaryColor, t)!
+                  : kDividerColor;
+          final textColor =
+              result != null
+                  ? kWhiteColor.withValues(alpha: 0.92)
+                  : Color.lerp(
+                    const Color(0xFFC7CBD3),
+                    const Color(0xFF9BEAFF),
+                    t,
+                  );
+          final textStyle = TextStyle(
+            color: textColor,
+            fontSize: compact ? 14 : 18,
+            fontWeight: compact ? FontWeight.w700 : FontWeight.w600,
+            letterSpacing: compact ? null : -0.3,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            height: 1.0,
+          );
+          final clockText = _ClockText(
+            countdownActive: countdownActive,
+            liveClockSeconds: liveClockSeconds,
+            liveLastMoveTime: liveLastMoveTime,
+            fallbackText: fallbackText,
+            style: textStyle,
+          );
+          return Container(
+            key: const Key('desktop-board-result-clock-capsule'),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: borderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (result != null)
+                  Container(
+                    key: const Key('desktop-board-result-status'),
+                    width: compact ? 42 : 52,
+                    height: compact ? 28 : 32,
+                    color: _desktopBoardResultColor(result!),
+                    alignment: Alignment.center,
+                    child: Text(
+                      parseAwardedPoints(customPoints) == null
+                          ? _desktopBoardResultLabel(result!)
+                          : formatAwardedPoints(customPoints!),
+                      style: TextStyle(
+                        color: kWhiteColor,
+                        fontSize: compact ? 10 : 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.15,
+                        height: 1,
+                      ),
                     ),
                   ),
-                ),
-              if (fallbackText.isNotEmpty)
-                Container(
-                  key: const Key('desktop-board-clock-segment'),
-                  height: compact ? 28 : 32,
-                  constraints:
-                      compact
-                          ? const BoxConstraints(minWidth: 54, maxWidth: 66)
-                          : const BoxConstraints.tightFor(width: 88),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  color: bg,
-                  alignment: Alignment.center,
-                  // Plain Text — a clock face should count down in place, not
-                  // slide+fade every second. The badge background/border still
-                  // springs when the side-to-move flips; only the digits stay
-                  // calm. (#461 feedback: "Clock movement in the live game
-                  // should be like a normal one.")
-                  child: FittedBox(fit: BoxFit.scaleDown, child: clockText),
-                ),
-            ],
-          ),
-        );
-      },
+                if (fallbackText.isNotEmpty)
+                  Container(
+                    key: const Key('desktop-board-clock-segment'),
+                    height: compact ? 28 : 32,
+                    constraints:
+                        compact
+                            ? const BoxConstraints(minWidth: 54, maxWidth: 66)
+                            : const BoxConstraints.tightFor(width: 88),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    color: bg,
+                    alignment: Alignment.center,
+                    // Plain Text — a clock face should count down in place, not
+                    // slide+fade every second. The badge background/border still
+                    // springs when the side-to-move flips; only the digits stay
+                    // calm. (#461 feedback: "Clock movement in the live game
+                    // should be like a normal one.")
+                    child: FittedBox(fit: BoxFit.scaleDown, child: clockText),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -14997,10 +14996,7 @@ class _AnimatedPeaceIconState extends State<_AnimatedPeaceIcon> {
             decoration: BoxDecoration(
               color: Colors.white,
               shape: BoxShape.circle,
-              border: Border.all(
-                color: const Color(0x33000000),
-                width: 0.75,
-              ),
+              border: Border.all(color: const Color(0x33000000), width: 0.75),
             ),
             child: Center(
               child: Text(

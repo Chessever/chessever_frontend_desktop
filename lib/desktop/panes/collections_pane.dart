@@ -449,103 +449,101 @@ class CollectionsPane extends HookConsumerWidget {
                 _CollectionsViewMode.catalog => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                          _CollectionsBar(
-                            author: shownAuthor,
-                            onBack: () => selectAuthor(null),
-                            searchController: searchController,
-                            onQueryChanged: (value) => typed.value = value,
-                            filter: filter.value,
-                            activeFilters: _collectionFilterCount(filter.value),
-                            onEditFilters: () => unawaited(editFilters()),
-                            onRefresh: refresh,
-                            sort: sort.value,
-                            onSort: (order) => sort.value = order,
-                          ),
-                          Expanded(
-                            child: ResizableSplitView(
-                              axis: Axis.vertical,
-                              storageKey: 'collections_pane.home_split',
-                              controller: catalogPanels,
-                              children: [
-                                SplitChild(
-                                  // Room for the column header and four rows; at
-                                  // 0.30 two of seven collections were hidden with
-                                  // no sign that the list scrolls.
-                                  minSize: 220,
-                                  initialWeight: 0.45,
-                                  label: 'Catalog',
-                                  child: _CatalogList(
-                                    state: catalog,
-                                    items: items,
-                                    // An order never empties the catalog.
-                                    searching:
-                                        text.trim().isNotEmpty ||
-                                        _collectionFilterCount(filter.value) >
-                                            0 ||
-                                        shownAuthor != null,
-                                    sort: sort.value,
-                                    shownSort: shownSort.value,
-                                    onSort: pressSort,
-                                    selectedSlug: selectedSlug.value,
-                                    onSelect:
-                                        (collection) =>
-                                            selectedSlug.value =
-                                                collection.slug,
-                                    onOpen:
-                                        (collection) =>
-                                            openCollectionTab(ref, collection),
-                                    onLoadMore:
-                                        () =>
-                                            ref
-                                                .read(
-                                                  collectionCatalogProvider(
-                                                    query,
-                                                  ).notifier,
-                                                )
-                                                .loadMore(),
-                                    onRetry:
-                                        () =>
-                                            ref
-                                                .read(
-                                                  collectionCatalogProvider(
-                                                    query,
-                                                  ).notifier,
-                                                )
-                                                .refresh(),
-                                  ),
-                                ),
-                                SplitChild(
-                                  minSize: 260,
-                                  initialWeight: 0.55,
-                                  label: 'Preview',
-                                  child:
-                                      selected != null
-                                          ? _CollectionPreview(
-                                            key: ValueKey(selected.slug),
-                                            collection: selected,
+                    _CollectionsBar(
+                      author: shownAuthor,
+                      onBack: () => selectAuthor(null),
+                      searchController: searchController,
+                      onQueryChanged: (value) => typed.value = value,
+                      filter: filter.value,
+                      activeFilters: _collectionFilterCount(filter.value),
+                      onEditFilters: () => unawaited(editFilters()),
+                      onRefresh: refresh,
+                      sort: sort.value,
+                      onSort: (order) => sort.value = order,
+                    ),
+                    Expanded(
+                      child: ResizableSplitView(
+                        axis: Axis.vertical,
+                        storageKey: 'collections_pane.home_split',
+                        controller: catalogPanels,
+                        children: [
+                          SplitChild(
+                            // Room for the column header and four rows; at
+                            // 0.30 two of seven collections were hidden with
+                            // no sign that the list scrolls.
+                            minSize: 220,
+                            initialWeight: 0.45,
+                            label: 'Catalog',
+                            child: _CatalogList(
+                              state: catalog,
+                              items: items,
+                              // An order never empties the catalog.
+                              searching:
+                                  text.trim().isNotEmpty ||
+                                  _collectionFilterCount(filter.value) > 0 ||
+                                  shownAuthor != null,
+                              sort: sort.value,
+                              shownSort: shownSort.value,
+                              onSort: pressSort,
+                              selectedSlug: selectedSlug.value,
+                              onSelect:
+                                  (collection) =>
+                                      selectedSlug.value = collection.slug,
+                              onOpen:
+                                  (collection) =>
+                                      openCollectionTab(ref, collection),
+                              onLoadMore:
+                                  () =>
+                                      ref
+                                          .read(
+                                            collectionCatalogProvider(
+                                              query,
+                                            ).notifier,
                                           )
-                                          : shownAuthor != null
-                                          ? _AuthorAbout(
-                                            author: shownAuthor,
-                                            listed: catalog.total,
+                                          .loadMore(),
+                              onRetry:
+                                  () =>
+                                      ref
+                                          .read(
+                                            collectionCatalogProvider(
+                                              query,
+                                            ).notifier,
                                           )
-                                          : const LibraryEmptyState(
-                                            icon: Icons.auto_stories_outlined,
-                                            title: 'About collections',
-                                            message:
-                                                'Explore curated chess games with '
-                                                'their original PGN annotations and '
-                                                'variations. Select a collection to '
-                                                'preview its games here, or open it '
-                                                'to read about it and browse its '
-                                                'players.',
-                                          ),
-                                ),
-                              ],
+                                          .refresh(),
                             ),
+                          ),
+                          SplitChild(
+                            minSize: 260,
+                            initialWeight: 0.55,
+                            label: 'Preview',
+                            child:
+                                selected != null
+                                    ? _CollectionPreview(
+                                      key: ValueKey(selected.slug),
+                                      collection: selected,
+                                    )
+                                    : shownAuthor != null
+                                    ? _AuthorAbout(
+                                      author: shownAuthor,
+                                      listed: catalog.total,
+                                    )
+                                    : const LibraryEmptyState(
+                                      icon: Icons.auto_stories_outlined,
+                                      title: 'About collections',
+                                      message:
+                                          'Explore curated chess games with '
+                                          'their original PGN annotations and '
+                                          'variations. Select a collection to '
+                                          'preview its games here, or open it '
+                                          'to read about it and browse its '
+                                          'players.',
+                                    ),
                           ),
                         ],
                       ),
+                    ),
+                  ],
+                ),
               },
             ),
           ],
@@ -622,8 +620,7 @@ class _CollectionsRail extends ConsumerWidget {
                     LibraryRailRow(
                       label: 'Review queue',
                       icon: Icons.fact_check_outlined,
-                      trailingLabel:
-                          pendingCount > 0 ? '$pendingCount' : null,
+                      trailingLabel: pendingCount > 0 ? '$pendingCount' : null,
                       selected: viewMode == _CollectionsViewMode.reviewQueue,
                       onTap: onSelectReviewQueue,
                     ),

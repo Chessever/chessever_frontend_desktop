@@ -944,7 +944,10 @@ class _LiveBrowser extends StatelessWidget {
             ),
           );
         }
-        final boardHeight = min(max(width - 48, 160.0), 640.0) + 200;
+        // The board keeps its width-bound size; the rest of the focused
+        // game (play-from-here, both players, the move line) gets a
+        // generous budget so nothing under the board is clipped.
+        final boardHeight = min(max(width - 48, 160.0), 640.0) + 300;
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space6),
           child: Column(
