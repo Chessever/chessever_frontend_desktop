@@ -75,6 +75,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/library/local_chess_files_view.dart';
 import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
+import 'package:chessever/desktop/widgets/prepare_workspace_art.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -626,6 +627,10 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                         player: selected,
                         onGoToAccounts:
                             () => tab.value = _PlayerWorkspaceTab.accounts,
+                        onDownloadAccount:
+                            (account) => unawaited(
+                              _runAccountSync(context, ref, account),
+                            ),
                         gamesFilter: gamesFilter.value,
                         gamesSourcePath: gamesSourcePath.value,
                         gamesFilterNonce: gamesFilterNonce.value,
@@ -1907,75 +1912,147 @@ class _PlayerIdentityCard extends ConsumerWidget {
     final country = player.country?.trim();
     final hasTitle = title != null && title.isNotEmpty;
     final hasCountry = country != null && country.isNotEmpty;
-    return DecoratedBox(
+    final dark = context.theme.colors.brightness == Brightness.dark;
+    final (start, end, accent) =
+        dark
+            ? (
+              const Color(0xff132730),
+              const Color(0xff151e25),
+              const Color(0xff70e7e5),
+            )
+            : (
+              const Color(0xffe9f7f7),
+              const Color(0xffd7eff0),
+              const Color(0xff016775),
+            );
+    const radius = BorderRadius.all(Radius.circular(10));
+    return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.08)),
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [start, end],
+        ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: accent.withValues(alpha: 0.24)),
+      ),
+      child: Stack(
+        children: [
+          PositionedDirectional(
+            end: 0,
+            top: 0,
+            width: 132,
+            height: 84,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: PrepareChecksPainter(accent, maxOpacity: 0.08),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _PlayerAvatar(player: player, size: 58),
-                const SizedBox(width: 12),
-                Expanded(
-                  // Flag, then title chip, then the full name, which wraps
-                  // to a second line rather than being cut.
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (hasCountry) ...[
-                        FederationFlag(
-                          federation: country,
-                          width: 18,
-                          height: 13,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      if (hasTitle) ...[
-                        DesktopPlayerTitleChip(title: title),
-                        const SizedBox(width: 8),
-                      ],
-                      Expanded(
-                        child: Text(
-                          playerWorkspaceDisplayName(player),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2,
-                          ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.36),
+                          width: 1.5,
                         ),
                       ),
-                    ],
-                  ),
+                      child: _PlayerAvatar(player: player, size: 50),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            playerWorkspaceDisplayName(player),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: kWhiteColor,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.25,
+                              height: 1.2,
+                            ),
+                          ),
+                          if (hasTitle || hasCountry) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (hasTitle)
+                                  DesktopPlayerTitleChip(title: title),
+                                if (hasCountry)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      FederationFlag(
+                                        federation: country,
+                                        width: 18,
+                                        height: 13,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        country.toUpperCase(),
+                                        style: const TextStyle(
+                                          color: kWhiteColor70,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Divider(
+                  height: 1,
+                  color: kWhiteColor.withValues(alpha: 0.08),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    for (final metric in metrics)
+                      Expanded(
+                        child: _MiniMetric(
+                          label: metric.label,
+                          value: metric.value,
+                          count: metric.count,
+                          prefix: metric.prefix,
+                          tooltip: metric.tooltip,
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                for (final metric in metrics)
-                  Expanded(
-                    child: _MiniMetric(
-                      label: metric.label,
-                      value: metric.value,
-                      count: metric.count,
-                      prefix: metric.prefix,
-                      tooltip: metric.tooltip,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2031,7 +2108,7 @@ class _PlayerAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     return _FidePhotoAvatar(
       fideId: int.tryParse(player.fideId?.trim() ?? ''),
-      initials: _initials(player.displayName),
+      initials: _initials(playerWorkspaceDisplayName(player)),
       size: size,
       fallbackAvatarUrl: player.bestAvatarUrl,
       borderRadius: size / 2, // circular, matching the previous ClipOval
@@ -3113,6 +3190,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
     required this.onTabChanged,
     required this.player,
     required this.onGoToAccounts,
+    required this.onDownloadAccount,
     required this.gamesFilter,
     required this.gamesSourcePath,
     required this.gamesFilterNonce,
@@ -3124,6 +3202,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
   final ValueChanged<_PlayerWorkspaceTab> onTabChanged;
   final PlayerWorkspacePlayer player;
   final VoidCallback onGoToAccounts;
+  final ValueChanged<PlayerWorkspaceAccount> onDownloadAccount;
   final LocalChessGameFilter gamesFilter;
   final String? gamesSourcePath;
   final int gamesFilterNonce;
@@ -3187,6 +3266,8 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
         preferredSourcePath: gamesSourcePath,
         filterNonce: gamesFilterNonce,
         onFilterChanged: onGamesFilterChanged,
+        onGoToAccounts: onGoToAccounts,
+        onDownloadAccount: onDownloadAccount,
         header: tabStrip,
         collapsedBar: CollapsedHeaderBar(
           title: playerWorkspaceDisplayName(player),
@@ -3226,6 +3307,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
                       _PlayerWorkspaceTab.overview => _OverviewTab(
                         player: player,
                         onGoToAccounts: onGoToAccounts,
+                        onDownloadAccount: onDownloadAccount,
                         onOverviewFilter: onOverviewFilter,
                       ),
                       _PlayerWorkspaceTab.accounts => _AccountsTab(
@@ -3237,6 +3319,8 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
                         preferredSourcePath: gamesSourcePath,
                         filterNonce: gamesFilterNonce,
                         onFilterChanged: onGamesFilterChanged,
+                        onGoToAccounts: onGoToAccounts,
+                        onDownloadAccount: onDownloadAccount,
                       ),
                       _PlayerWorkspaceTab.buildTree => _BuildTreeTab(
                         player: player,
@@ -3297,11 +3381,13 @@ class _OverviewTab extends StatelessWidget {
   const _OverviewTab({
     required this.player,
     required this.onGoToAccounts,
+    this.onDownloadAccount,
     required this.onOverviewFilter,
   });
 
   final PlayerWorkspacePlayer player;
   final VoidCallback onGoToAccounts;
+  final ValueChanged<PlayerWorkspaceAccount>? onDownloadAccount;
   final ValueChanged<PlayerOverviewFilterRequest> onOverviewFilter;
 
   @override
@@ -3311,14 +3397,56 @@ class _OverviewTab extends StatelessWidget {
       if (isCompactWebLayout(context)) {
         return _PrepNeedsGames(onSources: onGoToAccounts);
       }
-      return _InlineEmpty(
-        icon: Icons.query_stats_outlined,
+      final readyAccount = _firstDownloadableAccount(player);
+      final canDownloadDirectly =
+          readyAccount != null && onDownloadAccount != null;
+      final available = readyAccount?.effectiveAvailableGameCount ?? 0;
+      final downloadLabel =
+          available > 0
+              ? 'Download ${_formatInt(available)} games'
+              : 'Download games';
+      return PrepareEmptyHeroCard(
+        tone: PrepareHeroTone.cyan,
+        eyebrowIcon: Icons.query_stats_outlined,
+        eyebrowLabel: 'LOCAL ANALYTICS',
         title: 'No games to analyze yet',
         subtitle:
-            'Download this player\'s games from a connected source to see the '
-            'full statistics dashboard — computed locally.',
-        actionLabel: 'Go to Accounts',
-        onAction: onGoToAccounts,
+            canDownloadDirectly
+                ? '${readyAccount.source.label} is connected and ready. '
+                    'Download games to compute opening stats, ratings, and form locally.'
+                : 'Download this player\'s games from a connected source to see '
+                    'the full statistics dashboard — computed locally.',
+        primaryActionLabel:
+            canDownloadDirectly ? downloadLabel : 'Go to Accounts',
+        primaryActionIcon:
+            canDownloadDirectly
+                ? Icons.download_rounded
+                : Icons.arrow_forward_rounded,
+        onPrimaryAction:
+            canDownloadDirectly
+                ? () => onDownloadAccount!(readyAccount)
+                : onGoToAccounts,
+        secondaryActionLabel: canDownloadDirectly ? 'Go to Accounts' : null,
+        secondaryActionIcon:
+            canDownloadDirectly ? Icons.arrow_forward_rounded : null,
+        onSecondaryAction: canDownloadDirectly ? onGoToAccounts : null,
+        highlights: const [
+          PrepareHeroHighlight(
+            icon: Icons.auto_stories_outlined,
+            title: 'Opening repertoire',
+            subtitle: 'Most-played White & Black lines with win rates by ECO.',
+          ),
+          PrepareHeroHighlight(
+            icon: Icons.show_chart_rounded,
+            title: 'Ratings & form',
+            subtitle: 'Track rating trends, recent streaks, and time controls.',
+          ),
+          PrepareHeroHighlight(
+            icon: Icons.account_tree_outlined,
+            title: 'Opponent tree',
+            subtitle: 'Explore move-by-move frequencies directly on the board.',
+          ),
+        ],
       );
     }
     return PlayerStatsDashboard(
@@ -3330,6 +3458,21 @@ class _OverviewTab extends StatelessWidget {
       onOverviewFilter: onOverviewFilter,
     );
   }
+}
+
+PlayerWorkspaceAccount? _firstDownloadableAccount(PlayerWorkspacePlayer player) {
+  for (final source in playerWorkspaceSourceRailOrder) {
+    if (source == PlayerWorkspaceSource.combined ||
+        source == PlayerWorkspaceSource.manual) {
+      continue;
+    }
+    for (final account in player.accountsFor(source)) {
+      if (account.isConnected && !account.hasDownloadedGames) {
+        return account;
+      }
+    }
+  }
+  return null;
 }
 
 @visibleForTesting
@@ -3501,6 +3644,7 @@ class _GamesTab extends HookConsumerWidget {
     required this.preferredSourcePath,
     required this.filterNonce,
     required this.onFilterChanged,
+    this.onDownloadAccount,
     this.header,
     this.collapsedBar,
   });
@@ -3513,6 +3657,7 @@ class _GamesTab extends HookConsumerWidget {
   final Widget? header;
   final Widget? collapsedBar;
   final VoidCallback? onGoToAccounts;
+  final ValueChanged<PlayerWorkspaceAccount>? onDownloadAccount;
   final ValueChanged<String>? onChooseSource;
   final String? event;
   final VoidCallback? clearEvent;
@@ -3525,18 +3670,71 @@ class _GamesTab extends HookConsumerWidget {
     if (isCompactWebLayout(context)) return _PhonePrepGames(tab: this);
     final sources = _statsSources(player);
     if (sources.isEmpty) {
-      const empty = _InlineEmpty(
-        icon: Icons.table_chart_outlined,
+      final readyAccount = _firstDownloadableAccount(player);
+      final canDownloadDirectly =
+          readyAccount != null && onDownloadAccount != null;
+      final available = readyAccount?.effectiveAvailableGameCount ?? 0;
+      final downloadLabel =
+          available > 0
+              ? 'Download ${_formatInt(available)} games'
+              : 'Download games';
+      final empty = PrepareEmptyHeroCard(
+        tone: PrepareHeroTone.violet,
+        eyebrowIcon: Icons.table_chart_outlined,
+        eyebrowLabel: 'GAME DATABASE',
         title: 'No games to browse yet',
         subtitle:
             'Connect an account and download games, or build the combined '
             'database, to browse every merged game here — indexed and searchable.',
+        primaryActionLabel:
+            canDownloadDirectly
+                ? downloadLabel
+                : onGoToAccounts != null
+                ? 'Go to Accounts'
+                : null,
+        primaryActionIcon:
+            canDownloadDirectly
+                ? Icons.download_rounded
+                : Icons.arrow_forward_rounded,
+        onPrimaryAction:
+            canDownloadDirectly
+                ? () => onDownloadAccount!(readyAccount)
+                : onGoToAccounts,
+        secondaryActionLabel:
+            canDownloadDirectly && onGoToAccounts != null
+                ? 'Go to Accounts'
+                : null,
+        secondaryActionIcon:
+            canDownloadDirectly && onGoToAccounts != null
+                ? Icons.arrow_forward_rounded
+                : null,
+        onSecondaryAction:
+            canDownloadDirectly && onGoToAccounts != null
+                ? onGoToAccounts
+                : null,
+        highlights: const [
+          PrepareHeroHighlight(
+            icon: Icons.filter_list_rounded,
+            title: 'Instant filtering',
+            subtitle: 'Slice by opening, opponent, result, rating, or color.',
+          ),
+          PrepareHeroHighlight(
+            icon: Icons.hub_outlined,
+            title: 'Multi-source merge',
+            subtitle: 'Combine ChessEver, Lichess, Chess.com, and local PGNs.',
+          ),
+          PrepareHeroHighlight(
+            icon: Icons.open_in_new_rounded,
+            title: 'One-click board',
+            subtitle: 'Open any game straight into full engine analysis.',
+          ),
+        ],
       );
       final header = this.header;
       if (header == null) return empty;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [header, const Expanded(child: empty)],
+        children: [header, Expanded(child: empty)],
       );
     }
     final selected = useState(0);
@@ -4628,76 +4826,82 @@ class _InlineEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: kBackgroundColor.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final message = Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: kLightGreyColor, size: 20),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-          final action =
-              actionLabel == null
-                  ? null
-                  : DesktopDialogButton(
-                    label: actionLabel!,
-                    icon: Icons.arrow_forward_rounded,
-                    tone: DesktopDialogButtonTone.primary,
-                    onPress: onAction,
-                  );
-
-          if (action == null) return message;
-          if (constraints.maxWidth < 520) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: kBackgroundColor.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: kDividerColor),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final message = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                message,
-                const SizedBox(height: 14),
-                Align(alignment: Alignment.centerRight, child: action),
+                Icon(icon, color: kLightGreyColor, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: kWhiteColor,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             );
-          }
+            final action =
+                actionLabel == null
+                    ? null
+                    : DesktopDialogButton(
+                      label: actionLabel!,
+                      icon: Icons.arrow_forward_rounded,
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress: onAction,
+                    );
 
-          return Row(
-            children: [
-              Expanded(child: message),
-              const SizedBox(width: 12),
-              action,
-            ],
-          );
-        },
+            if (action == null) return message;
+            if (constraints.maxWidth < 520) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  message,
+                  const SizedBox(height: 14),
+                  Align(alignment: Alignment.centerRight, child: action),
+                ],
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: message),
+                const SizedBox(width: 12),
+                action,
+              ],
+            );
+          },
+        ),
       ),
     );
   }
