@@ -332,11 +332,13 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
         },
       ),
     );
-    return Share.shareXFiles(
-      files,
-      subject: _shareSubject,
-      text: _effectiveShareUrl,
-      sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+    return SharePlus.instance.share(
+      ShareParams(
+        files: files,
+        subject: _shareSubject,
+        text: _effectiveShareUrl,
+        sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+      ),
     );
   }
 

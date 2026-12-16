@@ -143,7 +143,9 @@ Future<void> _shareEvent({
     properties: {'event_id': model.id, 'event_name': model.title},
   );
 
-  await Share.share(url, sharePositionOrigin: origin);
+  await SharePlus.instance.share(
+    ShareParams(text: url, sharePositionOrigin: origin),
+  );
 }
 
 class _EventMenuRow extends StatelessWidget {

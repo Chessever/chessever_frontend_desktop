@@ -59,22 +59,29 @@ class BoardShareService {
   static Future<void> sharePngBytes(Uint8List bytes, {String? subject}) async {
     if (kIsWeb) {
       // The browser's share sheet takes the bytes; there is no temp file.
-      await Share.shareXFiles([
-        XFile.fromData(
-          bytes,
-          mimeType: 'image/png',
-          name: 'chessever_position.png',
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              bytes,
+              mimeType: 'image/png',
+              name: 'chessever_position.png',
+            ),
+          ],
+          subject: subject ?? 'ChessEver Position',
         ),
-      ], subject: subject ?? 'ChessEver Position');
+      );
       return;
     }
     final tempDir = await getTemporaryDirectory();
     final file = io.File('${tempDir.path}/chessever_share.png');
     await file.writeAsBytes(bytes);
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      subject: subject ?? 'ChessEver Position',
-      sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path)],
+        subject: subject ?? 'ChessEver Position',
+        sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+      ),
     );
   }
 
@@ -83,27 +90,26 @@ class BoardShareService {
     Uint8List bytes, {
     String defaultName = 'chessever_position.png',
   }) async {
+    final fileName = _ensureExtension(defaultName, 'png');
     if (kIsWeb) {
-      final name = _ensureExtension(defaultName, 'png');
-      downloadBytesFile(name, bytes, 'image/png');
+      downloadBytesFile(fileName, bytes, 'image/png');
       return;
     }
-    String? outputPath;
     if (hostIsMacOS || hostIsWindows || hostIsLinux) {
-      outputPath = await FilePicker.platform.saveFile(
+      final saved = await FilePicker.saveFile(
         dialogTitle: 'Save Position Image',
-        fileName: defaultName,
-        type: FileType.image,
-        allowedExtensions: ['png'],
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'image/png',
+        darwinOptions: const DarwinOptions(saveExtensions: ['png']),
+        windowsOptions: const WindowsOptions(saveExtensions: ['png']),
+        linuxOptions: const LinuxOptions(saveExtensions: ['png']),
       );
+      if (saved != null) return;
     }
-    if (outputPath == null) {
-      // Fallback to Downloads / temp
-      final dir =
-          await getDownloadsDirectory() ?? await getTemporaryDirectory();
-      outputPath = '${dir.path}/$defaultName';
-    }
-    final file = io.File(_ensureExtension(outputPath, 'png'));
+    // Fallback to Downloads / temp
+    final dir = await getDownloadsDirectory() ?? await getTemporaryDirectory();
+    final file = io.File('${dir.path}/$fileName');
     await file.writeAsBytes(bytes);
   }
 
@@ -158,24 +164,42 @@ class BoardShareService {
     );
   }
 
-  /// Pick the destination used by a cloud-generated GIF download.
-  ///
-  /// This does not buffer or write the GIF. The Cloudflare client streams the
-  /// authenticated response to the returned path.
-  static Future<String?> chooseGifSavePath({
+  /// Save a generated GIF file via the native Save dialog, streaming chunks
+  /// when supported so large recordings avoid full-file memory copies.
+  static Future<String?> saveGifFileToDisk(
+    io.File source, {
     String defaultName = 'chessever_game.gif',
   }) async {
-    String? outputPath;
-    if (hostIsMacOS || hostIsWindows || hostIsLinux) {
-      outputPath = await FilePicker.platform.saveFile(
+    if (!(hostIsMacOS || hostIsWindows || hostIsLinux)) return null;
+    final fileName = _ensureExtension(defaultName, 'gif');
+    const darwinOptions = DarwinOptions(saveExtensions: ['gif']);
+    const windowsOptions = WindowsOptions(saveExtensions: ['gif']);
+    const linuxOptions = LinuxOptions(saveExtensions: ['gif']);
+    final Uri? saved;
+    if (FilePicker.supportsSaveFileFromStream) {
+      saved = await FilePicker.saveFileFromStream(
+        fileName: fileName,
+        data: source.openRead().map(Uint8List.fromList),
+        mimeType: 'image/gif',
         dialogTitle: 'Save Game GIF',
-        fileName: defaultName,
-        type: FileType.custom,
-        allowedExtensions: ['gif'],
+        darwinOptions: darwinOptions,
+        windowsOptions: windowsOptions,
+        linuxOptions: linuxOptions,
+      );
+    } else {
+      final bytes = await source.readAsBytes();
+      saved = await FilePicker.saveFile(
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'image/gif',
+        dialogTitle: 'Save Game GIF',
+        darwinOptions: darwinOptions,
+        windowsOptions: windowsOptions,
+        linuxOptions: linuxOptions,
       );
     }
-    if (outputPath == null) return null;
-    return _ensureExtension(outputPath, 'gif');
+    if (saved == null) return null;
+    return saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
   }
 }
 

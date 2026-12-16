@@ -946,6 +946,11 @@ class _FakePlatformController extends PlatformWebViewController {
 
   @override
   Future<Object> runJavaScriptReturningResult(String javaScript) async => true;
+
+  @override
+  Future<void> setFullscreenDelegate(
+    WebViewFullscreenDelegate? delegate,
+  ) async {}
 }
 
 class _FakeNavigationDelegate extends PlatformNavigationDelegate {

@@ -50,24 +50,32 @@ class _PausedAnalysis extends BoardAnalysisSettings {
   );
 }
 
-class _PgnFilePicker extends FilePicker {
+class _PgnFilePicker extends FilePickerPlatform {
   _PgnFilePicker(this.path);
 
   final String path;
   bool called = false;
 
   @override
-  Future<String?> saveFile({
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
     String? dialogTitle,
-    String? fileName,
     String? initialDirectory,
-    FileType type = FileType.any,
+    @Deprecated(
+      'Use saveExtensions in DarwinOptions, WindowsOptions and LinuxOptions instead.',
+    )
     List<String>? allowedExtensions,
-    Uint8List? bytes,
-    bool lockParentWindow = false,
+    Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
   }) async {
     called = true;
-    return path;
+    await File(path).writeAsBytes(bytes, flush: true);
+    return Uri.file(path);
   }
 }
 
@@ -341,6 +349,16 @@ void main() {
     expect(notation().game.mainline[2].comments!.join(), contains(comment));
     notation().onJump(const [2]);
     await settleBoard();
+    Finder editorField() => find.descendant(
+      of:
+          find
+              .ancestor(
+                of: find.text('Comment after move'),
+                matching: find.byType(Material),
+              )
+              .first,
+      matching: find.byType(EditableText),
+    );
     Future<EditableText> openEditor({bool viaMenu = false}) async {
       if (viaMenu) {
         final move = find.text('c3', findRichText: true).first;
@@ -355,7 +373,7 @@ void main() {
       }
       await settleBoard();
       expect(find.text('Comment after move'), findsOneWidget);
-      return tester.widget<EditableText>(find.byType(EditableText));
+      return tester.widget<EditableText>(editorField());
     }
 
     final editor = await openEditor(viaMenu: true);
@@ -367,7 +385,7 @@ void main() {
       ),
     );
     for (final text in ['My updated comment.', '']) {
-      await tester.enterText(find.byType(EditableText), text);
+      await tester.enterText(editorField(), text);
       await tester.tap(find.text('Save').last);
       await settleBoard();
       copiedPgn = null;
@@ -395,8 +413,10 @@ void main() {
     await tester.tap(find.text('Cancel').last);
     await settleBoard();
     final savePath = '${directory.path}${Platform.pathSeparator}owned.pgn';
+    final previousPicker = FilePickerPlatform.instance;
     final picker = _PgnFilePicker(savePath);
-    FilePicker.platform = picker;
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = previousPicker);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyS);

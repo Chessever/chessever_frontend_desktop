@@ -32,6 +32,7 @@ class _BroadcastRepository implements GroupBroadcastRepository {
   /// How many times the ranking query actually went out. Live first is only
   /// query-driven if this climbs when the preference flips.
   int liveFirstQueryCount = 0;
+  Completer<List<GroupBroadcast>>? pendingLiveFirstQuery;
 
   @override
   Future<List<GroupBroadcast>> getGroupBroadcastsByIdsOrNames(
@@ -54,6 +55,8 @@ class _BroadcastRepository implements GroupBroadcastRepository {
     int? maxElo,
   }) async {
     liveFirstQueryCount++;
+    final pending = pendingLiveFirstQuery;
+    if (pending != null) return pending.future;
     return rankedLive;
   }
 
@@ -181,19 +184,14 @@ void main() {
       await _waitFor(() => currentIds().length == 4);
       expect(currentIds(), <String>[...canonical, 'live-d']);
 
-      // Flip the preference on. The controller is rebuilt, so re-subscribe the
-      // way a rebuilt widget would.
+      // Flip the preference on: reorders synchronously without flashing a
+      // loading state while still reconciling the server cohort in background.
       container.read(liveFirstOrderingProvider.notifier).state = true;
-      subscription.close();
-      subscription = listen();
-
-      await _waitFor(
-        () => currentIds().length == 4 && currentIds().first == 'live-b',
-      );
       expect(
-        repository.liveFirstQueryCount,
-        greaterThan(0),
-        reason: 'flipping Live first must issue the ranking query',
+        container
+            .read(groupEventScreenByCategoryProvider(GroupEventCategory.current))
+            .isLoading,
+        isFalse,
       );
       expect(currentIds(), <String>[
         'live-b',
@@ -201,17 +199,100 @@ void main() {
         'source-a',
         'source-c',
       ]);
+      expect(
+        repository.liveFirstQueryCount,
+        greaterThan(0),
+        reason: 'flipping Live first must reconcile against the ranking query',
+      );
 
-      // And back off. Nothing client-side remembered the canonical order — it
-      // comes back because the feed re-queries without a cohort.
+      // And back off: restores the canonical order synchronously with no
+      // loading state and no extra ranking query.
+      final queryCountBeforeOff = repository.liveFirstQueryCount;
       container.read(liveFirstOrderingProvider.notifier).state = false;
-      subscription.close();
-      subscription = listen();
-
-      await _waitFor(
-        () => currentIds().length == 4 && currentIds().first == 'source-a',
+      expect(
+        container
+            .read(groupEventScreenByCategoryProvider(GroupEventCategory.current))
+            .isLoading,
+        isFalse,
       );
       expect(currentIds(), <String>[...canonical, 'live-d']);
+      expect(repository.liveFirstQueryCount, queryCountBeforeOff);
+    },
+  );
+
+  test(
+    'Current Live first reorders before a slow cohort RPC resolves and ignores stale results on toggle off',
+    () async {
+      final sourceBroadcasts = <GroupBroadcast>[
+        _broadcast(id: 'source-a', name: 'Source A', maxAvgElo: 2700),
+        _broadcast(id: 'live-b', name: 'Live B', maxAvgElo: 2650),
+        _broadcast(id: 'source-c', name: 'Source C', maxAvgElo: 2600),
+      ];
+      final offListLive = _broadcast(
+        id: 'off-list-live',
+        name: 'Off List Live',
+        maxAvgElo: 2800,
+      );
+      final pendingCohort = Completer<List<GroupBroadcast>>();
+      final repository = _BroadcastRepository(
+        rankedLive: <GroupBroadcast>[offListLive, sourceBroadcasts[1]],
+      )..pendingLiveFirstQuery = pendingCohort;
+
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(repository),
+          groupBroadcastLocalStorage.overrideWith(
+            (ref, category) => _FixedGroupBroadcastLocalStorage(
+              ref: ref,
+              category: category,
+              broadcasts: sourceBroadcasts,
+            ),
+          ),
+          favoriteEventsProvider.overrideWith(_EmptyFavoriteEventsNotifier.new),
+          liveGroupBroadcastIdsProvider.overrideWith(
+            (ref) => Stream<List<String>>.value(const <String>['live-b']),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      List<String> currentIds() =>
+          container
+              .read(
+                groupEventScreenByCategoryProvider(GroupEventCategory.current),
+              )
+              .valueOrNull
+              ?.map((event) => event.id)
+              .toList(growable: false) ??
+          const <String>[];
+
+      final subscription = container.listen<
+        AsyncValue<List<GroupEventCardModel>>
+      >(
+        groupEventScreenByCategoryProvider(GroupEventCategory.current),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+
+      await _waitFor(() => currentIds().length == 3);
+      expect(currentIds(), <String>['source-a', 'live-b', 'source-c']);
+
+      container.read(liveFirstOrderingProvider.notifier).state = true;
+      expect(currentIds(), <String>['live-b', 'source-a', 'source-c']);
+      expect(
+        container
+            .read(groupEventScreenByCategoryProvider(GroupEventCategory.current))
+            .isLoading,
+        isFalse,
+      );
+
+      container.read(liveFirstOrderingProvider.notifier).state = false;
+      expect(currentIds(), <String>['source-a', 'live-b', 'source-c']);
+
+      pendingCohort.complete(<GroupBroadcast>[offListLive, sourceBroadcasts[1]]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(currentIds(), <String>['source-a', 'live-b', 'source-c']);
     },
   );
 }

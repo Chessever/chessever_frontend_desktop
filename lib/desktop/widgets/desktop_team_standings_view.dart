@@ -723,10 +723,12 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                 ),
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 24,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 24),
                       child: Text(
                         '${team.rank}',
+                        maxLines: 1,
+                        softWrap: false,
                         style: const TextStyle(
                           color: kLightGreyColor,
                           fontSize: 11.5,
@@ -766,13 +768,15 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    SizedBox(
-                      width: 28,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 38),
                       child: Text(
                         '${team.matchPoints}',
                         key: Key(
                           'event-rail-team-standing-mp-${team.teamName}',
                         ),
+                        maxLines: 1,
+                        softWrap: false,
                         textAlign: TextAlign.right,
                         style: const TextStyle(
                           color: kWhiteColor,

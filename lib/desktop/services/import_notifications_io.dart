@@ -1,5 +1,7 @@
 import 'package:local_notifier/local_notifier.dart';
-import 'package:window_manager/window_manager.dart';
+// Runs on window_manager's nativeapi-backed legacy bridge.
+// ignore_for_file: deprecated_member_use
+import 'package:window_manager/legacy.dart';
 
 import 'package:chessever/utils/host_platform.dart';
 

@@ -169,9 +169,13 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   final Ref ref;
   int _offset = 0;
   bool _isFetching = false;
+  bool _isInitialFetching = false;
   DateTime? _lastRefreshAt;
   final Map<String, int> _sessionEventOrder = <String, int>{};
   int _nextSessionEventOrder = 0;
+  // Always holds the canonical (non-live-first) feed order for this session.
+  // Live-first reordering is projected on top of this list in `_present`, so
+  // toggling Live first on or off updates the UI synchronously in 0 ms.
   List<GroupEventCardModel> _sessionEvents = const [];
   bool _pendingFavoritePlayerOrderHydration = false;
   bool _isRefreshingVisibleTopGameSnapshots = false;
@@ -190,13 +194,15 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // ([_ensureTopGameSnapshotsForEvents]) never stacks a second request for
   // an event a fetch is already answering.
   final Set<String> _inFlightTopGameEventIds = <String>{};
-  // Live first is a query parameter, not a paint-time reshuffle: when it is
-  // on, every page fetch also asks Supabase for the ranked `live` slice and
-  // publishes the two merged in server order. `_liveCohortIds` is the ranking
-  // that came back, kept so a newly live event can be detected as *not yet*
-  // ranked and trigger a re-query instead of a local promotion.
+  // Live first projects over `_sessionEvents` immediately on toggle and uses
+  // `getLiveFirstGroupBroadcasts` in the background to reconcile off-page live
+  // events into `_liveCohortAdditions` without mutating canonical order.
   bool _liveFirst = false;
   List<String> _liveCohortIds = const <String>[];
+  List<GroupEventCardModel> _liveCohortAdditions =
+      const <GroupEventCardModel>[];
+  int _liveFirstCohortGeneration = 0;
+  final Set<String> _reconciledLiveSignalIds = <String>{};
   // The live-board check ([checkLiveBoards]): each event's tours, read once
   // per feed load, and per event the boards in play a fetch was last asked
   // for, so one live set asks the server once.
@@ -211,9 +217,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   }
 
   void _setupListeners() {
-    // Live first re-queries rather than reorders. Both directions go back to
-    // Supabase, so switching it off restores the canonical ranking from the
-    // server instead of from a remembered client-side ordering.
+    // Live first reorders the loaded feed synchronously and reconciles
+    // off-page live events in the background.
     ref.listen<bool>(liveFirstOrderingProvider, (_, next) {
       unawaited(setLiveFirst(next));
     });
@@ -304,6 +309,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
   Future<void> refresh() async {
     _offset = 0;
+    _liveFirstCohortGeneration++;
+    _reconciledLiveSignalIds.clear();
     // A new stage can add a tour to an event.
     _tourIdsByEvent.clear();
     state = state.copyWith(isLoading: true, error: null);
@@ -317,34 +324,82 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }
   }
 
-  /// Switches the Live-first query mode and refetches in the new mode.
+  /// Switches Live-first mode immediately without waiting on network round
+  /// trips.
   ///
-  /// The session order map is cleared first because it froze the arrangement
-  /// produced by the *previous* mode; keeping it would let the old ordering
-  /// outvote the page the server just ranked. Clearing it makes the flip
-  /// symmetric — on and off both publish exactly what the query returned.
+  /// `_sessionEvents` preserves the canonical (non-live-first) feed order, so
+  /// toggling on promotes loaded live events in the same frame and toggling
+  /// off restores canonical order with zero network calls. While on, a single
+  /// lightweight cohort query reconciles any off-page live events in the
+  /// background without re-fetching the page or cached top-game snapshots.
   Future<void> setLiveFirst(bool value) async {
     if (_liveFirst == value) return;
     _liveFirst = value;
-    _liveCohortIds = const <String>[];
-    _sessionEventOrder.clear();
-    _nextSessionEventOrder = 0;
-    await refresh();
+    final generation = ++_liveFirstCohortGeneration;
+
+    if (_sessionEvents.isNotEmpty) {
+      final presented = _present(_sessionEvents);
+      if (!listEquals(presented, state.events)) {
+        state = state.copyWith(events: presented, error: null);
+      }
+    }
+
+    if (!value || _isInitialFetching) return;
+    await _reconcileLiveFirstCohort(generation);
   }
 
-  /// Re-queries when an event went live that the ranked cohort predates.
-  ///
-  /// Resorting on new live data is a fetch, never an in-place promotion: the
-  /// cohort ranking is the server's, so a card that just went live has to be
-  /// placed by asking again rather than by moving it locally.
+  /// Reconciles the live cohort in the background when a live signal reports
+  /// an event id the last server cohort query predates.
   Future<void> refreshLiveFirstOrder(Iterable<String> liveIds) async {
-    if (!_liveFirst || _isFetching || state.isLoading) return;
+    if (!_liveFirst || _isInitialFetching || state.isLoading) return;
     final ranked = _liveCohortIds.toSet();
-    final hasUnranked = liveIds.any(
-      (id) => id.trim().isNotEmpty && !ranked.contains(id.trim()),
+    final unreconciled = <String>[
+      for (final raw in liveIds)
+        if (raw.trim().isNotEmpty &&
+            !ranked.contains(raw.trim()) &&
+            !_reconciledLiveSignalIds.contains(raw.trim()))
+          raw.trim(),
+    ];
+    if (unreconciled.isEmpty) return;
+    _reconciledLiveSignalIds.addAll(unreconciled);
+    await _reconcileLiveFirstCohort(_liveFirstCohortGeneration);
+  }
+
+  ({
+    List<String> formatFilters,
+    Set<String> statusFilters,
+    int? minElo,
+    int? maxElo,
+  })
+  _readAppliedFilterParams() {
+    final appliedFilters = ref.read(forYouAppliedFilterProvider);
+
+    final formatFilters =
+        appliedFilters.formatsAndStates
+            .where(
+              (f) => ['blitz', 'rapid', 'standard'].contains(f.toLowerCase()),
+            )
+            .map((f) => f.toLowerCase())
+            .toList();
+
+    final statusFilters =
+        appliedFilters.formatsAndStates
+            .where((f) => ['live', 'completed'].contains(f.toLowerCase()))
+            .map((f) => f.toLowerCase())
+            .toSet();
+
+    final minElo = appliedFilters.eloRange.start.round();
+    final maxElo = appliedFilters.eloRange.end.round();
+    final hasEloFilter =
+        minElo > defaultFilterPopupState.eloRange.start.round() ||
+        maxElo < defaultFilterPopupState.eloRange.end.round();
+
+    return (
+      formatFilters: formatFilters,
+      statusFilters: statusFilters,
+      minElo: hasEloFilter ? minElo : null,
+      maxElo: hasEloFilter ? maxElo : null,
     );
-    if (!hasUnranked) return;
-    await refresh();
   }
 
   Future<void> refreshIfStale({
@@ -366,34 +421,30 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Future<void> _fetchPage({required bool isInitial}) async {
     if (_isFetching) return;
     _isFetching = true;
+    if (isInitial) _isInitialFetching = true;
 
     try {
-      // Read filter state
-      final appliedFilters = ref.read(forYouAppliedFilterProvider);
-
-      // Parse filters
-      final formatFilters =
-          appliedFilters.formatsAndStates
-              .where(
-                (f) => ['blitz', 'rapid', 'standard'].contains(f.toLowerCase()),
-              )
-              .map((f) => f.toLowerCase())
-              .toList();
-
-      final statusFilters =
-          appliedFilters.formatsAndStates
-              .where((f) => ['live', 'completed'].contains(f.toLowerCase()))
-              .map((f) => f.toLowerCase())
-              .toSet();
-
-      final minElo = appliedFilters.eloRange.start.round();
-      final maxElo = appliedFilters.eloRange.end.round();
-      final hasEloFilter =
-          minElo > defaultFilterPopupState.eloRange.start.round() ||
-          maxElo < defaultFilterPopupState.eloRange.end.round();
+      final filters = _readAppliedFilterParams();
+      final formatFilters = filters.formatFilters;
+      final statusFilters = filters.statusFilters;
+      final minElo = filters.minElo;
+      final maxElo = filters.maxElo;
+      final hasEloFilter = minElo != null || maxElo != null;
 
       // Query Supabase with filters
       final repo = ref.read(groupBroadcastRepositoryProvider);
+
+      // Kick off the live cohort query in parallel with the initial page fetch
+      // whenever Live first is already enabled.
+      final Future<List<GroupBroadcast>?>? prefetchedLiveCohort =
+          isInitial && _liveFirst
+              ? _fetchLiveCohortBroadcasts(
+                repo: repo,
+                timeControlFilters: formatFilters,
+                minElo: minElo,
+                maxElo: maxElo,
+              )
+              : null;
 
       // Prefer cached live IDs so For You can render after app resume even
       // while the realtime settings stream is reconnecting.
@@ -403,8 +454,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         limit: _kPageSize,
         offset: _offset,
         timeControlFilters: formatFilters.isNotEmpty ? formatFilters : null,
-        minElo: hasEloFilter ? minElo : null,
-        maxElo: hasEloFilter ? maxElo : null,
+        minElo: minElo,
+        maxElo: maxElo,
         statusFilters: statusFilters.isNotEmpty ? statusFilters.toList() : null,
       );
 
@@ -445,20 +496,25 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           _sessionEventOrder.clear();
           _nextSessionEventOrder = 0;
         }
-        var nextEvents = _sortPageOnceForSession(models);
-        nextEvents = _retainHydratedLiveEvents(nextEvents, liveIds);
-        nextEvents = await _applyLiveFirstQuery(
-          nextEvents,
+        var canonicalEvents = _sortPageOnceForSession(models);
+        canonicalEvents = _retainHydratedLiveEvents(canonicalEvents, liveIds);
+        await _refreshLiveCohortForInitialPage(
+          canonicalEvents,
           repo: repo,
           liveIds: liveIds,
           timeControlFilters: formatFilters,
-          minElo: hasEloFilter ? minElo : null,
-          maxElo: hasEloFilter ? maxElo : null,
+          minElo: minElo,
+          maxElo: maxElo,
+          prefetchedLiveCohort: prefetchedLiveCohort,
         );
         if (!mounted) return;
-        _pruneTopGameSnapshotsToEvents(nextEvents);
+        final presented = _present(canonicalEvents);
+        _pruneTopGameSnapshotsToEvents(<GroupEventCardModel>[
+          ...canonicalEvents,
+          ..._liveCohortAdditions,
+        ]);
         state = ForYouState(
-          events: _present(nextEvents),
+          events: presented,
           isLoading: false,
           hasMore: dbHasMore,
         );
@@ -466,14 +522,21 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         _maybeFinalizePendingFavoritePlayerOrder();
         unawaited(hydrateEvents(liveIds));
       } else {
-        final existingIds = state.events.map((event) => event.id).toSet();
+        final existingIds = _sessionEvents.map((event) => event.id).toSet();
         final newModels =
             models.where((event) => !existingIds.contains(event.id)).toList();
+        final nextCanonical = <GroupEventCardModel>[
+          ..._sessionEvents,
+          ..._sortPageOnceForSession(newModels),
+        ];
+        if (_liveCohortAdditions.isNotEmpty && newModels.isNotEmpty) {
+          final pagedIds = newModels.map((event) => event.id).toSet();
+          _liveCohortAdditions = _liveCohortAdditions
+              .where((event) => !pagedIds.contains(event.id))
+              .toList(growable: false);
+        }
         state = state.copyWith(
-          events: _present([
-            ..._sessionEvents,
-            ..._sortPageOnceForSession(newModels),
-          ]),
+          events: _present(nextCanonical),
           hasMore: dbHasMore,
         );
         _maybeFinalizePendingFavoritePlayerOrder();
@@ -485,6 +548,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       state = state.copyWith(isLoading: false, error: e.toString());
     } finally {
       _isFetching = false;
+      if (isInitial) _isInitialFetching = false;
     }
   }
 
@@ -518,7 +582,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       ...requested,
     }.toList(growable: false);
 
-    final loadedIds = state.events.map((event) => event.id).toSet();
+    final loadedIds = _sessionEvents.map((event) => event.id).toSet();
     final missing = requested
         .difference(loadedIds)
         .difference(_hydratingEventIds);
@@ -565,35 +629,25 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
     if (additions.isNotEmpty) {
       debugPrint('[ForYou] Hydrated ${additions.length} off-page event(s)');
+      if (_liveCohortAdditions.isNotEmpty) {
+        final canonicalIds = next.map((event) => event.id).toSet();
+        _liveCohortAdditions = _liveCohortAdditions
+            .where((event) => !canonicalIds.contains(event.id))
+            .toList(growable: false);
+      }
     }
     _replaceSessionEventOrder(next);
     state = state.copyWith(events: _present(next));
   }
 
-  /// Queries the live slice and republishes the page with it on top.
-  ///
-  /// The cohort query carries the same format / Elo filters as the page query,
-  /// so the promoted rows are events this feed would rank anyway, and it
-  /// returns whole broadcasts so a live event sitting below the paged window
-  /// can be placed without a second round trip. Inside the promoted block the
-  /// strongest event leads — see `orderEventsByLiveCohort`. A failed ordering
-  /// query keeps the canonical page rather than blanking the feed.
-  Future<List<GroupEventCardModel>> _applyLiveFirstQuery(
-    List<GroupEventCardModel> events, {
+  Future<List<GroupBroadcast>?> _fetchLiveCohortBroadcasts({
     required GroupBroadcastRepository repo,
-    required List<String> liveIds,
     required List<String> timeControlFilters,
     int? minElo,
     int? maxElo,
   }) async {
-    if (!_liveFirst) {
-      _liveCohortIds = const <String>[];
-      return events;
-    }
-
-    final List<GroupBroadcast> ranked;
     try {
-      ranked = await repo.getLiveFirstGroupBroadcasts(
+      return await repo.getLiveFirstGroupBroadcasts(
         timeControlFilters:
             timeControlFilters.isNotEmpty ? timeControlFilters : null,
         minElo: minElo,
@@ -604,42 +658,112 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       if (shouldReportForYouLiveFirstQueryFailure(error)) {
         _logErrorToSentry(error, stackTrace);
       }
-      return events;
+      return null;
     }
-    if (!mounted) return events;
+  }
+
+  /// Queries the server live slice during an initial page load or refresh and
+  /// stores the resulting cohort + off-page additions without mutating the
+  /// canonical page order.
+  Future<void> _refreshLiveCohortForInitialPage(
+    List<GroupEventCardModel> canonicalEvents, {
+    required GroupBroadcastRepository repo,
+    required List<String> liveIds,
+    required List<String> timeControlFilters,
+    int? minElo,
+    int? maxElo,
+    Future<List<GroupBroadcast>?>? prefetchedLiveCohort,
+  }) async {
+    if (!_liveFirst) {
+      _liveCohortIds = const <String>[];
+      _liveCohortAdditions = const <GroupEventCardModel>[];
+      return;
+    }
+
+    final ranked =
+        await (prefetchedLiveCohort ??
+            _fetchLiveCohortBroadcasts(
+              repo: repo,
+              timeControlFilters: timeControlFilters,
+              minElo: minElo,
+              maxElo: maxElo,
+            ));
+    if (!mounted || !_liveFirst || ranked == null) return;
 
     final cohortIds = <String>[
       for (final broadcast in ranked)
         if (broadcast.id.trim().isNotEmpty) broadcast.id.trim(),
     ];
-    _liveCohortIds = cohortIds;
-    if (cohortIds.isEmpty) return events;
-
     final mergedLiveIds = <String>{
       ...liveIds,
       ...cohortIds,
     }.toList(growable: false);
-    final knownIds = events.map((event) => event.id).toSet();
+    final knownIds = canonicalEvents.map((event) => event.id).toSet();
     final additions = <GroupEventCardModel>[
       for (final broadcast in ranked)
-        if (!knownIds.contains(broadcast.id))
+        if (broadcast.id.isNotEmpty && !knownIds.contains(broadcast.id))
           GroupEventCardModel.fromGroupBroadcast(broadcast, mergedLiveIds),
     ];
     if (additions.isNotEmpty) {
-      await _prefetchTopGameSnapshots(additions, replace: false);
-      if (!mounted) return events;
+      await _ensureTopGameSnapshotsForEvents(additions);
+      if (!mounted || !_liveFirst) return;
     }
 
-    final ordered = orderEventsByLiveCohort(
-      events: mergeLiveEventsPreservingSourceOrder(
-        current: events,
-        additions: additions,
-        liveIds: mergedLiveIds,
-      ),
-      cohortIds: cohortIds,
+    _liveCohortIds = cohortIds;
+    _liveCohortAdditions = additions;
+  }
+
+  /// Reconciles the server live cohort in the background after toggling Live
+  /// first on or receiving a newly live event signal, without re-fetching the
+  /// canonical page or already-cached board snapshots.
+  Future<void> _reconcileLiveFirstCohort(int generation) async {
+    if (!_liveFirst || !mounted) return;
+    final repo = ref.read(groupBroadcastRepositoryProvider);
+    final filters = _readAppliedFilterParams();
+
+    final ranked = await _fetchLiveCohortBroadcasts(
+      repo: repo,
+      timeControlFilters: filters.formatFilters,
+      minElo: filters.minElo,
+      maxElo: filters.maxElo,
     );
-    _replaceSessionEventOrder(ordered);
-    return ordered;
+    if (!mounted ||
+        !_liveFirst ||
+        generation != _liveFirstCohortGeneration ||
+        ranked == null) {
+      return;
+    }
+
+    final cohortIds = <String>[
+      for (final broadcast in ranked)
+        if (broadcast.id.trim().isNotEmpty) broadcast.id.trim(),
+    ];
+    final mergedLiveIds = <String>{
+      ...(ref.read(liveGroupBroadcastIdsProvider).valueOrNull ??
+          const <String>[]),
+      ...cohortIds,
+    }.toList(growable: false);
+    final knownIds = _sessionEvents.map((event) => event.id).toSet();
+    final additions = <GroupEventCardModel>[
+      for (final broadcast in ranked)
+        if (broadcast.id.isNotEmpty && !knownIds.contains(broadcast.id))
+          GroupEventCardModel.fromGroupBroadcast(broadcast, mergedLiveIds),
+    ];
+    if (additions.isNotEmpty) {
+      await _ensureTopGameSnapshotsForEvents(additions);
+      if (!mounted || !_liveFirst || generation != _liveFirstCohortGeneration) {
+        return;
+      }
+    }
+
+    _liveCohortIds = cohortIds;
+    _liveCohortAdditions = additions;
+    if (_sessionEvents.isEmpty && additions.isEmpty) return;
+
+    final next = _present(_sessionEvents);
+    if (!liveEventFeedUnchanged(state.events, next)) {
+      state = state.copyWith(events: next);
+    }
   }
 
   List<GroupEventCardModel> _retainHydratedLiveEvents(
@@ -1068,18 +1192,25 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         );
   }
 
-  /// The order the feed should publish for an in-place re-rank.
-  ///
-  /// A favorite/heart change re-sorts the whole visible list, but when Live
-  /// first is on, the server-ranked live cohort still outranks that sort (the
-  /// same contract `_applyLiveFirstQuery` enforces for a page). Reusing the
-  /// last cohort keeps both rules without a network round trip.
-  List<GroupEventCardModel> _resortPreservingLiveFirst(
-    List<GroupEventCardModel> models,
+  List<String> _effectiveLiveCohortIds(
+    List<GroupEventCardModel> canonicalEvents,
   ) {
-    final sorted = _sortLikeCurrentTab(models);
-    if (!_liveFirst || _liveCohortIds.isEmpty) return sorted;
-    return orderEventsByLiveCohort(events: sorted, cohortIds: _liveCohortIds);
+    final ids = <String>{
+      for (final id in _liveCohortIds)
+        if (id.trim().isNotEmpty) id.trim(),
+      for (final id
+          in ref.read(liveGroupBroadcastIdsProvider).valueOrNull ??
+              const <String>[])
+        if (id.trim().isNotEmpty) id.trim(),
+      for (final event in canonicalEvents)
+        if (event.tourEventCategory == TourEventCategory.live &&
+            event.id.trim().isNotEmpty)
+          event.id.trim(),
+      ...liveEventIdsFromForYouSnapshots(
+        ref.read(forYouTopGamesSnapshotCacheProvider),
+      ),
+    };
+    return ids.toList(growable: false);
   }
 
   List<GroupEventCardModel> _sortPageOnceForSession(
@@ -1109,24 +1240,44 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     return [...knownEvents, ...sortedNewEvents];
   }
 
-  /// Apply pins to the displayed feed while preserving the base session
-  /// order for refreshes, pagination, and unpinning.
+  /// Projects Live-first ordering and pins onto the displayed feed while
+  /// keeping `_sessionEvents` in its canonical order for instant toggles,
+  /// refreshes, pagination, and unpinning.
   List<GroupEventCardModel> _present(List<GroupEventCardModel> events) {
     _sessionEvents = events;
-    if (!events.any((event) => event.pinnedAt != null)) return events;
-
     final favorites = ref.read(favoriteEventsProvider).valueOrNull;
     final starred = {
       for (final event in favorites ?? const <FavoriteEvent>[]) event.eventId,
     };
-    if (!_liveFirst || _liveCohortIds.isEmpty) {
+
+    if (!_liveFirst) {
+      if (!events.any((event) => event.pinnedAt != null)) return events;
       return prioritizePinnedTours(events, starred);
     }
 
-    final liveIds = _liveCohortIds.toSet();
+    final effectiveCohortIds = _effectiveLiveCohortIds(events);
+    final merged =
+        _liveCohortAdditions.isEmpty && effectiveCohortIds.isEmpty
+            ? events
+            : mergeLiveEventsPreservingSourceOrder(
+              current: events,
+              additions: _liveCohortAdditions,
+              liveIds: effectiveCohortIds,
+            );
+    final ordered =
+        effectiveCohortIds.isEmpty
+            ? merged
+            : orderEventsByLiveCohort(
+              events: merged,
+              cohortIds: effectiveCohortIds,
+            );
+
+    if (!ordered.any((event) => event.pinnedAt != null)) return ordered;
+
+    final liveIds = effectiveCohortIds.toSet();
     final live = <GroupEventCardModel>[];
     final rest = <GroupEventCardModel>[];
-    for (final event in events) {
+    for (final event in ordered) {
       (liveIds.contains(event.id) ? live : rest).add(event);
     }
     return [
@@ -1138,7 +1289,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   void _resortVisibleEventsForFavoriteChange() {
     if (!mounted || _sessionEvents.isEmpty) return;
 
-    final sorted = _resortPreservingLiveFirst(_sessionEvents);
+    final sorted = _sortLikeCurrentTab(_sessionEvents);
     if (!listEquals(sorted, _sessionEvents)) _replaceSessionEventOrder(sorted);
     final next = _present(sorted);
     if (!listEquals(next, state.events)) {
@@ -1265,13 +1416,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   void _finalizeSessionOrderAfterFavoriteHydration() {
     if (!_pendingFavoritePlayerOrderHydration || state.events.isEmpty) return;
 
-    final sortedEvents = _resortPreservingLiveFirst(_sessionEvents);
-    _sessionEventOrder
-      ..clear()
-      ..addEntries(
-        sortedEvents.indexed.map((entry) => MapEntry(entry.$2.id, entry.$1)),
-      );
-    _nextSessionEventOrder = sortedEvents.length;
+    final sortedEvents = _sortLikeCurrentTab(_sessionEvents);
+    _replaceSessionEventOrder(sortedEvents);
     _pendingFavoritePlayerOrderHydration = false;
 
     if (mounted) {

@@ -23,7 +23,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
-import 'package:window_manager/window_manager.dart';
+// Runs on window_manager's nativeapi-backed legacy bridge.
+// ignore_for_file: deprecated_member_use
+import 'package:window_manager/legacy.dart';
 
 import 'package:chessever/desktop/desktop_board_window_app.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';

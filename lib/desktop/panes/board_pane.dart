@@ -17,7 +17,6 @@ import 'dart:async';
 import 'package:chessever/desktop/auth/web_game_view.dart';
 import 'dart:convert';
 import '../state/event_player_board_games.dart';
-import 'dart:io' as io;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -4577,16 +4576,21 @@ class _BoardPaneContent extends HookConsumerWidget {
           showToast('Downloaded $defaultName');
           return;
         }
-        final path = await FilePicker.platform.saveFile(
+        final saved = await FilePicker.saveFile(
           dialogTitle: 'Save PGN',
-          fileName: defaultName,
-          type: FileType.custom,
-          allowedExtensions: const ['pgn'],
+          fileName:
+              defaultName.toLowerCase().endsWith('.pgn')
+                  ? defaultName
+                  : '$defaultName.pgn',
+          bytes: Uint8List.fromList(utf8.encode(pgn)),
+          mimeType: 'application/x-chess-pgn',
+          darwinOptions: const DarwinOptions(saveExtensions: ['pgn']),
+          windowsOptions: const WindowsOptions(saveExtensions: ['pgn']),
+          linuxOptions: const LinuxOptions(saveExtensions: ['pgn']),
         );
-        if (path == null || !saveCompletion.ownsActivation()) return;
+        if (saved == null || !saveCompletion.ownsActivation()) return;
         final withExt =
-            path.toLowerCase().endsWith('.pgn') ? path : '$path.pgn';
-        await io.File(withExt).writeAsString(pgn, flush: true);
+            saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
         saveCompletion.commit(boardPgn);
         // Guard the toast — the await above pumped the event loop
         // and the pane could have unmounted before the file write

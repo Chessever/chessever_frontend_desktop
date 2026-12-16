@@ -303,7 +303,9 @@ class FolderCard extends ConsumerWidget {
           box != null
               ? box.localToGlobal(Offset.zero) & box.size
               : const Rect.fromLTWH(0, 0, 1, 1);
-      await Share.share(url, sharePositionOrigin: origin);
+      await SharePlus.instance.share(
+        ShareParams(text: url, sharePositionOrigin: origin),
+      );
     } catch (e) {
       if (!context.mounted) return;
       HapticFeedbackService.error();

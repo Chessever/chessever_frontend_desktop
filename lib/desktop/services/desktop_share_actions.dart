@@ -276,9 +276,11 @@ Future<void> shareDesktopEvent({
     _toast(context, 'This event has no shareable broadcast link.', error: true);
     return;
   }
-  final result = await Share.share(
-    url,
-    sharePositionOrigin: _shareOrigin(context),
+  final result = await SharePlus.instance.share(
+    ShareParams(
+      text: url,
+      sharePositionOrigin: _shareOrigin(context),
+    ),
   );
   if (result.status == ShareResultStatus.success) {
     WebEvent.shareComplete.track(WebPlacement.event);
@@ -302,9 +304,11 @@ Future<void> shareDesktopCollection(BuildContext context, String slug) async {
     _toast(context, 'This collection has no shareable link.', error: true);
     return;
   }
-  final result = await Share.share(
-    url,
-    sharePositionOrigin: _shareOrigin(context),
+  final result = await SharePlus.instance.share(
+    ShareParams(
+      text: url,
+      sharePositionOrigin: _shareOrigin(context),
+    ),
   );
   if (result.status == ShareResultStatus.success) {
     WebEvent.shareComplete.track(WebPlacement.collection);

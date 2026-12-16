@@ -5,6 +5,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/providers/for_you_games_logic.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
+
+export 'package:chessever/providers/for_you_games_logic.dart'
+    show isFreshLiveGame, liveEventIdsFromForYouSnapshots;
 import 'package:chessever/providers/group_event_category.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
@@ -45,9 +48,9 @@ final tournamentLiveFirstProvider =
         ref.watch(tournamentLiveFirstStoreProvider),
         // The feed providers own the queries, so the persisted desktop
         // preference is mirrored down into the data layer instead of the
-        // providers reaching up into desktop state. Every write here ends in
-        // a refetch, which is what makes the toggle reversible: both
-        // directions publish an order the server returned.
+        // providers reaching up into desktop state. Flipping it reorders the
+        // loaded feed synchronously and reconciles off-page live events in the
+        // background.
         onChanged:
             (value) =>
                 ref.read(liveFirstOrderingProvider.notifier).state = value,
@@ -277,50 +280,8 @@ Set<String> mergeTournamentLiveEventIds({
   };
 }
 
-/// Whether a board row is an actual in-progress game with recent activity.
-bool isFreshLiveGame({
-  required bool isOngoing,
-  required DateTime? lastMoveTime,
-  String? lastMove,
-  DateTime? now,
-  Duration staleAfter = liveIndicatorStaleAfter,
-}) {
-  if (!isOngoing) return false;
-  if (lastMove != null && lastMove.trim().isEmpty) return false;
-  if (lastMoveTime == null) return false;
-
-  final effectiveNow = now ?? DateTime.now();
-  if (lastMoveTime.isAfter(effectiveNow.add(const Duration(minutes: 2)))) {
-    return false;
-  }
-  return !effectiveNow.isAfter(lastMoveTime.add(staleAfter));
-}
-
-@visibleForTesting
-Set<String> liveEventIdsFromForYouSnapshots(
-  Map<String, ForYouEventGamesSnapshot> snapshots, {
-  DateTime? now,
-}) {
-  final ids = <String>{};
-  snapshots.forEach((eventId, snapshot) {
-    if (snapshot.visibleGames.any(
-      (game) => isFreshLiveGame(
-        isOngoing: game.gameStatus.isOngoing,
-        lastMoveTime: game.lastMoveTime,
-        lastMove: game.lastMove,
-        now: now,
-      ),
-    )) {
-      ids.add(eventId);
-    }
-  });
-  return ids;
-}
-
-// Live-first ordering deliberately has no display-time counterpart here.
-// Sorting what is drawn hides a second, contradictory source of truth behind
-// the list the providers publish, and it can only ever move rows the feed has
-// already paged in. Ordering belongs to the query: see
-// `GroupBroadcastRepository.getLiveFirstGroupBroadcasts` for the ranked live
-// slice, and `orderEventsByLiveCohort` in `live_event_feed.dart` for the
-// data-layer pass the feed providers run over their own query results.
+// Live-first ordering happens in the data layer inside the feed providers
+// (`ForYouNotifier` and `_GroupEventScreenController`). Toggling the switch
+// reorders already-loaded and prefetched events synchronously via
+// `orderEventsByLiveCohort` (0 ms UI latency), while `getLiveFirstGroupBroadcasts`
+// reconciles any off-page live events in the background.

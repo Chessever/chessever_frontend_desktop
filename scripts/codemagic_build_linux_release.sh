@@ -84,7 +84,7 @@ if command -v apt-get >/dev/null 2>&1; then
   done
   PKGS=(
     clang cmake ninja-build pkg-config file
-    build-essential libgtk-3-dev liblzma-dev
+    build-essential libgtk-3-dev libx11-dev libxi-dev liblzma-dev
     desktop-file-utils
     libkeybinder-3.0-dev libnotify-dev
     libcurl4-openssl-dev zlib1g-dev
@@ -102,8 +102,8 @@ fi
 #   libkeybinder-3.0-dev -> hotkey_manager   libnotify-dev -> local_notifier
 #   libcurl4-openssl-dev + zlib1g-dev -> sentry-native (sentry_flutter)
 #   libasound2-dev (alsa/asoundlib.h) -> flutter_soloud ALSA backend
-# window_manager / screen_retriever / desktop_drop / url_launcher use GTK3
-# (libgtk-3-dev, above).
+# window_manager / screen_retriever use cnativeapi (GTK3 + X11/Xi:
+# libgtk-3-dev, libx11-dev, libxi-dev); desktop_drop / url_launcher use GTK3.
 
 flutter config --enable-linux-desktop
 export FLUTTER_ROOT="${FLUTTER_ROOT:-$(cd "$(dirname "$(command -v flutter)")/.." && pwd)}"

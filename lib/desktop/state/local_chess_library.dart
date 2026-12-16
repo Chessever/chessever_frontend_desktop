@@ -265,10 +265,12 @@ class LocalChessLibraryNotifier extends StateNotifier<LocalChessLibraryState> {
         return false;
       }
     }
-    final directory = await FilePicker.platform.getDirectoryPath(
+    final directoryUri = await FilePicker.pickDirectory(
       dialogTitle: 'Browse local chess folder',
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
+    final directory = directoryUri?.toFilePath();
     if (directory == null || directory.isEmpty) return false;
     return openPaths(<String>[directory]);
   }
@@ -297,16 +299,15 @@ class LocalChessLibraryNotifier extends StateNotifier<LocalChessLibraryState> {
         return false;
       }
     }
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       dialogTitle: 'Open chess files',
       type: FileType.custom,
       allowedExtensions: extensions,
-      allowMultiple: true,
-      withData: false,
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
-    if (result == null || result.files.isEmpty) return false;
-    final paths = result.files
+    if (files.isEmpty) return false;
+    final paths = files
         .map((file) => file.path)
         .whereType<String>()
         .where((path) => path.isNotEmpty)

@@ -15,7 +15,9 @@ import 'package:webview_all_windows/webview_all_windows.dart'
     show WindowsWebViewController;
 import 'package:webview_all_wkwebview/webview_all_wkwebview.dart'
     show PlaybackMediaTypes, WebKitWebViewControllerCreationParams;
-import 'package:window_manager/window_manager.dart';
+// Runs on window_manager's nativeapi-backed legacy bridge.
+// ignore_for_file: deprecated_member_use
+import 'package:window_manager/legacy.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
@@ -210,7 +212,6 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   final GlobalKey _playerKey = GlobalKey(
     debugLabel: 'desktop-broadcast-video-player',
   );
-  StreamSubscription<bool>? _windowsFullscreenSubscription;
   OverlayEntry? _fullscreenEntry;
   bool _restoreWindowFromFullscreen = false;
 
@@ -337,10 +338,21 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     final existing = _controller;
     if (existing != null) return existing;
     final controller = _createController();
-    final platform = controller.platform;
-    if (platform is WindowsWebViewController) {
-      _windowsFullscreenSubscription = platform.containsFullScreenElementChanged
-          .listen(_onWindowsFullscreenChanged, onError: (Object _) {});
+    if (hostIsMacOS) {
+      _ignoreWebViewFailure(
+        controller.setFullscreenDelegate(
+          WebViewFullscreenDelegate(onEnter: (_) {}, onExit: () {}),
+        ),
+      );
+    } else if (hostIsWindows) {
+      _ignoreWebViewFailure(
+        controller.setFullscreenDelegate(
+          WebViewFullscreenDelegate(
+            onEnter: (_) => _onWindowsFullscreenChanged(true),
+            onExit: () => _onWindowsFullscreenChanged(false),
+          ),
+        ),
+      );
     }
     // Each setter awaits the native WebView. Without the WebView2 runtime, or
     // once the controller is torn down, that future fails, and a discarded
@@ -437,13 +449,6 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         WebKitWebViewControllerCreationParams(
           allowsInlineMediaPlayback: true,
           mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
-          // WKWebView ships with the HTML Fullscreen API off, which hides
-          // YouTube's fullscreen control and leaves Twitch's inert. With it
-          // on (our patched copy of the plugin), the player's own control
-          // works and WebKit presents the video in its own full-screen
-          // window; nothing of ours is drawn there and the player never
-          // leaves its mount.
-          elementFullscreenEnabled: true,
         ),
       );
     }
@@ -700,7 +705,6 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void dispose() {
     _retryTimer?.cancel();
     _stopTimer?.cancel();
-    unawaited(_windowsFullscreenSubscription?.cancel());
     _exitWindowsFullscreen(leavePage: false, rebuild: false);
     final controller = _controller;
     if (controller != null) {

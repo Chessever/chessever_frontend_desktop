@@ -350,8 +350,7 @@ class _SpringHintWordState extends State<SpringHintWord>
     if (oldWidget.word != widget.word) {
       _previous = _current;
       _current = widget.word;
-      _controller.value = 0;
-      _controller.animateTo(1);
+      _controller.animateTo(1, from: 0, withVelocity: 0);
     }
   }
 

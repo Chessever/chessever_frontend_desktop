@@ -372,18 +372,17 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
       return;
     }
 
-    final outputPath = await BoardShareService.chooseGifSavePath(
-      defaultName: _defaultExportName('gif'),
-    );
-    if (outputPath == null || !mounted) return;
-
     setState(() => _isSavingGif = true);
     try {
-      await io.File(generatedGifPath).copy(outputPath);
+      final savedPath = await BoardShareService.saveGifFileToDisk(
+        io.File(generatedGifPath),
+        defaultName: _defaultExportName('gif'),
+      );
+      if (savedPath == null || !mounted) return;
       _showToast('GIF saved', isError: false);
     } catch (error, stackTrace) {
       debugPrint('Failed to save generated GIF: $error\n$stackTrace');
-      _showToast('Failed to save GIF', isError: true);
+      if (mounted) _showToast('Failed to save GIF', isError: true);
     } finally {
       if (mounted) setState(() => _isSavingGif = false);
     }

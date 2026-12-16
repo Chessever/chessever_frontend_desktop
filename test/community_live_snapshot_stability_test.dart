@@ -55,10 +55,10 @@ class _SequencedBroadcastRepository implements GroupBroadcastRepository {
   final List<List<String>> byIdRequests = <List<String>>[];
 
   /// What the server returns for the ranked `live` slice, and how many times
-  /// it was actually asked. Live first is only query-driven if the count moves
-  /// when the preference flips.
+  /// it was actually asked.
   List<GroupBroadcast> rankedLive = const <GroupBroadcast>[];
   int liveFirstQueryCount = 0;
+  Completer<List<GroupBroadcast>>? pendingLiveFirstQuery;
 
   @override
   Future<List<GroupBroadcast>> getLiveFirstGroupBroadcasts({
@@ -68,6 +68,8 @@ class _SequencedBroadcastRepository implements GroupBroadcastRepository {
     int? maxElo,
   }) async {
     liveFirstQueryCount += 1;
+    final pending = pendingLiveFirstQuery;
+    if (pending != null) return pending.future;
     return rankedLive;
   }
 
@@ -231,12 +233,86 @@ void main() {
       ]);
 
       container.read(liveFirstOrderingProvider.notifier).state = false;
-      await _waitFor(
-        () => feedIds().isNotEmpty && feedIds().first == 'starred-open',
-      );
-      // Off refetches too, so the canonical ranking is the server's answer
-      // rather than a remembered client-side copy.
+      // Turning Live first off restores the canonical order synchronously
+      // without issuing another page fetch.
       expect(feedIds(), <String>['starred-open', 'club-open']);
+      expect(broadcasts.calls, 1);
+    },
+  );
+
+  test(
+    'For You Live first reorders loaded live events synchronously and ignores stale responses on rapid toggle',
+    () async {
+      final liveB = _broadcast(id: 'live-b', name: 'Live B', maxAvgElo: 2650);
+      final offPageLive = _broadcast(
+        id: 'off-page-live',
+        name: 'Off Page Live',
+        maxAvgElo: 2800,
+      );
+      final broadcasts = _SequencedBroadcastRepository(
+        <List<GroupBroadcast>>[
+          <GroupBroadcast>[
+            _broadcast(id: 'ongoing-a', name: 'Ongoing A', maxAvgElo: 2700),
+            liveB,
+            _broadcast(id: 'ongoing-c', name: 'Ongoing C', maxAvgElo: 2600),
+          ],
+        ],
+        catalog: <GroupBroadcast>[offPageLive],
+      );
+      final pendingCohort = Completer<List<GroupBroadcast>>();
+      broadcasts.pendingLiveFirstQuery = pendingCohort;
+
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(broadcasts),
+          gameRepositoryProvider.overrideWithValue(_EmptyGameRepository()),
+          favoriteEventsProvider.overrideWith(_EmptyFavoriteEventsNotifier.new),
+          favoritePlayersProviderNew.overrideWith(
+            _EmptyFavoritePlayersNotifier.new,
+          ),
+          liveGroupBroadcastIdsProvider.overrideWith(
+            (ref) => Stream<List<String>>.value(const <String>['live-b']),
+          ),
+          liveRoundsIdProvider.overrideWith(
+            (ref) => const Stream<List<String>>.empty(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final subscription = container.listen<ForYouState>(
+        forYouEventsProvider,
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+
+      List<String> feedIds() => container
+          .read(forYouEventsProvider)
+          .events
+          .map((event) => event.id)
+          .toList(growable: false);
+
+      await _waitFor(() => feedIds().length == 3);
+      expect(feedIds(), <String>['ongoing-a', 'live-b', 'ongoing-c']);
+      expect(broadcasts.calls, 1);
+
+      // Flipping on must reorder synchronously even while the cohort RPC is
+      // still pending, and must not re-fetch the canonical page.
+      container.read(liveFirstOrderingProvider.notifier).state = true;
+      expect(feedIds(), <String>['live-b', 'ongoing-a', 'ongoing-c']);
+      expect(container.read(forYouEventsProvider).isLoading, isFalse);
+      expect(broadcasts.calls, 1);
+      expect(broadcasts.liveFirstQueryCount, 1);
+
+      // Flipping off while the cohort RPC is still in flight restores canonical
+      // order immediately; when the stale RPC resolves it must be ignored.
+      container.read(liveFirstOrderingProvider.notifier).state = false;
+      expect(feedIds(), <String>['ongoing-a', 'live-b', 'ongoing-c']);
+      expect(broadcasts.calls, 1);
+
+      pendingCohort.complete(<GroupBroadcast>[offPageLive, liveB]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(feedIds(), <String>['ongoing-a', 'live-b', 'ongoing-c']);
     },
   );
 

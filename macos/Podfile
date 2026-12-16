@@ -30,9 +30,10 @@ target 'Runner' do
   use_frameworks! :linkage => :static
 
   # download.onnxruntime.ai stopped serving the ONNX Runtime pod archives in
-  # November 2026, so trunk's onnxruntime-c/-objc 1.22.0 cannot install.
-  # These podspecs are trunk's, with the source moved to a SHA-256 pinned
-  # mirror (see the vendor-onnxruntime-pods-1.22.0 release notes).
+  # November 2026, so trunk's onnxruntime-c/-objc 1.28.0 cannot install.
+  # These podspecs mirror Microsoft's ORT 1.28.0 XCFramework and Objective-C
+  # bindings from masicai/onnxruntime-swift-package-manager (1.28.0 / 1.28.1),
+  # pinned by SHA-256.
   pod 'onnxruntime-c', :podspec => 'vendor/onnxruntime/onnxruntime-c.podspec.json'
   pod 'onnxruntime-objc', :podspec => 'vendor/onnxruntime/onnxruntime-objc.podspec.json'
 
@@ -49,6 +50,19 @@ post_install do |installer|
       # Xcode 26 no longer accepts the legacy deployment targets emitted by
       # some transitive pods. Keep every pod aligned with the Runner target.
       config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0'
+
+      # flutter_onnxruntime's vendored cxx_api.h includes "onnxruntime_c_api.h"
+      # flat without SPM_BUILD; expose onnxruntime-c's flattened Public headers
+      # from the library-format xcframework.
+      if target.name == 'flutter_onnxruntime'
+        header_search = config.build_settings['HEADER_SEARCH_PATHS'] || '$(inherited)'
+        header_flag = '"${PODS_ROOT}/Headers/Public/onnxruntime-c"'
+        if header_search.is_a?(Array)
+          config.build_settings['HEADER_SEARCH_PATHS'] = header_search + [header_flag] unless header_search.include?(header_flag)
+        elsif !header_search.to_s.include?(header_flag)
+          config.build_settings['HEADER_SEARCH_PATHS'] = "#{header_search} #{header_flag}".strip
+        end
+      end
     end
   end
 end

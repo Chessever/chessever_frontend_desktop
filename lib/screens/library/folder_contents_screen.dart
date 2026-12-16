@@ -196,16 +196,15 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen> {
   }
 
   Future<void> _handlePickPgnFile() async {
-    FilePickerResult? result;
+    PlatformFile? picked;
     try {
-      result = await FilePicker.platform.pickFiles(
+      picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['pgn'],
-        withData: false,
       );
     } catch (_) {
       try {
-        result = await FilePicker.platform.pickFiles(type: FileType.any);
+        picked = await FilePicker.pickFile(type: FileType.any);
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -222,7 +221,7 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen> {
       }
     }
 
-    final path = result?.files.singleOrNull?.path;
+    final path = picked?.path;
     if (path == null || path.isEmpty) return;
     if (!mounted) return;
     await PgnFileIntakeService.instance.ingestPgnFileFromContext(
@@ -443,10 +442,12 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen> {
               ? '${widget.folder.name} - ChessEver PGN (${xFiles.length} files)'
               : '${widget.folder.name} - ChessEver PGN';
 
-      await Share.shareXFiles(
-        xFiles,
-        subject: subject,
-        sharePositionOrigin: origin,
+      await SharePlus.instance.share(
+        ShareParams(
+          files: xFiles,
+          subject: subject,
+          sharePositionOrigin: origin,
+        ),
       );
       HapticFeedbackService.success();
     } catch (e) {

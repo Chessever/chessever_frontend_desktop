@@ -46,15 +46,14 @@ Future<List<String>?> pickLibraryPgnDatabasePaths() async {
       requireCompleteCbh: true,
     );
   }
-  final result = await FilePicker.platform.pickFiles(
+  final files = await FilePicker.pickFiles(
     dialogTitle: title,
     type: FileType.custom,
     allowedExtensions: extensions,
-    allowMultiple: true,
-    withData: false,
-    lockParentWindow: true,
+    windowsOptions: const WindowsOptions(lockParentWindow: true),
+    linuxOptions: const LinuxOptions(lockParentWindow: true),
   );
-  final paths = libraryPgnImportPathsFromResult(result);
+  final paths = libraryPgnImportPathsFromResult(files);
   return paths.isEmpty ? null : paths;
 }
 
@@ -103,9 +102,8 @@ Future<String?> pickAndOpenLibraryPgnDatabase(
 }
 
 @visibleForTesting
-List<String> libraryPgnImportPathsFromResult(FilePickerResult? result) {
-  if (result == null || result.files.isEmpty) return const <String>[];
-  return result.files
+List<String> libraryPgnImportPathsFromResult(Iterable<PlatformFile> files) {
+  return files
       .map((file) => file.path)
       .whereType<String>()
       .where((path) => path.trim().isNotEmpty)

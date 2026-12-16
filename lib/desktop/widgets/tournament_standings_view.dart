@@ -1147,10 +1147,12 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                 ),
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 24,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 24),
                       child: Text(
                         '${widget.rank}',
+                        maxLines: 1,
+                        softWrap: false,
                         style: const TextStyle(
                           color: kLightGreyColor,
                           fontSize: 11.5,
@@ -1206,6 +1208,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                       const SizedBox(width: 6),
                       Text(
                         rating,
+                        maxLines: 1,
+                        softWrap: false,
                         style: const TextStyle(
                           color: kWhiteColor70,
                           fontSize: 10.5,
@@ -1214,11 +1218,13 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                       ),
                     ],
                     const SizedBox(width: 8),
-                    SizedBox(
-                      width: 28,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 38),
                       child: Text(
                         points,
                         key: Key('event-rail-standing-points-$playerKey'),
+                        maxLines: 1,
+                        softWrap: false,
                         textAlign: TextAlign.right,
                         style: const TextStyle(
                           color: kWhiteColor,
@@ -1552,6 +1558,8 @@ class _StandingsPlayerRow extends StatelessWidget {
             child: Text(
               points,
               key: Key('standings-points-$playerKey'),
+              maxLines: 1,
+              softWrap: false,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: kWhiteColor,

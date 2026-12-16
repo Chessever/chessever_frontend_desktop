@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+// Runs on screen_retriever's nativeapi-backed legacy bridge.
+// ignore_for_file: deprecated_member_use
+import 'package:screen_retriever/legacy.dart';
 
 import 'package:chessever/desktop/services/desktop_window_work_area_guard.dart';
 
@@ -24,31 +27,17 @@ void main() {
     guard = DesktopWindowWorkAreaGuard.forTesting(
       windowScale: () => desktop.windowScale,
       perMonitorScaling: true,
-    );
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('window_manager'),
-      desktop.windowManagerCall,
-    );
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('dev.leanflutter.plugins/screen_retriever'),
-      desktop.screenRetrieverCall,
+      getAllDisplays: desktop.getAllDisplays,
+      getBounds: desktop.getBounds,
+      setBounds: desktop.setBounds,
+      setMinimumSize: desktop.setMinimumSize,
+      isFullScreen: desktop.isFullScreen,
+      isMinimized: desktop.isMinimized,
+      isMaximized: desktop.isMaximized,
+      maximize: desktop.maximize,
+      unmaximize: desktop.unmaximize,
     );
   }
-
-  tearDown(() {
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('window_manager'),
-      null,
-    );
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('dev.leanflutter.plugins/screen_retriever'),
-      null,
-    );
-  });
 
   /// Lets the guard's debounce timer fire and its platform calls finish.
   Future<void> settle() =>
@@ -140,7 +129,7 @@ void main() {
     // maximizing on the laptop then overshoots its 688 px work area.
     fake.minimumLogical = const Size(1024, 720);
     install(fake);
-    await desktop.windowManagerCall(const MethodCall('maximize'));
+    await desktop.maximize();
     expect(desktop.fitsWorkArea(), isFalse);
 
     await guard.debugCheck(environmentChanged: true);
@@ -221,10 +210,10 @@ void main() {
       await guard.debugCheck(environmentChanged: true);
       desktop.calls.clear();
 
-      await desktop.windowManagerCall(const MethodCall('maximize'));
+      await desktop.maximize();
       guard.onWindowMaximize();
       await settle();
-      await desktop.windowManagerCall(const MethodCall('unmaximize'));
+      await desktop.unmaximize();
       guard.onWindowUnmaximize();
       await settle();
 
@@ -353,85 +342,84 @@ class _FakeWindowsDesktop {
     );
   }
 
-  Future<Object?> windowManagerCall(MethodCall call) async {
-    calls.add(call.method);
-    final args = (call.arguments as Map?)?.cast<String, Object?>();
-    switch (call.method) {
-      case 'getBounds':
-        return {
-          'x': windowPhysical.left / windowScale,
-          'y': windowPhysical.top / windowScale,
-          'width': windowPhysical.width / windowScale,
-          'height': windowPhysical.height / windowScale,
-        };
-      case 'setBounds':
-        double value(String key, double current) =>
-            ((args![key] as num?)?.toDouble() ?? current / windowScale) *
-            windowScale;
-        windowPhysical = Rect.fromLTWH(
-          value('x', windowPhysical.left),
-          value('y', windowPhysical.top),
-          value('width', windowPhysical.width),
-          value('height', windowPhysical.height),
-        );
-        settleDpi();
-        return null;
-      case 'setMinimumSize':
-        minimumLogical = Size(
-          (args!['width']! as num).toDouble(),
-          (args['height']! as num).toDouble(),
-        );
-        return null;
-      case 'isMaximized':
-        return maximized;
-      case 'isMinimized':
-      case 'isFullScreen':
-        return false;
-      case 'maximize':
-        _restoreRect = windowPhysical;
-        maximized = true;
-        _maximize();
-        return null;
-      case 'unmaximize':
-        maximized = false;
-        windowPhysical = _restoreRect ?? windowPhysical;
-        return null;
-    }
-    return null;
+  Future<Rect> getBounds() async {
+    calls.add('getBounds');
+    return Rect.fromLTWH(
+      windowPhysical.left / windowScale,
+      windowPhysical.top / windowScale,
+      windowPhysical.width / windowScale,
+      windowPhysical.height / windowScale,
+    );
   }
 
-  Future<Object?> screenRetrieverCall(MethodCall call) async {
-    switch (call.method) {
-      case 'getAllDisplays':
-        return {
-          'displays': [for (final monitor in monitors) _displayJson(monitor)],
-        };
-      case 'getPrimaryDisplay':
-        return _displayJson(monitors.first);
-    }
-    return null;
+  Future<void> setBounds(Rect bounds) async {
+    calls.add('setBounds');
+    windowPhysical = Rect.fromLTWH(
+      bounds.left * windowScale,
+      bounds.top * windowScale,
+      bounds.width * windowScale,
+      bounds.height * windowScale,
+    );
+    settleDpi();
+  }
+
+  Future<void> setMinimumSize(Size size) async {
+    calls.add('setMinimumSize');
+    minimumLogical = size;
+  }
+
+  Future<bool> isMaximized() async {
+    calls.add('isMaximized');
+    return maximized;
+  }
+
+  Future<bool> isMinimized() async {
+    calls.add('isMinimized');
+    return false;
+  }
+
+  Future<bool> isFullScreen() async {
+    calls.add('isFullScreen');
+    return false;
+  }
+
+  Future<void> maximize() async {
+    calls.add('maximize');
+    _restoreRect = windowPhysical;
+    maximized = true;
+    _maximize();
+  }
+
+  Future<void> unmaximize() async {
+    calls.add('unmaximize');
+    maximized = false;
+    windowPhysical = _restoreRect ?? windowPhysical;
   }
 
   /// screen_retriever_windows: rcWork divided by the monitor's own scale.
-  Map<String, Object?> _displayJson(_Monitor monitor) {
+  Future<List<Display>> getAllDisplays() async => [
+    for (final monitor in monitors) _display(monitor),
+  ];
+
+  Display _display(_Monitor monitor) {
     final logical = _scale(monitor.workPhysical, 1 / monitor.scale);
-    return {
-      'id': monitor.id,
-      'name': monitor.id,
-      'size': {
-        'width': logical.width.roundToDouble(),
-        'height': logical.height.roundToDouble(),
-      },
-      'visiblePosition': {
-        'dx': logical.left.roundToDouble(),
-        'dy': logical.top.roundToDouble(),
-      },
-      'visibleSize': {
-        'width': logical.width.roundToDouble(),
-        'height': logical.height.roundToDouble(),
-      },
-      'scaleFactor': monitor.scale,
-    };
+    return Display(
+      id: monitor.id,
+      name: monitor.id,
+      size: Size(
+        logical.width.roundToDouble(),
+        logical.height.roundToDouble(),
+      ),
+      visiblePosition: Offset(
+        logical.left.roundToDouble(),
+        logical.top.roundToDouble(),
+      ),
+      visibleSize: Size(
+        logical.width.roundToDouble(),
+        logical.height.roundToDouble(),
+      ),
+      scaleFactor: monitor.scale,
+    );
   }
 }
 

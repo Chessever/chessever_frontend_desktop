@@ -468,16 +468,15 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
       }
       return;
     }
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       dialogTitle: 'Open chess files in Board Editor',
       type: FileType.custom,
       allowedExtensions: localChessPickerExtensions,
-      allowMultiple: true,
-      withData: false,
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
-    if (result == null || result.files.isEmpty) return;
-    final paths = result.files
+    if (files.isEmpty) return;
+    final paths = files
         .map((file) => file.path)
         .whereType<String>()
         .where((path) => path.isNotEmpty)
@@ -502,10 +501,12 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
       }
       return;
     }
-    final directory = await FilePicker.platform.getDirectoryPath(
+    final directoryUri = await FilePicker.pickDirectory(
       dialogTitle: 'Open chess folder in Board Editor',
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
+    final directory = directoryUri?.toFilePath();
     if (directory == null || directory.isEmpty) return;
     await _openLocalChessPaths(<String>[directory]);
   }

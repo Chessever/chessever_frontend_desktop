@@ -6027,21 +6027,18 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
       }
       return;
     }
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       dialogTitle: 'Import player PGN',
       type: FileType.custom,
       allowedExtensions: localChessPickerExtensions,
-      allowMultiple: true,
-      withData: false,
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
-    final paths =
-        result?.files
-            .map((file) => file.path)
-            .whereType<String>()
-            .where((path) => path.trim().isNotEmpty)
-            .toList(growable: false) ??
-        const <String>[];
+    final paths = files
+        .map((file) => file.path)
+        .whereType<String>()
+        .where((path) => path.trim().isNotEmpty)
+        .toList(growable: false);
     if (paths.isEmpty) return;
     await _importPaths(paths);
   }
@@ -6058,10 +6055,12 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
       }
       return;
     }
-    final path = await FilePicker.platform.getDirectoryPath(
+    final directoryUri = await FilePicker.pickDirectory(
       dialogTitle: 'Import player PGN folder',
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
+    final path = directoryUri?.toFilePath();
     if (path == null || path.trim().isEmpty) return;
     await _importPaths(<String>[path]);
   }

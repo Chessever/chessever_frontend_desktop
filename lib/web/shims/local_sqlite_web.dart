@@ -35,7 +35,7 @@ export 'package:chessever/desktop/services/local_sqlite/local_sqlite_types.dart'
 
 /// Must match the `sqlite3` version locked in pubspec.lock: the module's
 /// imports are generated with the Dart bindings of that exact release.
-const String _wasmAsset = 'sqlite/sqlite3-3.8.0.wasm';
+const String _wasmAsset = 'sqlite/sqlite3-3.9.3.wasm';
 
 /// sqlite3 resolves relative URLs against the current route. Resolve against
 /// the app's HTML base so deep links and both deployment mounts work.

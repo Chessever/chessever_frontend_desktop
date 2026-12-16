@@ -34,14 +34,13 @@ const authorPhotoMinSize = 256;
 /// renders the cover.
 final collectionCoverSourceProvider = Provider<Future<Uint8List?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.platform.pickFiles(
+    final picked = await FilePicker.pickFile(
       type: FileType.image,
-      withData: true,
       dialogTitle: 'Choose a collection cover',
     );
     if (picked == null) return null;
-    final source = picked.files.single.bytes;
-    if (source == null || source.isEmpty) {
+    final source = await picked.readAsBytes();
+    if (source.isEmpty) {
       throw const FormatException(
         'This image could not be read. Choose another one.',
       );
@@ -82,14 +81,13 @@ bool collectionCoverFits(Size size) =>
 /// the cropper then frames it square and [prepareAuthorPhoto] renders it.
 final authorPhotoSourceProvider = Provider<Future<Uint8List?> Function()>(
   (ref) => () async {
-    final picked = await FilePicker.platform.pickFiles(
+    final picked = await FilePicker.pickFile(
       type: FileType.image,
-      withData: true,
       dialogTitle: 'Choose an author photo',
     );
     if (picked == null) return null;
-    final source = picked.files.single.bytes;
-    if (source == null || source.isEmpty) {
+    final source = await picked.readAsBytes();
+    if (source.isEmpty) {
       throw const FormatException(
         'This image could not be read. Choose another one.',
       );

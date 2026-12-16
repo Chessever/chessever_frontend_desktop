@@ -1,19 +1,51 @@
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:share_plus/share_plus.dart' show XFile;
 
 import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
+
+final class _TestPlatformFile extends PlatformFile {
+  _TestPlatformFile({required this.name, this.path})
+    : uri = path == null ? Uri.parse('blob:web/$name') : Uri.file(path);
+
+  @override
+  final String name;
+
+  @override
+  final String? path;
+
+  @override
+  final Uri uri;
+
+  @override
+  XFile get xFile => throw UnimplementedError();
+
+  @override
+  int? lengthSync() => 10;
+
+  @override
+  Future<int?> length() async => 10;
+
+  @override
+  Future<Uint8List> readAsBytes() async => Uint8List(0);
+
+  @override
+  Stream<Uint8List> readAsByteStream() => const Stream.empty();
+}
 
 void main() {
   group('library PGN import picker helpers', () {
     test('extracts non-empty file paths without mutating them', () {
-      final result = FilePickerResult(<PlatformFile>[
-        PlatformFile(name: 'one.pgn', path: ' /tmp/one.pgn ', size: 10),
-        PlatformFile(name: 'web.pgn', size: 10),
-        PlatformFile(name: 'blank.pgn', path: '   ', size: 10),
-        PlatformFile(name: 'two.pgn', path: '/tmp/two.pgn', size: 10),
-      ]);
+      final files = <PlatformFile>[
+        _TestPlatformFile(name: 'one.pgn', path: ' /tmp/one.pgn '),
+        _TestPlatformFile(name: 'web.pgn'),
+        _TestPlatformFile(name: 'blank.pgn', path: '   '),
+        _TestPlatformFile(name: 'two.pgn', path: '/tmp/two.pgn'),
+      ];
 
-      expect(libraryPgnImportPathsFromResult(result), <String>[
+      expect(libraryPgnImportPathsFromResult(files), <String>[
         ' /tmp/one.pgn ',
         '/tmp/two.pgn',
       ]);

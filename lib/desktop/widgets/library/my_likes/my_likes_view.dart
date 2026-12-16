@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -691,19 +691,17 @@ Future<void> _exportLikes(
   final pgn = [
     for (final analysis in toExport) exportGameToPgn(analysis.chessGame).trim(),
   ].where((text) => text.isNotEmpty).join('\n\n');
-  final destination = await FilePicker.platform.saveFile(
-    dialogTitle: 'Export My Likes as PGN',
-    fileName: 'my_likes.pgn',
-    type: FileType.custom,
-    allowedExtensions: const ['pgn'],
-  );
-  if (destination == null) return;
-  final path =
-      destination.toLowerCase().endsWith('.pgn')
-          ? destination
-          : '$destination.pgn';
   try {
-    await File(path).writeAsString('$pgn\n', flush: true);
+    final saved = await FilePicker.saveFile(
+      dialogTitle: 'Export My Likes as PGN',
+      fileName: 'my_likes.pgn',
+      bytes: Uint8List.fromList(utf8.encode('$pgn\n')),
+      mimeType: 'application/x-chess-pgn',
+      darwinOptions: const DarwinOptions(saveExtensions: ['pgn']),
+      windowsOptions: const WindowsOptions(saveExtensions: ['pgn']),
+      linuxOptions: const LinuxOptions(saveExtensions: ['pgn']),
+    );
+    if (saved == null) return;
     if (!context.mounted) return;
     showDesktopToast(
       context,

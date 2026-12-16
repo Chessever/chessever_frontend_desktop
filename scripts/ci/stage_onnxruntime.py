@@ -9,10 +9,10 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 
-VERSION = "1.22.0"
+VERSION = "1.28.0"
 PACKAGE = "microsoft.ml.onnxruntime"
 PACKAGE_URL = f"https://api.nuget.org/v3-flatcontainer/{PACKAGE}/{VERSION}/{PACKAGE}.{VERSION}.nupkg"
-PACKAGE_SHA256 = "d571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a"
+PACKAGE_SHA256 = "769d1d3ea8ab6cd69f737c9dd4d4462aa4ad0ccfa106eaf506efc40d7bead5db"
 
 
 def stage(platform: str) -> None:
@@ -44,7 +44,7 @@ def stage(platform: str) -> None:
         for member, name in libraries.items():
             (lib / name).write_bytes(package.read(f"runtimes/{rid}/native/{member}"))
         for member in package.namelist():
-            if member.startswith("build/native/include/") and member.endswith(".h"):
+            if member.startswith("build/native/include/") and member.endswith((".h", ".inc")):
                 (headers / Path(member).name).write_bytes(package.read(member))
 
     if platform == "linux":

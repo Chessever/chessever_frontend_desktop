@@ -106,7 +106,7 @@ class _PlayRewardBurstState extends State<PlayRewardBurst> {
                     repeat: false,
                     // Vector playback: a few small, short moments at a
                     // time, crisp at any scale, no raster workers.
-                    usePipeline: false,
+                    mode: const FastLottieRenderMode.vector(),
                   ),
                 ),
       ),

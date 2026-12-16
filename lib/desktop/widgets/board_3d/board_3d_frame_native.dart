@@ -8,7 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:webview_all/webview_all.dart';
 import 'package:webview_all_windows/webview_all_windows.dart';
 import 'package:webview_all_wkwebview/webview_all_wkwebview.dart';
-import 'package:window_manager/window_manager.dart';
+// Runs on window_manager's nativeapi-backed legacy bridge.
+// ignore_for_file: deprecated_member_use
+import 'package:window_manager/legacy.dart';
 
 bool get board3DFrameSupported =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;

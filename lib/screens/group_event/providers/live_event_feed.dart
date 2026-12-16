@@ -3,13 +3,14 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Whether the event feeds should query and rank live events first.
+/// Whether the event feeds should rank live events first.
 ///
-/// Lives in the data layer because the feed providers are the ones that turn
-/// it into a query; the desktop "Live first" control mirrors its own persisted
-/// preference into this provider rather than the providers reaching upwards
-/// into desktop state. Flipping it re-runs the feed queries — the order the
-/// user sees is always an order the server returned.
+/// Lives in the data layer because the feed providers own both the canonical
+/// page and the live-cohort projection; the desktop "Live first" control
+/// mirrors its own persisted preference into this provider rather than the
+/// providers reaching upwards into desktop state. Flipping it reorders the
+/// loaded feed synchronously while reconciling off-page live events in the
+/// background.
 final liveFirstOrderingProvider = StateProvider<bool>((ref) => false);
 
 /// Live IDs that are not already represented in [knownIds].

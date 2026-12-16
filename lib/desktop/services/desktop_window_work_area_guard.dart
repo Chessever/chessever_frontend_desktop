@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:screen_retriever/screen_retriever.dart';
-import 'package:window_manager/window_manager.dart';
+// Runs on screen_retriever/window_manager's nativeapi-backed legacy bridges.
+// ignore_for_file: deprecated_member_use
+import 'package:screen_retriever/legacy.dart';
+import 'package:window_manager/legacy.dart';
 
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/desktop_window_geometry.dart';
@@ -27,7 +29,16 @@ class DesktopWindowWorkAreaGuard
     with WindowListener, ScreenListener, WidgetsBindingObserver {
   DesktopWindowWorkAreaGuard._()
     : _windowScale = windowManager.getDevicePixelRatio,
-      _perMonitorScaling = (() => desktopUsesPerMonitorScaling);
+      _perMonitorScaling = (() => desktopUsesPerMonitorScaling),
+      _getAllDisplays = screenRetriever.getAllDisplays,
+      _getBounds = windowManager.getBounds,
+      _setBounds = windowManager.setBounds,
+      _setMinimumSize = windowManager.setMinimumSize,
+      _isFullScreen = windowManager.isFullScreen,
+      _isMinimized = windowManager.isMinimized,
+      _isMaximized = windowManager.isMaximized,
+      _maximize = windowManager.maximize,
+      _unmaximize = windowManager.unmaximize;
 
   /// A guard driven directly by tests, with the window's scale and the
   /// platform's coordinate model supplied instead of read from the engine.
@@ -35,14 +46,41 @@ class DesktopWindowWorkAreaGuard
   DesktopWindowWorkAreaGuard.forTesting({
     required double Function() windowScale,
     required bool perMonitorScaling,
+    Future<List<Display>> Function()? getAllDisplays,
+    Future<Rect> Function()? getBounds,
+    Future<void> Function(Rect bounds)? setBounds,
+    Future<void> Function(Size size)? setMinimumSize,
+    Future<bool> Function()? isFullScreen,
+    Future<bool> Function()? isMinimized,
+    Future<bool> Function()? isMaximized,
+    Future<void> Function()? maximize,
+    Future<void> Function()? unmaximize,
   }) : _windowScale = windowScale,
-       _perMonitorScaling = (() => perMonitorScaling);
+       _perMonitorScaling = (() => perMonitorScaling),
+       _getAllDisplays = getAllDisplays ?? screenRetriever.getAllDisplays,
+       _getBounds = getBounds ?? windowManager.getBounds,
+       _setBounds = setBounds ?? windowManager.setBounds,
+       _setMinimumSize = setMinimumSize ?? windowManager.setMinimumSize,
+       _isFullScreen = isFullScreen ?? windowManager.isFullScreen,
+       _isMinimized = isMinimized ?? windowManager.isMinimized,
+       _isMaximized = isMaximized ?? windowManager.isMaximized,
+       _maximize = maximize ?? windowManager.maximize,
+       _unmaximize = unmaximize ?? windowManager.unmaximize;
 
   static final DesktopWindowWorkAreaGuard instance =
       DesktopWindowWorkAreaGuard._();
 
   final double Function() _windowScale;
   final bool Function() _perMonitorScaling;
+  final Future<List<Display>> Function() _getAllDisplays;
+  final Future<Rect> Function() _getBounds;
+  final Future<void> Function(Rect bounds) _setBounds;
+  final Future<void> Function(Size size) _setMinimumSize;
+  final Future<bool> Function() _isFullScreen;
+  final Future<bool> Function() _isMinimized;
+  final Future<bool> Function() _isMaximized;
+  final Future<void> Function() _maximize;
+  final Future<void> Function() _unmaximize;
 
   static const Duration _settleDelay = Duration(milliseconds: 350);
 
@@ -159,7 +197,7 @@ class DesktopWindowWorkAreaGuard
 
   Future<void> _fitToWorkArea() async {
     final displays = [
-      for (final display in await screenRetriever.getAllDisplays())
+      for (final display in await _getAllDisplays())
         DesktopDisplayArea.fromDisplay(display),
     ];
     if (displays.isEmpty) return;
@@ -169,18 +207,17 @@ class DesktopWindowWorkAreaGuard
       visibleBounds: displays.map((display) => display.visibleBounds),
     );
     if (minimum != _appliedMinimum) {
-      await windowManager.setMinimumSize(minimum);
+      await _setMinimumSize(minimum);
       _appliedMinimum = minimum;
     }
 
-    if (await windowManager.isFullScreen() ||
-        await windowManager.isMinimized()) {
+    if (await _isFullScreen() || await _isMinimized()) {
       return;
     }
 
     final perMonitorScaling = _perMonitorScaling();
     final scale = _windowScale();
-    final bounds = await windowManager.getBounds();
+    final bounds = await _getBounds();
     final index = displayIndexForPoint(
       point: bounds.center,
       windowScale: scale,
@@ -216,15 +253,15 @@ class DesktopWindowWorkAreaGuard
       return;
     }
 
-    if (await windowManager.isMaximized()) {
+    if (await _isMaximized()) {
       // Maximized under a minimum this display cannot hold. The minimum now
       // fits, so maximizing again fills exactly the work area.
-      await windowManager.unmaximize();
-      await windowManager.maximize();
+      await _unmaximize();
+      await _maximize();
       return;
     }
 
-    await windowManager.setBounds(
+    await _setBounds(
       fitWindowRectToVisibleBounds(
         preferredRect: bounds,
         minimumSize: minimum,

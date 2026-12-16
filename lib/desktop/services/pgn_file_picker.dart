@@ -40,15 +40,12 @@ class PgnFilePicker {
         );
         return true;
       }
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         dialogTitle: 'Open PGN',
         type: FileType.custom,
         allowedExtensions: const ['pgn'],
-        allowMultiple: false,
-        withData: false,
       );
-      if (result == null || result.files.isEmpty) return false;
-      final path = result.files.single.path;
+      final path = file?.path;
       if (path == null) return false;
 
       final pgn = await loadPgnTextForBoard(path, onError: onError);

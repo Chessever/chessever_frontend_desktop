@@ -83,13 +83,14 @@ _GroupEventScreenController _buildGroupEventController(
     appliedFilter = ref.watch(currentPastAppliedFilterProvider);
   }
 
-  // Live first is watched, not read: flipping it rebuilds the controller and
-  // re-runs `loadTours`, so the order on screen is always the order the last
-  // query produced. Past is excluded — a finished event has no live cohort.
+  // Initial Live-first state is read once; the controller listens to
+  // `liveFirstOrderingProvider` in place so toggling Live first reorders the
+  // loaded list synchronously without disposing the controller or flashing a
+  // loading spinner. Past and Upcoming have no live cohort.
   final liveFirst =
       tourEventCategory != GroupEventCategory.upcoming &&
       tourEventCategory != GroupEventCategory.past &&
-      ref.watch(liveFirstOrderingProvider);
+      ref.read(liveFirstOrderingProvider);
 
   return _GroupEventScreenController(
     ref: ref,
@@ -106,12 +107,16 @@ class _GroupEventScreenController
     required this.ref,
     required this.tourEventCategory,
     this.appliedFilter = defaultFilterPopupState,
-    this.liveFirst = false,
-  }) : super(const AsyncValue.loading()) {
+    bool liveFirst = false,
+  }) : _liveFirst = liveFirst,
+       super(const AsyncValue.loading()) {
     loadTours();
     if (tourEventCategory == GroupEventCategory.upcoming) return;
     _listenToLiveIds();
     _listenToFavorites();
+    if (_supportsLiveFirst) {
+      _listenToLiveFirst();
+    }
   }
 
   @override
@@ -119,7 +124,10 @@ class _GroupEventScreenController
   @override
   final GroupEventCategory tourEventCategory;
   final FilterPopupState appliedFilter;
-  final bool liveFirst;
+  bool _liveFirst;
+  bool get _supportsLiveFirst =>
+      tourEventCategory != GroupEventCategory.upcoming &&
+      tourEventCategory != GroupEventCategory.past;
   bool get isFetchingMore => _pastIsFetching;
 
   int _pastOffset = 50;
@@ -128,6 +136,12 @@ class _GroupEventScreenController
   bool pastHasMore = true;
 
   var _groupBroadcastList = <GroupBroadcast>[];
+  List<GroupEventCardModel> _canonicalEvents = const <GroupEventCardModel>[];
+  List<String> _liveCohortIds = const <String>[];
+  List<GroupEventCardModel> _liveCohortAdditions =
+      const <GroupEventCardModel>[];
+  int _liveFirstGeneration = 0;
+  bool _isLoadingTours = false;
 
   GroupEventCardModel _cardFromBroadcast(
     GroupBroadcast broadcast,
@@ -242,8 +256,32 @@ class _GroupEventScreenController
     );
   }
 
+  void _listenToLiveFirst() {
+    ref.listen<bool>(liveFirstOrderingProvider, (_, next) {
+      _setLiveFirst(next);
+    });
+  }
+
+  void _setLiveFirst(bool value) {
+    if (_liveFirst == value) return;
+    _liveFirst = value;
+    final generation = ++_liveFirstGeneration;
+
+    if (_canonicalEvents.isNotEmpty) {
+      final next = _present(_canonicalEvents);
+      final current = state.valueOrNull;
+      if (current == null || !liveEventFeedUnchanged(current, next)) {
+        state = AsyncValue.data(next);
+      }
+    }
+
+    if (!value || _isLoadingTours) return;
+    unawaited(_reconcileLiveFirstCohort(generation));
+  }
+
   void _resortForFavorites() {
-    final currentModels = state.valueOrNull;
+    final currentModels =
+        _canonicalEvents.isNotEmpty ? _canonicalEvents : state.valueOrNull;
     if (currentModels == null || currentModels.isEmpty) return;
 
     // Get cached favorite player data for proper sorting
@@ -269,23 +307,7 @@ class _GroupEventScreenController
               prioritizePins: tourEventCategory == GroupEventCategory.current,
             );
 
-    if (!liveFirst) {
-      state = AsyncValue.data(sortedTours);
-      return;
-    }
-
-    // Live first outranks the favorite sort, so the re-sort has to be
-    // re-ranked by the same query before it is published. Publishing the
-    // favorite order first and correcting it afterwards would show the
-    // list jumping.
-    unawaited(() async {
-      final ordered = await _orderByLiveFirstQuery(
-        sortedTours,
-        ref.read(liveBroadcastIdsProvider),
-      );
-      if (!mounted) return;
-      state = AsyncValue.data(ordered);
-    }());
+    state = AsyncValue.data(_present(sortedTours));
   }
 
   Future<List<String>> _getLiveIdsSnapshot() async {
@@ -301,42 +323,116 @@ class _GroupEventScreenController
     }
   }
 
-  /// Puts the live cohort first, strongest live event on top.
-  ///
-  /// Cohort membership comes from `get_for_you_group_broadcasts` restricted to
-  /// the `live` status, unioned with the realtime live-id set because that one
-  /// can know about an event the slice has not caught up to yet. Live first is
-  /// therefore a query result rather than a client-side reshuffle of what is on
-  /// screen. Rank inside the cohort is by average rating, so the union's two
-  /// sources cannot produce a different order depending on which one found the
-  /// event. A failed query leaves the canonical order untouched.
-  Future<List<GroupEventCardModel>> _orderByLiveFirstQuery(
-    List<GroupEventCardModel> events,
-    List<String> liveIds,
-  ) async {
-    if (!liveFirst || events.isEmpty) return events;
-
-    var cohortIds = const <String>[];
+  Future<List<GroupBroadcast>?> _fetchLiveCohortBroadcasts() async {
     try {
-      final ranked =
-          await ref
-              .read(groupBroadcastRepositoryProvider)
-              .getLiveFirstGroupBroadcasts();
-      cohortIds = <String>[
-        for (final broadcast in ranked)
-          if (broadcast.id.trim().isNotEmpty) broadcast.id.trim(),
-      ];
+      return await ref
+          .read(groupBroadcastRepositoryProvider)
+          .getLiveFirstGroupBroadcasts();
     } catch (error, stackTrace) {
       debugPrint('Live-first ordering query failed: $error\n$stackTrace');
+      return null;
+    }
+  }
+
+  void _storeLiveCohortFromBroadcasts(
+    List<GroupBroadcast> ranked, {
+    required List<GroupEventCardModel> canonicalEvents,
+    required List<String> liveIds,
+  }) {
+    final cohortIds = <String>[
+      for (final broadcast in ranked)
+        if (broadcast.id.trim().isNotEmpty) broadcast.id.trim(),
+    ];
+    final knownIds = canonicalEvents.map((event) => event.id).toSet();
+    var missingBroadcasts = <GroupBroadcast>[
+      for (final broadcast in ranked)
+        if (broadcast.id.isNotEmpty && !knownIds.contains(broadcast.id))
+          broadcast,
+    ];
+    final mergedLiveIds = <String>{
+      ...liveIds,
+      ...cohortIds,
+    }.toList(growable: false);
+    if (_isFilterActive && missingBroadcasts.isNotEmpty) {
+      missingBroadcasts = _applyClientFilter(
+        missingBroadcasts,
+        liveIds: mergedLiveIds,
+      );
+    }
+    _liveCohortIds = cohortIds;
+    _liveCohortAdditions = <GroupEventCardModel>[
+      for (final broadcast in missingBroadcasts)
+        _cardFromBroadcast(broadcast, mergedLiveIds),
+    ];
+  }
+
+  Future<void> _reconcileLiveFirstCohort(int generation) async {
+    if (!_liveFirst || !mounted) return;
+    final ranked = await _fetchLiveCohortBroadcasts();
+    if (!mounted ||
+        !_liveFirst ||
+        generation != _liveFirstGeneration ||
+        ranked == null) {
+      return;
+    }
+    if (_canonicalEvents.isEmpty && ranked.isEmpty) return;
+
+    _storeLiveCohortFromBroadcasts(
+      ranked,
+      canonicalEvents: _canonicalEvents,
+      liveIds: ref.read(liveBroadcastIdsProvider),
+    );
+    final next = _present(_canonicalEvents);
+    final current = state.valueOrNull;
+    if (current != null && liveEventFeedUnchanged(current, next)) return;
+    state = AsyncValue.data(next);
+  }
+
+  /// Projects Live-first ordering onto [canonicalEvents] synchronously while
+  /// keeping `_canonicalEvents` intact so toggling off restores canonical order
+  /// in the same frame with zero network calls.
+  List<GroupEventCardModel> _present(
+    List<GroupEventCardModel> canonicalEvents, {
+    List<String>? liveIds,
+  }) {
+    _canonicalEvents = canonicalEvents;
+    if (!_liveFirst ||
+        (canonicalEvents.isEmpty && _liveCohortAdditions.isEmpty)) {
+      return canonicalEvents;
     }
 
-    final orderedCohort = <String>[
-      ...cohortIds,
-      ...liveIds.where((id) => id.trim().isNotEmpty),
-    ];
-    if (!mounted || orderedCohort.isEmpty) return events;
+    final List<String> effectiveLiveIds =
+        liveIds ?? ref.read(liveBroadcastIdsProvider);
+    final List<String> streamedLiveIds =
+        ref.read(liveGroupBroadcastIdsProvider).valueOrNull ?? const <String>[];
+    final orderedCohort = <String>{
+      for (final id in _liveCohortIds)
+        if (id.trim().isNotEmpty) id.trim(),
+      for (final id in effectiveLiveIds)
+        if (id.trim().isNotEmpty) id.trim(),
+      for (final id in streamedLiveIds)
+        if (id.trim().isNotEmpty) id.trim(),
+      for (final event in canonicalEvents)
+        if (event.tourEventCategory == TourEventCategory.live &&
+            event.id.trim().isNotEmpty)
+          event.id.trim(),
+    }.toList(growable: false);
+    if (orderedCohort.isEmpty && _liveCohortAdditions.isEmpty) {
+      return canonicalEvents;
+    }
+
+    final merged =
+        _liveCohortAdditions.isEmpty
+            ? canonicalEvents
+            : mergeLiveEventsPreservingSourceOrder(
+              current: canonicalEvents,
+              additions: _liveCohortAdditions,
+              liveIds: orderedCohort,
+            );
+    if (orderedCohort.isEmpty) return merged;
+
     return orderEventsByLiveCohort(
-      events: events,
+      events: merged,
       cohortIds: orderedCohort,
       rankPinnedCohort:
           tourEventCategory == GroupEventCategory.current
@@ -401,7 +497,10 @@ class _GroupEventScreenController
             .map((broadcast) => _cardFromBroadcast(broadcast, liveIds))
             .toList();
     final merged = mergeLiveEventsPreservingSourceOrder(
-      current: currentModels ?? const <GroupEventCardModel>[],
+      current:
+          _canonicalEvents.isNotEmpty
+              ? _canonicalEvents
+              : (currentModels ?? const <GroupEventCardModel>[]),
       additions: additions,
       liveIds: liveIds,
     );
@@ -418,7 +517,13 @@ class _GroupEventScreenController
                   prioritizePins: true,
                 )
             : merged;
-    final next = await _orderByLiveFirstQuery(ranked, liveIds);
+    if (_liveCohortAdditions.isNotEmpty) {
+      final canonicalIds = ranked.map((event) => event.id).toSet();
+      _liveCohortAdditions = _liveCohortAdditions
+          .where((event) => !canonicalIds.contains(event.id))
+          .toList(growable: false);
+    }
+    final next = _present(ranked, liveIds: liveIds);
     if (!mounted) return;
     if (liveEventFeedUnchanged(currentModels ?? const [], next)) return;
 
@@ -462,8 +567,14 @@ class _GroupEventScreenController
     List<GroupBroadcast>? inputBroadcast,
     List<String>? liveIds,
   }) async {
+    _isLoadingTours = true;
     try {
       state = const AsyncValue.loading();
+
+      final Future<List<GroupBroadcast>?>? prefetchedLiveCohort =
+          _supportsLiveFirst && _liveFirst
+              ? _fetchLiveCohortBroadcasts()
+              : null;
 
       List<GroupBroadcast> tour = <GroupBroadcast>[];
 
@@ -488,18 +599,19 @@ class _GroupEventScreenController
 
       if (!mounted) return;
       if (tourEventCategory == GroupEventCategory.upcoming) {
-        state = AsyncValue.data(
-          upcomingBroadcastCards(
-            _applyClientFilter(tour, liveIds: const []),
-            DateTime.now(),
-          ),
+        final upcoming = upcomingBroadcastCards(
+          _applyClientFilter(tour, liveIds: const []),
+          DateTime.now(),
         );
+        _canonicalEvents = upcoming;
+        state = AsyncValue.data(upcoming);
         return;
       }
       final strictLiveIds = liveIds ?? await _getLiveIdsSnapshot();
       tour = await _appendMissingLiveBroadcasts(tour, strictLiveIds);
 
       if (tour.isEmpty) {
+        _canonicalEvents = const <GroupEventCardModel>[];
         state = AsyncValue.data(<GroupEventCardModel>[]);
         return;
       }
@@ -533,15 +645,28 @@ class _GroupEventScreenController
                 prioritizePins: tourEventCategory == GroupEventCategory.current,
               );
 
-      final orderedTours = await _orderByLiveFirstQuery(
-        sortedTours,
-        strictLiveIds,
-      );
+      if (_supportsLiveFirst && _liveFirst) {
+        final ranked =
+            await (prefetchedLiveCohort ?? _fetchLiveCohortBroadcasts());
+        if (!mounted) return;
+        if (_liveFirst && ranked != null) {
+          _storeLiveCohortFromBroadcasts(
+            ranked,
+            canonicalEvents: sortedTours,
+            liveIds: strictLiveIds,
+          );
+        }
+      } else {
+        _liveCohortIds = const <String>[];
+        _liveCohortAdditions = const <GroupEventCardModel>[];
+      }
       if (!mounted) return;
 
-      state = AsyncValue.data(orderedTours);
+      state = AsyncValue.data(_present(sortedTours, liveIds: strictLiveIds));
     } catch (error, stackTrace) {
       if (mounted) state = AsyncValue.error(error, stackTrace);
+    } finally {
+      _isLoadingTours = false;
     }
   }
 
@@ -658,13 +783,23 @@ class _GroupEventScreenController
                 prioritizePins: tourEventCategory == GroupEventCategory.current,
               );
 
-      final orderedTours = await _orderByLiveFirstQuery(
-        sortedTours,
-        strictLiveIds,
-      );
+      if (_supportsLiveFirst && _liveFirst) {
+        final ranked = await _fetchLiveCohortBroadcasts();
+        if (!mounted) return;
+        if (_liveFirst && ranked != null) {
+          _storeLiveCohortFromBroadcasts(
+            ranked,
+            canonicalEvents: sortedTours,
+            liveIds: strictLiveIds,
+          );
+        }
+      } else {
+        _liveCohortIds = const <String>[];
+        _liveCohortAdditions = const <GroupEventCardModel>[];
+      }
       if (!mounted) return;
 
-      state = AsyncValue.data(orderedTours);
+      state = AsyncValue.data(_present(sortedTours, liveIds: strictLiveIds));
     } catch (err, stk) {
       state = AsyncValue.error(err, stk);
     }

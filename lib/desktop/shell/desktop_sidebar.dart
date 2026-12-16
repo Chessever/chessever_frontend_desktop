@@ -734,7 +734,7 @@ class _SidebarHeader extends StatelessWidget {
     // draggable title surface and DesktopTabBar renders the toggle beside its
     // history controls instead.
     if (hostIsMacOS && !expanded) {
-      return const DragToMoveArea(child: SizedBox.expand());
+      return DragToMoveArea(child: const SizedBox.expand());
     }
 
     final minWidthForProfile = hostIsMacOS ? 220.0 : 160.0;
@@ -754,7 +754,7 @@ class _SidebarHeader extends StatelessWidget {
                       (context, slot) => Stack(
                         alignment: Alignment.centerLeft,
                         children: [
-                          const DragToMoveArea(child: SizedBox.expand()),
+                          DragToMoveArea(child: const SizedBox.expand()),
                           if (showProfile)
                             ConstrainedBox(
                               constraints: BoxConstraints(

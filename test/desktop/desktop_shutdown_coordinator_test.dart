@@ -4,7 +4,9 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:window_manager/window_manager.dart';
+// Runs on window_manager's nativeapi-backed legacy bridge.
+// ignore_for_file: deprecated_member_use
+import 'package:window_manager/legacy.dart';
 
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';

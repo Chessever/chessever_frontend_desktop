@@ -1,7 +1,9 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
@@ -89,20 +91,24 @@ Future<LibraryExportResult> _exportSingle({
       totalGames: _countGames(pgn),
     );
   }
-  final destination = await FilePicker.platform.saveFile(
+  final fileName =
+      defaultName.toLowerCase().endsWith('.pgn')
+          ? defaultName
+          : '$defaultName.pgn';
+  final saved = await FilePicker.saveFile(
     dialogTitle: 'Export "${folder.name}" as PGN',
-    fileName: defaultName,
-    type: FileType.custom,
-    allowedExtensions: const ['pgn'],
+    fileName: fileName,
+    bytes: Uint8List.fromList(utf8.encode(pgn)),
+    mimeType: 'application/x-chess-pgn',
+    darwinOptions: const DarwinOptions(saveExtensions: ['pgn']),
+    windowsOptions: const WindowsOptions(saveExtensions: ['pgn']),
+    linuxOptions: const LinuxOptions(saveExtensions: ['pgn']),
   );
-  if (destination == null) {
+  if (saved == null) {
     return const LibraryExportResult(cancelled: true);
   }
   final outPath =
-      destination.toLowerCase().endsWith('.pgn')
-          ? destination
-          : '$destination.pgn';
-  await File(outPath).writeAsString(pgn, flush: true);
+      saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
   return LibraryExportResult(
     cancelled: false,
     writtenFiles: [outPath],
@@ -139,10 +145,11 @@ Future<LibraryExportResult> _exportTree({
       totalGames: totalGames,
     );
   }
-  final destination = await FilePicker.platform.getDirectoryPath(
+  final destinationUri = await FilePicker.pickDirectory(
     dialogTitle: 'Choose a folder to export "${folder.name}"',
   );
-  if (destination == null) {
+  final destination = destinationUri?.toFilePath();
+  if (destination == null || destination.isEmpty) {
     return const LibraryExportResult(cancelled: true);
   }
 
@@ -191,20 +198,24 @@ Future<LibraryExportResult> exportSingleAnalysisToDisk({
         totalGames: 1,
       );
     }
-    final destination = await FilePicker.platform.saveFile(
+    final fileName =
+        defaultName.toLowerCase().endsWith('.pgn')
+            ? defaultName
+            : '$defaultName.pgn';
+    final saved = await FilePicker.saveFile(
       dialogTitle: 'Export "${analysis.title}" as PGN',
-      fileName: defaultName,
-      type: FileType.custom,
-      allowedExtensions: const ['pgn'],
+      fileName: fileName,
+      bytes: Uint8List.fromList(utf8.encode(pgn)),
+      mimeType: 'application/x-chess-pgn',
+      darwinOptions: const DarwinOptions(saveExtensions: ['pgn']),
+      windowsOptions: const WindowsOptions(saveExtensions: ['pgn']),
+      linuxOptions: const LinuxOptions(saveExtensions: ['pgn']),
     );
-    if (destination == null) {
+    if (saved == null) {
       return const LibraryExportResult(cancelled: true);
     }
     final outPath =
-        destination.toLowerCase().endsWith('.pgn')
-            ? destination
-            : '$destination.pgn';
-    await File(outPath).writeAsString(pgn, flush: true);
+        saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
     return LibraryExportResult(
       cancelled: false,
       writtenFiles: [outPath],

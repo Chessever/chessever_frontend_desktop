@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -77,19 +77,15 @@ Future<String?> exportDesktopUnsavedBoards(
   List<DesktopUnsavedBoard> boards,
 ) async {
   if (boards.isEmpty) return null;
-  final destination = await FilePicker.platform.saveFile(
+  final saved = await FilePicker.saveFile(
     dialogTitle: 'Export unsaved analysis as PGN',
     fileName: 'chessever-unsaved-analysis.pgn',
-    type: FileType.custom,
-    allowedExtensions: const ['pgn'],
+    bytes: Uint8List.fromList(utf8.encode(combineDesktopUnsavedBoardsPgn(boards))),
+    mimeType: 'application/x-chess-pgn',
+    darwinOptions: const DarwinOptions(saveExtensions: ['pgn']),
+    windowsOptions: const WindowsOptions(saveExtensions: ['pgn']),
+    linuxOptions: const LinuxOptions(saveExtensions: ['pgn']),
   );
-  if (destination == null) return null;
-  final outPath =
-      destination.toLowerCase().endsWith('.pgn')
-          ? destination
-          : '$destination.pgn';
-  await File(
-    outPath,
-  ).writeAsString(combineDesktopUnsavedBoardsPgn(boards), flush: true);
-  return outPath;
+  if (saved == null) return null;
+  return saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
 }

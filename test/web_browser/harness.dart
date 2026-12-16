@@ -17,7 +17,7 @@ Future<void> mountBrowserLocalDatabase() async {
   _mounted = true;
   TestWidgetsFlutterBinding.ensureInitialized();
   debugLocalSqliteWasmUrl =
-      'http://127.0.0.1:8377/sqlite/sqlite3-3.8.0.wasm';
+      'http://127.0.0.1:8377/sqlite/sqlite3-3.9.3.wasm';
   await WebFileSystem.mount();
   PathProviderPlatform.instance = WebPathProvider();
 }

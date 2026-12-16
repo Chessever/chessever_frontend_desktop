@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 23.10.19+959
+version: 23.11.0+960
 environment:
   sdk: ^3.7.2
 
@@ -40,7 +40,7 @@ dependencies:
   timezone: ^0.10.1
 
   #for network query
-  http: ^1.2.1
+  http: ^1.7.0
 
   #streamed Markdown answers in the Botvinnik chat
   flutter_markdown_plus: ^1.0.12
@@ -53,7 +53,7 @@ dependencies:
   hooks_riverpod: ^2.6.1
 
   #render svg icons
-  flutter_svg: ^2.2.4
+  flutter_svg: ^2.5.1
 
   #for custom dropdown button and country picker and flags
   country_flags: ^4.1.2
@@ -65,20 +65,20 @@ dependencies:
   skeletonizer: ^2.1.3
 
   #cached network image
-  cached_network_image: ^3.4.1
+  cached_network_image: ^4.1.1
   # ImageRenderMethodForWeb (not re-exported by cached_network_image).
-  cached_network_image_platform_interface: ^4.1.1
+  cached_network_image_platform_interface: ^5.0.4
   # BaseCacheManager for the browser's bounded-timeout image cache manager.
-  flutter_cache_manager: ^3.4.1
+  flutter_cache_manager: ^3.6.0
 
 
   #supabase
-  supabase_flutter: ^2.12.0
+  supabase_flutter: ^2.18.5
 
   #authentication
   google_sign_in: ^7.2.0
   sign_in_with_apple: ^7.0.1
-  sentry_flutter: ^9.10.0
+  sentry_flutter: ^9.30.2
 
   #for hashing
   crypto: ^3.0.6
@@ -89,7 +89,7 @@ dependencies:
   # Engine download/install pipeline: zip + tar extraction for Stockfish /
   # lc0 / Maia release archives.
   archive: ^4.0.7
-  libcompress: ^1.2.0
+  libcompress: ^2.5.0
 
   #secure key storage
   flutter_dotenv: ^5.1.0
@@ -99,7 +99,7 @@ dependencies:
   shared_preferences: ^2.5.4
 
   #for SQLite local storage (replacing most SharedPreferences usage)
-  sqflite: ^2.4.1
+  sqflite: ^2.4.7
   path: ^1.9.0
 
   #for class origin
@@ -119,14 +119,12 @@ dependencies:
   # into inline/autoplay media on macOS and the shared WebView2 environment
   # on Windows through their typed creation params, and the browser build
   # (app.chessever.com) can give its <iframe> the autoplay / fullscreen
-  # permissions the nested provider player needs. The macOS package is
-  # overridden to a patched copy under third_party/ (see its
-  # CHESSEVER_PATCH.md): WKWebView needs `isElementFullscreenEnabled` for a
-  # player's own fullscreen control to exist.
-  webview_all: ^1.4.1
-  webview_all_wkwebview: ^1.4.1
-  webview_all_windows: ^1.4.1
-  webview_all_web: ^1.4.1
+  # permissions the nested provider player needs. Upstream 1.5.5 ships native
+  # fullscreen delegates on both macOS and Windows (no third_party patches).
+  webview_all: ^1.5.5
+  webview_all_wkwebview: ^1.5.5
+  webview_all_windows: ^1.5.5
+  webview_all_web: ^1.5.5
 
   stockfish: ^1.8.1
   onesignal_flutter: ^5.1.2
@@ -140,30 +138,36 @@ dependencies:
 
   chessground: ^10.1.0
   dartchess: ^0.13.1
-  fast_immutable_collections: ^11.0.4
+  fast_immutable_collections: ^12.1.0
+  # Hold on 4.x: 5.x moves its C++ library into a Dart Native Asset while
+  # CocoaPods FlutterSoloudPlugin.mm makes direct C calls to native-asset
+  # symbols relying on `-undefined dynamic_lookup`, which fails to link with
+  # `use_frameworks! :linkage => :static` and breaks under macOS 14 chained
+  # fixups, and changes the Windows codec DLL layout checked by
+  # tool/verify_windows_release_bundle.dart.
   flutter_soloud: ^4.0.4
 
   scrollable_positioned_list: ^0.3.8
   clarity_flutter: ^1.1.0
   screenshot: ^3.0.0
-  share_plus: ^10.1.4
+  share_plus: ^13.3.1
   path_provider: ^2.1.5
   flutter_animate: ^4.5.0
-  package_info_plus: ^8.1.3
-  dart_mappable: ^4.2.2
+  package_info_plus: ^10.2.2
+  dart_mappable: ^4.11.0
   icons_launcher: ^3.1.0
-  heroine: ^0.7.2
-  motor: ^1.1.0
+  heroine: ^1.0.0-dev.3
+  motor: ^2.0.0
   cue: ^0.3.1
   smooth_sheets: ^0.15.0
   app_links: ^6.4.1
-  dio: ^5.9.0
+  dio: ^5.11.1
   app_settings: ^7.0.0
   terminate_restart: ^1.1.0
   shorebird_code_push: ^2.0.5
   showcaseview: ^5.0.1
   in_app_review: ^2.0.11
-  image: ^4.7.2
+  image: ^4.13.1
   marionette_flutter: ^0.3.0
   appsflyer_sdk: ^6.17.9+1-rc1
   app_tracking_transparency: ^2.0.6+1
@@ -171,7 +175,7 @@ dependencies:
   # PGN import: browse device files (both platforms) + handle files opened
   # from Files / file managers / share sheets (iOS CFBundleDocumentTypes,
   # Android ACTION_VIEW intent-filters).
-  file_picker: ^8.1.4
+  file_picker: ^13.6.3
   receive_sharing_intent: ^1.8.1
 
   # ─────────────────────────────────────────────────────────────────────────
@@ -180,28 +184,28 @@ dependencies:
   # be removed as their call-sites migrate to the desktop equivalents below.
   # ─────────────────────────────────────────────────────────────────────────
   forui: ^0.16.0                  # desktop-friendly UI primitives (shell, dialogs, dropdowns)
-  window_manager: ^0.5.1          # window bounds, min size, hide-before-first-frame
+  window_manager: ^0.7.2          # window bounds, min size, hide-before-first-frame
   desktop_multi_window: ^0.3.0    # board-only secondary desktop windows
-  screen_retriever: ^0.2.0        # display work-area bounds for safe window sizing
+  screen_retriever: ^0.4.2        # display work-area bounds for safe window sizing
   hotkey_manager: ^0.2.3          # global hotkeys (when Flutter Shortcuts/Actions aren't enough)
   local_notifier: ^0.1.6          # transient desktop notifications (replaces OneSignal on desktop)
-  desktop_drop: ^0.6.0            # drag-drop files into the window (replaces receive_sharing_intent)
-  sqflite_common_ffi: ^2.3.6      # sqflite on Windows/Linux/macOS via FFI (replaces sqflite on desktop)
+  desktop_drop: ^0.8.4            # drag-drop files into the window (replaces receive_sharing_intent)
+  sqflite_common_ffi: ^2.4.8      # sqflite on Windows/Linux/macOS via FFI (replaces sqflite on desktop)
   ffi: ^2.1.4
   desktop_updater: 2.0.0-dev.1    # pinned: dev release, no semver-range pulls. archive at chessever.com/updates
-  flutter_onnxruntime: 1.6.4
+  flutter_onnxruntime: 1.10.0
   dart_frog: ^1.2.6
   dart_frog_web_socket: ^1.0.3
   firebase_analytics: ^11.6.0
   pasteboard: ^0.5.0
   purchases_flutter: ^10.16.0
-  sqflite_common_ffi_web: ^1.2.0
+  sqflite_common_ffi_web: ^1.3.2
   web: ^1.1.1
   path_provider_platform_interface: ^2.1.2
   # Local chess database driver (native FFI on desktop, WASM on web).
   # web/sqlite/sqlite3-<version>.wasm must match the locked version.
-  sqlite3: 3.8.0
-  fastlottie: ^1.0.0
+  sqlite3: 3.9.3
+  fastlottie: ^2.0.0
 
 dev_dependencies:
   fake_async: ^1.3.3
@@ -217,7 +221,7 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
   build_runner: ^2.4.15
-  dart_mappable_builder: ^4.2.3
+  dart_mappable_builder: ^4.11.0
   # riverpod_generator: ^2.6.5
   riverpod_annotation: ^2.6.1
   patrol: ^4.3.0
@@ -226,8 +230,8 @@ dev_dependencies:
   yaml: ^3.1.3
   # Test-only webview fakes for the broadcast panel tab tests. The app
   # itself talks to webview_all; the interface package is pinned to the
-  # version webview_all 1.4.x resolves.
-  webview_platform_interface: ^1.4.1
+  # version webview_all 1.5.x resolves.
+  webview_platform_interface: ^1.5.5
   mocktail: ^1.0.5
 
 
@@ -238,10 +242,6 @@ dependency_overrides:
   meta: 1.17.0
   desktop_updater:
     path: third_party/desktop_updater
-  webview_all_wkwebview:
-    path: third_party/webview_all_wkwebview
-  webview_all_windows:
-    path: third_party/webview_all_windows
   # 1.1.31 stops re-setting Path.fillType on every paint, which frees a
   # native path still in use under the web renderer (skwasm) and crashes the
   # browser build. It declares xml ^7 only for a dependency refresh;

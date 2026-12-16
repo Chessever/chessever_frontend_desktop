@@ -8,6 +8,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_gr
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:collection/collection.dart';
 
 const Duration _kActualLiveGameActivityWindow = Duration(minutes: 120);
@@ -1095,6 +1096,47 @@ class _RoundSortMeta {
       gameNumber: _parseGameNumber(round.name) ?? _parseGameNumber(round.slug),
     );
   }
+}
+
+/// Whether a board row is an actual in-progress game with recent activity.
+bool isFreshLiveGame({
+  required bool isOngoing,
+  required DateTime? lastMoveTime,
+  String? lastMove,
+  DateTime? now,
+  Duration staleAfter = liveIndicatorStaleAfter,
+}) {
+  if (!isOngoing) return false;
+  if (lastMove != null && lastMove.trim().isEmpty) return false;
+  if (lastMoveTime == null) return false;
+
+  final effectiveNow = now ?? DateTime.now();
+  if (lastMoveTime.isAfter(effectiveNow.add(const Duration(minutes: 2)))) {
+    return false;
+  }
+  return !effectiveNow.isAfter(lastMoveTime.add(staleAfter));
+}
+
+/// Event IDs whose cached For You top-game preview currently shows a fresh
+/// in-progress board.
+Set<String> liveEventIdsFromForYouSnapshots(
+  Map<String, ForYouEventGamesSnapshot> snapshots, {
+  DateTime? now,
+}) {
+  final ids = <String>{};
+  snapshots.forEach((eventId, snapshot) {
+    if (snapshot.visibleGames.any(
+      (game) => isFreshLiveGame(
+        isOngoing: game.gameStatus.isOngoing,
+        lastMoveTime: game.lastMoveTime,
+        lastMove: game.lastMove,
+        now: now,
+      ),
+    )) {
+      ids.add(eventId);
+    }
+  });
+  return ids;
 }
 
 /// What one live-board check saw for one For You event: the ids of the boards

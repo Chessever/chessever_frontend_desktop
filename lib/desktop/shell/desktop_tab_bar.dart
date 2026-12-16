@@ -537,8 +537,10 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                               ),
                             ),
                             if (fillsRest)
-                              const Expanded(
-                                child: DragToMoveArea(child: SizedBox.expand()),
+                              Expanded(
+                                child: DragToMoveArea(
+                                  child: const SizedBox.expand(),
+                                ),
                               ),
                           ],
                         );

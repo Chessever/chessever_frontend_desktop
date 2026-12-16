@@ -1,6 +1,6 @@
 {
   "name": "onnxruntime-objc",
-  "version": "1.22.0",
+  "version": "1.28.0",
   "summary": "ONNX Runtime Objective-C Pod",
   "description": "A pod for the ONNX Runtime Objective-C API.",
   "homepage": "https://github.com/microsoft/onnxruntime",
@@ -12,12 +12,13 @@
     "ONNX Runtime": "onnxruntime@microsoft.com"
   },
   "source": {
-    "http": "https://github.com/Chessever/chessever_frontend_desktop/releases/download/vendor-onnxruntime-pods-1.22.0/pod-archive-onnxruntime-objc-1.22.0.zip",
-    "sha256": "9e39410655a423a3ac29c85e0a0b2c811bd208085f23183faf6249ffb7e6dc1d"
+    "http": "https://github.com/masicai/onnxruntime-swift-package-manager/archive/refs/tags/1.28.1.zip",
+    "sha256": "1c73629db57ea019856d43d7813b2f3aec515fb8d8046d4761b6a1c3f370cfd7",
+    "flatten": true
   },
   "platforms": {
     "ios": "15.1",
-    "osx": "13.3"
+    "osx": "14.0"
   },
   "preserve_paths": [
     "LICENSE"
@@ -29,7 +30,7 @@
       "name": "Core",
       "dependencies": {
         "onnxruntime-c": [
-          "1.22.0"
+          "1.28.0"
         ]
       },
       "requires_arc": true,
@@ -41,7 +42,7 @@
         "-Werror"
       ],
       "pod_target_xcconfig": {
-        "HEADER_SEARCH_PATHS": "\"${PODS_TARGET_SRCROOT}/objectivec\"",
+        "HEADER_SEARCH_PATHS": "\"${PODS_TARGET_SRCROOT}/objectivec\" \"${PODS_ROOT}/Headers/Public/onnxruntime-c\"",
         "OTHER_CPLUSPLUSFLAGS": "-fvisibility=hidden -fvisibility-inlines-hidden"
       },
       "public_header_files": [

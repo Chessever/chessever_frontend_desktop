@@ -71,21 +71,19 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
       _error = null;
       _notice = null;
     });
-    final picked = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['pgn', 'txt', 'gz'],
-      withData: true,
       dialogTitle: 'Choose a PGN file to import',
     );
     if (!mounted) return;
-    final file = picked?.files.singleOrNull;
-    final bytes = file?.bytes;
-    if (file == null || bytes == null || bytes.isEmpty) {
-      if (picked != null) {
-        setState(
-          () => _error = 'This file could not be read. Choose another one.',
-        );
-      }
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+    if (bytes.isEmpty) {
+      setState(
+        () => _error = 'This file could not be read. Choose another one.',
+      );
       return;
     }
     final CollectionImportUpload upload;

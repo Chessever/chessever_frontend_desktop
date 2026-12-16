@@ -3416,10 +3416,7 @@ Uint8List _decodePgnBytes(
       return _decodeCompressedPgn(
         extension: lower,
         bytes: bytes,
-        decode:
-            () => ZstdCodec(
-              maxDecompressedSize: maxDecodedBytes,
-            ).decompress(bytes),
+        decode: () => ZstdCodec(maxSize: maxDecodedBytes).decompress(bytes),
       );
     default:
       return bytes;
@@ -3489,12 +3486,9 @@ Uint8List _decodeCompressedPgn({
     rethrow;
   } on _DecodedPgnTooLargeException {
     rethrow;
+  } on LimitException catch (error) {
+    throw _DecodedPgnTooLargeException(error.limit + 1);
   } on ZstdFormatException catch (error) {
-    if (_isDeclaredZstdSizeOverLimit(error)) {
-      throw _DecodedPgnTooLargeException(
-        _declaredZstdContentSize(error) ?? _kMaxParseBytes + 1,
-      );
-    }
     throw _CompressedPgnDecodeException(extension, error);
   } on FormatException catch (error) {
     throw _CompressedPgnDecodeException(extension, error);
@@ -3505,18 +3499,6 @@ Uint8List _decodeCompressedPgn({
   } on StateError catch (error) {
     throw _CompressedPgnDecodeException(extension, error);
   }
-}
-
-bool _isDeclaredZstdSizeOverLimit(ZstdFormatException error) {
-  return error.toString().contains('exceeds maximum allowed size');
-}
-
-int? _declaredZstdContentSize(ZstdFormatException error) {
-  final match = RegExp(
-    r'Declared content size (\d+) exceeds',
-  ).firstMatch(error.toString());
-  final rawSize = match?.group(1);
-  return rawSize == null ? null : int.tryParse(rawSize);
 }
 
 class _DecodedPgnTooLargeException implements Exception {

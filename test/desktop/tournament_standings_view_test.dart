@@ -1058,6 +1058,90 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'compact standings keeps double-digit decimal scores on a single line',
+    (tester) async {
+      final players = [
+        _standing(
+          name: 'Lazavik, Denis',
+          fideId: 13515110,
+          rating: 2644,
+          rank: 1,
+        ).copyWith(matchScore: '26 / 30'),
+        _standing(
+          name: 'Nihal Sarin',
+          fideId: 25092340,
+          rating: 2721,
+          rank: 3,
+        ).copyWith(matchScore: '13.5 / 20'),
+        _standing(
+          name: 'Niemann, Hans Moke',
+          fideId: 2093596,
+          rating: 2711,
+          rank: 7,
+        ).copyWith(matchScore: '10.5 / 20'),
+        _standing(
+          name: 'Marathon Leader With A Very Long Player Name',
+          fideId: 99999999,
+          rating: 2800,
+          rank: 100,
+        ).copyWith(matchScore: '100.5 / 120'),
+      ];
+      final container = ProviderContainer(
+        overrides: [
+          tournamentRosterStandingsProvider(
+            'event-1',
+          ).overrideWith((ref) => Stream.value(players)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 280,
+                height: 360,
+                child: TournamentStandingsView(
+                  tabId: 'compact-tab',
+                  tournamentId: 'event-1',
+                  compact: true,
+                  photoResolver: (_) async => null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final singleLineHeight =
+          tester
+              .getSize(
+                find.byKey(const Key('event-rail-standing-points-13515110')),
+              )
+              .height;
+      for (final entry in const [
+        (fideId: '13515110', expected: '26'),
+        (fideId: '25092340', expected: '13.5'),
+        (fideId: '2093596', expected: '10.5'),
+        (fideId: '99999999', expected: '100.5'),
+      ]) {
+        final finder = find.byKey(
+          Key('event-rail-standing-points-${entry.fideId}'),
+        );
+        final text = tester.widget<Text>(finder);
+        expect(text.data, entry.expected);
+        expect(text.maxLines, 1);
+        expect(text.softWrap, isFalse);
+        expect(tester.getSize(finder).height, singleLineHeight);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 void _setStandingsDetail(ProviderContainer container, String selectedId) {

@@ -650,16 +650,14 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
 
   Future<void> _onAddLocalPgnFile() async {
     if (_isSaving) return;
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       dialogTitle: 'Choose PGN file',
       type: FileType.custom,
       allowedExtensions: const ['pgn'],
-      allowMultiple: false,
-      withData: false,
-      lockParentWindow: true,
+      windowsOptions: const WindowsOptions(lockParentWindow: true),
+      linuxOptions: const LinuxOptions(lockParentWindow: true),
     );
-    final files = result?.files ?? const <PlatformFile>[];
-    final filePath = files.isEmpty ? null : files.first.path;
+    final filePath = file?.path;
     if (filePath == null || filePath.isEmpty || !mounted) return;
     final registry = ref.read(localLibraryRegistryProvider.notifier);
     final registeredPath = await registry.register(filePath);

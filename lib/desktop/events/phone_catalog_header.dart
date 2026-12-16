@@ -104,10 +104,12 @@ class PhoneCatalogHeader extends ConsumerWidget {
     Future<void> share() async {
       final box = context.findRenderObject() as RenderBox?;
       try {
-        await Share.share(
-          link,
-          sharePositionOrigin:
-              box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+        await SharePlus.instance.share(
+          ShareParams(
+            text: link,
+            sharePositionOrigin:
+                box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+          ),
         );
       } catch (_) {
         if (context.mounted) await copy();
