@@ -18,10 +18,12 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart'
     show desktopSmartRatingLevels;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_saved.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_feed_view.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_saved_list.dart';
@@ -42,6 +44,11 @@ const double kRepertoireSplitBreakpoint = 900;
 
 /// The saved list's width beside the games.
 const double _kRailWidth = 340;
+
+/// The saved list and the games pad their content this far in from their
+/// own edges; the page inset takes the rest, so their content starts and
+/// ends on the title row's edges.
+const double _kBodyContentPadding = 24;
 
 /// A request to show one saved entry, from a link or a push: a saved
 /// position's four-field key, or the ECO code its game matched by (the
@@ -333,7 +340,16 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final split = constraints.maxWidth >= kRepertoireSplitBreakpoint;
+            final inset = PageGrid.inset(constraints.maxWidth);
+            // Centres the body inside the page's width on the widest panes.
+            final bodyInset = EdgeInsets.symmetric(
+              horizontal: (inset - _kBodyContentPadding).clamp(
+                0.0,
+                double.infinity,
+              ),
+            );
             final header = _Header(
+              inset: inset,
               account: widget.account,
               openings: repertoire.openings.length,
               positions: positions.length,
@@ -366,12 +382,15 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                 children: [
                   header,
                   Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(width: _kRailWidth, child: saved),
-                        Expanded(child: feed(split: true)),
-                      ],
+                    child: Padding(
+                      padding: bodyInset,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(width: _kRailWidth, child: saved),
+                          Expanded(child: feed(split: true)),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -384,13 +403,16 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                 Expanded(
                   // The segments are pages, as on the phone: a trackpad swipe
                   // turns between them and a segment press slides there.
-                  child: PageView(
-                    controller: _pages,
-                    onPageChanged:
-                        (index) => setState(
-                          () => _narrowPage = _NarrowPage.values[index],
-                        ),
-                    children: [feed(split: false), saved],
+                  child: Padding(
+                    padding: bodyInset,
+                    child: PageView(
+                      controller: _pages,
+                      onPageChanged:
+                          (index) => setState(
+                            () => _narrowPage = _NarrowPage.values[index],
+                          ),
+                      children: [feed(split: false), saved],
+                    ),
                   ),
                 ),
               ],
@@ -402,8 +424,11 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   }
 }
 
+/// The page's title row on the page grid: the title, what is saved, the
+/// Games and Saved segments in one-column mode, Star and Add.
 class _Header extends ConsumerWidget {
   const _Header({
+    required this.inset,
     required this.account,
     required this.openings,
     required this.positions,
@@ -412,6 +437,7 @@ class _Header extends ConsumerWidget {
     required this.onAdd,
   });
 
+  final double inset;
   final String? account;
   final int openings;
   final int positions;
@@ -429,71 +455,77 @@ class _Header extends ConsumerWidget {
       if (positions > 0)
         '$positions ${positions == 1 ? 'position' : 'positions'}',
     ].join(' · ');
+    final meta = [
+      if (counts.isNotEmpty) counts,
+      if (sync != null) sync,
+    ].join(' · ');
     final page = narrowPage;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Repertoire', style: RepertoireType.title),
-                if (counts.isNotEmpty || sync != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    [
-                      if (counts.isNotEmpty) counts,
-                      if (sync != null) sync,
-                    ].join(' · '),
-                    key: const ValueKey('repertoire_header_meta'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: RepertoireType.meta,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (page != null) ...[
-            const SizedBox(width: 16),
-            DesktopSegmentedTabs<_NarrowPage>(
-              tabs: const [
-                DesktopSegmentedTab(value: _NarrowPage.games, label: 'Games'),
-                DesktopSegmentedTab(value: _NarrowPage.saved, label: 'Saved'),
-              ],
-              selected: page,
-              onChanged: onNarrowPage,
-            ),
-          ],
-          const SizedBox(width: 16),
-          // Nothing saved: the page's own Add to Repertoire is the one way in.
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        PageGrid.headerTop,
+        inset,
+        PageGrid.headerBottom,
+      ),
+      child: PageTitleRow(
+        title: 'Repertoire',
+        subtitle: meta.isEmpty ? null : meta,
+        tabs:
+            page == null
+                ? null
+                : DesktopSegmentedTabs<_NarrowPage>(
+                  tabs: const [
+                    DesktopSegmentedTab(
+                      value: _NarrowPage.games,
+                      label: 'Games',
+                    ),
+                    DesktopSegmentedTab(
+                      value: _NarrowPage.saved,
+                      label: 'Saved',
+                    ),
+                  ],
+                  selected: page,
+                  onChanged: onNarrowPage,
+                ),
+        // Nothing saved: the page's own Add to Repertoire is the one way in.
+        actions: [
           if (openings + positions > 0) ...[
             const RepertoireStarButton(),
-            const SizedBox(width: 8),
             Builder(
-              builder:
-                  (buttonContext) => DesktopToolbarPillButton(
-                    label: 'Add',
-                    icon: Icons.add_rounded,
-                    tooltip: 'Add an opening or a position',
-                    onPress: () {
-                      final box =
-                          buttonContext.findRenderObject() as RenderBox?;
-                      final at =
-                          box == null
-                              ? Offset.zero
-                              : box.localToGlobal(
-                                Offset(0, box.size.height + 6),
-                              );
-                      onAdd(at);
-                    },
+              builder: (buttonContext) {
+                void add() {
+                  final box = buttonContext.findRenderObject() as RenderBox?;
+                  final at =
+                      box == null
+                          ? Offset.zero
+                          : box.localToGlobal(Offset(0, box.size.height + 6));
+                  onAdd(at);
+                }
+
+                return Semantics(
+                  container: true,
+                  button: true,
+                  label: 'Add an opening or a position',
+                  onTap: add,
+                  excludeSemantics: true,
+                  child: DesktopKeyboardAction(
+                    focusRingRadius: 8,
+                    onPress: add,
+                    child: DesktopToolbarPillButton(
+                      label: 'Add',
+                      icon: Icons.add_rounded,
+                      tooltip: 'Add an opening or a position',
+                      onPress: add,
+                    ),
                   ),
+                );
+              },
             ),
           ],
         ],
+        // The segments and two short controls sit beside the title on
+        // every pane this layout serves; stack only when they would not.
+        stackBelow: 560,
       ),
     );
   }

@@ -20,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/desktop_width_breakpoint.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -29,7 +30,12 @@ const double kNewsSplitBreakpoint = 900;
 /// Every story row is this tall, so the list lays out without measuring.
 const double kNewsRowExtent = 92;
 
+/// A story row's width beside the reader, its hover fill included.
 const double _listWidth = 380;
+
+/// How far a row's hover and selection fill reach past its content, so the
+/// covers and headlines start on the page's edge.
+const double _rowBleed = 10;
 const double _thumbWidth = 112;
 const double _thumbHeight = 63;
 
@@ -446,8 +452,35 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     }
     final reading = _narrow && articleKey != null;
     final current = _current(state, articleKey);
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => _page(
+            width: constraints.maxWidth,
+            feed: feed,
+            state: state,
+            articleKey: articleKey,
+            reading: reading,
+            current: current,
+          ),
+    );
+  }
 
+  /// The page on the app's grid: the title row on the page edges, the
+  /// stories' covers on its start edge, the reader's actions on its end.
+  Widget _page({
+    required double width,
+    required DesktopNewsFeed feed,
+    required NewsCatalogState state,
+    required String? articleKey,
+    required bool reading,
+    required String? current,
+  }) {
+    final catalog = newsCatalogProviderFor(feed);
+    final inset = PageGrid.inset(width);
+    final split = !_narrow;
     final header = _Header(
+      inset: inset,
+      compact: _phone,
       reading: reading,
       refreshing: state.refreshing,
       onBack: _back,
@@ -460,11 +493,21 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       current: current,
       onSelect: _select,
       onRetry: () => unawaited(ref.read(catalog.notifier).loadNext()),
+      padding:
+          _phone
+              ? EdgeInsets.symmetric(horizontal: inset)
+              : EdgeInsets.fromLTRB(
+                inset - _rowBleed,
+                0,
+                split ? PageGrid.space3 : inset - _rowBleed,
+                0,
+              ),
       phoneCardKey:
           _phone
               ? (key) => _phoneCardKeys.putIfAbsent(key, GlobalKey.new)
               : null,
     );
+    final readerMargin = EdgeInsets.symmetric(horizontal: inset);
 
     if (_phone) {
       return Column(
@@ -481,7 +524,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
                   child: TickerMode(enabled: !reading, child: list),
                 ),
                 if (reading)
-                  _readerFor(articleKey)
+                  _readerFor(articleKey, margin: readerMargin)
                 else
                   const SizedBox.shrink(),
               ],
@@ -495,10 +538,16 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          Expanded(child: reading ? _readerFor(articleKey) : list),
+          Expanded(
+            child:
+                reading ? _readerFor(articleKey, margin: readerMargin) : list,
+          ),
         ],
       );
     }
+    // The list beside the reader, on the page's background: the list's
+    // covers start on the title's edge, a rule divides it from the reader,
+    // and the reader's actions end on the title row's end edge.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -508,10 +557,17 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: _listWidth,
-                child: ColoredBox(color: kBlack2Color, child: list),
+                width: inset - _rowBleed + _listWidth + PageGrid.space3,
+                child: list,
               ),
-              Expanded(child: _readerFor(current, state: state)),
+              const SizedBox(width: 1, child: ColoredBox(color: kDividerColor)),
+              Expanded(
+                child: _readerFor(
+                  current,
+                  state: state,
+                  margin: EdgeInsets.fromLTRB(PageGrid.space6, 0, inset, 0),
+                ),
+              ),
             ],
           ),
         ),
@@ -519,7 +575,11 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     );
   }
 
-  Widget _readerFor(String? key, {NewsCatalogState? state}) {
+  Widget _readerFor(
+    String? key, {
+    NewsCatalogState? state,
+    EdgeInsets margin = kNewsReaderMargin,
+  }) {
     if (key == null) {
       final NewsCatalogState catalog = state ?? ref.read(_catalog);
       if (catalog.items.isEmpty && (catalog.loading || !catalog.started)) {
@@ -535,11 +595,13 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       articleKey: key,
       controller: _reader,
       onOpenArticle: _select,
+      margin: margin,
     );
   }
 }
 
-const double _listTopPadding = 8;
+/// The list starts right under the title row, which keeps its own gap.
+const double _listTopPadding = 0;
 
 /// A feed's list controller that remembers where its list was.
 ///
@@ -583,16 +645,21 @@ class _FeedListController extends DesktopScrollController {
   }
 }
 
-/// The News pane's title and Refresh; on a narrow pane while reading, the way
-/// back to the list.
+/// The News page's title row on the page grid: the title and Refresh; on a
+/// narrow pane while reading, the way back to the list in the title's place.
+/// On phone widths the shell's bar already names the page.
 class _Header extends StatelessWidget {
   const _Header({
+    required this.inset,
+    required this.compact,
     required this.reading,
     required this.refreshing,
     required this.onBack,
     required this.onRefresh,
   });
 
+  final double inset;
+  final bool compact;
   final bool reading;
   final bool refreshing;
   final VoidCallback onBack;
@@ -600,26 +667,23 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-    child: Row(
-      children: [
-        if (reading)
-          _Pill(
-            label: 'All news',
-            icon: Icons.arrow_back_rounded,
-            onPress: onBack,
-          )
-        else
-          const Text(
-            'News',
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.1,
-            ),
-          ),
-        const Spacer(),
+    padding: EdgeInsets.fromLTRB(
+      inset,
+      compact ? PageGrid.space4 : PageGrid.headerTop,
+      inset,
+      compact ? PageGrid.space4 : PageGrid.headerBottom,
+    ),
+    child: PageTitleRow(
+      title: reading || compact ? null : 'News',
+      leading:
+          reading
+              ? _Pill(
+                label: 'All news',
+                icon: Icons.arrow_back_rounded,
+                onPress: onBack,
+              )
+              : null,
+      actions: [
         if (!reading)
           _Pill(
             label: refreshing ? 'Refreshing' : 'Refresh',
@@ -627,10 +691,14 @@ class _Header extends StatelessWidget {
             onPress: refreshing ? null : onRefresh,
           ),
       ],
+      // Two short controls never squeeze the title.
+      stackBelow: 0,
     ),
   );
 }
 
+/// A title-row control: the app's toolbar pill at the segmented tabs'
+/// height, pressable with Tab, Enter and Space and by screen readers.
 class _Pill extends StatelessWidget {
   const _Pill({required this.label, required this.icon, required this.onPress});
 
@@ -639,10 +707,23 @@ class _Pill extends StatelessWidget {
   final VoidCallback? onPress;
 
   @override
-  Widget build(BuildContext context) => DesktopKeyboardAction(
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    enabled: onPress != null,
     label: label,
-    onPress: onPress,
-    child: DesktopToolbarPillButton(label: label, icon: icon, onPress: onPress),
+    onTap: onPress,
+    excludeSemantics: true,
+    child: DesktopKeyboardAction(
+      focusRingRadius: 8,
+      onPress: onPress,
+      child: DesktopToolbarPillButton(
+        label: label,
+        icon: icon,
+        height: 38,
+        onPress: onPress,
+      ),
+    ),
   );
 }
 
@@ -656,8 +737,12 @@ class _StoryList extends StatelessWidget {
     required this.current,
     required this.onSelect,
     required this.onRetry,
+    required this.padding,
     this.phoneCardKey,
   });
+
+  /// The list's side padding: the page inset, less a row's hover bleed.
+  final EdgeInsets padding;
 
   final NewsCatalogState state;
   final ScrollController controller;
@@ -760,12 +845,7 @@ class _StoryList extends StatelessWidget {
           cardKey == null ? null : const ScrollCacheExtent.pixels(500),
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            cardKey == null ? 10 : 16,
-            _listTopPadding,
-            cardKey == null ? 10 : 16,
-            0,
-          ),
+          padding: padding.copyWith(top: _listTopPadding, bottom: 0),
           sliver:
               cardKey == null
                   ? SliverFixedExtentList(
