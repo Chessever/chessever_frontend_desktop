@@ -1,7 +1,7 @@
 import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
-import { appShell, boundedJson, cover, escape, profileHeader } from './app_shell.js';
+import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
 import { isApexAppPage } from './public_routes.js';
 
@@ -262,7 +262,7 @@ export function publicContent(upstream, omit = []) {
       '<tr>' + cells.map(([tag, text]) => `<${tag}>${escape(text)}</${tag}>`).join('') + '</tr>'
     ).join('') + '</table></div>').join('');
   const cards = Array.from(upstream?.links ?? [], ([path, label]) =>
-    `<a href="${escape(path === '/' ? '.' : path.slice(1))}">${cover(upstream.images.get(path))}${escape(label)}</a>`).join('');
+    `<a href="${escape(path === '/' ? '.' : path.slice(1))}">${cover(sized(upstream.images.get(path), 216))}${escape(label)}</a>`).join('');
   return blocks.join('') + tables + (cards ? `<nav class="cards" aria-label="Related pages">${cards}</nav>` : '');
 }
 

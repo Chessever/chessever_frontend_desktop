@@ -21,6 +21,23 @@ export function escape(value) {
   })[c]);
 }
 
+// A Supabase Storage image at the size a cover draws it (2x for sharp
+// screens), through Storage's render endpoint: the same picture, a fraction
+// of the bytes. Other hosts are left exactly as they are (lichess signs its
+// thumbnail URLs, size included).
+const STORAGE = 'https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/';
+export function sized(src, width, height = Math.round(width * 0.8)) {
+  const url = typeof src === 'string' && src.startsWith(STORAGE) ? URL.parse(src) : null;
+  // Vector and animated images keep their original form.
+  if (!url || /\.(svg|gif)$/i.test(url.pathname)) return src;
+  url.pathname = url.pathname.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/');
+  if (!url.pathname.startsWith('/storage/v1/render/image/public/')) return src;
+  url.searchParams.set('width', String(width));
+  url.searchParams.set('height', String(height));
+  url.searchParams.set('resize', 'cover');
+  return url.href;
+}
+
 export function cover(src, initials = '') {
   const url = typeof src === 'string' && src ? URL.parse(src, 'https://chessever.com') : null;
   const safe = url?.protocol === 'https:' && !url.username && !url.password &&
@@ -52,7 +69,8 @@ export function profileHeader(person, canonical, active, links) {
   const base = canonical.pathname.slice(1).replace(/\/(?:overview|about|games|events|news)\/?$/, '').replace(/\/$/, '');
   const id = base.split('/')[2];
   const fide = /^\d+$/.test(id);
-  const photo = fide ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=300&height=300&resize=cover&quality=80` : null;
+  // Drawn as a 68 px circle: ask for 136 px, not the 300 px source.
+  const photo = fide ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
   const initials = person.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
   const meta = [typeof person.nationality === 'string' && person.nationality,
     fide && `FIDE ${id}`, person.birthDate && `Born ${person.birthDate}`].filter(Boolean);

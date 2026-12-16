@@ -47,6 +47,9 @@
   & .grid li, & .cards a { display: flex; align-items: center; gap: 12px; padding: 10px; font-weight: 600; font-size: 16px; }
   & .grid p { font-size: 12px; font-weight: 400; margin: 4px 0 0; }
   & .grid li:hover, & .cards a:hover, & .ratings a:hover { border-color: var(--accent); background: var(--hover); }
+  /* Offscreen cards skip rendering, so their covers download only as they
+     near the viewport rather than all at once while the app boots. */
+  & .grid li, & .cards a { content-visibility: auto; contain-intrinsic-size: auto 110px; }
   & .cover { position: relative; flex: none; display: grid; place-items: center; width: 108px; aspect-ratio: 5/4; overflow: hidden; background: var(--hover); color: #65d7fa; border-radius: 8px; font-weight: 700; }
   & .cover > span { position: absolute; inset: 0; background: center / cover no-repeat; }
   & article > .cover { width: 100%; aspect-ratio: 16 / 9; }

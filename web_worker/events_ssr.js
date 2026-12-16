@@ -1,5 +1,5 @@
 import { liveBoards } from './board_ssr.js';
-import { appShell, boundedJson, cover, escape } from './app_shell.js';
+import { appShell, boundedJson, cover, escape, sized } from './app_shell.js';
 
 const IDENTITY = /^[a-z\d_~-]{1,200}$/i;
 const SECTIONS = {
@@ -111,7 +111,7 @@ export function eventCards(data, period) {
         if (ongoing !== (period === 'current')) return '';
       }
       const path = eventPath(card?.slug);
-      return path ? `<li>${cover(card.image, card.title?.slice(0, 1))}<div>${link(path, card.title)}${eventFacts(card, false)}` +
+      return path ? `<li>${cover(sized(card.image, 216), card.title?.slice(0, 1))}<div>${link(path, card.title)}${eventFacts(card, false)}` +
         (card.round ? `<p>${escape(card.round)}</p>` : '') + '</div></li>' : '';
     }).join('');
     return cards ? `<section><h2>${escape(group.title === 'Playing later today' ? 'Scheduled rounds' : group.title)}</h2><ul class="grid">${cards}</ul></section>` : '';
