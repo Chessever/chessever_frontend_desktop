@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
+
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
@@ -160,11 +162,7 @@ class _RankingsHub extends HookWidget {
               onChanged: choose,
             ),
       ),
-      actions: [
-        SizedBox(width: 320, child: _RankingsSearch(navigate: navigate)),
-      ],
-      // Title, tabs and search on one row only while all three fit.
-      stackTabsBelow: 1000,
+      search: phone ? null : _RankingsSearch(navigate: navigate),
       child: DesktopScrollHost(
         child: SingleChildScrollView(
           controller: scroll,
@@ -274,6 +272,7 @@ class _RankingsSearch extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = useTextEditingController();
+    final focus = useFocusNode(debugLabel: 'rankings-search');
     final input = useListenable(controller).text.trim();
     final debounced = useState('');
     final query = input == debounced.value ? input : '';
@@ -302,14 +301,17 @@ class _RankingsSearch extends HookConsumerWidget {
             .take(5) ??
         const <RankedFederation>[];
 
+    final phone = isCompactWebLayout(context);
     final field = DesktopSearchField(
       controller: controller,
+      focusNode: focus,
       onChanged: (_) {},
       hintText:
           includeFederations
               ? 'Player name, FIDE ID, country, or federation'
               : 'Search by player name or FIDE ID',
-      maxWidth: 420,
+      // On the toolbar row it takes the rest of the row.
+      maxWidth: phone ? 420 : double.infinity,
     );
     final open = matchingFederations.isNotEmpty || query.length >= 3;
     final results = _Panel(
@@ -343,43 +345,52 @@ class _RankingsSearch extends HookConsumerWidget {
       ),
     );
 
-    if (isCompactWebLayout(context)) {
+    if (phone) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [field, if (open) SizedBox(width: 420, child: results)],
       );
     }
-    // On the title row the matches float under the field, over the page.
+    // On the toolbar row the matches float under the field, over the page.
     return _FloatingResults(
       open: open,
       input: input,
       field: field,
+      fieldFocus: focus,
       results: results,
     );
   }
 }
 
-/// A title-row search field whose results float below it, end-aligned with
-/// the field, until the reader clicks elsewhere or clears the field.
+/// A toolbar search field whose results float below it, end-aligned with
+/// the field (which ends on the page grid's end edge), until the reader
+/// clicks elsewhere, moves keyboard focus out of the field and its results,
+/// presses Escape in the results, or clears the field.
 class _FloatingResults extends HookWidget {
   const _FloatingResults({
     required this.open,
     required this.input,
     required this.field,
+    required this.fieldFocus,
     required this.results,
   });
 
   final bool open;
   final String input;
   final Widget field;
+  final FocusNode fieldFocus;
   final Widget results;
 
   @override
   Widget build(BuildContext context) {
     final portal = useMemoized(OverlayPortalController.new);
     final link = useMemoized(LayerLink.new);
-    final target = useMemoized(GlobalKey.new);
     final group = useMemoized(Object.new);
+    final panelFocus = useFocusNode(
+      debugLabel: 'rankings-search-results',
+      canRequestFocus: false,
+      skipTraversal: true,
+    );
     // The term whose results were dismissed: typing brings them back.
     final dismissed = useState<String?>(null);
     final visible = open && dismissed.value != input;
@@ -394,65 +405,79 @@ class _FloatingResults extends HookWidget {
       });
       return null;
     }, [visible]);
+    // Keyboard focus leaving both the field and its results (Tab past the
+    // last result) closes them, so they never cover the control that now
+    // has focus.
+    useEffect(() {
+      void check() {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted) return;
+          if (!fieldFocus.hasFocus &&
+              !panelFocus.hasFocus &&
+              open &&
+              dismissed.value != input) {
+            dismissed.value = input;
+          }
+        });
+      }
+
+      fieldFocus.addListener(check);
+      panelFocus.addListener(check);
+      return () {
+        fieldFocus.removeListener(check);
+        panelFocus.removeListener(check);
+      };
+    }, [fieldFocus, panelFocus, open, input]);
+    void close() {
+      dismissed.value = input;
+      fieldFocus.requestFocus();
+    }
+
     const width = 420.0;
     return OverlayPortal(
       controller: portal,
-      overlayChildBuilder: (_) {
-        // End-aligned with the field on the title row; start-aligned when
-        // the field sits on the page's start edge (a stacked title row).
-        final box = target.currentContext?.findRenderObject();
-        RenderObject? page;
-        context.visitAncestorElements((element) {
-          if (element.widget is! PageScaffold) return true;
-          page = element.renderObject;
-          return false;
-        });
-        final fromStart =
-            box is RenderBox &&
-            box.hasSize &&
-            box
-                    .localToGlobal(
-                      Offset(box.size.width, 0),
-                      ancestor: page is RenderBox ? page : null,
-                    )
-                    .dx <
-                width + PageGrid.space4;
-        return Align(
-          alignment: AlignmentDirectional.topStart,
-          child: CompositedTransformFollower(
-            link: link,
-            showWhenUnlinked: false,
-            targetAnchor:
-                fromStart ? Alignment.bottomLeft : Alignment.bottomRight,
-            followerAnchor: fromStart ? Alignment.topLeft : Alignment.topRight,
-            offset: const Offset(0, PageGrid.space2),
-            child: TapRegion(
-              groupId: group,
-              child: SizedBox(
-                width: width,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 440),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x4D000000),
-                          blurRadius: 18,
-                          offset: Offset(0, 6),
+      overlayChildBuilder:
+          (_) => Align(
+            alignment: AlignmentDirectional.topStart,
+            child: CompositedTransformFollower(
+              link: link,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.bottomRight,
+              followerAnchor: Alignment.topRight,
+              offset: const Offset(0, PageGrid.space2),
+              child: TapRegion(
+                groupId: group,
+                child: Focus(
+                  focusNode: panelFocus,
+                  child: CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.escape): close,
+                    },
+                    child: SizedBox(
+                      width: width,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 440),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x4D000000),
+                                blurRadius: 18,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: SingleChildScrollView(child: results),
                         ),
-                      ],
+                      ),
                     ),
-                    child: SingleChildScrollView(child: results),
                   ),
                 ),
               ),
             ),
           ),
-        );
-      },
       child: CompositedTransformTarget(
-        key: target,
         link: link,
         child: TapRegion(
           groupId: group,
@@ -583,12 +608,7 @@ class _CategoryDirectory extends StatelessWidget {
         trail: _trail(navigate),
         tabs: null,
       ),
-      actions: [
-        SizedBox(
-          width: 320,
-          child: _RankingsSearch(navigate: navigate, includeFederations: false),
-        ),
-      ],
+      search: _RankingsSearch(navigate: navigate, includeFederations: false),
       child: ListView(
         padding: _pageInsets(context, bottom: PageGrid.space2),
         children: [
@@ -754,7 +774,6 @@ class _FederationDirectory extends HookConsumerWidget {
       controller: search,
       onChanged: (_) {},
       hintText: 'Search country or code',
-      maxWidth: 350,
     );
     final count =
         rows == null
@@ -773,7 +792,8 @@ class _FederationDirectory extends HookConsumerWidget {
         trail: _trail(navigate),
         tabs: null,
       ),
-      actions: [if (count != null) count, SizedBox(width: 280, child: field)],
+      controls: [if (count != null) count],
+      search: field,
       child: LayoutBuilder(
         builder: (context, constraints) {
           const gap = 8.0;

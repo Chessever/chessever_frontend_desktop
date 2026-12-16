@@ -117,7 +117,7 @@ class PageScaffold extends StatelessWidget {
     this.collapsedNavigation,
   }) : assert(
          (controls.length == 0 && search == null) ||
-             (tabs == null && actions.length == 0 && toolbar == null),
+             (tabs == null && actions.length == 0),
          'A page with a toolbar row puts every control on it: pass its tabs '
          'and actions in controls, and collapsedNavigation for the folded bar.',
        );
@@ -146,8 +146,9 @@ class PageScaffold extends StatelessWidget {
   final Object? resetKey;
   final double maxContentWidth;
 
-  /// A second header row under the title row (filters, a search field).
-  /// It folds away with the title row.
+  /// A second header row under the title row. It folds away with the
+  /// title row. With [controls], it holds no controls (a breadcrumb trail)
+  /// and sits between the title and the toolbar row.
   final WidgetBuilder? toolbar;
 
   /// Controls the folded bar keeps besides the tabs (a toggle, a count),

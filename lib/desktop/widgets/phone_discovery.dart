@@ -41,7 +41,12 @@ class PhoneDiscoveryPage extends ConsumerStatefulWidget {
     this.searchHint = 'Search',
     this.searchTrailing,
     this.canSearch = true,
+    this.resetKey,
   }) : assert(searchController == null || onSearch != null);
+
+  /// A new value (another period, filter or list) opens the header again,
+  /// as a new section does.
+  final Object? resetKey;
 
   final String title;
   final IconData? icon;
@@ -218,6 +223,7 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
       bar = _PhoneDiscoveryBar(
         back: _back(),
         strip: PhoneEventStrip(tabs: sections),
+        heading: widget.title,
       );
     } else {
       bar = _PhoneDiscoveryBar(title: _title(context, folded: true));
@@ -231,7 +237,7 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
           // search keeps its field in view.
           enabled: !search && (sections.isNotEmpty || widget.controls != null),
           // A new section starts with its header open.
-          resetKey: widget.selected,
+          resetKey: (widget.selected, widget.resetKey),
           header: header,
           collapsedBar: bar,
           body: KeyedSubtree(
@@ -270,12 +276,16 @@ class _RevealButton extends StatelessWidget {
 /// page without sections, its title row ending in that control. The same
 /// chrome as [CollapsedHeaderBar] (app background, divider under it).
 class _PhoneDiscoveryBar extends StatelessWidget {
-  const _PhoneDiscoveryBar({this.back, this.strip, this.title})
+  const _PhoneDiscoveryBar({this.back, this.strip, this.title, this.heading})
     : assert((back != null && strip != null) != (title != null));
 
   final Widget? back;
   final Widget? strip;
   final Widget? title;
+
+  /// The page's name, announced as its heading while the bar replaces the
+  /// title row (the bar itself shows only the section strip).
+  final String? heading;
 
   @override
   Widget build(BuildContext context) {
@@ -288,6 +298,12 @@ class _PhoneDiscoveryBar extends StatelessWidget {
             child: Row(
               children: [
                 back!,
+                if (heading case final heading?)
+                  Semantics(
+                    header: true,
+                    label: heading,
+                    child: const SizedBox(),
+                  ),
                 const SizedBox(width: PageGrid.space1),
                 Expanded(child: strip!),
                 const SizedBox(width: PageGrid.space1),

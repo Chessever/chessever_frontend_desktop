@@ -80,8 +80,9 @@ typedef _RankingHeader =
       WidgetBuilder? tabs,
     });
 
-/// Every rankings page on the app's page grid ([PageScaffold]): one title
-/// row (title, subtitle, tabs and actions), the ancestors under it, and a
+/// Every rankings page on the app's page grid ([PageScaffold]): the title
+/// and subtitle, the ancestors under them, one toolbar row (tabs, controls,
+/// search), and a
 /// body that spans the pane and pads itself with [PageInset.of], at most
 /// [PageGrid.maxContentWidth] wide.
 ///
@@ -91,13 +92,17 @@ class _RankingPageFrame extends StatelessWidget {
   const _RankingPageFrame({
     required this.header,
     required this.child,
-    this.actions = const [],
-    this.stackTabsBelow = PageGrid.stackTabsBelow,
+    this.controls = const [],
+    this.search,
   });
 
   final _RankingHeader header;
-  final List<Widget> actions;
-  final double stackTabsBelow;
+
+  /// Controls after the page's tabs on its one toolbar row.
+  final List<Widget> controls;
+
+  /// The search field ending the toolbar row.
+  final Widget? search;
 
   /// The page's scroll view. It reads its inset from [PageInset.of].
   final Widget child;
@@ -114,9 +119,13 @@ class _RankingPageFrame extends StatelessWidget {
       title: header.title,
       subtitle: header.subtitle,
       leading: header.leading,
-      tabs: header.tabs,
-      actions: actions,
-      stackTabsBelow: stackTabsBelow,
+      // The page's tabs, its controls and search on one toolbar row.
+      controls: [
+        if (header.tabs case final tabs?) Builder(builder: tabs),
+        ...controls,
+      ],
+      search: search,
+      collapsedNavigation: header.tabs,
       toolbar:
           header.trail.isEmpty
               ? null
