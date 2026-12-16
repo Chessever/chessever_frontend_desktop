@@ -223,10 +223,12 @@ async function route(request, url, env, ctx) {
 }
 
 async function serveAppDocument(request, url, env) {
-  const event = env.RANKINGS_SITE && eventDocument(request, url);
-  const player = !event && env.RANKINGS_SITE && playerDocument(request, url);
-  const page = !event && !player && pageDocument(
-    request.method === 'HEAD' ? new Request(url, { headers: request.headers }) : request, url);
+  // Resolve HEAD through the same route as GET, but never start a preview read.
+  const head = request.method === 'HEAD';
+  const routeRequest = head ? new Request(url, { headers: request.headers }) : request;
+  const event = env.RANKINGS_SITE && eventDocument(routeRequest, url);
+  const player = !event && env.RANKINGS_SITE && playerDocument(routeRequest, url);
+  const page = !event && !player && pageDocument(routeRequest, url);
   if (!event && !player && !page) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
 
   // The preview can change even when index.html itself is unchanged.
@@ -238,7 +240,7 @@ async function serveAppDocument(request, url, env) {
 
   // Only the app's small, fixed index.html asset is read here. Send the loader
   // as its own chunk so a slow catalog response cannot hold up Flutter startup.
-  let shell = request.method === 'HEAD' ? '' : await asset.text();
+  let shell = head ? '' : await asset.text();
   if (page?.period) {
     shell = shell.replace(/<meta name="description"[^>]*>/, '')
       .replace('<title>ChessEver</title>',
@@ -246,12 +248,12 @@ async function serveAppDocument(request, url, env) {
   }
   const marker = '<div id="public-page-preview">';
   const offset = shell.indexOf(marker);
-  if (offset < 0 && request.method !== 'HEAD') return new Response(shell, asset);
+  if (offset < 0 && !head) return new Response(shell, asset);
 
   const canonical = (event || player || page).canonical;
   if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
   if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
-  if (request.method === 'HEAD') return asset;
+  if (head) return previewHeaders(new Response(null, asset));
 
   const slot = offset + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
@@ -273,6 +275,10 @@ async function serveAppDocument(request, url, env) {
       controller.close();
     },
   }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' });
+  return previewHeaders(response);
+}
+
+function previewHeaders(response) {
   // Avoid edge recompression buffering the loader chunk until the next write.
   response.headers.set('Cache-Control', 'no-store, no-transform');
   for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {

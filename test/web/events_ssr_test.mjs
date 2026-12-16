@@ -400,3 +400,23 @@ test('standings use the public results of the same tour without changing the Gam
   assert.match(html, /<td>1<\/td><td>Player<\/td><td>5.5<\/td>/);
   assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), data);
 });
+
+test('World Rapid & Blitz HEAD matches the rendered canonical without loading the catalog', async () => {
+  const slug = 'fide-world-rapid-blitz-2026';
+  const { calls, env } = fixture(() => Response.json({
+    ...detail, card: { ...detail.card, slug, title: 'FIDE World Rapid & Blitz 2026' },
+  }), true);
+  for (const section of ['about', 'games']) {
+    const url = 'https://chessever.com/events/' + slug + '/' + section + '?edition=2026';
+    const get = await worker.fetch(new Request(url), env, ctx);
+    assert.match(await get.text(), /FIDE World Rapid &amp; Blitz 2026/);
+    const count = calls.api.length;
+    const head = await worker.fetch(new Request(url, { method: 'HEAD' }), env, ctx);
+    assert.equal(head.status, 200);
+    assert.equal(calls.api.length, count);
+    assert.ok(get.headers.get('Link'));
+    assert.equal(head.headers.get('Link'), get.headers.get('Link'));
+    assert.equal(head.headers.get('ETag'), null);
+    assert.equal(head.body, null);
+  }
+});

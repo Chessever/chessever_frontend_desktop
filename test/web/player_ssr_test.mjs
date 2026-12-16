@@ -121,3 +121,17 @@ test('shows the player dashboard and rating history from public data before Flut
   assert.match(html, /<polyline points="48,72 584,132"/);
   assert.match(html, /2026-01<\/text>.*2026-03<\/text>/);
 });
+
+test('apex HEAD on overview points to the same root profile as GET without fetching the player', async () => {
+  const { requests, env } = fixture(() => profileResponse(publisher, person, page, breadcrumb));
+  env.WEB_APEX_CUTOVER = '1';
+  const url = siteProfile + '/overview';
+  const get = await worker.fetch(new Request(url), env);
+  assert.match(await get.text(), /GM Magnus Carlsen/);
+  const count = requests.length;
+  const head = await worker.fetch(new Request(url, { method: 'HEAD' }), env);
+  assert.equal(requests.length, count);
+  assert.equal(get.headers.get('Link'), '<' + siteProfile + '>; rel="canonical"');
+  assert.equal(head.headers.get('Link'), get.headers.get('Link'));
+  assert.equal(head.body, null);
+});
