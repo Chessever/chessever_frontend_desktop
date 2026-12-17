@@ -29,6 +29,7 @@ import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -1237,21 +1238,23 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
 
 /// Registers this window's paywall presenter for its container. Place it
 /// inside the `MaterialApp.builder` of every desktop window root.
-class DesktopPaywallHost extends StatefulWidget {
+class DesktopPaywallHost extends ConsumerStatefulWidget {
   const DesktopPaywallHost({
     super.key,
     required this.navigatorKey,
     required this.child,
+    this.isWebApp = kIsWeb,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
+  final bool isWebApp;
 
   @override
-  State<DesktopPaywallHost> createState() => _DesktopPaywallHostState();
+  ConsumerState<DesktopPaywallHost> createState() => _DesktopPaywallHostState();
 }
 
-class _DesktopPaywallHostState extends State<DesktopPaywallHost> {
+class _DesktopPaywallHostState extends ConsumerState<DesktopPaywallHost> {
   VoidCallback? _unregister;
   ProviderContainer? _container;
 
@@ -1289,5 +1292,18 @@ class _DesktopPaywallHostState extends State<DesktopPaywallHost> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    if (widget.isWebApp) {
+      // The dialog can close before verification finishes. Listen at the
+      // window root so only an activated pass triggers feedback.
+      ref.listen<DateTime?>(webRewardProvider, (previous, expiry) {
+        if (expiry != null &&
+            expiry != previous &&
+            expiry.isAfter(DateTime.now())) {
+          showDesktopToast(context, 'Reward granted');
+        }
+      });
+    }
+    return widget.child;
+  }
 }
