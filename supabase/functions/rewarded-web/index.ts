@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
         signal: AbortSignal.timeout(5000),
         redirect: "error",
       });
-      return res.ok ? (await res.json()).id : null;
+      return res.ok ? await res.json() : null;
     },
     async rpc(name, args) {
       const res = await fetch(project + "/rest/v1/rpc/" + name, {

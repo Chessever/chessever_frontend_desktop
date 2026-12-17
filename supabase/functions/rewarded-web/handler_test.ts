@@ -14,7 +14,16 @@ function fixture() {
   const api = {
     enabled: true,
     canary: "",
-    getUser: (jwt: string) => Promise.resolve(jwt === "viewer" ? user : null),
+    getUser: (jwt: string) =>
+      Promise.resolve(
+        jwt === "viewer"
+          ? { id: user, is_anonymous: false }
+          : jwt === "anonymous"
+          ? { id: user, is_anonymous: true }
+          : jwt === "unknown"
+          ? { id: user }
+          : null,
+      ),
     key: (k: string) => Promise.resolve(k === "1" ? pem : ""),
     rpc: (name: string, args: Record<string, unknown>) => {
       calls.push({ name, args });
@@ -101,6 +110,12 @@ Deno.test("preparation uses Auth identity and hashed session, activation cannot 
       api,
     );
   assert.equal((await post("prepare", video, "guest")).status, 401);
+  for (const jwt of ["anonymous", "unknown"]) {
+    for (const action of ["prepare", "activate"]) {
+      assert.equal((await post(action, video, jwt)).status, 401);
+    }
+  }
+  assert.equal(calls.length, 0);
   assert.equal((await post("prepare", "wrong")).status, 400);
   assert.equal((await post("verify")).status, 400);
   api.enabled = false;

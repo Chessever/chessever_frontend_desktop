@@ -33,23 +33,31 @@ test('try video first, fall back only on empty and grant once for the visible sl
       g.cmd.forEach(fn => fn());
     }},
   };
-  const start = () => watchRewarded(() => true, () => grants++);
+  const prepare = async () => 'local-tool';
+  const start = () => watchRewarded(() => true, () => grants++, prepare);
+  assert.equal(await watchRewarded(() => true, () => grants++), 'unavailable');
+  assert.equal(await watchRewarded(() => false, () => grants++, prepare), 'unavailable');
+  assert.equal(window.googletag, undefined);
   const tick = () => new Promise(resolve => setImmediate(resolve));
   const ready = () => handlers.get('rewardedSlotReady')({slot, makeRewardedVisible() { displays++; }});
+  const present = async () => {
+    ready();
+    await tick();
+  };
   const close = () => handlers.get('rewardedSlotClosed')({slot});
   const first = start();
   await tick();
   assert.equal(await start(), 'unavailable');
   handlers.get('rewardedSlotGranted')({slot});
-  ready();
+  await present();
   handlers.get('rewardedSlotGranted')({slot: {}});
   close();
   assert.equal(await first, 'closed');
   assert.equal(grants, 0);
   const last = start();
   await tick();
-  ready();
-  ready();
+  await present();
+  await present();
   handlers.get('rewardedSlotGranted')({slot});
   handlers.get('rewardedSlotGranted')({slot});
   close();
@@ -61,21 +69,21 @@ test('try video first, fall back only on empty and grant once for the visible sl
   assert.deepEqual(paths.splice(0), [video, video]);
 
   const noFill = () => handlers.get('slotRenderEnded')({slot, isEmpty: true});
-  const earn = () => {
-    ready();
+  const earn = async () => {
+    await present();
     handlers.get('rewardedSlotGranted')({slot});
     close();
   };
 
   const filled = start();
   await tick();
-  earn();
+  await earn();
   assert.equal(await filled, 'earned');
   assert.deepEqual(paths.splice(0), [video]);
 
   const skipped = start();
   await tick();
-  ready();
+  await present();
   noFill(); // A late event cannot start another request after presentation.
   close();
   assert.equal(await skipped, 'closed');
@@ -87,7 +95,7 @@ test('try video first, fall back only on empty and grant once for the visible sl
   noFill();
   await tick();
   assert.equal(await start(), 'unavailable');
-  ready();
+  await present();
   handlers.get('rewardedSlotGranted')({slot: previousSlot});
   assert.equal(grants, 2);
   handlers.get('rewardedSlotGranted')({slot});
@@ -139,6 +147,17 @@ test('try video first, fall back only on empty and grant once for the visible sl
   assert.equal(await denied, 'unavailable');
   assert.equal(displays, before);
   assert.equal(handlers.size, 0);
+
+  let signedIn = true;
+  const changed = watchRewarded(() => signedIn, () => grants++, async () => {
+    signedIn = false;
+    return 'opaque';
+  });
+  await tick();
+  ready();
+  assert.equal(await changed, 'closed');
+  assert.equal(displays, before);
+  assert.equal(grants, 3);
 
   const completed = watchRewarded(() => true, () => grants++, async () => 'opaque');
   await tick();

@@ -336,6 +336,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   Future<void> _watchAd() async {
     if (_requestingReward || _phase != _PaywallPhase.idle) return;
     final initial = ref.read(desktopEntitlementProvider);
+    if (!initial.hasPermanentAccount) return _signIn();
     final container = ProviderScope.containerOf(context, listen: false);
     bool sameViewer() {
       final current = container.read(desktopEntitlementProvider);
@@ -350,14 +351,15 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     });
     var result = 'unavailable';
     try {
+      final flow = container.read(collectionRewardFlowProvider);
       bool eligible() =>
           mounted &&
           !_closing &&
           _phase == _PaywallPhase.idle &&
           ModalRoute.of(context)?.isCurrent == true &&
-          sameViewer();
-      final flow = container.read(collectionRewardFlowProvider);
-      if (flow != null) {
+          sameViewer() &&
+          flow?.hasSignedInSession == true;
+      if (flow != null && flow.hasSignedInSession) {
         result = await flow.unlock(
           current: sameViewer,
           grantLocalTool:
@@ -378,12 +380,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
             }
           },
         );
-      } else if (widget.decision.reason !=
-          DesktopAccessReason.premiumCollectionRead) {
-        // Signed-out viewers may still use local tools, never server content.
-        result = await watchWebReward(eligible, () {
-          if (sameViewer()) container.read(webRewardProvider.notifier).grant();
-        });
       }
     } catch (_) {
       // Blocked scripts and unsupported browsers must leave checkout usable.
@@ -771,8 +767,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   Widget _adOffer(DesktopEntitlementSnapshot entitlement) {
-    if (widget.decision.reason == DesktopAccessReason.premiumCollectionRead &&
-        entitlement.accountId == null) {
+    if (!entitlement.hasPermanentAccount) {
       return WebPremiumAdOffer(
         label: 'Sign in to watch an ad',
         onPress: _signIn,
