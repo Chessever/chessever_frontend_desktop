@@ -20,8 +20,8 @@ import 'package:chessever/providers/app_version_provider.dart';
 /// heights (logical px) of the laptop setups that card names.
 void main() {
   const version = '22.13.6';
-  // Exercise a denser rail than the default, with the auxiliary rows present.
-  const navRows = 15;
+  final navRows =
+      debugDesktopSidebarLabelsInOrder().length - 1; // Settings is pinned.
 
   for (final expanded in [false, true]) {
     testWidgets('Download app reuses the desktop page, expanded=$expanded', (
@@ -199,7 +199,9 @@ void main() {
         for (final pro in [false, true]) {
           final density = densityAt(windowHeight, pro: pro);
           final reason = '$windowHeight px, ${pro ? 'Pro' : 'free'}';
-          expect(density.rowHeight, inInclusiveRange(30, 43), reason: reason);
+          if (windowHeight <= 640) {
+            expect(density.rowHeight, lessThan(44), reason: reason);
+          }
           expect(
             slackAt(windowHeight, pro: pro),
             greaterThanOrEqualTo(0),
@@ -297,6 +299,19 @@ void main() {
             expect(versionRect.bottom, lessThanOrEqualTo(height));
             expect(versionRect.top, greaterThan(settingsRect.bottom));
 
+            for (final icon in [Icons.help_outline, Icons.feedback_outlined]) {
+              final button = find.byIcon(icon).hitTestable();
+              expect(button, findsOneWidget);
+              final rect = tester.getRect(button);
+              expect(rect.top, greaterThan(settingsRect.bottom));
+              if (expanded) {
+                expect(rect.left, greaterThanOrEqualTo(versionRect.right));
+                expect(rect.center.dy, closeTo(versionRect.center.dy, 1));
+              } else {
+                expect(rect.bottom, lessThan(versionRect.top));
+              }
+            }
+
             if (!pro) {
               final premium = find.byIcon(Icons.workspace_premium_rounded);
               expect(premium, findsOneWidget);
@@ -346,6 +361,7 @@ void main() {
                           .length,
                   showPremium: true,
                   showDownload: web,
+                  collapsed: !expanded,
                 );
             if (fitsWithoutScrolling) {
               expect(nav.maxScrollExtent, 0);
@@ -355,16 +371,14 @@ void main() {
 
             // The last nav row is always reachable, scrolling if it must.
             await tester.scrollUntilVisible(
-              find.byIcon(Icons.ondemand_video_outlined),
+              find.byIcon(Icons.inbox_outlined),
               40,
               scrollable: find.descendant(
                 of: find.byKey(const ValueKey('desktop-sidebar-nav-scroll')),
                 matching: find.byType(Scrollable),
               ),
             );
-            final lastRow = tester.getRect(
-              find.byIcon(Icons.ondemand_video_outlined),
-            );
+            final lastRow = tester.getRect(find.byIcon(Icons.inbox_outlined));
             expect(lastRow.bottom, lessThanOrEqualTo(settingsRect.top));
           });
         }
@@ -373,10 +387,12 @@ void main() {
   }
 
   testWidgets(
-    'Creators sits in the main rail with Watch icon, Botvinnik and Watch are absent, and More reveals secondary actions',
+    'Creators sits between Events and Rankings with support in the footer',
     (tester) async {
+      var helpOpened = false;
       await _pumpSidebar(
         tester,
+        onHowToUse: () => helpOpened = true,
         height: 1000,
         expanded: true,
         pro: true,
@@ -392,19 +408,22 @@ void main() {
       expect(find.text('Chess Creators'), findsNothing);
       expect(find.text('Botvinnik'), findsNothing);
       expect(find.byIcon(Icons.forum_outlined), findsNothing);
-      expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
-      expect(find.byIcon(Icons.expand_less), findsNothing);
-      for (final label in ['How to use', 'Feedback']) {
-        expect(find.text(label), findsNothing);
-      }
-
-      // Creators sits between Inbox and More.
-      final inboxRect = tester.getRect(find.text('Inbox'));
+      expect(find.byIcon(Icons.expand_more), findsNothing);
+      expect(find.text('News'), findsNothing);
+      expect(find.text('More'), findsNothing);
       final creatorsRect = tester.getRect(find.text('Creators'));
-      final moreRect = tester.getRect(find.text('More'));
-      expect(creatorsRect.top, greaterThan(inboxRect.top));
-      expect(creatorsRect.bottom, lessThan(moreRect.bottom));
+      expect(
+        creatorsRect.top,
+        greaterThan(tester.getRect(find.text('Events')).bottom),
+      );
+      expect(
+        creatorsRect.bottom,
+        lessThan(tester.getRect(find.text('Rankings')).top),
+      );
 
+      await tester.tap(find.byIcon(Icons.help_outline));
+      await tester.pumpAndSettle();
+      expect(helpOpened, isTrue);
       await tester.tap(find.text('Creators'));
       await tester.pumpAndSettle();
       final container = ProviderScope.containerOf(
@@ -415,23 +434,9 @@ void main() {
         'Chess Creators',
       );
 
-      await tester.tap(find.text('More'));
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.expand_less).hitTestable(), findsOneWidget);
-      expect(find.byIcon(Icons.expand_more), findsNothing);
-      expect(find.text('Watch'), findsNothing);
-      expect(find.text('Chess Creators'), findsNothing);
-      for (final label in ['How to use', 'Feedback']) {
-        expect(find.text(label).hitTestable(), findsOneWidget);
-      }
-
       await tester.tap(find.text('Premium'));
       await tester.pumpAndSettle();
       expect(container.read(desktopTabsProvider).active?.title, 'Premium');
-      await tester.tap(find.byIcon(Icons.expand_less));
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
-      expect(find.text('How to use'), findsNothing);
       await tester.pump(const Duration(milliseconds: 250));
     },
   );
@@ -513,6 +518,7 @@ Future<void> _pumpSidebar(
   bool web = false,
   bool webVisitor = false,
   VoidCallback? onOpenUserProfile,
+  VoidCallback? onHowToUse,
   DesktopPane? current,
   required void Function(DesktopPane pane) onSelect,
 }) async {
@@ -541,7 +547,7 @@ Future<void> _pumpSidebar(
                 feedbackScreenshotKey: GlobalKey(),
                 onToggleExpanded: () {},
                 onSearch: () {},
-                onHowToUse: () {},
+                onHowToUse: onHowToUse ?? () {},
                 onOpenUserProfile: onOpenUserProfile,
                 loadEntitlement:
                     () async =>

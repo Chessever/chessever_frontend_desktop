@@ -12,7 +12,7 @@ import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync.dart'
     show repertoireSyncProvider;
 import 'package:chessever/desktop/services/desktop_web_navigation.dart'
-    show desktopAttachmentDeliveryProvider;
+    show desktopAttachmentDeliveryProvider, openDesktopWebLocation;
 import 'package:chessever/desktop/state/prep_profiles_cloud.dart';
 import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/services/import_jobs/import_progress_copy.dart';
@@ -49,6 +49,7 @@ import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/panes/desktop_site_page_pane.dart';
 import 'package:chessever/desktop/site_pages/content/directories.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
@@ -142,10 +143,8 @@ const _sidebarAutoCollapseBreakpoint = 1500.0;
 /// Tabs live in `desktopTabsProvider`. The sidebar is still useful as a
 /// category rail — selecting an item navigates the foreground tab, while
 /// Cmd/Ctrl-clicking an item opens it in a new tab. Number shortcuts
-/// (`Cmd/Ctrl+1..9`) jump through sidebar panes in visual order. Tab
-/// management keeps new/close tab, `Ctrl+Tab`, and bracket cycling; the
-/// last-tab jump moves to `Cmd/Ctrl+Alt+9` because plain 9 now belongs to
-/// the ninth sidebar route.
+/// (`Cmd/Ctrl+1..8`) follow the sidebar from Home through Play.
+/// `Cmd/Ctrl+Alt+9` jumps to the last open tab.
 class DesktopShell extends HookConsumerWidget {
   const DesktopShell({super.key});
 
@@ -897,14 +896,13 @@ class DesktopShell extends HookConsumerWidget {
             );
           }
           for (final binding in desktopMainRouteShortcutBindings()) {
-            shellShortcuts[SingleActivator(
-              binding.key,
-              meta: true,
-            )] = SwitchPaneIntent(binding.pane);
-            shellShortcuts[SingleActivator(
-              binding.key,
-              control: true,
-            )] = SwitchPaneIntent(binding.pane);
+            final intent =
+                binding.page != null
+                    ? _OpenSitePageIntent(binding.page!)
+                    : SwitchPaneIntent(binding.pane!);
+            shellShortcuts[SingleActivator(binding.key, meta: true)] = intent;
+            shellShortcuts[SingleActivator(binding.key, control: true)] =
+                intent;
           }
           final dispatcher = foregroundBoardShortcutDispatcher;
           final boardBindings = boardShortcutMap;
@@ -970,6 +968,17 @@ class DesktopShell extends HookConsumerWidget {
                 allowedWhileEditing: isReservedDesktopGlobalSearchShortcut,
               ),
               actions: <Type, Action<Intent>>{
+                _OpenSitePageIntent: CallbackAction<_OpenSitePageIntent>(
+                  onInvoke: (intent) {
+                    unawaited(
+                      openDesktopWebLocation(
+                        intent.page.webAppUri,
+                        ProviderScope.containerOf(context, listen: false),
+                      ),
+                    );
+                    return null;
+                  },
+                ),
                 SwitchPaneIntent: CallbackAction<SwitchPaneIntent>(
                   onInvoke: (intent) {
                     openPane(intent.pane);
@@ -1771,6 +1780,11 @@ bool isReservedDesktopGlobalSearchShortcut(ShortcutActivator activator) {
           const SingleActivator(LogicalKeyboardKey.keyF, meta: true) ||
       activator ==
           const SingleActivator(LogicalKeyboardKey.keyF, control: true);
+}
+
+class _OpenSitePageIntent extends Intent {
+  const _OpenSitePageIntent(this.page);
+  final SitePage page;
 }
 
 class _ToggleSidebarIntent extends Intent {

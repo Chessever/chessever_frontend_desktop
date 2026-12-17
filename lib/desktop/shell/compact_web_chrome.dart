@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -17,6 +16,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_premium_button.dart';
+import 'package:chessever/desktop/widgets/desktop_sidebar_footer.dart';
 import 'package:chessever/desktop/widgets/desktop_update_chip.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 import 'package:chessever/repository/authentication/auth_repository.dart';
@@ -147,7 +147,7 @@ Future<void> showCompactWebMenu(
   if (context.mounted) action?.call();
 }
 
-class _CompactWebMenu extends HookConsumerWidget {
+class _CompactWebMenu extends ConsumerWidget {
   const _CompactWebMenu({
     required this.profile,
     required this.onTodayOptions,
@@ -184,7 +184,6 @@ class _CompactWebMenu extends HookConsumerWidget {
     );
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
-    final more = useState(false);
     void select(VoidCallback action) {
       WebEvent.navigationClick.track(WebPlacement.dock);
       navigator.pop(action);
@@ -248,23 +247,6 @@ class _CompactWebMenu extends HookConsumerWidget {
                                     : 'Sign in',
                             onPress: () => select(onProfile),
                           ),
-                          _MenuButton(
-                            icon: Icons.sports_esports_outlined,
-                            label: 'Play',
-                            onPress:
-                                () =>
-                                    select(() => onOpenPane(DesktopPane.play)),
-                          ),
-                          _MenuButton(
-                            icon: Icons.ondemand_video_outlined,
-                            label: SitePage.watch.label,
-                            onPress: () => openPage(SitePage.watch),
-                          ),
-                          _MenuButton(
-                            icon: Icons.people_outline,
-                            label: SitePage.creators.label,
-                            onPress: () => openPage(SitePage.creators),
-                          ),
                           if (onTodayOptions != null)
                             _MenuButton(
                               icon: Icons.tune_rounded,
@@ -272,21 +254,28 @@ class _CompactWebMenu extends HookConsumerWidget {
                               onPress: () => select(onTodayOptions!),
                             ),
                         ],
-                        for (final route in desktopMainRoutes)
-                          if (route.showInSidebar &&
-                              (!profile ||
-                                  !const {
-                                    DesktopPane.tournaments,
-                                    DesktopPane.events,
-                                    DesktopPane.play,
-                                  }.contains(route.pane)))
+                        for (final route in desktopSidebarRoutes)
+                          if (route.page case final page?)
+                            _MenuButton(
+                              icon: Icons.people_outline,
+                              label: profile ? page.label : route.label,
+                              onPress: () => openPage(page),
+                            )
+                          else if (!profile ||
+                              (route.pane != DesktopPane.tournaments &&
+                                  route.pane != DesktopPane.events))
                             _MenuButton(
                               icon: route.icon,
                               label: route.label,
                               selected: currentPane == route.pane,
                               onPress:
-                                  () => select(() => onOpenPane(route.pane)),
+                                  () => select(() => onOpenPane(route.pane!)),
                             ),
+                        _MenuButton(
+                          icon: Icons.ondemand_video_outlined,
+                          label: SitePage.watch.label,
+                          onPress: () => openPage(SitePage.watch),
+                        ),
                         if (!profile && showBotvinnik)
                           _MenuButton(
                             icon: Icons.forum_outlined,
@@ -356,40 +345,14 @@ class _CompactWebMenu extends HookConsumerWidget {
                               ],
                             ),
                         ],
-                        _MenuButton(
-                          icon:
-                              more.value
-                                  ? Icons.expand_less
-                                  : Icons.expand_more,
-                          label: 'More',
-                          onPress: () => more.value = !more.value,
-                        ),
-                        if (more.value) ...[
-                          if (!profile) ...[
-                            _MenuButton(
-                              icon: Icons.ondemand_video_outlined,
-                              label: SitePage.watch.label,
-                              onPress: () => openPage(SitePage.watch),
-                            ),
-                            _MenuButton(
-                              icon: Icons.people_outline,
-                              label: SitePage.creators.label,
-                              onPress: () => openPage(SitePage.creators),
-                            ),
-                          ],
-                          _MenuButton(
-                            icon: Icons.help_outline,
-                            label: 'How to use',
-                            onPress: () => select(onHelp),
-                          ),
-                          _MenuButton(
-                            icon: Icons.feedback_outlined,
-                            label: 'Feedback',
-                            onPress: () => select(onFeedback),
-                          ),
-                        ],
                       ],
                     ),
+                  ),
+                  const Divider(height: 1, color: kDividerColor),
+                  DesktopSidebarFooter(
+                    touch: true,
+                    onHelp: () => select(onHelp),
+                    onFeedback: () => select(onFeedback),
                   ),
                 ],
               ),

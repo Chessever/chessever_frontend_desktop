@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
@@ -47,7 +48,7 @@ void main() {
   });
 
   test('discovery destinations are hidden only from the sidebar', () {
-    for (final name in ['Countrymen', 'Favorites', 'Collections']) {
+    for (final name in ['Countrymen', 'Favorites', 'Collections', 'News']) {
       expect(debugDesktopSidebarLabelsInOrder(), isNot(contains(name)));
       expect(debugDesktopSidebarPaneForLabel(name), isNull);
       expect(desktopMainRoutes.map((route) => route.label), contains(name));
@@ -59,8 +60,7 @@ void main() {
     expect(sidebarPaneForActiveTabKind(TabKind.rankings), DesktopPane.rankings);
   });
 
-  test('News links to its existing tab and highlights its sidebar item', () {
-    expect(debugDesktopSidebarPaneForLabel('News'), DesktopPane.news);
+  test('News still opens its existing tab from outside the sidebar', () {
     expect(tabKindForPane(DesktopPane.news), TabKind.news);
     expect(sidebarPaneForActiveTabKind(TabKind.news), DesktopPane.news);
   });
@@ -74,18 +74,20 @@ void main() {
   test('primary sidebar route shortcuts follow the visual route order', () {
     const labels = [
       'Home',
+      'Events',
+      'Creators',
+      'Rankings',
       'Library',
       'Prepare',
       'Board',
       'Play',
-      'Events',
-      'Rankings',
-      'News',
     ];
-    expect(
-      debugDesktopSidebarLabelsInOrder().skip(1).take(labels.length),
-      labels,
-    );
+    expect(debugDesktopSidebarLabelsInOrder(), [
+      'Search',
+      ...labels,
+      'Inbox',
+      'Settings',
+    ]);
     for (var index = 0; index < labels.length; index++) {
       final digit = (index + 1) % 10;
       expect(
@@ -115,17 +117,15 @@ void main() {
   test('numbered route bindings match the visible sidebar labels', () {
     final bindings = desktopMainRouteShortcutBindings().toList();
 
-    expect(bindings.map((binding) => binding.pane), [
+    expect(bindings.map((binding) => binding.page ?? binding.pane), [
       DesktopPane.tournaments,
+      DesktopPane.events,
+      SitePage.creators,
+      DesktopPane.rankings,
       DesktopPane.library,
-
       DesktopPane.players,
-
       DesktopPane.board,
       DesktopPane.play,
-      DesktopPane.events,
-      DesktopPane.rankings,
-      DesktopPane.news,
     ]);
     expect(bindings.map((binding) => binding.key), [
       LogicalKeyboardKey.digit1,

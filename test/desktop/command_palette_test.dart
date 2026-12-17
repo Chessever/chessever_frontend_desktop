@@ -242,6 +242,7 @@ void main() {
     'command palette retains hidden destinations without number shortcuts',
     () {
       for (final title in [
+        'Open News',
         'Open Countrymen',
         'Open Favorites',
         'Open Collections',
@@ -261,13 +262,12 @@ void main() {
       }
       const expected = {
         'Open Home': 1,
-        'Open Library': 2,
-        'Open Prepare': 3,
-
-        'Open Board': 4,
-        'Open Play': 5,
-        'Open Events': 6,
-        'Open Rankings': 7,
+        'Open Events': 2,
+        'Open Rankings': 4,
+        'Open Library': 5,
+        'Open Prepare': 6,
+        'Open Board': 7,
+        'Open Play': 8,
       };
       for (final entry in expected.entries) {
         expect(

@@ -41,18 +41,15 @@ class _ChatEnabled extends BotvinnikEnabledNotifier {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Rankings follows Events and preserves existing shortcuts', () {
-    final visible = desktopMainRoutes.where((route) => route.showInSidebar);
-    expect(
-      visible
-          .map((route) => route.pane)
-          .skipWhile((pane) => pane != DesktopPane.events)
-          .take(2),
-      [DesktopPane.events, DesktopPane.rankings],
-    );
-    // Repertoire left the sidebar for Home's grid, so they follow Play.
-    expect(desktopMainRouteShortcutNumber(DesktopPane.events), 6);
-    expect(desktopMainRouteShortcutNumber(DesktopPane.rankings), 7);
+  test('Rankings follows Events and Creators in the sidebar', () {
+    expect(desktopSidebarRoutes.take(4).map((route) => route.label), [
+      'Home',
+      'Events',
+      'Creators',
+      'Rankings',
+    ]);
+    expect(desktopMainRouteShortcutNumber(DesktopPane.events), 2);
+    expect(desktopMainRouteShortcutNumber(DesktopPane.rankings), 4);
   });
 
   test(
