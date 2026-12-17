@@ -27,7 +27,7 @@ const double kNewsInlineImageMaxWidth = 848;
 /// The reader's body text, shared by prose and the blocks around it.
 const TextStyle kNewsBodyStyle = TextStyle(
   color: Color(0xFFF0F0F3),
-  fontSize: 17.5,
+  fontSize: 16,
   height: 1.62,
 );
 
