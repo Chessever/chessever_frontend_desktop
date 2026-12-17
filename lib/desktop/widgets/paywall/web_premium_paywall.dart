@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
-import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/png_asset.dart';
 
@@ -14,118 +13,115 @@ import 'package:chessever/utils/png_asset.dart';
 class WebPremiumPaywall extends StatelessWidget {
   const WebPremiumPaywall({
     super.key,
-    required this.subtitle,
+    required this.headline,
     required this.children,
-    this.contextDetail,
-    this.capacityLine,
+    this.detail,
   });
 
-  final String subtitle;
-  final String? contextDetail;
-  final String? capacityLine;
+  static const maxWidth = 480.0;
+  static double maxHeight(double windowHeight) =>
+      (windowHeight * .9).clamp(0.0, 800.0);
+
+  final String headline;
+  final String? detail;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(22, 18, 14, 0),
-        child: Row(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final narrow = constraints.maxWidth < 400;
+      final inset = narrow ? 18.0 : 26.0;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: const Alignment(.15, -.38),
+            colors: [
+              kPrimaryColor.withValues(alpha: .105),
+              kPrimaryColor.withValues(alpha: 0),
+            ],
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset(
-              PngAsset.newAppLogo,
-              width: 28,
-              height: 28,
-              // The shipped icon has a black canvas; blend it into the dialog.
-              color: kBlack2Color,
-              colorBlendMode: BlendMode.lighten,
-              excludeFromSemantics: true,
+            // Keep dismissal visible at large text sizes and short heights.
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, narrow ? 12 : 16, 14, 10),
+              child: Row(
+                children: [
+                  Image.asset(
+                    PngAsset.premium2Icon,
+                    width: 20,
+                    height: 20,
+                    excludeFromSemantics: true,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'ChessEver Premium',
+                      style: TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                  DesktopDialogIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Close',
+                    onPress: () => Navigator.of(context).maybePop(),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text(
-                'ChessEver Premium',
-                style: TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+            Flexible(
+              child: DesktopScrollHost(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(inset, 2, inset, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          headline,
+                          style: TextStyle(
+                            color: kWhiteColor,
+                            fontSize: narrow ? 23 : 27,
+                            height: 1.18,
+                            letterSpacing: -.65,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (detail != null) ...[
+                        const SizedBox(height: 7),
+                        Text(
+                          detail!,
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                      SizedBox(height: narrow ? 16 : 20),
+                      ...children,
+                    ],
+                  ),
                 ),
               ),
             ),
-            DesktopDialogIconButton(
-              icon: Icons.close_rounded,
-              tooltip: 'Close',
-              onPress: () => Navigator.of(context).maybePop(),
-            ),
           ],
         ),
-      ),
-      Flexible(
-        child: DesktopScrollHost(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 21,
-                    height: 1.25,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (contextDetail != null) ...[
-                  const SizedBox(height: 7),
-                  Text(
-                    contextDetail!,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-                if (capacityLine != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    capacityLine!,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 22),
-                ...children,
-                const SizedBox(height: 24),
-                const Text(
-                  'Every plan includes',
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                for (final benefit in kPremiumPlanBenefits)
-                  PremiumPlanBenefit(benefit),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ],
+      );
+    },
   );
 }
 
-/// What every Premium plan unlocks, in every edition. The Mac App Store
-/// paywall shows the same list beside its prices (App Review 3.1.2(c)).
+/// The store edition lists subscription benefits beside its prices.
 const kPremiumPlanBenefits = <String>[
   'Full games, databases and player profiles',
   'Unlimited game reports, saves and favorites',
@@ -161,8 +157,7 @@ class PremiumPlanBenefit extends StatelessWidget {
   );
 }
 
-/// One plan choice and one complete price statement. An introductory amount
-/// never wears a recurring '/month' suffix, and annual shows the actual charge.
+/// Show both actual charges, with the monthly equivalent of an annual plan.
 class WebPremiumPlans extends StatelessWidget {
   const WebPremiumPlans({
     super.key,
@@ -170,166 +165,53 @@ class WebPremiumPlans extends StatelessWidget {
     required this.interval,
     required this.showsTrial,
     required this.onChanged,
-    this.introOffer,
   });
 
   final DesktopResolvedPricing? pricing;
   final String interval;
   final bool showsTrial;
   final ValueChanged<String>? onChanged;
-  final WebIntroOffer? introOffer;
 
   @override
   Widget build(BuildContext context) {
     final resolved = pricing;
     final tier = resolved?.pricing;
     final monthly = interval == 'month';
-    final showsIntro =
-        monthly &&
-        resolved != null &&
-        introOffer?.matches(
-              currency: resolved.currencyCode,
-              monthlyAmount: resolved.pricing.monthlyAmount,
-            ) ==
-            true;
     String amount(double value) =>
         DesktopPricing.formatAmount(value, resolved!.currencyCode);
-    final price =
-        tier == null
-            ? '—'
-            : showsIntro
-            ? r'$0.99'
-            : amount(monthly ? tier.monthlyAmount : tier.annualAmount);
-    final unit = monthly ? 'per month' : 'per year';
-    final detail =
-        tier == null
-            ? 'Loading current prices'
-            : showsIntro
-            ? 'From month 2: ${amount(tier.monthlyAmount)}/month.'
-            : !monthly
-            ? '${amount(tier.annualMonthlyEquivalent)} per month, billed yearly.'
-            : DesktopPricing.monthlyPlanDetail(showsTrial: showsTrial);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: _PlanChoice(
-                label: 'Monthly',
-                selected: monthly,
-                onPress: onChanged == null ? null : () => onChanged!('month'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _PlanChoice(
-                label: 'Annual',
-                selected: !monthly,
-                onPress: onChanged == null ? null : () => onChanged!('year'),
-              ),
-            ),
-          ],
+        _PlanChoice(
+          label: 'Monthly',
+          selected: monthly,
+          price: tier == null ? '—' : amount(tier.monthlyAmount),
+          unit: 'per month',
+          onPress: onChanged == null ? null : () => onChanged!('month'),
         ),
-        const SizedBox(height: 22),
-        Semantics(
-          liveRegion: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (showsIntro) ...[
-                const Text(
-                  'First month only',
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 20,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 2,
-                children: [
-                  if (showsIntro)
-                    Semantics(
-                      label:
-                          'Regular monthly price ${amount(tier!.monthlyAmount)}',
-                      excludeSemantics: true,
-                      child: Text(
-                        amount(tier.monthlyAmount),
-                        style: const TextStyle(
-                          color: kWhiteColor70,
-                          fontSize: 24,
-                          height: 1.3,
-                          decoration: TextDecoration.lineThrough,
-                          decorationColor: kWhiteColor70,
-                          decorationThickness: 1.5,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  Text(
-                    price,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 46,
-                      height: 1.1,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  if (!showsIntro)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 5),
-                      child: Text(
-                        unit,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
-                          fontSize: 14,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                detail,
-                style: const TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  height: 1.4,
-                ),
-              ),
-              if (showsIntro && introOffer!.requiresSignIn) ...[
-                const SizedBox(height: 6),
-                const Text(
-                  'For first-time subscribers. Sign in to check eligibility.',
-                  style: TextStyle(
-                    color: kWhiteColor70,
-                    fontSize: 12,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-              if (showsTrial &&
-                  DesktopPricing.trialDays > 0 &&
-                  !showsIntro) ...[
-                const SizedBox(height: 6),
-                Text(
-                  '${DesktopPricing.trialDays} days free before your first payment.',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-                ),
-              ],
-            ],
+        const SizedBox(height: 10),
+        _PlanChoice(
+          label: 'Annual',
+          selected: !monthly,
+          price: tier == null ? '—' : amount(tier.annualAmount),
+          unit: 'per year',
+          detail:
+              tier == null
+                  ? null
+                  : '${amount(tier.annualMonthlyEquivalent)} per month',
+          // This comparison uses twelve full-price months.
+          savings: tier?.annualSavingsPercent ?? 0,
+          onPress: onChanged == null ? null : () => onChanged!('year'),
+        ),
+        if (showsTrial && DesktopPricing.trialDays > 0) ...[
+          const SizedBox(height: 10),
+          Text(
+            '${DesktopPricing.trialDays} days free before your first payment.',
+            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -338,63 +220,317 @@ class WebPremiumPlans extends StatelessWidget {
 class _PlanChoice extends StatelessWidget {
   const _PlanChoice({
     required this.label,
+    required this.price,
+    required this.unit,
     required this.selected,
     required this.onPress,
+    this.detail,
+    this.savings = 0,
   });
+
   final String label;
+  final String price;
+  final String unit;
+  final String? detail;
+  final int savings;
   final bool selected;
   final VoidCallback? onPress;
 
   @override
-  Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
-    child: Semantics(
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      child: FButton(
-        onPress: onPress,
-        style: FButtonStyle.ghost(
-          (style) => style.copyWith(
-            decoration: FWidgetStateMap({
-              WidgetState.hovered | WidgetState.focused: BoxDecoration(
-                color: kBlack3Color,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kPrimaryColor.withValues(alpha: 0.7)),
+  Widget build(BuildContext context) {
+    final description = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 9,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                height: 1.3,
               ),
-              WidgetState.any: BoxDecoration(
-                color:
-                    selected
-                        ? kPrimaryColor.withValues(alpha: 0.10)
-                        : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color:
-                      selected
-                          ? kPrimaryColor.withValues(alpha: 0.35)
-                          : kDividerColor,
+            ),
+            if (savings > 0)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: kPositiveColor.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(5),
                 ),
-              ),
-            }),
-            contentStyle:
-                (content) => content.copyWith(
+                child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  child: Text(
+                    'Save $savings%',
+                    style: const TextStyle(
+                      color: kPositiveColor,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                    ),
                   ),
                 ),
-          ),
+              ),
+          ],
         ),
-        child: Flexible(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? kPrimaryColor : kWhiteColor70,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+        if (detail != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            detail!,
+            style: const TextStyle(
+              color: kWhiteColor70,
+              fontSize: 12.5,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ],
+    );
+    BoxDecoration frame({bool hover = false}) => BoxDecoration(
+      color:
+          selected
+              ? kPrimaryColor.withValues(alpha: hover ? .16 : .10)
+              : hover
+              ? kBlack3Color
+              : kBackgroundColor,
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(
+        color:
+            selected
+                ? kPrimaryColor
+                : kWhiteColor.withValues(alpha: hover ? .40 : .14),
+        width: selected ? 1.5 : 1,
+      ),
+    );
+
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: Semantics(
+        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        child: FButton.raw(
+          onPress: onPress,
+          style: FButtonStyle.ghost(
+            (style) => style.copyWith(
+              decoration: FWidgetStateMap({
+                WidgetState.hovered | WidgetState.focused: frame(hover: true),
+                WidgetState.any: frame(),
+              }),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+            child: Row(
+              children: [
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 20,
+                  color: selected ? kPrimaryColor : kSubtleIconColor,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, bounds) {
+                      final scale =
+                          MediaQuery.textScalerOf(context).scale(14) / 14;
+                      final stacked = bounds.maxWidth < 216 * scale;
+                      final amount = _charge(stacked);
+                      return stacked
+                          ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              description,
+                              const SizedBox(height: 6),
+                              amount,
+                            ],
+                          )
+                          : Row(
+                            children: [
+                              Expanded(flex: 3, child: description),
+                              const SizedBox(width: 8),
+                              Expanded(flex: 2, child: amount),
+                            ],
+                          );
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _charge(bool stacked) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment:
+        stacked ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+    children: [
+      Text(
+        price,
+        style: const TextStyle(
+          color: kWhiteColor,
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+          height: 1.2,
+          letterSpacing: -.4,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        unit,
+        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.3),
+      ),
+    ],
+  );
+}
+
+/// The alternative to a subscription. Keep time limits and reward status
+/// beside the action, including when an ad closes without a reward.
+class WebPremiumAdOffer extends StatelessWidget {
+  const WebPremiumAdOffer({
+    super.key,
+    required this.label,
+    required this.onPress,
+    this.message,
+  });
+
+  final String label;
+  final VoidCallback? onPress;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) => FTheme(
+    data: FThemes.zinc.dark,
+    child: Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: FButton.raw(
+        style: desktopDialogButtonStyle(
+          tone: DesktopDialogButtonTone.secondary,
+          radius: 11,
+        ),
+        onPress: onPress,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.play_circle_outline_rounded,
+                size: 24,
+                color: kWhiteColor,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 14,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message ?? '10 min on eligible tools · Ends on reload',
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: kWhiteColor70,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Keep renewal information and the membership check on one line when possible.
+class WebPremiumRefresh extends StatelessWidget {
+  const WebPremiumRefresh({
+    super.key,
+    required this.onPress,
+    required this.refreshing,
+    required this.showsTrial,
+  });
+
+  final VoidCallback? onPress;
+  final bool refreshing;
+  final bool showsTrial;
+
+  @override
+  Widget build(BuildContext context) => FTheme(
+    data: FThemes.zinc.dark,
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        Text(
+          showsTrial && DesktopPricing.trialDays > 0
+              ? DesktopPricing.premiumAssuranceLabel(showsTrial: true)
+              : 'Cancel anytime',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: kWhiteColor70,
+            fontSize: 12.5,
+            height: 1.4,
+          ),
+        ),
+        FButton(
+          onPress: onPress,
+          mainAxisSize: MainAxisSize.min,
+          prefix: const Icon(
+            Icons.refresh_rounded,
+            size: 16,
+            color: kPrimaryColor,
+          ),
+          style: desktopDialogButtonStyle(
+            tone: DesktopDialogButtonTone.ghost,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+          ),
+          child: Flexible(
+            child: Text(
+              refreshing ? 'Refreshing…' : 'Refresh membership',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: kPrimaryColor,
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -405,10 +541,12 @@ class WebPremiumCheckoutButton extends StatelessWidget {
     required this.label,
     required this.onPress,
     this.autofocus = false,
+    this.isPlanAction = false,
   });
   final String label;
   final VoidCallback? onPress;
   final bool autofocus;
+  final bool isPlanAction;
 
   @override
   Widget build(BuildContext context) => FTheme(
@@ -416,6 +554,14 @@ class WebPremiumCheckoutButton extends StatelessWidget {
     child: FButton(
       onPress: onPress,
       autofocus: autofocus,
+      suffix:
+          isPlanAction && onPress != null
+              ? const Icon(
+                Icons.arrow_forward_rounded,
+                size: 18,
+                color: kBackgroundColor,
+              )
+              : null,
       style: FButtonStyle.primary(
         (style) => style.copyWith(
           decoration: FWidgetStateMap({
@@ -424,11 +570,14 @@ class WebPremiumCheckoutButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             WidgetState.hovered | WidgetState.focused: BoxDecoration(
-              color: kWhiteColor.withValues(alpha: 0.9),
+              color:
+                  isPlanAction
+                      ? Color.lerp(kPrimaryColor, kWhiteColor, .22)
+                      : kWhiteColor.withValues(alpha: 0.9),
               borderRadius: BorderRadius.circular(8),
             ),
             WidgetState.any: BoxDecoration(
-              color: kWhiteColor,
+              color: isPlanAction ? kPrimaryColor : kWhiteColor,
               borderRadius: BorderRadius.circular(8),
             ),
           }),
@@ -447,7 +596,7 @@ class WebPremiumCheckoutButton extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             color: onPress == null ? kWhiteColor70 : kBackgroundColor,
-            fontSize: 14,
+            fontSize: isPlanAction ? 15 : 14,
             fontWeight: FontWeight.w600,
           ),
         ),

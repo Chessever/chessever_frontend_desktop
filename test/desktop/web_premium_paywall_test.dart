@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
-import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:flutter/material.dart';
@@ -58,13 +57,13 @@ void main() {
                 onTap:
                     () => showDesktopModal<void>(
                       context,
-                      maxWidth: 520,
+                      maxWidth: WebPremiumPaywall.maxWidth,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(18),
                       ),
                       builder:
                           (_) => const WebPremiumPaywall(
-                            subtitle: 'Premium for your next move.',
+                            headline: 'Premium for your next move.',
                             children: [],
                           ),
                     ),
@@ -95,7 +94,6 @@ void main() {
     DesktopResolvedPricing? pricing,
     String interval = 'year',
     ValueChanged<String>? onChanged,
-    WebIntroOffer? introOffer,
   }) => tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -107,7 +105,6 @@ void main() {
               interval: interval,
               showsTrial: false,
               onChanged: onChanged,
-              introOffer: introOffer,
             ),
           ),
         ),
@@ -115,44 +112,23 @@ void main() {
     ),
   );
 
-  testWidgets('monthly intro discloses renewal and leaves annual unchanged', (
+  testWidgets('monthly and annual charges stay visible for either selection', (
     tester,
   ) async {
-    await pumpPlans(
-      tester,
-      pricing: DesktopPricing.resolveForCountry('US'),
-      interval: 'month',
-      introOffer: const WebIntroOffer(renewalAmountCents: 1099),
-    );
-    expect(find.textContaining(r'$0.99', findRichText: true), findsOneWidget);
-    expect(find.text(r'From month 2: $10.99/month.'), findsOneWidget);
-    expect(find.text('First month only'), findsOneWidget);
-    expect(find.text(r'$0.99 /mo'), findsNothing);
-    expect(
-      tester.widget<Text>(find.text(r'$10.99')).style!.decoration,
-      TextDecoration.lineThrough,
-    );
-    await pumpPlans(
-      tester,
-      pricing: DesktopPricing.resolveForCountry('US'),
-      introOffer: const WebIntroOffer(renewalAmountCents: 1099),
-    );
-    expect(find.text(r'$99.99'), findsOneWidget);
-    expect(find.text('per year'), findsOneWidget);
-    expect(find.textContaining(r'$8.33 per month'), findsOneWidget);
-    expect(find.text(r'$0.99'), findsNothing);
-    expect(tester.takeException(), isNull);
-
-    await pumpPlans(
-      tester,
-      pricing: DesktopPricing.resolveForCountry('US'),
-      interval: 'month',
-      introOffer: const WebIntroOffer(renewalAmountCents: 899),
-    );
-    expect(find.textContaining(r'$0.99', findRichText: true), findsNothing);
-    expect(find.textContaining(r'$10.99', findRichText: true), findsOneWidget);
+    for (final interval in ['month', 'year']) {
+      await pumpPlans(
+        tester,
+        pricing: DesktopPricing.resolveForCountry('US'),
+        interval: interval,
+      );
+      expect(find.text(r'$10.99'), findsOneWidget);
+      expect(find.text(r'$99.99'), findsOneWidget);
+      expect(find.text('per year'), findsOneWidget);
+      expect(find.textContaining(r'$8.33 per month'), findsOneWidget);
+      expect(find.text('Save 24%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
-
   testWidgets(
     'regional annual equivalent and full annual charge, not USD examples',
     (tester) async {
@@ -172,15 +148,16 @@ void main() {
         find.textContaining('2.67 EUR', findRichText: true),
         findsOneWidget,
       );
-      expect(find.textContaining('4.49 EUR', findRichText: true), findsNothing);
+      expect(find.text('4.49 EUR'), findsOneWidget);
+      expect(find.text('Save 41%'), findsOneWidget);
       expect(find.textContaining(r'$99.99'), findsNothing);
       final selected = tester
           .widgetList<Semantics>(find.byType(Semantics))
           .where((widget) => widget.properties.selected == true);
       expect(selected, hasLength(1));
-      await tester.tap(find.text('Monthly'));
+      await tester.tap(find.text('4.49 EUR'));
       expect(interval, 'month');
-      await tester.tap(find.text('Annual'));
+      await tester.tap(find.text('31.99 EUR'));
       // Forui keeps its pressed pointer state for 200ms, independently of frames.
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
@@ -188,6 +165,41 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('equal annual and monthly totals show no savings badge', (
+    tester,
+  ) async {
+    await pumpPlans(
+      tester,
+      pricing: const DesktopResolvedPricing(
+        pricing: DesktopTierPricing(
+          tier: 1,
+          monthlyAmount: 9,
+          annualAmount: 108,
+        ),
+        currencyCode: 'USD',
+        isRemote: true,
+      ),
+    );
+    expect(find.text(r'$108'), findsOneWidget);
+    expect(find.textContaining('Save '), findsNothing);
+  });
+
+  testWidgets('busy plans retain both prices but cannot change interval', (
+    tester,
+  ) async {
+    await pumpPlans(tester, pricing: DesktopPricing.resolveForCountry('US'));
+    expect(find.text(r'$10.99'), findsOneWidget);
+    expect(find.text(r'$99.99'), findsOneWidget);
+    final choices = tester.widgetList<FButton>(
+      find.descendant(
+        of: find.byType(WebPremiumPlans),
+        matching: find.byType(FButton),
+      ),
+    );
+    expect(choices, hasLength(2));
+    expect(choices.map((choice) => choice.onPress), everyElement(isNull));
+  });
 
   testWidgets('plan control responds to keyboard activation', (tester) async {
     String? interval;
@@ -211,7 +223,8 @@ void main() {
     'unresolved prices never invent an amount; disabled checkout stays disabled',
     (tester) async {
       await pumpPlans(tester);
-      expect(find.textContaining('—', findRichText: true), findsOneWidget);
+      expect(find.text('—'), findsNWidgets(2));
+      expect(find.textContaining('Save '), findsNothing);
       await tester.pumpWidget(
         MaterialApp(
           home: WebPremiumCheckoutButton(
@@ -232,6 +245,7 @@ void main() {
     (const Size(1040, 920), 1.0),
     (const Size(390, 520), 1.0),
     (const Size(320, 480), 1.0),
+    (const Size(320, 480), 2.0),
     (const Size(390, 844), 2.0),
     (const Size(1040, 720), 2.0),
   ]) {
@@ -262,8 +276,8 @@ void main() {
                     padding: const EdgeInsets.all(16),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: 520,
-                        maxHeight: (size.height * .9).clamp(0.0, 704.0),
+                        maxWidth: WebPremiumPaywall.maxWidth,
+                        maxHeight: WebPremiumPaywall.maxHeight(size.height),
                       ),
                       child: Material(
                         color: kBlack2Color,
@@ -272,20 +286,18 @@ void main() {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: WebPremiumPaywall(
-                          subtitle: 'Full Countrymen games, with Premium.',
+                          headline: 'Unlock Countrymen games',
                           children: [
                             WebPremiumPlans(
                               pricing: DesktopPricing.resolveForCountry('US'),
-                              introOffer: const WebIntroOffer(
-                                renewalAmountCents: 1099,
-                              ),
                               interval: 'month',
                               showsTrial: false,
                               onChanged: (_) {},
                             ),
                             const SizedBox(height: 20),
                             WebPremiumCheckoutButton(
-                              label: r'Start first month for $0.99',
+                              label: 'Continue to checkout',
+                              isPlanAction: true,
                               onPress: () => purchased = true,
                             ),
                           ],
@@ -301,7 +313,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.runAsync(() async {
           await precacheImage(
-            const AssetImage(PngAsset.newAppLogo),
+            const AssetImage(PngAsset.premium2Icon),
             tester.element(find.byType(WebPremiumPaywall)),
           );
         });
@@ -310,10 +322,7 @@ void main() {
           tester,
           '${size.width.toInt()}-${size.height.toInt()}-${scale.toInt()}x-top',
         );
-        expect(
-          find.text('Full Countrymen games, with Premium.'),
-          findsOneWidget,
-        );
+        expect(find.text('Unlock Countrymen games'), findsOneWidget);
         if (scale == 1 && size.width >= 390) {
           expect(
             tester.getRect(find.byType(WebPremiumCheckoutButton)).bottom,
@@ -322,20 +331,17 @@ void main() {
             ),
           );
         }
-        expect(
-          find.text('Play, engine tournaments and more Botvinnik access'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Botvinnik'), findsNothing);
         expect(
           tester.getSize(find.byType(WebPremiumPaywall)).width,
-          lessThanOrEqualTo(520),
+          lessThanOrEqualTo(WebPremiumPaywall.maxWidth),
         );
         expect(tester.takeException(), isNull);
         final close = find.byIcon(Icons.close_rounded);
         expect(tester.getRect(close).top, greaterThan(0));
         await tester.ensureVisible(find.byType(WebPremiumCheckoutButton));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(r'Start first month for $0.99'));
+        await tester.tap(find.text('Continue to checkout'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
         expect(purchased, isTrue);

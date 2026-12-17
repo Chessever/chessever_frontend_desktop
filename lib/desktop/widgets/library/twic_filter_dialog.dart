@@ -54,7 +54,7 @@ bool twicFilterCanReset(GamebaseFilter draft) => draft.hasActiveFilters;
 Future<GamebaseFilter?> showTwicFilterDialog({
   required BuildContext context,
   required GamebaseFilter currentFilter,
-  String title = 'Filter TWIC games',
+  String title = 'Filter ChessEver games',
 }) {
   return showGeneralDialog<GamebaseFilter>(
     context: context,
