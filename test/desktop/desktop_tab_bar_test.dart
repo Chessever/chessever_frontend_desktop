@@ -332,6 +332,33 @@ void main() {
     expect(find.text('Prepare'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
   });
+
+  testWidgets('tab strip hides back and forward buttons when disabled', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 420,
+              height: 46,
+              child: DesktopTabBar(showHistoryControls: false),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('desktop-tab-back-button')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('desktop-tab-forward-button')),
+      findsNothing,
+    );
+    expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+    expect(find.byIcon(Icons.arrow_forward_rounded), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+  });
 }
 
 BoardTabGameArgs _args(

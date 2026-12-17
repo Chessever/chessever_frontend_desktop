@@ -105,11 +105,14 @@ makes that plain address reopen correctly.
 
 `desktopWebLocationProvider` builds every tab's browser address;
 everything it emits must reopen through the layers above to the same
-surface: game paths with fen/ply/flip/src/combined, broadcast paths with
-/round/<id> and ?tab=, player paths with their section suffix. The round
-a detail tab names lives in `desktopWebRoundByTabIdProvider`
-(active_tournament.dart) and is written by both link openers (router and
-browser navigation) through the same sticky userSelectedRoundProvider.
+surface: game paths (`/games/<id>` with `src`/`combined` when needed, or
+`/analysis` for scratch/local/collection boards; incoming `fen`/`ply`/`flip`
+links still seek on load without being re-emitted on moves or flips),
+broadcast paths with /round/<id> and ?tab=, player paths with their
+section suffix. The round a detail tab names lives in
+`desktopWebRoundByTabIdProvider` (active_tournament.dart) and is written
+by both link openers (router and browser navigation) through the same
+sticky userSelectedRoundProvider.
 
 ### ChessEver database search
 
@@ -143,10 +146,11 @@ holds the event (loading or loaded), else reopens the address; it never
 restores a half-loaded preview. `?tab=schedule` and `?tab=news` on a
 broadcast link open those sections (app and Worker).
 
-Push vs replace: a new screen, tab, section, round, game or player view
-pushes. Replaced in place: canonicalization (event slug, news slug,
-provisional event address), Events directory search text, a phone's
-moves within one game, and the first move resolving a position search.
+Push vs replace: a new screen, tab, game, event, broadcast, player,
+collection, article, rankings page, or position search pushes. Replaced
+in place: canonicalization (event slug, news slug, provisional event
+address), in-page tabs/sections, rounds, filters, dates, periods, paging,
+anchors, and same-board updates (`shouldReplaceWebHistoryEntry`).
 
 ## Tests
 

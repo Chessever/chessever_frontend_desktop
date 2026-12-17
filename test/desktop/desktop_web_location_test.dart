@@ -399,40 +399,162 @@ void main() {
     },
   );
 
-  test('board cursor and orientation use the public game query format', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final id = container.read(desktopTabsProvider.notifier).open(TabKind.board);
-    container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
-      id: game('EjfscMGB-1ct01mo'),
-    };
-    final chess = ChessGame.fromPgn('EjfscMGB-1ct01mo', '1. e4 e5 2. Nf3 *');
-    container.read(boardPaneSessionByTabIdProvider.notifier).state = {
-      id: BoardPaneSession(
-        game: chess,
-        pointer: [0],
-        pgnHeaders: {},
-        flipped: true,
+  test(
+    'board moves, flips, variations, and scratch analysis keep clean URLs',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final tabs = container.read(desktopTabsProvider.notifier);
+      final id = tabs.open(TabKind.board);
+      expect(container.read(desktopWebLocationProvider), '/analysis');
+
+      container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+        id: game('EjfscMGB-1ct01mo'),
+      };
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/games/EjfscMGB-1ct01mo',
+      );
+
+      final chess = ChessGame.fromPgn(
+        'EjfscMGB-1ct01mo',
+        '1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *',
+      );
+      // Mainline move, flip, and variation move all keep the clean game URL.
+      for (final pointer in [
+        const <int>[],
+        const <int>[0],
+        const <int>[1],
+        const <int>[0, 0, 0],
+      ]) {
+        container.read(boardPaneSessionByTabIdProvider.notifier).state = {
+          id: BoardPaneSession(
+            game: chess,
+            pointer: pointer,
+            pgnHeaders: const {},
+            flipped: true,
+            loadedFrom: null,
+            lastAppliedPgn: null,
+            lastAppliedGameId: 'EjfscMGB-1ct01mo',
+            lastAppliedInitialFenKey: null,
+            dirtySinceLoad: false,
+            hasUnseenMoves: false,
+            undoStack: const [],
+          ),
+        };
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/games/EjfscMGB-1ct01mo',
+        );
+      }
+
+      // Switching to a scratch analysis board stays /analysis across moves/flips.
+      final scratch = tabs.open(TabKind.board, reuseExisting: false);
+      container
+          .read(boardPaneSessionByTabIdProvider.notifier)
+          .update(
+            (sessions) => {
+              ...sessions,
+              scratch: BoardPaneSession(
+                game: chess,
+                pointer: const [0],
+                pgnHeaders: const {},
+                flipped: true,
+                loadedFrom: null,
+                lastAppliedPgn: null,
+                lastAppliedGameId: null,
+                lastAppliedInitialFenKey: null,
+                dirtySinceLoad: true,
+                hasUnseenMoves: false,
+                undoStack: const [],
+              ),
+            },
+          );
+      expect(container.read(desktopWebLocationProvider), '/analysis');
+
+      // Incoming links with ?ply= and ?flip= still seek on load.
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('/analysis?ply=1&flip=1'),
+          container,
+        ),
+        isTrue,
+      );
+      final activeId = container.read(desktopTabsProvider).activeId!;
+      expect(
+        container.read(desktopWebBoardPositionByTabIdProvider)[activeId]?.ply,
+        1,
+      );
+      expect(
+        container
+            .read(desktopWebBoardPositionByTabIdProvider)[activeId]
+            ?.flipped,
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'captureDesktopWebPage preserves same-board session on return and drops stale session on switch',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final tabs = container.read(desktopTabsProvider.notifier);
+      final boardId = tabs.open(TabKind.board);
+      container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+        boardId: game('GameA'),
+      };
+      // Captured before BoardPane writes a session (e.g., on initial open).
+      final restoreUnsettledA = captureDesktopWebPage(container);
+
+      final chessA = ChessGame.fromPgn('GameA', '1. e4 e5 2. Nf3 *');
+      final sessionA = BoardPaneSession(
+        game: chessA,
+        pointer: const [1],
+        pgnHeaders: const {},
+        flipped: false,
         loadedFrom: null,
         lastAppliedPgn: null,
-        lastAppliedGameId: 'EjfscMGB-1ct01mo',
+        lastAppliedGameId: 'GameA',
         lastAppliedInitialFenKey: null,
         dirtySinceLoad: false,
         hasUnseenMoves: false,
-        undoStack: [],
-      ),
-    };
-    expect(
-      container.read(desktopWebLocationProvider),
-      '/games/EjfscMGB-1ct01mo?ply=1&flip=1',
-    );
-    final back = captureDesktopWebPage(container);
-    back();
-    expect(
-      container.read(desktopWebBoardPositionByTabIdProvider)[id]?.fen,
-      chess.mainline.first.fen,
-    );
-  });
+        undoStack: const [],
+      );
+      container.read(boardPaneSessionByTabIdProvider.notifier).state = {
+        boardId: sessionA,
+      };
+
+      // Navigating to another tab and restoring GameA's entry keeps the live session.
+      tabs.open(TabKind.collections);
+      restoreUnsettledA();
+      expect(
+        container.read(boardPaneSessionByTabIdProvider)[boardId]?.pointer,
+        const [1],
+      );
+
+      // Switching the same tab to GameB before GameB's session arrives must not
+      // attach GameA's stale session to GameB.
+      container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+        boardId: game('GameB'),
+      };
+      final restoreUnsettledB = captureDesktopWebPage(container);
+      // Back to GameA clears GameB's session (none captured for A) and restores A.
+      restoreUnsettledA();
+      expect(
+        container.read(boardTabGameArgsByTabIdProvider)[boardId]?.gameId,
+        'GameA',
+      );
+      expect(container.read(boardPaneSessionByTabIdProvider)[boardId], isNull);
+      // Forward to GameB restores GameB without GameA's stale session.
+      restoreUnsettledB();
+      expect(
+        container.read(boardTabGameArgsByTabIdProvider)[boardId]?.gameId,
+        'GameB',
+      );
+      expect(container.read(boardPaneSessionByTabIdProvider)[boardId], isNull);
+    },
+  );
 
   test('a Gamebase board address reopens the Gamebase game on reload', () {
     const uuid = '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b';
@@ -638,5 +760,337 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  group('shouldReplaceWebHistoryEntry', () {
+    test(
+      'replaces in-page tabs, filters, rounds, dates, and same-board updates',
+      () {
+        const boardA = (game: 'GameA', selection: null);
+        const boardB = (game: 'GameB', selection: null);
+
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.board,
+            nextKind: TabKind.board,
+            previousPath: '/games/GameA',
+            nextPath: '/games/GameA',
+            previousBoard: boardA,
+            nextBoard: boardA,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.board,
+            nextKind: TabKind.board,
+            previousPath: '/games/GameA',
+            nextPath: '/games/GameB',
+            previousBoard: boardA,
+            nextBoard: boardB,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.tournaments,
+            nextKind: TabKind.tournaments,
+            previousPath: '/',
+            nextPath: '/?tab=current',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.events,
+            nextKind: TabKind.events,
+            previousPath: '/events?filter=all',
+            nextPath: '/events?filter=fide&status=past&page=2',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.eventDetail,
+            nextKind: TabKind.eventDetail,
+            previousPath: '/events/cup/games',
+            nextPath: '/events/cup/games?round=R2&tab=standings',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.eventDetail,
+            nextKind: TabKind.eventDetail,
+            previousPath: '/events/cup/games',
+            nextPath: '/events/other-cup/games',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.tournamentDetail,
+            nextKind: TabKind.tournamentDetail,
+            previousPath: '/broadcast/cup/t1',
+            nextPath: '/broadcast/cup/t1/round/r1?tab=standings',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.tournamentDetail,
+            nextKind: TabKind.tournamentDetail,
+            previousPath: '/broadcast/cup/t1',
+            nextPath: '/broadcast/other/t2',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.playerProfile,
+            nextKind: TabKind.playerProfile,
+            previousPath: '/player/magnus-carlsen/1503014/overview',
+            nextPath: '/player/magnus-carlsen/1503014/games',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.playerProfile,
+            nextKind: TabKind.playerProfile,
+            previousPath: '/player/magnus-carlsen/1503014/overview',
+            nextPath: '/player/hikaru-nakamura/2016192/overview',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.rankings,
+            nextKind: TabKind.rankings,
+            previousPath: '/rankings',
+            nextPath: '/rankings#federations',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.rankings,
+            nextKind: TabKind.rankings,
+            previousPath: '/chess-players/country/norway',
+            nextPath: '/chess-players/country/norway?list=rapid&scope=all',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.rankings,
+            nextKind: TabKind.rankings,
+            previousPath: '/chess-players/country/norway',
+            nextPath: '/chess-players/country/india',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.rankings,
+            nextKind: TabKind.rankings,
+            previousPath: '/rankings',
+            nextPath: '/chess-players/country/norway',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.collectionWorkspace,
+            nextKind: TabKind.collectionWorkspace,
+            previousPath: '/collections/classics',
+            nextPath: '/collections/classics?tab=players',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.collectionWorkspace,
+            nextKind: TabKind.collectionWorkspace,
+            previousPath: '/collections/classics',
+            nextPath: '/collections/endgames',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.likes,
+            nextKind: TabKind.likes,
+            previousPath: '/app/likes/week',
+            nextPath: '/app/likes/month?date=2026-10-20&view=players',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.reports,
+            nextKind: TabKind.reports,
+            previousPath: '/app/reports/brilliant?date=2026-10-20',
+            nextPath: '/app/reports',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.databaseWorkspace,
+            nextKind: TabKind.databaseWorkspace,
+            previousPath: '/databases/twic?player=a',
+            nextPath: '/databases/twic?player=a&from=1990',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.smartGames,
+            nextKind: TabKind.smartGames,
+            previousPath: '/games/search',
+            nextPath: '/games/search?collection=gm',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.calendar,
+            nextKind: TabKind.calendar,
+            previousPath: '/calendar?mode=major&month=2026-12',
+            nextPath: '/calendar?mode=all&month=2027-01',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.inbox,
+            nextKind: TabKind.inbox,
+            previousPath: '/app/inbox',
+            nextPath: '/app/inbox/msg-1',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.inbox,
+            nextKind: TabKind.inbox,
+            previousPath: '/app/inbox/msg-1',
+            nextPath: '/app/inbox/msg-2',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.news,
+            nextKind: TabKind.news,
+            previousPath: '/news',
+            nextPath: '/news/41/story',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.news,
+            nextKind: TabKind.news,
+            previousPath: '/news/41',
+            nextPath: '/news/41/story',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.sitePage,
+            nextKind: TabKind.sitePage,
+            previousPath:
+                '/games/search?fen=8%2F8%2F8%2F8%2F8%2F8%2F8%2F8+w+-+-+0+1',
+            nextPath:
+                '/games/search?fen=rnbqkbnr%2Fpppppppp%2F8%2F8%2F4P3%2F8%2FPPPP1PPP%2FRNBQKBNR+b+KQkq+e3+0+1',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.sitePage,
+            nextKind: TabKind.sitePage,
+            previousPath: '/watch/creators',
+            nextPath: '/watch/creators/language/french?gender=women',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.sitePage,
+            nextKind: TabKind.sitePage,
+            previousPath: '/premium?view=plans',
+            nextPath: '/premium?interval=lifetime',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldReplaceWebHistoryEntry(
+            previousKind: TabKind.sitePage,
+            nextKind: TabKind.sitePage,
+            previousPath: '/watch',
+            nextPath: '/watch/some-event',
+            previousBoard: null,
+            nextBoard: null,
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 }

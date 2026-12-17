@@ -8,7 +8,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
-import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -106,7 +105,7 @@ void main() {
   }
 
   test(
-    'phone browser remembers one position per game and the calling round',
+    'game moves keep clean URLs and one Back returns to the calling round',
     () async {
       const directory = '/events?filter=fide&status=past&q=London';
       const event = '/events/cup/games?round=R7';
@@ -117,25 +116,18 @@ void main() {
       await play(tab, 0);
       await play(tab, 1);
       await play(tab, 2, flip: true);
-      const first = '/games/EjfscMGB-1ct01mo?ply=2&flip=1';
+      const first = '/games/EjfscMGB-1ct01mo';
       expect(path(), first);
       await showGame('UKMTO5qg', tab: tab);
       await play(tab, 2);
       await play(tab, 1);
-      const second = '/games/UKMTO5qg?ply=1';
+      const second = '/games/UKMTO5qg';
       expect(path(), second);
       await traverse(() => history.back());
       expect(path(), first);
       expect(
         container.read(boardTabGameArgsByTabIdProvider)[tab]?.gameId,
         'EjfscMGB-1ct01mo',
-      );
-      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
-        1,
-      ]);
-      expect(
-        container.read(boardPaneSessionByTabIdProvider)[tab]?.flipped,
-        true,
       );
       await traverse(() => history.back());
       expect(path(), event);
@@ -174,6 +166,7 @@ void main() {
       final tab = await showGame('UKMTO5qg');
       await play(tab, 1);
       await play(tab, 3, flip: true);
+      expect(path(), '/games/UKMTO5qg');
       await headerBack();
       expect(path(), player);
       await headerBack();
@@ -182,12 +175,7 @@ void main() {
       await traverse(() => history.forward());
       expect(path(), player);
       await traverse(() => history.forward());
-      // At the current last move the canonical link follows live play
-      // and therefore omits ply. Forward still restores the selected move.
-      expect(path(), '/games/UKMTO5qg?flip=1');
-      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
-        2,
-      ]);
+      expect(path(), '/games/UKMTO5qg');
       await headerBack();
       await headerBack();
       container.read(desktopTabsProvider.notifier).showHome();
@@ -199,35 +187,28 @@ void main() {
     },
   );
 
-  test(
-    'wide search resolves its first move in one entry, then records moves',
-    () async {
-      final search =
-          Uri(
-            path: '/games/search',
-            queryParameters: {
-              'fen':
-                  'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
-            },
-          ).toString();
-      history.replaceState(null, '', search);
-      await WebUrlSync.start(container, viewport: () => const Size(1400, 900));
-      final tab = await showGame('UKMTO5qg');
-      await play(tab, 1);
-      await play(tab, 2);
-      await traverse(() => history.back());
-      expect(path(), '/games/UKMTO5qg?ply=1');
-      await traverse(() => history.back());
-      expect(path(), search);
-      await traverse(() => history.forward());
-      expect(path(), '/games/UKMTO5qg?ply=1');
-      expect(container.read(boardPaneSessionByTabIdProvider)[tab]?.pointer, [
-        0,
-      ]);
-    },
-  );
+  test('wide search opening keeps one clean game entry across moves', () async {
+    final search =
+        Uri(
+          path: '/games/search',
+          queryParameters: {
+            'fen':
+                'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+          },
+        ).toString();
+    history.replaceState(null, '', search);
+    await WebUrlSync.start(container, viewport: () => const Size(1400, 900));
+    final tab = await showGame('UKMTO5qg');
+    await play(tab, 1);
+    await play(tab, 2);
+    expect(path(), '/games/UKMTO5qg');
+    await traverse(() => history.back());
+    expect(path(), search);
+    await traverse(() => history.forward());
+    expect(path(), '/games/UKMTO5qg');
+  });
 
-  test('resize to wide keeps move-by-move browser history', () async {
+  test('resize across viewports never pushes move-by-move history', () async {
     history.replaceState(null, '', '/events');
     var viewport = const Size(740, 360);
     await WebUrlSync.start(container, viewport: () => viewport);
@@ -236,10 +217,7 @@ void main() {
     viewport = const Size(1400, 900);
     await play(tab, 2);
     await play(tab, 3);
-    await traverse(() => history.back());
-    expect(path(), '/games/UKMTO5qg?ply=2');
-    await traverse(() => history.back());
-    expect(path(), '/games/UKMTO5qg?ply=1');
+    expect(path(), '/games/UKMTO5qg');
     await traverse(() => history.back());
     // The app opens Major Events. Preserve that category explicitly when
     // the same URL is shared with the website, which defaults to Event Hub.
@@ -248,7 +226,7 @@ void main() {
   });
 
   test(
-    'Likes and Reports arrows leave the workspace, browser Back restores filters',
+    'Likes and Reports filters replace in place so Back leaves cleanly',
     () async {
       await start('/collections');
       final tabs = container.read(desktopTabsProvider.notifier);
@@ -265,9 +243,9 @@ void main() {
       await flush();
       expect(path(), '/app/reports');
       await traverse(() => history.back());
-      expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
-      expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 20));
+      expect(path(), players);
       await traverse(() => history.forward());
+      expect(path(), '/app/reports');
       expect(container.read(reportsGameTypeProvider), isNull);
       expect(container.read(reportsDateProvider), isNull);
       await headerBack();
@@ -275,12 +253,12 @@ void main() {
       await headerBack();
       expect(path(), '/collections');
       await traverse(() => history.forward());
-      expect(path(), '/app/likes/week');
+      expect(path(), players);
     },
   );
 
   test(
-    'a collection arrow skips sections but never a different book',
+    'a collection replaces sections in place and pushes for a different book',
     () async {
       await start('/collections');
       final tab = openCollectionWorkspaceTabFromContainer(
@@ -301,9 +279,9 @@ void main() {
       section.state = CollectionWorkspaceSection.about;
       await flush();
       expect(path(), '/collections/endgames?tab=about');
-      await headerBack();
+      await traverse(() => history.back());
       expect(path(), '/collections/classics?tab=players');
-      await headerBack();
+      await traverse(() => history.back());
       expect(path(), '/collections');
     },
   );
@@ -320,38 +298,44 @@ void main() {
   );
 
   for (final filter in ['date=2025-12-03', 'month=2025-12']) {
-    test(
-      'event Back keeps $filter and browser navigation keeps sections',
-      () async {
-        final directory = '/events?filter=fide&status=past&q=London&$filter';
-        const games = '/events/cup/games';
-        const standings = '/events/cup/games?round=R1&tab=standings';
-        const players = '/events/cup/players';
-        await start(directory);
-        final directoryTab = container.read(desktopTabsProvider).activeId;
-        await visit(games);
-        await visit(standings);
-        await visit(players);
-        await traverse(() => history.back());
-        expect(path(), standings);
-        await traverse(() => history.forward());
-        expect(path(), players);
-        await headerBack();
-        expect(path(), directory);
-        expect(container.read(desktopTabsProvider).activeId, directoryTab);
-        expect(
-          container.read(eventDirectoryByTabProvider)[directoryTab],
-          parseEventDirectory(Uri.parse(directory)),
-        );
-        await traverse(() => history.forward());
-        expect(path(), games);
-        await traverse(() => history.forward());
-        expect(path(), standings);
-        await headerBack();
-        expect(path(), directory);
-      },
-    );
+    test('event Back keeps $filter while sections replace in place', () async {
+      final directory = '/events?filter=fide&status=past&q=London&$filter';
+      const games = '/events/cup/games';
+      const standings = '/events/cup/games?round=R1&tab=standings';
+      const players = '/events/cup/players';
+      await start(directory);
+      final directoryTab = container.read(desktopTabsProvider).activeId;
+      await visit(games);
+      await visit(standings);
+      await visit(players);
+      // Switching sections inside one event does not trap Back.
+      await traverse(() => history.back());
+      expect(path(), directory);
+      expect(container.read(desktopTabsProvider).activeId, directoryTab);
+      expect(
+        container.read(eventDirectoryByTabProvider)[directoryTab],
+        parseEventDirectory(Uri.parse(directory)),
+      );
+      await traverse(() => history.forward());
+      expect(path(), players);
+      await headerBack();
+      expect(path(), directory);
+    });
   }
+
+  test(
+    'opening a different event pushes a new entry while sections replace',
+    () async {
+      await start('/events?filter=all');
+      await visit('/events/cup/games');
+      await visit('/events/cup/players');
+      await visit('/events/grand-swiss/games');
+      await traverse(() => history.back());
+      expect(path(), '/events/cup/players');
+      await traverse(() => history.back());
+      expect(path(), '/events?filter=all');
+    },
+  );
 
   test(
     'OAuth return restores the shared tournament section and round before sync',
@@ -584,15 +568,18 @@ void main() {
     };
     await flush();
     expect(path(), '/broadcast/cup/cup/round/R1');
+    expect(history.length, length);
+    // Changing a round refines the event entry in place; Back leaves it.
     await traverse(() => history.back());
-    expect(path(), '/broadcast/cup/cup');
+    expect(path(), source);
+    await traverse(() => history.forward());
+    expect(path(), '/broadcast/cup/cup/round/R1');
     expect(container.read(desktopTabsProvider).activeId, id);
     expect(
       container.read(desktopTabsProvider).active?.kind,
       TabKind.tournamentDetail,
     );
-    await traverse(() => history.forward());
-    // The header arrow leaves the whole event visit.
+    // The header arrow also leaves the whole event visit.
     await headerBack();
     expect(path(), source);
   });

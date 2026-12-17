@@ -2,6 +2,7 @@ import 'package:chessever/desktop/position_search/position_search_location.dart'
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_provider.dart';
+import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
         desktopNewsArrivalLinkProvider,
@@ -9,6 +10,7 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsSelectedArticleIdProvider;
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsDateProvider, reportsGameTypeProvider;
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
@@ -191,11 +193,8 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           (argsByTabId) => argsByTabId[tab.id],
         ),
       );
-      final session = ref.watch(
-        boardPaneSessionByTabIdProvider.select((sessions) => sessions[tab.id]),
-      );
       // A collection game has no public address (CONTRACT §8): the bar
-      // shows the position instead.
+      // shows /analysis instead.
       final collectionContent =
           args?.accessContext?.isCollectionContent ?? false;
       final url =
@@ -215,43 +214,13 @@ final desktopWebLocationProvider = Provider<String>((ref) {
             ))
           'combined': '1',
       };
-      final currentSession =
-          session != null &&
-                  (args?.gameId == null ||
-                      args!.gameId == session.lastAppliedGameId)
-              ? session
-              : null;
-      if (currentSession != null) {
-        if (url == null || currentSession.pointer.length > 1) {
-          final navigator = ChessGameNavigatorState(
-            game: currentSession.game,
-            movePointer: currentSession.pointer,
-          );
-          query['fen'] = navigator.currentFen;
-        } else {
-          final ply =
-              currentSession.pointer.isEmpty
-                  ? 0
-                  : currentSession.pointer.first + 1;
-          if (ply != currentSession.game.mainline.length) query['ply'] = '$ply';
-        }
-        if (currentSession.flipped) query['flip'] = '1';
-      } else if (args?.initialBoardFlipped == true) {
-        query['flip'] = '1';
-      }
       // A Gamebase game lives outside the broadcast games table: without
       // this marker a reload looks its id up there and finds nothing.
-      if (url != null &&
-          (currentSession?.pointer.length ?? 0) <= 1 &&
-          args != null &&
-          _isGamebaseBoard(args)) {
+      if (url != null && args != null && _isGamebaseBoard(args)) {
         query['src'] = 'gamebase';
       }
       return Uri(
-        path:
-            url == null || (currentSession?.pointer.length ?? 0) > 1
-                ? '/analysis'
-                : Uri.parse(url).path,
+        path: url == null ? '/analysis' : Uri.parse(url).path,
         queryParameters: query.isEmpty ? null : query,
       ).toString();
     case TabKind.rankings:
@@ -474,6 +443,14 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final tab = tabs.active;
   final boards = container.read(boardTabGameArgsByTabIdProvider);
   final sessions = container.read(boardPaneSessionByTabIdProvider);
+  final capturedBoardArgs = tab == null ? null : boards[tab.id];
+  final rawSession = tab == null ? null : sessions[tab.id];
+  final capturedSession =
+      rawSession != null &&
+              (capturedBoardArgs?.gameId == null ||
+                  rawSession.lastAppliedGameId == capturedBoardArgs!.gameId)
+          ? rawSession
+          : null;
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
@@ -549,31 +526,52 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           .read(desktopSitePageAnchorByTabIdProvider.notifier)
           .update((anchors) => {...anchors, tab.id: siteLocation!.fragment});
     }
-    restore(boardTabGameArgsByTabIdProvider, boards);
-    restore(boardPaneSessionByTabIdProvider, sessions);
-    final session = sessions[tab.id];
-    if (tab.kind == TabKind.board && session != null) {
-      final fen =
-          ChessGameNavigatorState(
-            game: session.game,
-            movePointer: session.pointer,
-          ).currentFen;
-      container
-          .read(desktopWebBoardPositionByTabIdProvider.notifier)
-          .update(
-            (positions) => {
-              ...positions,
-              tab.id: DesktopWebBoardPosition(
-                fen: fen,
-                flipped: session.flipped,
-              ),
-            },
-          );
-    }
     if (tab.kind == TabKind.board) {
-      container
-          .read(desktopWebBoardRestorationEpochProvider.notifier)
-          .update((epochs) => {...epochs, tab.id: (epochs[tab.id] ?? 0) + 1});
+      final currentArgs =
+          container.read(boardTabGameArgsByTabIdProvider)[tab.id];
+      final sameBoard =
+          (currentArgs?.gameId ?? currentArgs?.sourceGame?.gameId) ==
+              (capturedBoardArgs?.gameId ??
+                  capturedBoardArgs?.sourceGame?.gameId) &&
+          currentArgs?.gameListSelectedId ==
+              capturedBoardArgs?.gameListSelectedId;
+      if (!sameBoard) {
+        restore(boardTabGameArgsByTabIdProvider, boards);
+      }
+      if (!(sameBoard && capturedSession == null)) {
+        container
+            .read(boardPaneSessionByTabIdProvider.notifier)
+            .update(
+              (current) =>
+                  capturedSession == null
+                      ? ({...current}..remove(tab.id))
+                      : {...current, tab.id: capturedSession},
+            );
+        if (capturedSession != null) {
+          final fen =
+              ChessGameNavigatorState(
+                game: capturedSession.game,
+                movePointer: capturedSession.pointer,
+              ).currentFen;
+          container
+              .read(desktopWebBoardPositionByTabIdProvider.notifier)
+              .update(
+                (positions) => {
+                  ...positions,
+                  tab.id: DesktopWebBoardPosition(
+                    fen: fen,
+                    flipped: capturedSession.flipped,
+                  ),
+                },
+              );
+        }
+        container
+            .read(desktopWebBoardRestorationEpochProvider.notifier)
+            .update((epochs) => {...epochs, tab.id: (epochs[tab.id] ?? 0) + 1});
+      }
+    } else {
+      restore(boardTabGameArgsByTabIdProvider, boards);
+      restore(boardPaneSessionByTabIdProvider, sessions);
     }
     restore(tournamentByTabIdProvider, events);
     restore(eventDirectoryByTabProvider, directorySelections);
@@ -678,3 +676,131 @@ final RegExp _gamebaseIdPattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   caseSensitive: false,
 );
+
+String? _broadcastPathId(Uri uri) {
+  final segments = uri.pathSegments;
+  if (segments.length >= 3 && segments.first == 'broadcast') {
+    return segments[2];
+  }
+  return null;
+}
+
+String? _playerPathIdentity(Uri uri) {
+  final segments = uri.pathSegments;
+  if (segments.length >= 3 && segments.first == 'player') {
+    return segments[2];
+  }
+  return null;
+}
+
+String? _collectionPathSlug(Uri uri) {
+  final segments = uri.pathSegments;
+  if (segments.length == 2 && segments.first == 'collections') {
+    return segments[1];
+  }
+  return null;
+}
+
+/// Whether an in-tab URL change refines the current page in place
+/// (`history.replaceState`) rather than pushing a new browser Back entry.
+///
+/// Genuine page/entity transitions (opening another game, event, broadcast,
+/// player, collection, article, rankings page, or position search) push;
+/// in-page tabs, rounds, filters, dates, periods, paging, and anchors replace.
+bool shouldReplaceWebHistoryEntry({
+  required TabKind? previousKind,
+  required TabKind? nextKind,
+  required String previousPath,
+  required String nextPath,
+  required ({String? game, String? selection})? previousBoard,
+  required ({String? game, String? selection})? nextBoard,
+}) {
+  final prevUri = Uri.parse(previousPath);
+  final nextUri = Uri.parse(nextPath);
+  final previousNews = NewsLink.fromAppLocation(prevUri);
+  final nextNews = NewsLink.fromAppLocation(nextUri);
+  if (previousNews?.key != null && previousNews?.key == nextNews?.key) {
+    return true;
+  }
+  if (previousKind == null || previousKind != nextKind) {
+    return false;
+  }
+  return switch (nextKind!) {
+    TabKind.board => previousBoard != null && previousBoard == nextBoard,
+    TabKind.tournaments => true,
+    TabKind.events => prevUri.path == '/events' && nextUri.path == '/events',
+    TabKind.eventDetail => () {
+      final prevEvent = parseEventLocation(prevUri);
+      final nextEvent = parseEventLocation(nextUri);
+      return prevEvent != null &&
+          nextEvent != null &&
+          prevEvent.slug == nextEvent.slug;
+    }(),
+    TabKind.tournamentDetail => () {
+      final prevId = _broadcastPathId(prevUri);
+      final nextId = _broadcastPathId(nextUri);
+      return prevId != null && prevId == nextId;
+    }(),
+    TabKind.playerProfile => () {
+      final prevPlayer = _playerPathIdentity(prevUri);
+      final nextPlayer = _playerPathIdentity(nextUri);
+      return prevPlayer != null && prevPlayer == nextPlayer;
+    }(),
+    TabKind.rankings => () {
+      final prevRankings = parseRankingsLocation(prevUri);
+      final nextRankings = parseRankingsLocation(nextUri);
+      return prevRankings != null &&
+          nextRankings != null &&
+          prevRankings.page == nextRankings.page &&
+          prevRankings.slug == nextRankings.slug;
+    }(),
+    TabKind.collectionWorkspace => () {
+      final prevSlug = _collectionPathSlug(prevUri);
+      final nextSlug = _collectionPathSlug(nextUri);
+      return prevSlug != null && prevSlug == nextSlug;
+    }(),
+    TabKind.likes => true,
+    TabKind.reports => true,
+    TabKind.databaseWorkspace => prevUri.path == nextUri.path,
+    TabKind.smartGames =>
+      prevUri.path == '/games/search' && nextUri.path == '/games/search',
+    TabKind.calendar =>
+      prevUri.path == '/calendar' && nextUri.path == '/calendar',
+    TabKind.headToHead => true,
+    TabKind.inbox =>
+      prevUri.pathSegments.length == 3 &&
+          nextUri.pathSegments.length == 3 &&
+          prevUri.pathSegments[0] == 'app' &&
+          prevUri.pathSegments[1] == 'inbox' &&
+          nextUri.pathSegments[0] == 'app' &&
+          nextUri.pathSegments[1] == 'inbox',
+    TabKind.sitePage => () {
+      if (isPositionSearchLocation(prevUri) &&
+          isPositionSearchLocation(nextUri)) {
+        return false;
+      }
+      if (SitePage.ofPath(prevUri.path) == SitePage.creators &&
+          SitePage.ofPath(nextUri.path) == SitePage.creators) {
+        return true;
+      }
+      return prevUri.path == nextUri.path;
+    }(),
+    TabKind.news ||
+    TabKind.playerScoreCard ||
+    TabKind.teamScoreCard ||
+    TabKind.library ||
+    TabKind.favorites ||
+    TabKind.players ||
+    TabKind.countrymen ||
+    TabKind.settings ||
+    TabKind.howToUse ||
+    TabKind.openingExplorer ||
+    TabKind.boardEditor ||
+    TabKind.watch ||
+    TabKind.userProfile ||
+    TabKind.boardSettings ||
+    TabKind.play ||
+    TabKind.collections ||
+    TabKind.repertoire => false,
+  };
+}

@@ -955,6 +955,7 @@ class DesktopShell extends HookConsumerWidget {
               if (searchResult == KeyEventResult.handled) {
                 return KeyEventResult.handled;
               }
+              if (kIsWeb) return KeyEventResult.ignored;
               return handleDesktopShellBackspaceKeyEvent(
                 event: event,
                 canGoBack: tabsState.canGoBack,

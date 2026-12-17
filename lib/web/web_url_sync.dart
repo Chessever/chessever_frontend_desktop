@@ -11,10 +11,7 @@ import 'package:chessever/web/web_analytics_navigation.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
-import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/board_pane_session.dart';
-import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -29,15 +26,16 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar
 class _HistoryPage {
   const _HistoryPage(
     this.tabId,
+    this.kind,
     this.path,
     this.workspaceStart,
     this.workspace,
     this.board,
     this.restore, {
     this.provisionalGroup,
-    this.boardSettled = false,
   });
   final String? tabId;
+  final TabKind? kind;
   final String path;
   final int workspaceStart;
   final (TabKind, String)? workspace;
@@ -50,12 +48,6 @@ class _HistoryPage {
   /// event, or reopens the address, instead of restoring that state.
   final String? provisionalGroup;
   bool get provisional => provisionalGroup != null;
-
-  /// A board entry recorded after its game was placed on the board. The
-  /// first placement (`/games/<id>` becoming `?ply=…`) completes the same
-  /// entry; recording it as a new one left the earlier, unplaced entry
-  /// behind, and Back to it placed the game again and pushed forward.
-  final bool boardSettled;
 }
 
 /// Owns browser navigation for the shared desktop shell. Flutter's Navigator
@@ -167,42 +159,8 @@ class WebUrlSync {
     );
   }
 
-  static bool _boardSettled(ProviderContainer container) {
-    final tab = container.read(desktopTabsProvider).active;
-    if (tab == null || tab.kind != TabKind.board) return false;
-    final session = container.read(boardPaneSessionByTabIdProvider)[tab.id];
-    if (session == null) return false;
-    final gameId =
-        container.read(boardTabGameArgsByTabIdProvider)[tab.id]?.gameId;
-    return gameId == null || session.lastAppliedGameId == gameId;
-  }
-
   static Size _viewport() =>
       Size(web.window.innerWidth.toDouble(), web.window.innerHeight.toDouble());
-
-  // The board tab opens before replay has mapped the requested FEN to a
-  // move. Replace that temporary entry only when we reach the search
-  // position. A deliberate move away from a final position still pushes.
-  static bool _resolvesPositionSearch(
-    ProviderContainer container,
-    _HistoryPage previous,
-  ) {
-    final origin = _pages[_index - 1]?.path;
-    if (origin == null || !origin.startsWith('/games/search?')) return false;
-    final search = Uri.parse(origin);
-    if (!isPositionSearchLocation(search)) return false;
-    final query = Uri.parse(previous.path).queryParameters;
-    if (query.containsKey('ply') || query.containsKey('fen')) return false;
-    final session =
-        container.read(boardPaneSessionByTabIdProvider)[previous.tabId];
-    if (session == null) return false;
-    final fen =
-        ChessGameNavigatorState(
-          game: session.game,
-          movePointer: session.pointer,
-        ).currentFen;
-    return matchesSearchPosition(search.queryParameters['fen']!, fen);
-  }
 
   static _HistoryPage _capture(
     ProviderContainer container,
@@ -239,12 +197,12 @@ class WebUrlSync {
             (_isBoardPath(previous.path) && _isBoardPath(path)));
     return _HistoryPage(
       tabs.activeId,
+      kind,
       path,
       continues ? previous.workspaceStart : workspaceStart,
       workspace,
       _boardIdentity(container),
       captureDesktopWebPage(container),
-      boardSettled: _boardSettled(container),
       provisionalGroup:
           waiting
               ? container
@@ -346,20 +304,6 @@ class WebUrlSync {
         }
         if (previous != null &&
             previous.tabId == container.read(desktopTabsProvider).activeId) {
-          // A move, flip or analysis branch updates the shared URL but
-          // never costs another Back gesture on a phone. Compare game IDs,
-          // since a variation can switch /games/<id> to /analysis?fen=...
-          // and a swipe can change games without changing tabs.
-          if (previous.board != null &&
-              previous.board == _boardIdentity(container) &&
-              (!previous.boardSettled ||
-                  isCompactWebViewport(viewport()) ||
-                  _resolvesPositionSearch(container, previous))) {
-            _pages[_index] = _capture(container, path, previous.workspaceStart);
-            _stamp(path, replace: true);
-            _trackNavigation(container, silent: true);
-            return;
-          }
           if (previous.provisional && _waitingForEvent(container)) {
             // A section or round picked while the event is still resolving
             // refines the same provisional entry.
@@ -379,35 +323,18 @@ class WebUrlSync {
             _trackNavigation(container, silent: true);
             return;
           }
-          final previousNews = NewsLink.fromAppLocation(
-            Uri.parse(previous.path),
-          );
-          final nextNews = NewsLink.fromAppLocation(Uri.parse(path));
-          if (previousNews?.key != null && previousNews?.key == nextNews?.key) {
-            // Changing only the slug is canonicalization, not another story.
+          if (shouldReplaceWebHistoryEntry(
+            previousKind: previous.kind,
+            nextKind: container.read(desktopTabsProvider).active?.kind,
+            previousPath: previous.path,
+            nextPath: path,
+            previousBoard: previous.board,
+            nextBoard: _boardIdentity(container),
+          )) {
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
             _trackNavigation(container, silent: true);
             return;
-          }
-          if (Uri.parse(previous.path).path == '/events' &&
-              Uri.parse(path).path == '/events') {
-            final from = parseEventDirectory(Uri.parse(previous.path));
-            final to = parseEventDirectory(Uri.parse(path));
-            if (from.filter == to.filter &&
-                from.period == to.period &&
-                from.date == to.date &&
-                from.month == to.month &&
-                from.query != to.query) {
-              _pages[_index] = _capture(
-                container,
-                path,
-                previous.workspaceStart,
-              );
-              _stamp(path, replace: true);
-              _trackNavigation(container, silent: true);
-              return;
-            }
           }
         }
         _pages.removeWhere((index, _) => index > _index);

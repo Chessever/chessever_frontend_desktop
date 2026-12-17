@@ -70,12 +70,14 @@ class DesktopTabBar extends ConsumerStatefulWidget {
     this.sidebarAutoCollapsed = false,
     this.onToggleSidebar,
     this.readOnlyPresentation = false,
+    this.showHistoryControls = !kIsWeb,
   });
 
   final bool showSidebarToggle;
   final bool sidebarAutoCollapsed;
   final VoidCallback? onToggleSidebar;
   final bool readOnlyPresentation;
+  final bool showHistoryControls;
 
   @override
   ConsumerState<DesktopTabBar> createState() => _DesktopTabBarState();
@@ -342,7 +344,7 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                       onTap: widget.onToggleSidebar!,
                     ),
                   ),
-                const _TabHistoryControls(),
+                if (widget.showHistoryControls) const _TabHistoryControls(),
                 Expanded(
                   child: MouseRegion(
                     onEnter: (_) => _pointerInStrip = true,

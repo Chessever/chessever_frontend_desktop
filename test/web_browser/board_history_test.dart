@@ -61,18 +61,21 @@ void main() {
     return id;
   }
 
-  Future<void> play(String tab, int ply, {bool flip = false}) async {
-    final args = container.read(boardTabGameArgsByTabIdProvider)[tab]!;
-    final chess = ChessGame.fromPgn(args.gameId!, args.pgn);
+  Future<void> play(String tab, List<int> pointer, {bool flip = false}) async {
+    final args = container.read(boardTabGameArgsByTabIdProvider)[tab];
+    final chess = ChessGame.fromPgn(
+      args?.gameId ?? 'analysis',
+      args?.pgn ?? '1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *',
+    );
     container.read(boardPaneSessionByTabIdProvider.notifier).state = {
       tab: BoardPaneSession(
         game: chess,
-        pointer: [if (ply > 0) ply - 1],
+        pointer: pointer,
         pgnHeaders: {},
         flipped: flip,
         loadedFrom: null,
         lastAppliedPgn: null,
-        lastAppliedGameId: args.gameId,
+        lastAppliedGameId: args?.gameId,
         lastAppliedInitialFenKey: null,
         dirtySinceLoad: false,
         hasUnseenMoves: false,
@@ -82,27 +85,53 @@ void main() {
     await flush();
   }
 
-  test('opening a game is one entry, and Back leaves the board', () async {
-    history.replaceState(null, '', '/events?filter=all');
-    await WebUrlSync.start(container, viewport: () => const Size(1400, 900));
-    const source = '/events?filter=all';
-    final tab = await showGame('QsVhf4yB');
-    // Earlier tests may leave Forward entries; the push above cut them.
-    final opened = history.length;
-    // The board places the game at its first position: same entry.
-    await play(tab, 0);
-    expect(path(), '/games/QsVhf4yB?ply=0');
-    expect(history.length, opened);
-    await traverse(() => history.back());
-    expect(path(), source);
-    await traverse(() => history.forward());
-    expect(path(), '/games/QsVhf4yB?ply=0');
-    // A move after that is a position of its own on wide layouts.
-    await play(tab, 1);
-    expect(path(), '/games/QsVhf4yB?ply=1');
-    await traverse(() => history.back());
-    expect(path(), '/games/QsVhf4yB?ply=0');
-    await traverse(() => history.back());
-    expect(path(), source);
-  });
+  test(
+    'moves, flips, variations, and scratch analysis never pollute browser history',
+    () async {
+      history.replaceState(null, '', '/events?filter=all');
+      await WebUrlSync.start(container, viewport: () => const Size(1400, 900));
+      const source = '/events?filter=all';
+      final tab = await showGame('QsVhf4yB');
+      final opened = history.length;
+
+      // Stepping mainline moves, flipping, and variations stay at /games/<id>.
+      await play(tab, const []);
+      await play(tab, const [0], flip: true);
+      await play(tab, const [1]);
+      await play(tab, const [0, 0, 0]);
+      expect(path(), '/games/QsVhf4yB');
+      expect(history.length, opened);
+
+      // One Back leaves the board straight back to Events.
+      await traverse(() => history.back());
+      expect(path(), source);
+      await traverse(() => history.forward());
+      expect(path(), '/games/QsVhf4yB');
+
+      // Opening another game in the same tab pushes one new history entry.
+      await showGame('UKMTO5qg', tab: tab);
+      await play(tab, const [0]);
+      expect(path(), '/games/UKMTO5qg');
+      expect(history.length, opened + 1);
+
+      await traverse(() => history.back());
+      expect(path(), '/games/QsVhf4yB');
+      await traverse(() => history.back());
+      expect(path(), source);
+
+      // Scratch /analysis moves and flips stay on one /analysis entry.
+      final scratch = container
+          .read(desktopTabsProvider.notifier)
+          .open(TabKind.board, reuseExisting: false);
+      await flush();
+      expect(path(), '/analysis');
+      final scratchLength = history.length;
+      await play(scratch, const [0], flip: true);
+      await play(scratch, const [1]);
+      expect(path(), '/analysis');
+      expect(history.length, scratchLength);
+      await traverse(() => history.back());
+      expect(path(), source);
+    },
+  );
 }
