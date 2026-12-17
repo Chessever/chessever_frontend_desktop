@@ -20,3 +20,7 @@ verify_jwt = false
 # Validates the public project API key in the function, including legacy clients.
 [functions.creator-youtube-avatars]
 verify_jwt = false
+
+# GET authenticates Google's signature, POST validates the viewer with Auth.
+[functions.rewarded-web]
+verify_jwt = false

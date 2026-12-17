@@ -328,8 +328,9 @@ Future<void> unlockCollection(
     }
     // Not sold in this edition, but Premium opens it: the membership path.
   }
-  final premium = await showDesktopPremiumPaywall(
+  final premium = await showCollectionMembershipPaywall(
     context,
+    allowVerifiedReward: collection.isPremium,
     surface: switch (collection.kind) {
       CollectionKind.book => 'collection_books',
       CollectionKind.event => 'collection_events',

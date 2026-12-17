@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'package:chessever/web/web_collection_reward.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -50,25 +51,51 @@ final _membership = Provider<DesktopEntitlementSnapshot>((ref) {
   return DesktopEntitlementSnapshot.guest;
 });
 
+final collectionRewardFlowProvider = Provider<CollectionRewardFlow?>((ref) {
+  final identity = ref.watch(
+    _membership.select((e) => (e.accountId, e.generation, e.isAnonymous)),
+  );
+  final id = identity.$1;
+  if (id == null) return null;
+  final flow = CollectionRewardFlow(id);
+  ref.onDispose(flow.dispose);
+  return flow;
+});
+
+/// Only this provider, never the tab's general tool timer, admits Collections.
+final verifiedCollectionPassProvider = Provider<VerifiedWebPass?>((ref) {
+  final expiry = ref.watch(webRewardProvider);
+  if (expiry == null || !expiry.isAfter(DateTime.now())) return null;
+  final pass = ref.watch(webRewardProvider.notifier).verified;
+  return pass != null && pass.remaining > Duration.zero ? pass : null;
+});
+
 // In-memory only. Never persist an ad reward as a paid subscription.
 final webRewardProvider = NotifierProvider<WebReward, DateTime?>(WebReward.new);
 
 class WebReward extends Notifier<DateTime?> {
   Timer? _expiry;
+  VerifiedWebPass? verified;
 
   @override
   DateTime? build() {
     ref.watch(
       _membership.select((e) => (e.accountId, e.generation, e.isAnonymous)),
     );
+    verified = null;
     ref.onDispose(() => _expiry?.cancel());
     return null;
   }
 
-  void grant() {
-    const duration = Duration(minutes: 10);
+  void grant([VerifiedWebPass? pass]) {
+    final duration = pass?.remaining ?? const Duration(minutes: 10);
+    if (duration <= Duration.zero) return;
+    verified = pass;
     _expiry?.cancel();
-    _expiry = Timer(duration, () => state = null);
+    _expiry = Timer(duration, () {
+      verified = null;
+      state = null;
+    });
     state = DateTime.now().add(duration);
   }
 }

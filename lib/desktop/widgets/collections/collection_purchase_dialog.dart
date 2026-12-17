@@ -28,7 +28,7 @@ import 'package:chessever/desktop/widgets/collections/collection_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart'
-    show showDesktopPremiumPaywall;
+    show showCollectionMembershipPaywall;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -699,7 +699,7 @@ class _CollectionPurchaseViewState
   Future<void> _getPremium() async {
     if (_premiumOpening) return;
     setState(() => _premiumOpening = true);
-    final premium = await showDesktopPremiumPaywall(
+    final premium = await showCollectionMembershipPaywall(
       context,
       surface: 'collection_purchase',
     );

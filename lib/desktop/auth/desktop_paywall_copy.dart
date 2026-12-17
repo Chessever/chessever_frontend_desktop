@@ -248,6 +248,16 @@ DesktopPaywallCopy _premiumCopy(
             'Upgrade to see the score of any two players or countries and '
             'every game they played. Choosing them stays free.',
       );
+    case DesktopAccessReason.premiumCollectionRead:
+      return const DesktopPaywallCopy(
+        title: 'Open Premium collections',
+        body: 'Watch an ad for 10 minutes of access or subscribe. Separately sold collections are excluded.',
+      );
+    case DesktopAccessReason.premiumCollectionMembership:
+      return const DesktopPaywallCopy(
+        title: 'Premium membership',
+        body: 'Temporary web ad passes do not apply to this collection.',
+      );
     case DesktopAccessReason.premiumTobyPrediction:
       return const DesktopPaywallCopy(
         title: '$kTobyFeatureLabel is Premium',

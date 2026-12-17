@@ -125,6 +125,35 @@ Future<bool> showDesktopPremiumPaywall(
   );
 }
 
+/// Published collections require a server-recognized entitlement. A local
+/// web pass cannot confirm a purchase, a member price or a protected read.
+Future<bool> showCollectionMembershipPaywall(
+  BuildContext context, {
+  required String surface,
+  bool isWebApp = kIsWeb,
+  bool allowVerifiedReward = false,
+}) async {
+  if (!isWebApp) return showDesktopPremiumPaywall(context, surface: surface);
+  final container = ProviderScope.containerOf(context, listen: false);
+  bool admitted() =>
+      container.read(desktopPremiumAccessProvider) == DesktopAccess.allowed ||
+      (allowVerifiedReward &&
+          container.read(verifiedCollectionPassProvider) != null);
+  if (admitted()) return true;
+  final allowed = await showDesktopPaywall(
+    context,
+    DesktopAccessDecision(
+      DesktopAccess.premiumRequired,
+      allowVerifiedReward
+          ? DesktopAccessReason.premiumCollectionRead
+          : DesktopAccessReason.premiumCollectionMembership,
+    ),
+    surface: surface,
+  );
+  // A concurrent request can share an already-open, ad-eligible dialog.
+  return allowed && admitted();
+}
+
 /// Mutable facts one paywall session collects while it is open.
 class _PaywallSession {
   _PaywallSession(this.account);
@@ -204,6 +233,7 @@ bool _rewardEligible(
 ) =>
     permitsWebReward(context) &&
     !const {
+      DesktopAccessReason.premiumCollectionMembership,
       DesktopAccessReason.premiumTobyPrediction,
       DesktopAccessReason.premiumBotvinnikAllowance,
       DesktopAccessReason.quotaFavoritePlayers,
@@ -226,6 +256,13 @@ bool desktopPaywallVerified(
 }) {
   final entitlement = read(desktopEntitlementProvider);
   if (entitlement.accountId != account) return false;
+  if (reason == DesktopAccessReason.premiumCollectionRead) {
+    return read(desktopPremiumAccessProvider) == DesktopAccess.allowed ||
+        read(verifiedCollectionPassProvider)?.tokenFor(account) != null;
+  }
+  if (reason == DesktopAccessReason.premiumCollectionMembership) {
+    return read(desktopPremiumAccessProvider) == DesktopAccess.allowed;
+  }
   final probe =
       accessContext == null ||
               accessContext.feature == DesktopFeature.purchase ||
@@ -259,6 +296,8 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
   final DesktopAccessContext? accessContext;
   final String surface;
   final ValueChanged<String?>? onAccountBound;
+
+  bool get permitsAdOffer => _rewardEligible(accessContext, decision.reason);
 
   @override
   ConsumerState<DesktopPaywallView> createState() => _DesktopPaywallViewState();
@@ -311,17 +350,41 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     });
     var result = 'unavailable';
     try {
-      result = await watchWebReward(
-        () =>
-            mounted &&
-            !_closing &&
-            _phase == _PaywallPhase.idle &&
-            ModalRoute.of(context)?.isCurrent == true &&
-            sameViewer(),
-        () {
+      bool eligible() =>
+          mounted &&
+          !_closing &&
+          _phase == _PaywallPhase.idle &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          sameViewer();
+      final flow = container.read(collectionRewardFlowProvider);
+      if (flow != null) {
+        result = await flow.unlock(
+          current: sameViewer,
+          grantLocalTool:
+              widget.decision.reason ==
+                      DesktopAccessReason.premiumCollectionRead
+                  ? null
+                  : () => container.read(webRewardProvider.notifier).grant(),
+          present:
+              (prepare) => watchWebReward(eligible, () {}, prepare: prepare),
+          onPending: () {
+            if (mounted) {
+              setState(() => _rewardMessage = 'Confirming your reward…');
+            }
+          },
+          activate: (pass) {
+            if (sameViewer()) {
+              container.read(webRewardProvider.notifier).grant(pass);
+            }
+          },
+        );
+      } else if (widget.decision.reason !=
+          DesktopAccessReason.premiumCollectionRead) {
+        // Signed-out viewers may still use local tools, never server content.
+        result = await watchWebReward(eligible, () {
           if (sameViewer()) container.read(webRewardProvider.notifier).grant();
-        },
-      );
+        });
+      }
     } catch (_) {
       // Blocked scripts and unsupported browsers must leave checkout usable.
     }
@@ -329,7 +392,11 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     setState(() {
       _requestingReward = false;
       _rewardMessage =
-          result == 'closed'
+          result == 'pending'
+              ? 'Waiting for confirmation. Check again without watching another ad.'
+              : result == 'expired'
+              ? 'This reward has expired.'
+              : result == 'closed'
               ? 'Ad closed. No reward earned.'
               : result == 'earned'
               ? null
@@ -353,6 +420,35 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   ) {
     final context = widget.accessContext;
     final initial = widget.decision;
+    if (initial.reason == DesktopAccessReason.premiumCollectionRead &&
+        ref
+                .watch(verifiedCollectionPassProvider)
+                ?.tokenFor(entitlement.accountId) !=
+            null) {
+      return const DesktopAccessDecision(
+        DesktopAccess.allowed,
+        DesktopAccessReason.allowedWebReward,
+      );
+    }
+    if (initial.reason == DesktopAccessReason.premiumCollectionMembership ||
+        initial.reason == DesktopAccessReason.premiumCollectionRead) {
+      final access = desktopPremiumAccess(subscription);
+      return switch (access) {
+        DesktopAccess.allowed => const DesktopAccessDecision(
+          DesktopAccess.allowed,
+          DesktopAccessReason.allowedPremium,
+        ),
+        DesktopAccess.checking => const DesktopAccessDecision(
+          DesktopAccess.checking,
+          DesktopAccessReason.entitlementChecking,
+        ),
+        DesktopAccess.temporarilyUnavailable => const DesktopAccessDecision(
+          DesktopAccess.temporarilyUnavailable,
+          DesktopAccessReason.entitlementUnknown,
+        ),
+        _ => initial,
+      };
+    }
     if (!_targetsPremium && context != null) {
       final live = evaluateDesktopAccess(
         context: context.copyWith(
@@ -640,23 +736,33 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         children: [
           if (kIsWeb &&
               _phase == _PaywallPhase.idle &&
-              _rewardEligible(
-                widget.accessContext,
-                widget.decision.reason,
-              )) ...[
-            OutlinedButton(
-              onPressed: _requestingReward ? null : _watchAd,
-              child: Text(
-                _requestingReward
-                    ? 'Loading ad…'
-                    : 'Watch an ad for 10 minutes of Premium',
+              widget.permitsAdOffer) ...[
+            if (widget.decision.reason ==
+                    DesktopAccessReason.premiumCollectionRead &&
+                entitlement.accountId == null)
+              OutlinedButton(
+                onPressed: _signIn,
+                child: const Text('Sign in to watch an ad'),
+              )
+            else ...[
+              OutlinedButton(
+                onPressed: _requestingReward ? null : _watchAd,
+                child: Text(
+                  _requestingReward
+                      ? (_rewardMessage == null
+                          ? 'Loading ad…'
+                          : 'Checking reward…')
+                      : ref.read(collectionRewardFlowProvider)?.pending == true
+                      ? 'Check reward'
+                      : 'Watch an ad for 10 minutes of Premium',
+                ),
               ),
-            ),
-            Text(
-              _rewardMessage ??
-                  'Unlock eligible tools in this tab until you reload or 10 minutes pass.',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-            ),
+              Text(
+                _rewardMessage ??
+                    'Unlock eligible tools in this tab until you reload or 10 minutes pass.',
+                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 12),
           ],
           ..._pricingBody(),

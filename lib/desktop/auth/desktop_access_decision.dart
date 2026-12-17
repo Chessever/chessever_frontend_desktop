@@ -50,6 +50,8 @@ enum DesktopAccessReason {
   premiumPgnImport('premium_pgn_import'),
   premiumPgnCopy('premium_pgn_copy'),
   premiumBoardSplit('premium_board_split'),
+  premiumCollectionRead('premium_collection_read'),
+  premiumCollectionMembership('premium_collection_membership'),
   premiumTobyPrediction('premium_toby_prediction'),
   premiumHeadToHead('premium_head_to_head'),
   premiumLikes('premium_likes'),

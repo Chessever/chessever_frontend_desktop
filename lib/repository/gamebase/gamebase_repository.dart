@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart'
+    show verifiedCollectionPassProvider;
 import 'dart:io' show HttpClient;
 
 import 'package:chessever/repository/gamebase/miniatures/miniature_players.dart';
@@ -898,6 +900,7 @@ typedef GamebaseTobyReply =
 
 class GamebaseRepository {
   final Dio _dio;
+  final String? Function()? _collectionRewardToken;
   final String _baseUrl;
   static const Duration _aggregateReceiveTimeout = Duration(seconds: 75);
   static const Duration _pgnExportReceiveTimeout = Duration(seconds: 240);
@@ -912,7 +915,9 @@ class GamebaseRepository {
     this._dio, {
     String? baseUrl,
     String? collectionOffersChannel,
-  }) : _baseUrl = baseUrl ?? _resolveBaseUrl(),
+    String? Function()? collectionRewardToken,
+  }) : _collectionRewardToken = collectionRewardToken,
+       _baseUrl = baseUrl ?? _resolveBaseUrl(),
        _collectionOffersChannel =
            collectionOffersChannel ?? currentCollectionOffersChannel();
 
@@ -1818,19 +1823,30 @@ class GamebaseRepository {
     bool fresh = false,
     String? bearer,
   }) async {
-    Future<Response<dynamic>> read(bool withOffers) => _dio.get(
-      '$_baseUrl$path',
-      queryParameters:
-          withOffers ? _withOffers(queryParameters) : queryParameters,
-      options: Options(
-        headers: {
-          ..._headers,
-          if (bearer != null) 'Authorization': 'Bearer $bearer',
-          if (fresh) ...{'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
-        },
-        listFormat: ListFormat.multi,
-      ),
-    );
+    Future<Response<dynamic>> read(bool withOffers) {
+      final token =
+          bearer == null && path.startsWith('/api/collections/')
+              ? _collectionRewardToken?.call()
+              : null;
+      return _dio.get(
+        '$_baseUrl$path',
+        queryParameters:
+            withOffers ? _withOffers(queryParameters) : queryParameters,
+        options: Options(
+          headers: {
+            ..._headers,
+            if (bearer != null) 'Authorization': 'Bearer $bearer',
+            if (token != null) 'x-rewarded-session': token,
+            if (fresh || token != null) ...{
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache',
+            },
+          },
+          listFormat: ListFormat.multi,
+        ),
+      );
+    }
+
     try {
       Response<dynamic> response;
       final sendOffers = !_offersUnknownToServer;
@@ -3042,5 +3058,17 @@ final gamebaseRepositoryProvider = Provider<GamebaseRepository>((ref) {
           () => HttpClient()..idleTimeout = const Duration(seconds: 60),
     );
   }
-  return GamebaseRepository(dio);
+  return GamebaseRepository(
+    dio,
+    collectionRewardToken:
+        !kIsWeb
+            ? null
+            : () {
+              final pass = ref.read(verifiedCollectionPassProvider);
+              if (pass == null) return null;
+              return pass.tokenFor(
+                Supabase.instance.client.auth.currentSession?.user.id,
+              );
+            },
+  );
 });

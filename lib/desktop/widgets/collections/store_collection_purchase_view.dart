@@ -220,7 +220,7 @@ class _StoreCollectionPurchaseViewState
   Future<void> _getPremium() async {
     if (_premiumOpening) return;
     setState(() => _premiumOpening = true);
-    final premium = await showDesktopPremiumPaywall(
+    final premium = await showCollectionMembershipPaywall(
       context,
       surface: 'collection_purchase',
     );
