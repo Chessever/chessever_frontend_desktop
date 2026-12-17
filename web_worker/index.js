@@ -289,7 +289,17 @@ async function serveAppDocument(request, url, env) {
   asset.headers.append('Vary', 'User-Agent');
   if (head) return previewHeaders(new Response(null, asset));
 
-  const slot = offset + marker.length;
+  // Only a public collection needs the upstream card before sending </head>.
+  // Other previews can keep streaming the shell immediately.
+  const document = page && !page.period ? loadPageDocument(env.RANKINGS_SITE, page) : null;
+  if (page?.source?.pathname.startsWith('/collections/')) {
+    const { head: card } = await document;
+    if (card) {
+      shell = shell.replace(/<meta name="description"[^>]*>/, '')
+        .replace('<title>ChessEver</title>', () => card);
+    }
+  }
+  const slot = shell.indexOf(marker) + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
   // Leave the loader in the first chunk, even when the directory is slow.
   const pending = event?.endpoint.pathname === '/api/events/directory' &&
@@ -300,7 +310,7 @@ async function serveAppDocument(request, url, env) {
   const markup = event ? loadEventDocument(env.RANKINGS_SITE, event)
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
       : home ? loadHomeCards(env.RANKINGS_SITE, page)
-        : loadPageDocument(env.RANKINGS_SITE, page);
+        : document.then(result => result.markup);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({
     start(controller) {

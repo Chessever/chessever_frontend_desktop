@@ -25,6 +25,68 @@ test('routes marketing, news, rankings, games, and player tabs through the publi
   }
 });
 
+test('collection crawlers get a large card and body from one public read, browsers skip it', async t => {
+  const path = '/collections/weekly-games';
+  const image = SITE + '/api/og/collection?slug=weekly-games&amp;v=2026-12-15';
+  let upstreamImage = image + '&amp;private=discard';
+  const previous = globalThis.HTMLRewriter;
+  t.after(() => {
+    if (previous) globalThis.HTMLRewriter = previous;
+    else delete globalThis.HTMLRewriter;
+  });
+  globalThis.HTMLRewriter = class {
+    on(selector, handler) {
+      if (selector === 'h1') {
+        let end;
+        handler.element({ tagName: 'h1', onEndTag: fn => { end = fn; } });
+        handler.text({ text: 'Oro &amp; Cumpe $&' });
+        end();
+      }
+      if (selector === 'meta[name="description"]') {
+        handler.element({ getAttribute: () => 'GM &quot;Ulvi&quot; &lt;script&gt;' });
+      }
+      if (selector === 'meta[property="og:image"]') {
+        handler.element({ getAttribute: () => upstreamImage });
+      }
+      return this;
+    }
+    transform(response) { return response; }
+  };
+  const reads = [];
+  const fetchPage = async ua => {
+    const response = await worker.fetch(new Request(SITE + path + '?email=private', {
+      headers: { 'User-Agent': ua, Cookie: 'session=private' },
+    }), {
+      WEB_APEX_CUTOVER: '1',
+      ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+      RANKINGS_SITE: { fetch: req => {
+        reads.push(req);
+        return new Response('public', { headers: { 'Content-Type': 'text/html' } });
+      } },
+    });
+    assert.match(response.headers.get('Vary'), /User-Agent/i);
+    return response.text();
+  };
+  assert.equal(await fetchPage('Mozilla/5.0 Chrome/130.0'), shell);
+  assert.equal(reads.length, 0);
+  const html = await fetchPage('Twitterbot/1.0');
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].url, SITE + path);
+  assert.equal(reads[0].headers.get('cookie'), null);
+  const [head, body] = html.split('</head>');
+  assert.ok(head.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(head.includes('name="twitter:title" content="Oro &amp; Cumpe $&amp;"'));
+  assert.ok(head.includes('property="og:description" content="GM &quot;Ulvi&quot; &lt;script&gt;"'));
+  assert.ok(head.includes(`name="twitter:image" content="${image}"`));
+  assert.ok(head.includes(`property="og:image" content="${image}"`));
+  assert.ok(head.includes(`property="og:url" content="${SITE + path}"`));
+  assert.doesNotMatch(head, /discard|email=private|ChessEver in your browser/);
+  assert.ok(body.includes('<h1>Oro &amp; Cumpe $&amp;</h1>'));
+  for (upstreamImage of ['', image.replace(SITE, 'https://other.example'), image.replace('weekly-games', 'another')]) {
+    assert.doesNotMatch(await fetchPage('TelegramBot'), /twitter:card|og:image/);
+  }
+});
+
 test('renders the workspace shell with no account lookup or private identifiers', async () => {
   let reads = 0;
   const response = await worker.fetch(request('/folders/private-share-token?email=private@example.org', {
