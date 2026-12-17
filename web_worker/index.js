@@ -97,6 +97,8 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
+  // First-party Learn tutorial, including the byte-range requests used by video players.
+  if (path === '/videos/learn/favorite-player-news.mp4') return serveAsset(request, env);
   if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
       path.startsWith('/_rankings/') || path === '/_img' ||
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {

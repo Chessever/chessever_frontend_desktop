@@ -1251,12 +1251,13 @@ void main() {
   testWidgets('Learn searches written routes as well as feature names', (
     tester,
   ) async {
+    final opened = <Uri>[];
     rootBundle.evict('assets/site_pages/learn_guides.json');
     await tester.runAsync(() async {
       await _pump(
         tester,
         SitePageView(document: sitePageDocument(SitePage.learn)),
-        [],
+        opened,
       );
       await rootBundle.loadString('assets/site_pages/learn_guides.json');
     });
@@ -1273,6 +1274,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 feature'), findsOneWidget);
     expect(find.text('Get news about your favorite players'), findsOneWidget);
+    final watch = find.text('Watch how it works');
+    await tester.ensureVisible(watch);
+    await tester.tap(watch);
+    await tester.pumpAndSettle();
+    expect(opened, [
+      Uri.https('chessever.com', '/videos/learn/favorite-player-news.mp4'),
+    ]);
   });
 
   testWidgets('the Chess.com archive shows recorded winners and earnings', (
