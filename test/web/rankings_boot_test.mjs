@@ -20,7 +20,7 @@ const snapshot = (saved, extra = {}) => JSON.stringify({
   saved, revision, rows: Array.from({ length: 5 }, (_, i) => ({ fideid: i + 1 })), ...extra,
 });
 
-function boot(path, { base = 'https://chessever.com/', respond, localStorage, start = 0 } = {}) {
+function boot(path, { base = 'https://chessever.com/', respond, localStorage, start = 0, release = {} } = {}) {
   const calls = [];
   const timers = [];
   let now = start;
@@ -33,7 +33,7 @@ function boot(path, { base = 'https://chessever.com/', respond, localStorage, st
     },
   };
   class XMLHttpRequest { open() {} }
-  runInNewContext(script, {
+  runInNewContext(script.replace('{/* ranking-start */}', JSON.stringify(release)), {
     window, document: { baseURI: base }, location: new URL(path, base),
     XMLHttpRequest, AbortSignal, URL, Response, TextDecoder,
     localStorage,
@@ -49,6 +49,38 @@ function boot(path, { base = 'https://chessever.com/', respond, localStorage, st
     },
   };
 }
+
+test('a bundled first visit checks all twelve groups with a single marker', async () => {
+  const start = Date.UTC(2026, 11, 16);
+  const release = Object.fromEntries(['classical', 'rapid', 'blitz'].flatMap(list =>
+    ['rating-leaders', 'women-leaders', 'junior-prospects', 'girls-prospects']
+      .map(suffix => [list + '-' + suffix, start])));
+  const { calls, read } = boot('rankings', { start, release });
+  await new Promise(resolve => setImmediate(resolve));
+  const paths = urls => urls.map(url => url.split(api)[1]);
+  assert.deepEqual(paths(calls), ['publication', 'federations']);
+  assert.deepEqual(await (await read('publication')).json(), {call: 1});
+  assert.equal(calls.length, 2);
+  const january = boot('rankings', { start: Date.UTC(2027, 0, 1), release });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(paths(january.calls).filter(p => p.endsWith('prospects?limit=5')).length, 6);
+  for (const time of [start - 1, start + 35 * 86400000]) {
+    assert.equal(boot('rankings', { start: time, release }).calls.length, 4);
+  }
+  delete release['rapid-women-leaders'];
+  const partial = boot('rankings', { start, release });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(paths(partial.calls), ['publication', 'federations', 'category/rapid-women-leaders?limit=5']);
+});
+
+test('known country rows take priority over the directory and overview', () => {
+  const calls = [];
+  boot('chess-players/country/poland', { respond(url, init) {
+    calls.push([url.split(api)[1], init.priority]);
+    return Response.json({});
+  } });
+  assert.deepEqual(calls, [['federations','low'],['country/POL','high'],['country/POL/overview','low']]);
+});
 
 test('hub starts four reads before Flutter, each delivered exactly once', async () => {
   const { calls, read } = boot('rankings#players');

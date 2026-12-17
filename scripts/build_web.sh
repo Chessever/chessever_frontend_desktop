@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the browser app served at app.chessever.com (lib/web/web_main.dart)
+# Builds the website served at chessever.com (lib/web/web_main.dart)
 # into build/web. Deploy it with scripts/deploy_web.sh.
 #
 # WEB_PUBLIC_CONFIG names a Dart define file (.json or .env). Everything in it
@@ -37,6 +37,16 @@ if missing:
     raise SystemExit(f'Web build configuration is missing: {missing}')
 PY
 
+# Ship the small public cards with the website. This optional input can be
+# unavailable during a rating import. In that case keep the live preloads.
+rank_dir="$(mktemp -d)"
+rank_file="$rank_dir/rankings.json"
+trap 'rm -f "$rank_file"; rmdir "$rank_dir"' EXIT
+if ! node scripts/rankings_snapshot.mjs "$rank_file" || [[ ! -s "$rank_file" ]]; then
+  echo 'Rankings snapshot unavailable. Using live rankings.'
+  printf '{}\n' > "$rank_file"
+fi
+
 # dartchess needs 64-bit integers, so the app only runs as Wasm. Flutter still
 # emits a JavaScript build; web/flutter_bootstrap.js never selects it and shows
 # an HTML unsupported-browser notice instead.
@@ -57,6 +67,7 @@ PY
 flutter build web --wasm --release --web-content-hash \
   -t lib/web/web_main.dart \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
+  --dart-define-from-file="$rank_file" \
   --output="$web_output" \
   "$@"
 
@@ -87,7 +98,7 @@ flutter build web --wasm --release --web-content-hash \
 #     fetch(), which an `as="fetch" crossorigin` preload matches exactly.
 #  7. The 3D iframe loads its dependencies by relative URL. Give the bundle
 #     a versioned directory while keeping its internal filenames intact.
-python3 - "$web_output" <<'PY'
+python3 - "$web_output" "$rank_file" <<'PY'
 import hashlib
 import json
 import re
@@ -252,6 +263,15 @@ codes_marker = '{/* ranking-federation-codes */}'
 if html.count(codes_marker) != 1 or codes.get('poland') != 'POL':
     raise SystemExit('Could not inline the ranking federation codes')
 html = html.replace(codes_marker, json.dumps(codes, separators=(',', ':')))
+# Share only availability with the preloader. The rows live in the Wasm
+# app, which can also render them on in-app navigation and with storage off.
+start = json.loads(json.loads(Path(sys.argv[2]).read_text()).get('CHESSEVER_RANKINGS_START', '{}'))
+start_marker = '{/* ranking-start */}'
+if html.count(start_marker) != 1:
+    raise SystemExit('Missing rankings preload marker')
+available = {slug: start['saved'] for slug in start.get('cards', {})
+             if re.fullmatch('[a-z-]+', slug) and start.get('revision')}
+html = html.replace(start_marker, json.dumps(available, separators=(',', ':')))
 index.write_text(html.replace(entry_marker, entry_script))
 
 # 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match

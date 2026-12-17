@@ -1,7 +1,9 @@
 part of 'rankings_reader.dart';
 
+enum _Origin { response, disk, release }
+
 typedef _SavedRanking =
-    ({DateTime saved, String? revision, Object data, bool fromDisk});
+    ({DateTime saved, String? revision, Object data, _Origin origin});
 
 /// Synchronous first paint for the twelve cards, the federation directory
 /// and a bounded number of recently viewed first pages. Only responses
@@ -12,7 +14,9 @@ class RankingPreviews {
     String? Function(String)? read,
     void Function(String, String)? write,
     void Function(String)? remove,
+    String release = const String.fromEnvironment('CHESSEVER_RANKINGS_START'),
   }) : _now = now ?? DateTime.now,
+       _releaseText = release,
        _read = read ?? storage.read,
        _write = write ?? storage.write,
        _remove = remove ?? storage.remove;
@@ -21,9 +25,59 @@ class RankingPreviews {
   final String? Function(String) _read;
   final void Function(String, String) _write;
   final void Function(String) _remove;
+  final String _releaseText;
+  late final _release = _decodeRelease();
   final _memory = <String, _SavedRanking>{};
   static const _prefix = 'chessever.rankings.v2.';
   static const _pageLimit = 12;
+
+  // Only web releases carry this small, public snapshot. Keep it separate
+  // from the user's verified rows until the API confirms its revision.
+  Map<String, dynamic>? _decodeRelease() {
+    if (_releaseText.isEmpty || _releaseText.length > 32768) return null;
+    try {
+      return jsonDecode(_releaseText) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DateTime? _releaseTime() {
+    final saved = _release?['saved'];
+    if (saved is! int) return null;
+    final age = _now().millisecondsSinceEpoch - saved;
+    if (age < 0 || age >= const Duration(days: 35).inMilliseconds) return null;
+    return DateTime.fromMillisecondsSinceEpoch(saved, isUtc: true);
+  }
+
+  // A top ten is enough to paint the hub. Never substitute it for the
+  // directory, country lookup, search, or the full standings.
+  List<RankedFederation>? releaseTopTen() {
+    if (_releaseTime() == null) return null;
+    try {
+      final rows = _release!['federations'] as List;
+      if (rows.length != 10) return null;
+      final entries = <RankedFederation>[];
+      for (final row in rows) {
+        final identity = federationIdentities.entries.firstWhere(
+          (e) => e.value.$1 == row['code'],
+        );
+        if (row['rank'] != entries.length + 1) return null;
+        entries.add(
+          RankedFederation.fromJson({
+            'code': identity.value.$1,
+            'name': identity.value.$2,
+            'slug': identity.key,
+            'rank': row['rank'],
+            'topTenAverage': row['topTenAverage'],
+          }),
+        );
+      }
+      return _validFederations(entries) ? List.unmodifiable(entries) : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static String pageKey(RankingQuery query) {
     final path =
@@ -60,7 +114,12 @@ class RankingPreviews {
         );
         final data = decode(json);
         if (data == null) return null;
-        entry = (saved: saved, revision: revision, data: data, fromDisk: true);
+        entry = (
+          saved: saved,
+          revision: revision,
+          data: data,
+          origin: _Origin.disk,
+        );
         _memory[key] = entry;
       } catch (_) {
         return null;
@@ -69,6 +128,7 @@ class RankingPreviews {
     final age = now.difference(entry.saved);
     // Junior eligibility also changes each January, independently of an import.
     if (age.isNegative ||
+        (entry.origin == _Origin.release && _releaseTime() == null) ||
         (entry.revision == null && age >= const Duration(seconds: 30)) ||
         (entry.saved.year != now.year &&
             (key.contains('-junior-prospects') ||
@@ -88,12 +148,16 @@ class RankingPreviews {
     final saved = _now().toUtc();
     // An unverified fallback may fill a cold card, but must never replace
     // verified rows already on screen, even for the short in-memory window.
-    if (revision == null && _memory[key]?.revision != null) return;
+    if (revision == null &&
+        _memory[key]?.revision != null &&
+        _memory[key]?.origin != _Origin.release) {
+      return;
+    }
     _memory[key] = (
       saved: saved,
       revision: revision,
       data: data,
-      fromDisk: false,
+      origin: _Origin.response,
     );
     if (key.startsWith('page.')) {
       final pages = _memory.keys.where((k) => k.startsWith('page.'));
@@ -144,14 +208,39 @@ class RankingPreviews {
         ),
       );
 
-  List<RankedPlayer>? players(RankingCategory category) =>
-      _load(category.slug, (json) {
-        final rows = _decodePlayers(json);
-        return rows.length == rankingPreviewSize &&
-                _validPlayers(category.list, rows)
-            ? rows
-            : null;
-      });
+  List<RankedPlayer>? players(RankingCategory category) {
+    List<RankedPlayer>? decode(Map<String, dynamic> json) {
+      final rows = _decodePlayers(json);
+      return rows.length == rankingPreviewSize &&
+              _validPlayers(category.list, rows)
+          ? rows
+          : null;
+    }
+
+    final cached = _load(category.slug, decode);
+    if (cached != null) return cached;
+    final saved = _releaseTime();
+    final revision = _revision(_release?['revision']);
+    if (saved == null || revision == null) return null;
+    if ((category.group == RankingGroup.juniors ||
+            category.group == RankingGroup.girls) &&
+        saved.year != _now().toUtc().year) {
+      return null;
+    }
+    try {
+      final rows = decode({'rows': _release!['cards'][category.slug]});
+      if (rows == null) return null;
+      _memory[category.slug] = (
+        saved: saved,
+        revision: revision,
+        data: rows,
+        origin: _Origin.release,
+      );
+      return rows;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Map<String, Object?> _playerFields(RankedPlayer p) => {
     'fideid': p.id,

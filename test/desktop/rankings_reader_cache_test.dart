@@ -55,77 +55,82 @@ void main() {
     var count = 5;
     var unavailable = false;
     var verified = true;
-    RankingsReader open({bool denied = false}) => RankingsReader(
-      MockClient((request) async {
-        calls.add(request.url);
-        final endpoint = request.url.pathSegments.last;
-        if (endpoint == 'publication') {
-          if (unavailable) return http.Response('', 503);
-          return http.Response(
-            jsonEncode({'players': version, 'federations': federationVersion}),
-            200,
-          );
-        }
-        final directory = endpoint == 'federations';
-        return http.Response(
-          jsonEncode(
-            directory
-                ? {
-                  'federations': [
-                    for (final (i, code)
-                        in 'POL USA IND ARM FRA CHN ENG UKR GER UZB HUN'
-                            .split(' ')
-                            .indexed)
-                      {
-                        'code': code,
-                        'slug': code.toLowerCase(),
-                        'name': code,
-                        'rank': i + 1,
-                        'topTenAverage':
-                            federationVersion.startsWith('f') ? 2700 : 2701,
-                      },
-                  ],
-                }
-                : {
-                  'players': [
-                    for (var i = 1; i <= count; i++)
-                      {
-                        'fideid': i,
-                        'name': 'Player $i',
-                        'rank': i,
-                        'rating': 2800 - i,
-                        'rapid_rating':
-                            version.startsWith('a') ? 2700 - i : 2710 - i,
-                        'blitz_rating': 2600 - i,
-                        'birthday': 1990,
-                        'flag': 'i',
-                        'peak_rating': 2801,
-                        'peak_rating_period': '2025-11-01',
-                      },
-                  ],
-                  'nextCursor': 'second-page',
-                },
+    RankingsReader open({bool denied = false, String release = ''}) =>
+        RankingsReader(
+          MockClient((request) async {
+            calls.add(request.url);
+            final endpoint = request.url.pathSegments.last;
+            if (endpoint == 'publication') {
+              if (unavailable) return http.Response('', 503);
+              return http.Response(
+                jsonEncode({
+                  'players': version,
+                  'federations': federationVersion,
+                }),
+                200,
+              );
+            }
+            final directory = endpoint == 'federations';
+            return http.Response(
+              jsonEncode(
+                directory
+                    ? {
+                      'federations': [
+                        for (final (i, code)
+                            in 'POL USA IND ARM FRA CHN ENG UKR GER UZB HUN'
+                                .split(' ')
+                                .indexed)
+                          {
+                            'code': code,
+                            'slug': code.toLowerCase(),
+                            'name': code,
+                            'rank': i + 1,
+                            'topTenAverage':
+                                federationVersion.startsWith('f') ? 2700 : 2701,
+                          },
+                      ],
+                    }
+                    : {
+                      'players': [
+                        for (var i = 1; i <= count; i++)
+                          {
+                            'fideid': i,
+                            'name': 'Player $i',
+                            'rank': i,
+                            'rating': 2800 - i,
+                            'rapid_rating':
+                                version.startsWith('a') ? 2700 - i : 2710 - i,
+                            'blitz_rating': 2600 - i,
+                            'birthday': 1990,
+                            'flag': 'i',
+                            'peak_rating': 2801,
+                            'peak_rating_period': '2025-11-01',
+                          },
+                      ],
+                      'nextCursor': 'second-page',
+                    },
+              ),
+              200,
+              headers: {
+                if (verified)
+                  'X-Ranking-Revision': directory ? federationVersion : version,
+                'Cache-Control': policy,
+              },
+            );
+          }),
+          base,
+          now: () => now,
+          previews: RankingPreviews(
+            release: release,
+            now: () => now,
+            read: (key) => denied ? throw StateError('denied') : disk[key],
+            write: (key, value) {
+              if (denied) throw StateError('denied');
+              disk[key] = value;
+            },
+            remove: disk.remove,
           ),
-          200,
-          headers: {
-            if (verified)
-              'X-Ranking-Revision': directory ? federationVersion : version,
-            'Cache-Control': policy,
-          },
         );
-      }),
-      base,
-      now: () => now,
-      previews: RankingPreviews(
-        now: () => now,
-        read: (key) => denied ? throw StateError('denied') : disk[key],
-        write: (key, value) {
-          if (denied) throw StateError('denied');
-          disk[key] = value;
-        },
-        remove: disk.remove,
-      ),
-    );
     setUp(() {
       disk.clear();
       calls.clear();
@@ -137,6 +142,101 @@ void main() {
       unavailable = false;
       verified = true;
     });
+
+    String seed({DateTime? saved, int rows = 5}) => jsonEncode({
+      'saved': (saved ?? now).millisecondsSinceEpoch,
+      'revision': 'a' * 64,
+      'cards': {
+        for (final category in rankingCategories.values.where(
+          (c) => c.group != null,
+        ))
+          category.slug: [
+            for (int i = 1; i <= rows; i++)
+              {
+                'fideid': i,
+                'name': 'Bundled $i',
+                'rating': 2800 - i,
+                'rapid_rating': 2700 - i,
+                'blitz_rating': 2600 - i,
+              },
+          ],
+      },
+      'federations': [
+        for (final (i, code)
+            in 'POL USA IND ARM FRA CHN ENG UKR GER UZB'.split(' ').indexed)
+          {'code': code, 'rank': i + 1, 'topTenAverage': 2700 - i},
+      ],
+    });
+
+    test(
+      'new browser paints all groups before one shared check and saves only confirmed cards',
+      () async {
+        final reader = open(release: seed());
+        final groups = rankingCategories.values.where((c) => c.group != null);
+        for (final category in groups) {
+          expect(reader.previews.players(category)!.last.name, 'Bundled 5');
+        }
+        expect(reader.previews.releaseTopTen()!.first.slug, 'poland');
+        expect(reader.previews.federations(), isNull);
+        expect(reader.previews.page(query), isNull);
+        expect(calls, isEmpty);
+        expect(disk, isEmpty);
+        await Future.wait(groups.map(reader.preview));
+        expect(calls.map((u) => u.pathSegments.last), ['publication']);
+        expect(disk, hasLength(12));
+        expect((await reader.federations()), hasLength(11));
+        expect(calls.last.pathSegments.last, 'federations');
+      },
+    );
+
+    test(
+      'a changed publication supersedes the build and survives reload',
+      () async {
+        version = 'b' * 64;
+        final release = seed();
+        final reader = open(release: release);
+        expect(reader.previews.players(rapid)!.first.rapid, 2699);
+        expect((await reader.preview(rapid)).first.rapid, 2709);
+        expect(calls.map((u) => u.pathSegments.last), [
+          'publication',
+          rapid.slug,
+        ]);
+        expect(
+          open(release: release).previews.players(rapid)!.first.rapid,
+          2709,
+        );
+      },
+    );
+
+    test(
+      'an unusable build or failed check leaves live lists available',
+      () async {
+        for (final release in [
+          '{',
+          seed(rows: 4),
+          seed(saved: now.add(const Duration(days: 1))),
+          seed(saved: now.subtract(const Duration(days: 35))),
+        ]) {
+          expect(open(release: release).previews.players(rapid), isNull);
+        }
+        final dec = seed(saved: DateTime.utc(2026, 12, 31));
+        now = DateTime.utc(2027);
+        final reader = open(release: dec, denied: true);
+        expect(
+          reader.previews.players(
+            rankingCategory(RankingList.blitz, RankingGroup.girls),
+          ),
+          isNull,
+        );
+        expect(reader.previews.players(rapid)!.first.name, 'Bundled 1');
+        unavailable = true;
+        expect((await reader.preview(rapid)).first.name, 'Player 1');
+        expect(calls.map((u) => u.pathSegments.last), [
+          'publication',
+          rapid.slug,
+        ]);
+      },
+    );
 
     test(
       'one marker confirms cards, full directory and country across months',

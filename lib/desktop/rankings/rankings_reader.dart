@@ -366,13 +366,23 @@ class RankingsReader {
   Future<bool> _current(String key) async {
     final entry = previews._memory[key];
     if (entry == null) return false;
-    if (!entry.fromDisk &&
+    if (entry.origin == _Origin.response &&
         _now().toUtc().difference(entry.saved) < const Duration(seconds: 30)) {
       return true;
     }
     final version = await _publication();
     final current =
         key == 'federations' ? version.federations : version.players;
+    if (entry.origin == _Origin.release) {
+      if (current == null || current != entry.revision) return false;
+      if (identical(previews._memory[key]?.data, entry.data)) {
+        previews._rememberPlayers(
+          rankingCategories[key]!,
+          entry.data as List<RankedPlayer>,
+          current,
+        );
+      }
+    }
     return current == null || current == entry.revision;
   }
 

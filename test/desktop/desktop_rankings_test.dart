@@ -941,7 +941,11 @@ void main() {
       final calls = <String>[];
       var now = DateTime.utc(2026, 12, 10);
 
-      Future<void> openHub(String version, {Future<void>? wait}) async {
+      Future<void> openHub(
+        String version, {
+        Future<void>? wait,
+        String release = '',
+      }) async {
         final revision = (version == 'Fresh' ? 'b' : 'a') * 64;
         final client = MockClient((request) async {
           final slug = request.url.pathSegments.last;
@@ -990,6 +994,7 @@ void main() {
           rankingsApiBase(inBrowser: true, page: Uri.https('chessever.com')),
           now: () => now,
           previews: RankingPreviews(
+            release: release,
             now: () => now,
             read: (key) => store[key],
             write: (key, value) => store[key] = value,
@@ -1020,6 +1025,53 @@ void main() {
         expect(find.textContaining('$version $slug '), findsNWidgets(5));
       }
 
+      // No local storage and no HTTP replies yet. The release includes
+      // preview rows only. Its ten countries must never fill the directory.
+      final firstLoad = Completer<void>();
+      await openHub(
+        'Live',
+        wait: firstLoad.future,
+        release: jsonEncode({
+          'saved': now.millisecondsSinceEpoch,
+          'revision': 'a' * 64,
+          'cards': {
+            for (final c in rankingCategories.values.where(
+              (c) => c.group != null,
+            ))
+              c.slug: [
+                for (int i = 1; i <= 5; i++)
+                  {
+                    'fideid': i,
+                    'name': 'Bundled ${c.slug} $i',
+                    'rating': 2800 - i,
+                    'rapid_rating': 2700 - i,
+                    'blitz_rating': 2600 - i,
+                  },
+              ],
+          },
+          'federations': [
+            for (final (i, code)
+                in 'USA IND NOR CHN FRA GER UZB NED ARM POL'.split(' ').indexed)
+              {'code': code, 'rank': i + 1, 'topTenAverage': 2700 - i},
+          ],
+        }),
+      );
+      for (final list in RankingList.values) {
+        expectCard('Bundled', list, RankingGroup.open);
+      }
+      expect(find.text('Poland'), findsOneWidget);
+      await tester.tap(find.text('Women').at(RankingList.rapid.index));
+      await tester.pump();
+      expectCard('Bundled', RankingList.rapid, RankingGroup.women);
+      expect(store, isEmpty);
+      firstLoad.complete();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(calls, unorderedEquals(['publication', 'federations']));
+      expect(find.text('Live POL'), findsOneWidget);
+
+      calls.clear();
+      store.clear();
       await openHub('Saved');
       await tester.pumpAndSettle();
       expect(calls, hasLength(13));

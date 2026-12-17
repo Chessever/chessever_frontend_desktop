@@ -941,48 +941,53 @@ class _FederationPreview extends ConsumerWidget {
   final _Navigate navigate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(federationPreviewProvider)
-      .when(
-        loading: () => const _Loading(),
-        error:
-            (_, _) => _Message(
-              'Could not load federation rankings.',
-              action: _Action(
-                'Retry',
-                () => ref.invalidate(rankedFederationsProvider),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final directory = ref.watch(federationPreviewProvider);
+    final topTen =
+        directory.hasValue
+            ? null
+            : ref.watch(rankingsReaderProvider).previews.releaseTopTen();
+    return (topTen == null ? directory : AsyncData(topTen)).when(
+      loading: () => const _Loading(),
+      error:
+          (_, _) => _Message(
+            'Could not load federation rankings.',
+            action: _Action(
+              'Retry',
+              () => ref.invalidate(rankedFederationsProvider),
+            ),
+          ),
+      data: (federations) {
+        final rows =
+            federations
+                .where((entry) => entry.rank != null && entry.average != null)
+                .take(10)
+                .toList();
+        if (rows.isEmpty) {
+          return const _Message('No federation rankings available.');
+        }
+        return _Panel(
+          child: Column(
+            children: [
+              const _Row(
+                rank: 'Rank',
+                label: 'Federation',
+                value: 'Top 10 avg.',
+                header: true,
               ),
-            ),
-        data: (federations) {
-          final rows =
-              federations
-                  .where((entry) => entry.rank != null && entry.average != null)
-                  .take(10)
-                  .toList();
-          if (rows.isEmpty) {
-            return const _Message('No federation rankings available.');
-          }
-          return _Panel(
-            child: Column(
-              children: [
-                const _Row(
-                  rank: 'Rank',
-                  label: 'Federation',
-                  value: 'Top 10 avg.',
-                  header: true,
-                ),
-                _RankingGrid(
-                  columns: 2,
-                  breakpoint: 690,
-                  children: [
-                    for (final entry in rows) _FederationRow(entry, navigate),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      );
+              _RankingGrid(
+                columns: 2,
+                breakpoint: 690,
+                children: [
+                  for (final entry in rows) _FederationRow(entry, navigate),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _CountryPage extends ConsumerWidget {

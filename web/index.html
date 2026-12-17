@@ -612,13 +612,20 @@
         // Flutter validates the rows and checks the publication revision.
         // Only age-based groups can change at the start of a new UTC year
         // independently of the published ratings.
+        var releaseCards = {/* ranking-start */};
         function hasSnapshot(key) {
+          var baked = releaseCards[key];
+          var now = Date.now();
+          // Mirror RankingPreviews: only a hint for the initial paint.
+          // Flutter checks the publication even when the card is bundled.
+          if (Number.isSafeInteger(baked) && baked <= now && now - baked < 35 * 86400000 &&
+              (!/-(?:junior|girls)-prospects$/.test(key) ||
+               new Date(baked).getUTCFullYear() === new Date(now).getUTCFullYear())) return true;
           try {
             var full = key === "federations" || key.startsWith("page.");
             var raw = localStorage.getItem("chessever.rankings.v2." + key);
             if (!raw || raw.length > (full ? 131072 : 8192)) return false;
             var { saved, revision, rows } = JSON.parse(raw);
-            var now = Date.now();
             if (!Number.isSafeInteger(saved) || saved < 0 || saved > now ||
                 typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision) ||
                 !Array.isArray(rows) || (full ? !rows.length : rows.length !== 5)) return false;
@@ -626,11 +633,11 @@
               new Date(saved).getUTCFullYear() === new Date(now).getUTCFullYear();
           } catch (_) { return false; }
         }
-        function startDirectory() {
-          if (!hasSnapshot("federations")) start("federations");
+        function startDirectory(priority) {
+          if (!hasSnapshot("federations")) start("federations", priority);
         }
         function startPage(resource) {
-          if (!hasSnapshot("page." + resource)) start(resource);
+          if (!hasSnapshot("page." + resource)) start(resource, "high");
         }
         async function startCard(list) {
           var open = list + "-rating-leaders";
@@ -659,6 +666,7 @@
         var country = /^\/chess-players\/country\/([a-z0-9-]+)(\/news)?$/.exec(path);
         var category = /^\/chess-players\/((?:classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)|(?:women-)?grandmaster-leaders|federation-leaders)$/.exec(path);
         if (path === "/rankings") {
+          if (Object.keys(releaseCards).some(hasSnapshot)) start("publication");
           for (var list of ["classical", "rapid", "blitz"]) {
             startCard(list);
           }
@@ -672,9 +680,9 @@
         } else if (country) {
           // Inlined at build time. New slugs still resolve in Flutter through
           // the directory. Only matching URLs can claim speculative reads.
-          startDirectory();
           var codes = {/* ranking-federation-codes */};
           var code = codes[country[1]];
+          startDirectory(code ? "low" : "high");
           if (/^[A-Z]{3}$/.test(code)) {
             var resource = "country/" + code;
             if (country[2]) {
@@ -688,7 +696,7 @@
               if (all) filters.push("scope=all");
               var query = filters.length ? "?" + filters.join("&") : "";
               startPage(resource + query);
-              start(resource + "/overview" + query);
+              start(resource + "/overview" + query, "low");
             }
           }
         }
