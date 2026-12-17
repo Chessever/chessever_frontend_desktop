@@ -1261,13 +1261,18 @@ void main() {
       await rootBundle.loadString('assets/site_pages/learn_guides.json');
     });
     await tester.pumpAndSettle();
-    expect(find.text('32 features'), findsOneWidget);
+    expect(find.text('33 features'), findsOneWidget);
     final search = find.byType(EditableText);
     await tester.ensureVisible(search);
     await tester.enterText(search, 'Profile icon → Rankings');
     await tester.pumpAndSettle();
     expect(find.text('1 feature'), findsOneWidget);
     expect(find.text('Player rankings'), findsOneWidget);
+
+    await tester.enterText(search, 'News about favorite players');
+    await tester.pumpAndSettle();
+    expect(find.text('1 feature'), findsOneWidget);
+    expect(find.text('Get news about your favorite players'), findsOneWidget);
   });
 
   testWidgets('the Chess.com archive shows recorded winners and earnings', (

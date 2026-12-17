@@ -58,6 +58,17 @@
     "video": "https://chessever-web.young-sun-69a8.workers.dev/videos/learn/notification-settings.mp4"
   },
   {
+    "category": "Personalize",
+    "title": "Get news about your favorite players",
+    "description": "Get a notification when there’s news about a player you follow.",
+    "steps": [
+      "Open Profile → Settings → Notification Settings.",
+      "Turn on News about favorite players.",
+      "Open Discovery → News to browse the latest headlines."
+    ],
+    "video": "https://www.youtube.com/shorts/zsCGJMJAGq0"
+  },
+  {
     "category": "Watch",
     "title": "Swipe between games",
     "description": "Swipe horizontally in the game viewer to move directly between games in the current game list.",
