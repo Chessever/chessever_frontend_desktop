@@ -54,6 +54,7 @@ class NewsCoverImage extends StatelessWidget {
     required this.width,
     required this.height,
     this.alignment = Alignment.topCenter,
+    this.fit = BoxFit.cover,
     this.sourceAspectRatio = 16 / 9,
   });
 
@@ -61,6 +62,7 @@ class NewsCoverImage extends StatelessWidget {
   final double width;
   final double height;
   final Alignment alignment;
+  final BoxFit fit;
 
   /// The shape the publisher's covers usually have (RookReview's are wide).
   /// A cover crop scales the picture until both axes fill the box, so the
@@ -88,7 +90,7 @@ class NewsCoverImage extends StatelessWidget {
       ),
       width: width,
       height: height,
-      fit: BoxFit.cover,
+      fit: fit,
       alignment: alignment,
       filterQuality: FilterQuality.medium,
       excludeFromSemantics: true,

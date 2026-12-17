@@ -107,10 +107,10 @@ void main() {
       } else {
         final title = tester.getRect(find.text('News'));
         expect(title.left, closeTo(edge, 0.5));
-        // Refresh ends on the content's end edge.
-        final refresh = tester.getRect(find.text('Refresh'));
-        expect(refresh.right, lessThan(size.width - edge));
-        expect(refresh.right, greaterThan(size.width - edge - 40));
+        // Refresh belongs to the feed, including on split panes.
+        final refresh = tester.getRect(find.byIcon(Icons.refresh_rounded));
+        expect(refresh.left, greaterThan(title.right));
+        expect(refresh.right, lessThanOrEqualTo(tester.getRect(row).right));
       }
     });
 

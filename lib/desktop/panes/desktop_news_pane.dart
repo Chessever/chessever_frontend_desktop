@@ -8,7 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/news/news_content.dart';
+import 'package:chessever/desktop/news/news_controls.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
+import 'package:chessever/desktop/news/news_filter.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_reader.dart';
@@ -22,22 +28,24 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/desktop_width_breakpoint.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Below this width the list and the reader take turns.
 const double kNewsSplitBreakpoint = 900;
 
 /// Every story row is this tall, so the list lays out without measuring.
-const double kNewsRowExtent = 92;
+const double kNewsRowExtent = 108;
 
 /// A story row's width beside the reader, its hover fill included.
-const double _listWidth = 380;
+const double _listWidth = 424;
 
 /// How far a row's hover and selection fill reach past its content, so the
 /// covers and headlines start on the page's edge.
 const double _rowBleed = 10;
-const double _thumbWidth = 112;
-const double _thumbHeight = 63;
+const double _thumbWidth = 108;
+const double _thumbHeight = 76;
 
 /// Discovery › News: the phone's News screen on desktop and in the browser.
 ///
@@ -83,6 +91,27 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   String? _cursor;
   bool _narrow = false;
   bool _phone = false;
+  bool _favorites = false;
+  bool _collapsed = false;
+  NewsPublisher? _publisher;
+  final _search = TextEditingController();
+  String _query = '';
+  bool get _filtered => _favorites || _publisher != null || _query.isNotEmpty;
+  late NewsCatalogState _visible;
+
+  void _filter(VoidCallback update) {
+    setState(() {
+      update();
+      _cursor = null;
+    });
+    // At the list address the first match is shown implicitly. Never leave
+    // an excluded story's slug in the address bar while showing a new one.
+    if (!_narrow && widget.onNavigate == null && _filtered) {
+      _openSelection(null);
+    }
+    if (_list.hasClients) _list.jumpTo(0);
+    if (!_filtered) _fillViewport(_feed);
+  }
 
   /// The list on screen, as the last build resolved it.
   DesktopNewsFeed _feed = DesktopNewsFeed.main;
@@ -167,6 +196,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     for (final controller in [..._lists.values, ..._phoneLists.values]) {
       controller.dispose();
     }
+    _search.dispose();
     _reader.dispose();
     _focus.dispose();
     super.dispose();
@@ -175,7 +205,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   // ------------------------------------------------------------------ paging
 
   void _nearEnd(DesktopNewsFeed feed) {
-    if (feed != _feed) return;
+    if (feed != _feed || _filtered) return;
     if (!_list.hasClients || _list.position.extentAfter >= 600) return;
     _loadMoreIfIdle();
   }
@@ -192,7 +222,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   void _fillViewport(DesktopNewsFeed feed) {
     if (feed != _feed) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (feed != _feed) return;
+      if (feed != _feed || _filtered) return;
       if (!mounted || !_list.hasClients) return;
       final position = _list.position;
       if (position.hasContentDimensions && position.extentAfter < 600) {
@@ -220,6 +250,15 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
 
   void _select(String key) {
     WebEvent.newsSelect.track(WebPlacement.news);
+    if (_filtered && !_visible.indexByKey.containsKey(key)) {
+      // Related stories and editorial links can point outside this filter.
+      _filter(() {
+        _favorites = false;
+        _publisher = null;
+        _query = '';
+        _search.clear();
+      });
+    }
     _openSelection(key);
     setState(() => _cursor = key);
     if (!_focus.hasFocus) _focus.requestFocus();
@@ -229,8 +268,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     final selected = ref.read(desktopNewsSelectedArticleIdProvider);
     _openSelection(null);
     setState(() => _cursor = selected);
-    final index =
-        selected == null ? null : ref.read(_catalog).indexByKey[selected];
+    final index = selected == null ? null : _visible.indexByKey[selected];
     if (index != null && !_phone) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(index));
     }
@@ -240,11 +278,16 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
   /// (which the reader shows until another is picked).
   String? _current(NewsCatalogState state, String? selected) {
     if (_narrow) return _cursor ?? selected;
+    if (_filtered &&
+        widget.onNavigate == null &&
+        !state.indexByKey.containsKey(selected)) {
+      return state.items.firstOrNull?.key;
+    }
     return selected ?? state.items.firstOrNull?.key;
   }
 
   void _move(int delta) {
-    final state = ref.read(_catalog);
+    final state = _visible;
     if (state.items.isEmpty) return;
     final selected = ref.read(desktopNewsSelectedArticleIdProvider);
     final current = _current(state, selected);
@@ -292,7 +335,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
 
   void _revealPhoneCard(int index, {bool retry = true}) {
     if (!mounted || !_phone || !_list.hasClients) return;
-    final items = ref.read(_catalog).items;
+    final items = _visible.items;
     if (index >= items.length) return;
     final position = _list.position;
     final box =
@@ -410,10 +453,17 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
         if (previous?.items.length != next.items.length) _fillViewport(feed);
       });
     }
-    ref.listen<String?>(
-      desktopNewsSelectedArticleIdProvider,
-      (_, next) => _syncFeedToSelection(next),
-    );
+    ref.listen<String?>(desktopNewsSelectedArticleIdProvider, (_, next) {
+      _syncFeedToSelection(next);
+      if (next != null && _filtered && !_visible.indexByKey.containsKey(next)) {
+        // An external deep link or browser history entry wins over the filter.
+        _favorites = false;
+        _publisher = null;
+        _query = '';
+        _search.clear();
+        _cursor = null;
+      }
+    });
     ref.listen<DesktopNewsFeed>(desktopNewsFeedProvider, (previous, next) {
       if (previous != next && mounted) setState(() => _cursor = null);
     });
@@ -444,7 +494,38 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     final String? articleKey = shown == null ? null : selected;
     _feed = feed;
     final catalog = newsCatalogProviderFor(feed);
-    final state = ref.watch(catalog);
+    final all = ref.watch(catalog);
+    final favorites = _favorites ? ref.watch(newsFavoritesProvider) : null;
+    final matches = favorites?.asData?.value;
+    final state =
+        !_filtered
+            ? all
+            : all.copyWith(
+              items: all.items
+                  .where(
+                    (news) =>
+                        (_publisher == null || _publisher == news.publisher) &&
+                        (!_favorites ||
+                            (matches != null && matches.matches(news))) &&
+                        matchesNewsQuery(news, _query),
+                  )
+                  .toList(growable: false),
+            );
+    _visible = state;
+    // Bound automatic paging even when a favorite rarely makes the news.
+    if (matches != null &&
+        !matches.isEmpty &&
+        state.items.length < 4 &&
+        all.items.length < 36 &&
+        all.hasMore &&
+        all.started &&
+        !all.loading &&
+        !all.failed &&
+        !all.refreshing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _favorites && feed == _feed) _loadMoreIfIdle();
+      });
+    }
     if (!state.started) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) ref.read(catalog.notifier).ensureLoaded();
@@ -456,6 +537,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       builder:
           (context, constraints) => _page(
             width: constraints.maxWidth,
+            favorites: favorites,
             feed: feed,
             state: state,
             articleKey: articleKey,
@@ -465,8 +547,6 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     );
   }
 
-  /// The page on the app's grid: the title row on the page edges, the
-  /// stories' covers on its start edge, the reader's actions on its end.
   Widget _page({
     required double width,
     required DesktopNewsFeed feed,
@@ -474,115 +554,150 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     required String? articleKey,
     required bool reading,
     required String? current,
+    required AsyncValue<NewsFavorites?>? favorites,
   }) {
     final catalog = newsCatalogProviderFor(feed);
     final inset = PageGrid.inset(width);
     final split = !_narrow;
-    final header = _Header(
-      inset: inset,
+    final controls = _FeedHeader(
+      onManage:
+          favorites?.asData?.value == null
+              ? null
+              : () => ref
+                  .read(desktopTabsProvider.notifier)
+                  .open(TabKind.favorites),
       compact: _phone,
-      reading: reading,
-      refreshing: state.refreshing,
-      onBack: _back,
-      onRefresh: () => unawaited(_refresh()),
+      favorites: _favorites,
+      onFavorites: (value) => _filter(() => _favorites = value),
+      search: _search,
+      onSearch: (value) => _filter(() => _query = normalizeNewsWords(value)),
+      publisher: _publisher,
+      onPublisher: (value) => _filter(() => _publisher = value),
+      onRefresh: state.refreshing ? null : () => unawaited(_refresh()),
     );
-    final list = _StoryList(
-      key: ValueKey('news_list_${feed.name}'),
-      state: state,
-      controller: _list,
-      current: current,
-      onSelect: _select,
-      onRetry: () => unawaited(ref.read(catalog.notifier).loadNext()),
-      padding:
-          _phone
-              ? EdgeInsets.symmetric(horizontal: inset)
-              : EdgeInsets.fromLTRB(
-                inset - _rowBleed,
-                0,
-                split ? PageGrid.space3 : inset - _rowBleed,
-                0,
-              ),
-      phoneCardKey:
-          _phone
-              ? (key) => _phoneCardKeys.putIfAbsent(key, GlobalKey.new)
-              : null,
+    final placeholder = favorites?.when<Widget?>(
+      loading:
+          () => const Center(
+            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          ),
+      error:
+          (_, _) => NewsPaneMessage(
+            title: "Couldn't load favorites",
+            body: 'Check your connection and try again.',
+            actionLabel: 'Retry',
+            onAction: () {
+              ref.invalidate(favoritePlayersProviderNew);
+              ref.invalidate(favoriteEventsProvider);
+            },
+          ),
+      data: (value) {
+        if (value == null) {
+          return needsWebAccount
+              ? const WebAccountButton('see news about your favorites')
+              : const NewsPaneMessage(
+                title: 'Sign in to see your favorites',
+                body:
+                    'News about your favorite players and events will appear here.',
+              );
+        }
+        if (value.isEmpty) {
+          return const NewsPaneMessage(
+            title: 'No favorites yet',
+            body: 'Tap the heart on a player or event to see their news here.',
+          );
+        }
+        return null;
+      },
+    );
+    final stories =
+        placeholder ??
+        _StoryList(
+          filtered: _filtered,
+          key: ValueKey('news_list_${feed.name}'),
+          state: state,
+          controller: _list,
+          current: current,
+          onSelect: _select,
+          onRetry: () => unawaited(ref.read(catalog.notifier).loadNext()),
+          padding:
+              _phone
+                  ? EdgeInsets.symmetric(horizontal: inset)
+                  : EdgeInsets.fromLTRB(
+                    inset - _rowBleed,
+                    0,
+                    split ? PageGrid.space3 : inset - _rowBleed,
+                    0,
+                  ),
+          phoneCardKey:
+              _phone
+                  ? (key) => _phoneCardKeys.putIfAbsent(key, GlobalKey.new)
+                  : null,
+        );
+    final list = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            _phone ? 10 : 20,
+            split ? 22 : inset,
+            14,
+          ),
+          child: controls,
+        ),
+        Expanded(child: stories),
+      ],
     );
     final readerMargin = EdgeInsets.symmetric(horizontal: inset);
-
     if (_phone) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      return IndexedStack(
+        index: reading ? 1 : 0,
+        sizing: StackFit.expand,
         children: [
-          header,
-          Expanded(
-            child: IndexedStack(
-              index: reading ? 1 : 0,
-              sizing: StackFit.expand,
-              children: [
-                ExcludeFocus(
-                  excluding: reading,
-                  child: TickerMode(enabled: !reading, child: list),
-                ),
-                if (reading)
-                  _readerFor(articleKey, margin: readerMargin)
-                else
-                  const SizedBox.shrink(),
-              ],
-            ),
+          ExcludeFocus(
+            excluding: reading,
+            child: TickerMode(enabled: !reading, child: list),
           ),
+          if (reading)
+            _readerFor(articleKey, margin: readerMargin)
+          else
+            const SizedBox.shrink(),
         ],
       );
     }
     if (_narrow) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          Expanded(
-            child:
-                reading ? _readerFor(articleKey, margin: readerMargin) : list,
-          ),
-        ],
-      );
+      return reading ? _readerFor(articleKey, margin: readerMargin) : list;
     }
-    // The list beside the reader, on the page's background: the list's
-    // covers start on the title's edge, a rule divides it from the reader,
-    // and the reader's actions end on the title row's end edge.
-    return Column(
+    final hidden = _collapsed && current != null;
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
+        if (!hidden) ...[
+          SizedBox(
+            width: inset - _rowBleed + _listWidth + PageGrid.space3,
+            child: list,
+          ),
+          const SizedBox(width: 1, child: ColoredBox(color: kDividerColor)),
+        ],
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: inset - _rowBleed + _listWidth + PageGrid.space3,
-                child: list,
-              ),
-              const SizedBox(width: 1, child: ColoredBox(color: kDividerColor)),
-              Expanded(
-                child: _readerFor(
-                  current,
-                  state: state,
-                  margin: EdgeInsets.fromLTRB(PageGrid.space6, 0, inset, 0),
-                ),
-              ),
-            ],
+          key: const ValueKey('news_reading_column'),
+          child: _readerFor(
+            current,
+            margin: EdgeInsets.fromLTRB(
+              hidden ? inset : PageGrid.space6,
+              0,
+              inset,
+              0,
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _readerFor(
-    String? key, {
-    NewsCatalogState? state,
-    EdgeInsets margin = kNewsReaderMargin,
-  }) {
+  Widget _readerFor(String? key, {required EdgeInsets margin}) {
     if (key == null) {
-      final NewsCatalogState catalog = state ?? ref.read(_catalog);
-      if (catalog.items.isEmpty && (catalog.loading || !catalog.started)) {
+      if (_filtered || _visible.loading || !_visible.started) {
         return const SizedBox.shrink();
       }
       return const NewsPaneMessage(
@@ -590,27 +705,68 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
         body: 'Pick a story from the list to read it here.',
       );
     }
+    final index = _visible.indexByKey[key];
+    final navigation =
+        _narrow
+            ? _Pill(
+              label: 'All news',
+              icon: Icons.arrow_back_rounded,
+              onPress: _back,
+            )
+            : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                NewsIconButton(
+                  _collapsed ? 'Show news list' : 'Hide news list',
+                  Icons.view_sidebar_outlined,
+                  () => setState(() => _collapsed = !_collapsed),
+                  active: _collapsed,
+                ),
+                const SizedBox(width: 8),
+                const SizedBox(
+                  width: 1,
+                  height: 18,
+                  child: ColoredBox(color: kDividerColor),
+                ),
+                const SizedBox(width: 8),
+                NewsIconButton(
+                  'Previous story',
+                  Icons.keyboard_arrow_up_rounded,
+                  index == null || index == 0 ? null : () => _move(-1),
+                ),
+                NewsIconButton(
+                  'Next story',
+                  Icons.keyboard_arrow_down_rounded,
+                  index != null && index + 1 >= _visible.items.length
+                      ? null
+                      : () => _move(1),
+                ),
+              ],
+            );
     return DesktopNewsReaderForKey(
       key: ValueKey('news_reader_for_$key'),
       articleKey: key,
       controller: _reader,
       onOpenArticle: _select,
       margin: margin,
+      navigation: navigation,
+      onNext:
+          index == null || index + 1 >= _visible.items.length
+              ? null
+              : () {
+                if (_narrow) {
+                  _select(_visible.items[index + 1].key);
+                } else {
+                  _move(1);
+                }
+              },
     );
   }
 }
 
-/// The list starts right under the title row, which keeps its own gap.
 const double _listTopPadding = 0;
 
-/// A feed's list controller that remembers where its list was.
-///
-/// Switching feeds (or opening a story on a narrow pane) disposes the list's
-/// Scrollable and its position with it, so the offset is kept here when the
-/// position detaches and handed to the next one as its starting offset. It
-/// does not lean on PageStorage: the shell's bucket identifies a scrollable
-/// by its ancestors' storage keys, which both feeds' lists share, so one
-/// feed's saved offset would land on the other.
+/// A feed's list controller that remembers its position across pane changes.
 class _FeedListController extends DesktopScrollController {
   _FeedListController() : super(keepScrollOffset: false);
 
@@ -645,56 +801,166 @@ class _FeedListController extends DesktopScrollController {
   }
 }
 
-/// The News page's title row on the page grid: the title and Refresh; on a
-/// narrow pane while reading, the way back to the list in the title's place.
-/// On phone widths the shell's bar already names the page.
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.inset,
+class _FeedHeader extends StatefulWidget {
+  const _FeedHeader({
     required this.compact,
-    required this.reading,
-    required this.refreshing,
-    required this.onBack,
+    required this.onManage,
+    required this.favorites,
+    required this.onFavorites,
+    required this.onSearch,
+    required this.search,
+    required this.publisher,
+    required this.onPublisher,
     required this.onRefresh,
   });
 
-  final double inset;
   final bool compact;
-  final bool reading;
-  final bool refreshing;
-  final VoidCallback onBack;
-  final VoidCallback onRefresh;
+  final VoidCallback? onManage;
+  final bool favorites;
+  final ValueChanged<bool> onFavorites;
+  final TextEditingController search;
+  final ValueChanged<String> onSearch;
+  final NewsPublisher? publisher;
+  final ValueChanged<NewsPublisher?> onPublisher;
+  final VoidCallback? onRefresh;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      inset,
-      compact ? PageGrid.space4 : PageGrid.headerTop,
-      inset,
-      compact ? PageGrid.space4 : PageGrid.headerBottom,
-    ),
-    child: PageTitleRow(
-      title: reading || compact ? null : 'News',
-      leading:
-          reading
-              ? _Pill(
-                label: 'All news',
-                icon: Icons.arrow_back_rounded,
-                onPress: onBack,
-              )
-              : null,
-      actions: [
-        if (!reading)
-          _Pill(
-            label: refreshing ? 'Refreshing' : 'Refresh',
-            icon: Icons.refresh_rounded,
-            onPress: refreshing ? null : onRefresh,
+  State<_FeedHeader> createState() => _FeedHeaderState();
+}
+
+class _FeedHeaderState extends State<_FeedHeader> {
+  late bool _searching = widget.search.text.isNotEmpty;
+  bool _sources = false;
+
+  void _toggleSearch() {
+    setState(() => _searching = !_searching);
+    if (!_searching) _clearSearch();
+  }
+
+  void _clearSearch() {
+    widget.search.clear();
+    widget.onSearch('');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        NewsChoice(
+          'Latest',
+          !widget.favorites,
+          () => widget.onFavorites(false),
+        ),
+        NewsChoice(
+          'Favorites',
+          widget.favorites,
+          () => widget.onFavorites(true),
+          icon:
+              widget.favorites
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+        ),
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        NewsIconButton(
+          'Search news',
+          Icons.search_rounded,
+          _toggleSearch,
+          active: _searching,
+        ),
+        NewsIconButton('Filter by source', Icons.tune_rounded, () {
+          if (widget.publisher != null) {
+            widget.onPublisher(null);
+          } else {
+            setState(() => _sources = !_sources);
+          }
+        }, active: _sources || widget.publisher != null),
+        if (widget.compact && widget.onManage != null)
+          NewsIconButton(
+            'Manage favorites',
+            Icons.settings_outlined,
+            widget.onManage,
+          ),
+        if (!widget.compact || _sources)
+          NewsIconButton(
+            widget.onRefresh == null ? 'Refreshing' : 'Refresh',
+            Icons.refresh_rounded,
+            widget.onRefresh,
           ),
       ],
-      // Two short controls never squeeze the title.
-      stackBelow: 0,
-    ),
-  );
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.compact)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [tabs, actions],
+          )
+        else ...[
+          PageTitleRow(title: 'News', actions: [actions], stackBelow: 0),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 4,
+            children: [
+              tabs,
+              if (widget.onManage != null)
+                _Pill(
+                  label: 'Manage',
+                  icon: Icons.settings_outlined,
+                  onPress: widget.onManage,
+                ),
+            ],
+          ),
+        ],
+        if (_searching || widget.search.text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: DesktopSearchField(
+              hintText: 'Search loaded stories',
+              maxWidth: double.infinity,
+              autofocus: true,
+              controller: widget.search,
+              onChanged: widget.onSearch,
+              onClear: _clearSearch,
+              onDismissEmpty: _toggleSearch,
+            ),
+          ),
+        if (_sources || widget.publisher != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final source in [
+                  null,
+                  NewsPublisher.chessever,
+                  NewsPublisher.rookReview,
+                ])
+                  NewsChoice(
+                    source?.name ?? 'All',
+                    widget.publisher == source,
+                    () {
+                      widget.onPublisher(source);
+                      setState(() => _sources = false);
+                    },
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// A title-row control: the app's toolbar pill at the segmented tabs'
@@ -732,6 +998,7 @@ class _Pill extends StatelessWidget {
 class _StoryList extends StatelessWidget {
   const _StoryList({
     super.key,
+    required this.filtered,
     required this.state,
     required this.controller,
     required this.current,
@@ -744,6 +1011,7 @@ class _StoryList extends StatelessWidget {
   /// The list's side padding: the page inset, less a row's hover bleed.
   final EdgeInsets padding;
 
+  final bool filtered;
   final NewsCatalogState state;
   final ScrollController controller;
   final String? current;
@@ -766,6 +1034,13 @@ class _StoryList extends StatelessWidget {
             actionLabel: 'Retry',
             onAction: onRetry,
           )
+          : filtered
+          ? NewsPaneMessage(
+            title: 'No matching stories',
+            body: 'Try a different filter or search.',
+            actionLabel: state.hasMore ? 'Load older stories' : null,
+            onAction: onRetry,
+          )
           : const NewsPaneMessage(
             title: 'No news yet',
             body: 'New stories appear here as they are published.',
@@ -785,6 +1060,19 @@ class _StoryList extends StatelessWidget {
       }
       final news = items[index];
       final key = ValueKey('news_row_${news.key}');
+      if (cardKey != null && news.groupArticleCount <= 1) {
+        return SizedBox(
+          key: key,
+          height: kNewsRowExtent,
+          child: _StoryRow(
+            key: cardKey(news.key),
+            news: news,
+            now: now,
+            selected: news.key == current,
+            onSelect: () => onSelect(news.key),
+          ),
+        );
+      }
       if (cardKey != null) {
         return Padding(
           key: key,
@@ -856,7 +1144,23 @@ class _StoryList extends StatelessWidget {
         ),
         if (!skeleton)
           SliverToBoxAdapter(
-            child: _ListFooter(state: state, onRetry: onRetry),
+            child:
+                filtered &&
+                        state.hasMore &&
+                        !state.loading &&
+                        !state.failed &&
+                        !state.refreshing
+                    ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Center(
+                        child: _Pill(
+                          label: 'Load older stories',
+                          icon: Icons.expand_more_rounded,
+                          onPress: onRetry,
+                        ),
+                      ),
+                    )
+                    : _ListFooter(state: state, onRetry: onRetry),
           ),
       ],
     );
@@ -997,23 +1301,26 @@ class _StoryRowState extends State<_StoryRow> {
                         ? kBlack3Color
                         : null,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color:
-                      selected
-                          ? kPrimaryColor.withValues(alpha: 0.35)
-                          : const Color(0x00000000),
-                ),
+                border:
+                    selected
+                        ? Border.all(
+                          color: kPrimaryColor.withValues(alpha: 0.45),
+                        )
+                        : const Border(
+                          bottom: BorderSide(color: kDividerColor),
+                        ),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(8),
                       child: NewsCoverImage(
                         url: news.imageUrl,
                         width: _thumbWidth,
                         height: _thumbHeight,
+                        alignment: Alignment.center,
                         sourceAspectRatio:
                             news.publisher.coverAspectRatio ?? 16 / 9,
                       ),
@@ -1024,15 +1331,17 @@ class _StoryRowState extends State<_StoryRow> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            news.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              height: 1.35,
+                          Flexible(
+                            child: Text(
+                              news.title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: kWhiteColor,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                height: 1.3,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -1042,7 +1351,7 @@ class _StoryRowState extends State<_StoryRow> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: selected ? kPrimaryColor : kWhiteColor70,
-                              fontSize: 11.5,
+                              fontSize: 12,
                               height: 1.2,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
