@@ -15,10 +15,10 @@ const api = '_rankings/api/chess-players/';
 const get = { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } };
 const directory = { federations: [{ code: 'POL', slug: 'poland' }] };
 
-function boot(path, { base = 'https://chessever.com/', respond } = {}) {
+function boot(path, { base = 'https://chessever.com/', respond, localStorage, start = 0 } = {}) {
   const calls = [];
   const timers = [];
-  let now = 0;
+  let now = start;
   const window = {
     async fetch(url, init) {
       if (init?.signal?.aborted) throw init.signal.reason;
@@ -31,15 +31,16 @@ function boot(path, { base = 'https://chessever.com/', respond } = {}) {
   runInNewContext(script, {
     window, document: { baseURI: base }, location: new URL(path, base),
     XMLHttpRequest, AbortSignal, URL, Response, TextDecoder,
-    Date: { now: () => now },
+    localStorage,
+    Date: class extends Date { static now() { return now; } },
     setTimeout(fn, ms) { timers.push({ fn, ms }); },
   });
   return {
     calls,
     read: (resource, init = get) => window.fetch(new URL(resource, base + api).href, init),
     expire() {
-      now = 16000;
-      for (const timer of timers) if (timer.ms <= now) timer.fn();
+      now += 16000;
+      for (const timer of timers) if (timer.ms <= 16000) timer.fn();
     },
   };
 }
@@ -48,12 +49,66 @@ test('hub starts four reads before Flutter, each delivered exactly once', async 
   const { calls, read } = boot('rankings#players');
   const previews = ['classical', 'rapid', 'blitz'].map(list => 'category/' + list + '-rating-leaders?limit=3');
   assert.deepEqual(calls, [...previews, 'federations'].map(p => 'https://chessever.com/' + api + p));
-  for (const [i, path] of previews.entries()) {
-    assert.deepEqual(await (await read(path)).json(), { call: i + 1 });
-  }
+  // Flutter has started its three Open reads, so it owns the hidden groups.
+  const data = await Promise.all(previews.map(async path => (await read(path)).json()));
+  assert.deepEqual(data, [{ call: 1 }, { call: 2 }, { call: 3 }]);
   assert.deepEqual(await (await read('federations')).json(), directory);
   assert.equal(calls.length, 4);
   assert.deepEqual(await (await read(previews[0])).json(), { call: 5 });
+});
+
+test('slow Flutter boot warms all groups at low priority without blocking Open or fetching twice', async () => {
+  const pending = Promise.withResolvers();
+  const priorities = [];
+  const { calls, read } = boot('rankings', {
+    respond: (url, init) => {
+      priorities.push(init.priority);
+      if (url.includes('/rapid-women-')) return pending.promise;
+      return Response.json({ url });
+    },
+  });
+  assert.equal(calls.length, 4);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 11); // Two complete cards, Rapid Open/Women, federations.
+  assert.deepEqual(priorities.slice(0, 4), Array(4).fill('auto'));
+  assert.deepEqual(priorities.slice(4), Array(7).fill('low'));
+  const open = await (await read('category/rapid-rating-leaders?limit=3')).json();
+  assert.match(open.url, /rapid-rating-leaders/);
+  const women = read('category/rapid-women-leaders?limit=3');
+  pending.resolve(Response.json({ loaded: true }));
+  assert.deepEqual(await (await women).json(), { loaded: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 11); // Flutter claimed Rapid, so no duplicate warmup.
+  await read('category/rapid-junior-prospects?limit=3');
+  await read('category/rapid-girls-prospects?limit=3');
+  assert.equal(new Set(calls).size, 13);
+  assert.equal(calls.length, 13);
+});
+
+test('a fresh return starts zero hub reads, only missing or expired groups need network', async () => {
+  const start = Date.UTC(2026, 11, 1, 0, 10);
+  const localStorage = { getItem(key) {
+    assert.ok(key.startsWith('chessever.rankings.preview.v1.'));
+    return JSON.stringify({ saved: start - 2000 });
+  } };
+  const fresh = boot('rankings', { start, localStorage });
+  assert.equal(fresh.calls.length, 0);
+  assert.equal(boot('chess-players/countries', { start, localStorage }).calls.length, 1);
+  const partial = boot('rankings', { start, localStorage: {
+    getItem: key => key.includes('rapid-') ? null : localStorage.getItem(key),
+  } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(partial.calls.length, 4);
+  assert.ok(partial.calls.every(url => url.includes('/rapid-')));
+  for (const getItem of [
+    () => JSON.stringify({ saved: start - 11 * 60_000 }), // last UTC month
+    () => JSON.stringify({ saved: start + 1 }),
+    () => '{',
+    () => { throw new Error('storage disabled'); },
+  ]) {
+    assert.equal(boot('rankings', { start, localStorage: { getItem } }).calls.length, 4);
+  }
+  assert.equal(boot('rankings', { start: start + 30 * 60_000, localStorage }).calls.length, 4);
 });
 
 test('country opens start the correct filtered rows and overview in parallel with the directory', async () => {
@@ -132,6 +187,13 @@ test('expired, failed and interrupted preloads fall back to the regular fetch', 
   const { read, expire } = boot('memorial');
   expire();
   assert.deepEqual(await (await read('memorial')).json(), { call: 2 });
+});
+
+test('the reader receives the original storage restrictions on preloads', async () => {
+  const { read } = boot('chess-players/countries', {
+    respond: () => Response.json(directory, { headers: { 'Cache-Control': 'no-store' } }),
+  });
+  assert.equal((await read('federations')).headers.get('Cache-Control'), 'no-store');
 });
 
 test('a completed preload remains readable if its original fetch times out before Flutter starts', async () => {

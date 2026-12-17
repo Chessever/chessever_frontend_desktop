@@ -38,6 +38,151 @@ const _overview = {
 void main() {
   final base = rankingsApiBase(inBrowser: false);
 
+  group('hub snapshots', () {
+    final rapid = rankingCategory(RankingList.rapid, RankingGroup.women);
+    final query = (
+      category: rapid.slug,
+      country: null,
+      list: rapid.list,
+      all: false,
+    );
+    final rows = [
+      for (var i = 1; i <= 3; i++)
+        {'fideid': i, 'name': 'Player $i', 'rapid_rating': 2700 - i, 'rank': i},
+    ];
+    final disk = <String, String>{};
+    var now = DateTime.utc(2026, 12, 1);
+    var calls = 0;
+    var reply = rows;
+    RankingsReader open({bool denied = false}) => RankingsReader(
+      MockClient((_) async {
+        calls++;
+        return http.Response(jsonEncode({'players': reply}), 200);
+      }),
+      base,
+      now: () => now,
+      previews: RankingPreviews(
+        now: () => now,
+        read: (key) => denied ? throw StateError('denied') : disk[key],
+        write: (key, value) {
+          if (denied) throw StateError('denied');
+          disk[key] = value;
+        },
+      ),
+    );
+    setUp(() {
+      disk.clear();
+      calls = 0;
+      now = DateTime.utc(2026, 12, 1);
+      reply = rows;
+    });
+
+    test(
+      'reopens without HTTP and expires at the UTC month boundary',
+      () async {
+        await open().preview(rapid);
+        expect(disk, hasLength(1));
+        expect(
+          disk.keys.single,
+          'chessever.rankings.preview.v1.rapid-women-leaders',
+        );
+        now = now.add(const Duration(minutes: 29));
+        expect((await open().preview(rapid)).first.name, 'Player 1');
+        expect(calls, 1);
+        now = now.add(const Duration(minutes: 1));
+        final reader = open();
+        expect(reader.previews.players(rapid, freshOnly: true), isNull);
+        expect(reader.previews.players(rapid), hasLength(3));
+        await reader.preview(rapid);
+        expect(calls, 2);
+        now = DateTime.utc(2026, 12, 31, 23, 59, 59);
+        expect(open().previews.players(rapid), hasLength(3));
+        await reader.preview(rapid);
+        now = now.add(const Duration(seconds: 2));
+        expect(reader.previews.players(rapid), isNull);
+        expect(open().previews.players(rapid), isNull);
+        await reader.preview(rapid);
+        expect(calls, 4);
+      },
+    );
+
+    test(
+      'does not persist full lists, cursor, scope or search results',
+      () async {
+        final reader = open();
+        await reader.players(query);
+        await reader.players(query, limit: 3, cursor: 'next');
+        await reader.players(query, limit: 3, search: 'private');
+        await reader.players((
+          category: rapid.slug,
+          country: null,
+          list: rapid.list,
+          all: true,
+        ), limit: 3);
+        expect(disk, isEmpty);
+      },
+    );
+
+    test(
+      'a private or previous-month reply never seeds another visit',
+      () async {
+        for (final policy in ['private', 'no-store', 'no-cache', 'public']) {
+          final reader = RankingsReader(
+            MockClient((_) async {
+              if (policy == 'public') now = DateTime.utc(2027, 1, 1);
+              return http.Response(
+                jsonEncode({'players': rows}),
+                200,
+                headers: {'Cache-Control': policy},
+              );
+            }),
+            base,
+            now: () => now,
+            previews: RankingPreviews(
+              now: () => now,
+              read: (key) => disk[key],
+              write: (key, value) => disk[key] = value,
+            ),
+          );
+          expect(await reader.preview(rapid), hasLength(3));
+          expect(disk, isEmpty);
+        }
+      },
+    );
+
+    test(
+      'rejected storage or missing and malformed rows cannot poison the next visit',
+      () async {
+        final limited = open(denied: true);
+        await limited.preview(rapid);
+        expect(limited.previews.players(rapid), hasLength(3));
+        expect(disk, isEmpty);
+        await open().preview(rapid);
+        final key = disk.keys.single;
+        final original = disk[key]!;
+        reply = rows.take(2).toList();
+        now = now.add(const Duration(hours: 1));
+        await open().preview(rapid);
+        expect(disk[key], original);
+        for (final damaged in [
+          '{',
+          'x' * 8193,
+          jsonEncode({
+            'saved': now.millisecondsSinceEpoch + 1000,
+            'rows': rows,
+          }),
+          jsonEncode({
+            'saved': now.millisecondsSinceEpoch,
+            'rows': [rows.first, ...reply],
+          }),
+        ]) {
+          disk[key] = damaged;
+          expect(open().previews.players(rapid), isNull);
+        }
+      },
+    );
+  });
+
   test('the live directory can correct, remove or add a federation', () async {
     final response = Completer<List<RankedFederation>>();
     final container = ProviderContainer(

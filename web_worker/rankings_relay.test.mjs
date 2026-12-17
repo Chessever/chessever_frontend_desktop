@@ -225,6 +225,10 @@ test('the Creators JSON keeps the website 404 and rejects unknown filters', asyn
 
 const ranking = '/_rankings/api/chess-players/';
 const rankingPolicy = 'public, s-maxage=3600, stale-while-revalidate=86400';
+const previewPlayers = [1, 2, 3].map(fideid => ({
+  fideid, name: 'Player ' + fideid, rating: 2700 - fideid,
+  rapid_rating: 2600 - fideid, blitz_rating: 2500 - fideid,
+}));
 
 function rankingsSite(policy = rankingPolicy) {
   const calls = [];
@@ -238,6 +242,7 @@ function rankingsSite(policy = rankingPolicy) {
         path.endsWith('/news') ? { items: [], totalCount: 0, pageSize: 10 } :
         path.endsWith('/memorial') ? { launchCount: 1, contributionUrl: '/memorial',
           players: [{ rank: 1, name: 'Player', title: 'GM', lastFederationCode: 'POL' }] } :
+        request.url.endsWith('?limit=3') ? { players: previewPlayers } :
         { players: [{ fideid: 1, name: 'Player' }] };
       return Response.json({ ...data, revision: calls.length }, {
         headers: { 'Cache-Control': policy, 'X-Site': 'private' },
@@ -272,6 +277,131 @@ test('first-page rankings keep the public headers and separate hosts, lists, sco
   await relay(ranking + 'country/POL', site, ctx, cache, 2_000, { host: 'preview.example' });
   await Promise.all(ctx.pending);
   assert.equal(site.calls.length, paths.length + 1);
+});
+
+test('all twelve public hub previews and federations refresh after five minutes and expire within a day', async () => {
+  const paths = ['federations'];
+  for (const list of ['classical', 'rapid', 'blitz']) {
+    for (const group of ['rating-leaders', 'women-leaders', 'junior-prospects', 'girls-prospects']) {
+      paths.push(`category/${list}-${group}?limit=3`);
+    }
+  }
+  for (const path of paths) {
+    const site = rankingsSite();
+    const cache = fakeCache();
+    const ctx = waiter();
+    const read = async age => {
+      const response = await relay(ranking + path, site, ctx, cache, 1_000 + age);
+      await Promise.all(ctx.pending);
+      return (await response.json()).revision;
+    };
+    assert.equal(await read(0), 1);
+    assert.equal([...cache.entries.values()][0].headers.get('Cache-Control'), 'public, max-age=86400', path);
+    assert.equal(await read(299_999), 1);
+    assert.equal(site.calls.length, 1);
+    assert.equal(await read(300_000), 1);
+    assert.equal(await read(300_001), 2);
+    const day = 86_400_000;
+    const lastRefresh = 300_000 + day - 1;
+    assert.equal(await read(lastRefresh), 2);
+    assert.equal(site.calls.length, 3);
+    assert.equal(await read(lastRefresh + day), 4);
+  }
+});
+
+test('hub reuse respects upstream freshness, explicit stale allowance and the one-hour fresh cap', async () => {
+  const path = ranking + 'category/rapid-women-leaders?limit=3';
+  for (const [directives, keep] of [
+    ['s-maxage=7200', 3600],
+    ['s-maxage=3600', 3600],
+    ['s-maxage=120, stale-while-revalidate=45', 165],
+    ['s-maxage=120, stale-while-revalidate=bad', 120],
+    ['s-maxage=120, stale-while-revalidate=60, must-revalidate', 120],
+  ]) {
+    const site = rankingsSite('public, ' + directives);
+    const cache = fakeCache();
+    const ctx = waiter();
+    await relay(path, site, ctx, cache, 1_000);
+    await Promise.all(ctx.pending);
+    const down = jsonSite([503, 503, 503]);
+    if (keep < 3600) {
+      // One tenth of a 120-second freshness window, even with stale reuse.
+      await relay(path, down, ctx, cache, 12_999);
+      assert.equal(down.calls.length, 0);
+      await relay(path, down, ctx, cache, 13_000);
+      await Promise.all(ctx.pending);
+      assert.equal(down.calls.length, 1);
+    }
+    const hit = await relay(path, down, ctx, cache, 1_000 + keep * 1000 - 1);
+    assert.equal((await hit.json()).revision, 1, directives);
+    await Promise.all(ctx.pending);
+    assert.equal(down.calls.length, keep < 3600 ? 2 : 1);
+    const expired = await relay(path, down, ctx, cache, 1_000 + keep * 1000);
+    assert.equal(expired.status, 503, directives);
+    await Promise.all(ctx.pending);
+  }
+});
+
+test('hub reads never reuse a prior UTC month, even during a pending cache write', async () => {
+  const midnight = Date.UTC(2027, 0, 1);
+  for (const path of ['category/blitz-junior-prospects?limit=3', 'federations']) {
+    const site = rankingsSite();
+    const cache = fakeCache();
+    const ctx = waiter();
+    const gate = Promise.withResolvers();
+    const put = cache.put;
+    cache.put = async (...args) => { await gate.promise; return put(...args); };
+    const dec = await relay(ranking + path, site, ctx, cache, midnight - 1);
+    const jan = await relay(ranking + path, site, ctx, cache, midnight);
+    gate.resolve();
+    await Promise.all(ctx.pending);
+    assert.equal((await dec.json()).revision, 1);
+    assert.equal((await jan.json()).revision, 2);
+    assert.equal(cache.entries.size, 2);
+  }
+});
+
+test('full lists, all-player scope, other categories and country reads keep the ten-minute cap', async () => {
+  for (const resource of [
+    'category/classical-rating-leaders', 'category/classical-women-leaders?scope=all&limit=3',
+    'category/rapid-grandmaster-leaders?limit=3', 'category/grandmaster-leaders?limit=3', 'country/POL',
+  ]) {
+    const site = rankingsSite();
+    const cache = fakeCache();
+    const ctx = waiter();
+    await relay(ranking + resource, site, ctx, cache, 1_000);
+    await Promise.all(ctx.pending);
+    const next = await relay(ranking + resource, site, ctx, cache, 601_000);
+    await Promise.all(ctx.pending);
+    assert.equal((await next.json()).revision, 2, resource);
+  }
+});
+
+test('incomplete, invalid or private previews never replace a previously valid hub copy', async () => {
+  const path = ranking + 'category/blitz-girls-prospects?limit=3';
+  const cache = fakeCache();
+  const ctx = waiter();
+  await relay(path, rankingsSite(), ctx, cache, 1_000);
+  await Promise.all(ctx.pending);
+  const [a, b, c] = previewPlayers;
+  const invalid = [
+    [a, b], [a, b, c, a], [a, b, null], [a, b, a],
+    [a, b, { ...c, fideid: 0 }], [a, b, { ...c, name: '  ' }],
+    [a, b, { ...c, blitz_rating: null }], [a, b, { ...c, blitz_rating: 0 }],
+    [a, b, { ...c, blitz_rating: '2700' }],
+  ];
+  const headers = { 'Cache-Control': rankingPolicy };
+  for (const reply of [
+    ...invalid.map(players => Response.json({ players }, { headers })),
+    Response.json({ players: previewPlayers }, { headers: { 'Cache-Control': 'private, s-maxage=3600' } }),
+    Response.json({ players: previewPlayers }, { headers: { ...headers, 'Set-Cookie': 'test=1' } }),
+    Response.json({ players: previewPlayers }, { headers, status: 503 }),
+  ]) {
+    const hit = await relay(path, { fetch: async () => reply }, ctx, cache, 4_000_000);
+    await Promise.all(ctx.pending);
+    assert.equal((await hit.json()).revision, 1);
+    assert.equal(JSON.parse([...cache.entries.values()][0].body).revision, 1);
+  }
 });
 
 test('a missing ranking shares a single read and answers before a slow cache write finishes', async () => {

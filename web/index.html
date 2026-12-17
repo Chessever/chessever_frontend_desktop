@@ -586,21 +586,51 @@
         var reads = new Map();
         var expires = Date.now() + 15000;
         setTimeout(function () { reads.clear(); }, 15000);
-        function start(resource) {
+        function start(resource, priority = "auto") {
           var url = base.href + resource;
           var pending = nativeFetch(url, {
             headers: { Accept: "application/json" },
+            priority: priority,
             // Allow for the Worker's 11s upstream cap plus network transit.
             signal: AbortSignal.timeout?.(12000)
-          }).then(function (response) {
+          }).then(async function (response) {
             if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
               return null;
             }
             // Consume the body before the timeout can abort its stream on
             // slow boots. The reader gets fresh, independent bytes.
-            return response.arrayBuffer();
+            var headers = { "Content-Type": "application/json" };
+            var policy = response.headers.get("Cache-Control");
+            if (policy) headers["Cache-Control"] = policy;
+            return { bytes: await response.arrayBuffer(), headers: headers };
           }).catch(function () { return null; });
           reads.set(url, pending);
+          return pending;
+        }
+        // Skip speculative reads when Flutter can paint a fresh preview
+        // immediately. RankingPreviews validates the rows before using them.
+        function freshCard(key) {
+          try {
+            var raw = localStorage.getItem("chessever.rankings.preview.v1." + key);
+            if (!raw || raw.length > 8192) return false;
+            var saved = JSON.parse(raw).saved;
+            var now = Date.now();
+            return Number.isSafeInteger(saved) && saved <= now && now - saved < 1800000 &&
+              new Date(saved).getUTCMonth() === new Date(now).getUTCMonth();
+          } catch (_) { return false; }
+        }
+        async function startCard(list) {
+          var open = list + "-rating-leaders";
+          if (freshCard(open)) return;
+          var resource = "category/" + open + "?limit=3";
+          if (!await start(resource)) return;
+          // While Flutter boots, warm one hidden group per card at a time.
+          // Once it claims Open, Dart owns the same queue for in-app visits.
+          for (var suffix of ["women-leaders", "junior-prospects", "girls-prospects"]) {
+            if (!reads.has(base.href + resource) || Date.now() >= expires) return;
+            var key = list + "-" + suffix;
+            if (!freshCard(key)) await start("category/" + key + "?limit=3", "low");
+          }
         }
 
         var params = new URL(location.href).searchParams;
@@ -609,9 +639,9 @@
         var category = /^\/chess-players\/((?:classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)|(?:women-)?grandmaster-leaders|federation-leaders)$/.exec(path);
         if (path === "/rankings") {
           for (var list of ["classical", "rapid", "blitz"]) {
-            start("category/" + list + "-rating-leaders?limit=3");
+            startCard(list);
           }
-          start("federations");
+          if (!freshCard("federations")) start("federations");
         } else if (path === "/chess-players/countries") {
           start("federations");
         } else if (path === "/memorial") {
@@ -648,9 +678,9 @@
               init.signal?.aborted || init.cache && init.cache !== "default") return null;
           var pending = reads.get(url);
           reads.delete(url);
-          return pending.then(function (bytes) {
-            if (!bytes || init.signal?.aborted) return nativeFetch(url, init);
-            return new Response(bytes, { headers: { "Content-Type": "application/json" } });
+          return pending.then(function (result) {
+            if (!result || init.signal?.aborted) return nativeFetch(url, init);
+            return new Response(result.bytes, { headers: result.headers });
           });
         };
       }

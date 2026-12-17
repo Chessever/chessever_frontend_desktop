@@ -517,7 +517,28 @@ class _RankingPreview extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final group = useState(RankingGroup.open);
     final category = rankingCategory(list, group.value);
-    final results = ref.watch(rankingPreviewProvider(category));
+    final reader = ref.watch(rankingsReaderProvider);
+    final live = ref.watch(rankingPreviewProvider(category));
+    // FutureProvider starts in loading state even for a completed future.
+    // Use the exact group on the very first frame, including during a refresh.
+    final saved = live.hasValue ? null : reader.previews.players(category);
+    final results = saved == null ? live : AsyncData(saved);
+    // Let the visible cards start first. Warm one hidden group per time
+    // control at a time. A tap can immediately join or jump ahead of this.
+    useEffect(() {
+      var active = true;
+      Future<void>.microtask(() async {
+        for (final other in RankingGroup.values.skip(1)) {
+          if (!active) return;
+          try {
+            await reader.preview(rankingCategory(list, other));
+          } catch (_) {
+            // A tap can retry this group. Keep warming the remaining groups.
+          }
+        }
+      });
+      return () => active = false;
+    }, [reader, list]);
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -547,13 +568,13 @@ class _RankingPreview extends HookConsumerWidget {
             height: 144,
             child: results.when(
               data:
-                  (page) =>
-                      page.players.isEmpty
+                  (players) =>
+                      players.isEmpty
                           ? const _Message('No rated players available.')
                           : Column(
                             children: [
                               for (final (index, player)
-                                  in page.players.take(3).indexed)
+                                  in players.take(3).indexed)
                                 _PlayerRow(
                                   player,
                                   list,
@@ -922,7 +943,7 @@ class _FederationPreview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(rankedFederationsProvider)
+      .watch(federationPreviewProvider)
       .when(
         loading: () => const _Loading(),
         error:
@@ -1545,13 +1566,13 @@ class _PlayerRow extends ConsumerWidget {
 
     final displayName = _presentPlayerName(name);
     final peak = player.peak(list);
-    final born = player.birthYear?.toString() ?? '–';
-    final peakRating = peak.rating?.toString() ?? '–';
-    final peakPeriod =
+    late final born = player.birthYear?.toString() ?? '–';
+    late final peakRating = peak.rating?.toString() ?? '–';
+    late final peakPeriod =
         peak.period == null
             ? '–'
             : DateFormat('MMM yyyy', 'en_US').format(peak.period!);
-    final phoneDetails = [
+    late final phoneDetails = [
       if (player.birthYear != null) 'Born $born',
       if (peak.rating != null) 'Peak $peakRating',
       if (peak.period != null) peakPeriod,

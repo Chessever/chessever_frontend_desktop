@@ -844,6 +844,137 @@ void main() {
   );
 
   testWidgets(
+    'the hub switches groups immediately and shows saved rows during refresh',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = <String, String>{};
+      final calls = <String>[];
+      var now = DateTime.utc(2026, 12, 10);
+
+      Future<void> openHub(String version, {Future<void>? wait}) async {
+        final client = MockClient((request) async {
+          final slug = request.url.pathSegments.last;
+          calls.add(slug);
+          if (wait != null) await wait;
+          return http.Response(
+            jsonEncode({
+              if (slug == 'federations')
+                'federations': [
+                  for (final (i, code)
+                      in 'USA IND NOR CHN FRA GER UZB NED ARM POL'
+                          .split(' ')
+                          .indexed)
+                    {
+                      'code': code,
+                      'name': '$version $code',
+                      'slug': code.toLowerCase(),
+                      'rank': i + 1,
+                      'topTenAverage': 2700 - i,
+                    },
+                ]
+              else
+                'players': [
+                  for (var i = 1; i <= 3; i++)
+                    {
+                      'fideid': i,
+                      'name': '$version $slug $i',
+                      'rating': 2800 - i,
+                      'rapid_rating': 2700 - i,
+                      'blitz_rating': 2600 - i,
+                    },
+                ],
+            }),
+            200,
+          );
+        });
+        final reader = RankingsReader(
+          client,
+          rankingsApiBase(inBrowser: true, page: Uri.https('chessever.com')),
+          now: () => now,
+          previews: RankingPreviews(
+            now: () => now,
+            read: (key) => store[key],
+            write: (key, value) => store[key] = value,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [rankingsReaderProvider.overrideWithValue(reader)],
+        );
+        addTearDown(container.dispose);
+        openDesktopPaneFromContainer(container, DesktopPane.rankings);
+        final tabId = container.read(desktopTabsProvider).active!.id;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: ObjectKey(container),
+            container: container,
+            child: MaterialApp(
+              home: FTheme(
+                data: FThemes.zinc.dark,
+                child: RankingsPane(tabId: tabId),
+              ),
+            ),
+          ),
+        );
+      }
+
+      void expectCard(String version, RankingList list, RankingGroup group) {
+        final slug = rankingCategory(list, group).slug;
+        expect(find.textContaining('$version $slug '), findsNWidgets(3));
+      }
+
+      await openHub('Saved');
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(13));
+      final groups = [...RankingGroup.values.skip(1), RankingGroup.open];
+      for (final list in RankingList.values) {
+        for (final group in groups) {
+          await tester.tap(find.text(group.label).at(list.index));
+          await tester.pump();
+          expectCard('Saved', list, group);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(13));
+
+      calls.clear();
+      await openHub('Unexpected');
+      await tester.pumpAndSettle();
+      for (final list in RankingList.values) {
+        expectCard('Saved', list, RankingGroup.open);
+      }
+      expect(find.text('Saved POL'), findsOneWidget);
+      expect(calls, isEmpty);
+
+      // A new reader has no in-memory pages. Block every HTTP response until
+      // the first frame and a switch to Rapid Women have both been checked.
+      now = now.add(const Duration(hours: 1));
+      calls.clear();
+      final refresh = Completer<void>();
+      await openHub('Fresh', wait: refresh.future);
+      for (final list in RankingList.values) {
+        expectCard('Saved', list, RankingGroup.open);
+      }
+      expect(find.text('Saved POL'), findsOneWidget);
+      await tester.tap(find.text('Women').at(RankingList.rapid.index));
+      await tester.pump();
+      expectCard('Saved', RankingList.rapid, RankingGroup.women);
+      refresh.complete();
+      // Finish Forui's 200ms feedback timer after checking the first frame.
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expectCard('Fresh', RankingList.rapid, RankingGroup.women);
+      expectCard('Fresh', RankingList.classical, RankingGroup.open);
+      expectCard('Fresh', RankingList.blitz, RankingGroup.open);
+      expect(find.text('Fresh POL'), findsOneWidget);
+      expect(
+        calls.where((slug) => slug == 'rapid-women-leaders'),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets(
     'the hub searches both directories and federation news stays in the app',
     (tester) async {
       Future<void> tapVisible(String label) async {
@@ -982,9 +1113,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final previews = calls
+          .where((uri) => uri.queryParameters['limit'] == '3')
+          .map((uri) => uri.pathSegments.last);
+      expect(previews.take(3), [
+        for (final list in RankingList.values)
+          rankingCategory(list, RankingGroup.open).slug,
+      ]);
       expect(
-        calls.where((uri) => uri.queryParameters['limit'] == '3'),
-        hasLength(3),
+        previews,
+        unorderedEquals([
+          for (final list in RankingList.values)
+            for (final group in RankingGroup.values)
+              rankingCategory(list, group).slug,
+        ]),
       );
       final search = find.byType(TextField);
       await tester.enterText(search, 'Nor');

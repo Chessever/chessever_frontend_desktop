@@ -285,15 +285,26 @@ async function readJson(destination, site, method, buffer = false) {
 const pendingRankings = new Map();
 const RANKING_POLICY = 'X-Ranking-Cache-Control';
 
-// Cap public snapshots at ten minutes (five for news and country overviews,
-// per the website). Refresh in the background after the first tenth.
-function rankingLifetime(policy) {
-  if (!policy || !/\bpublic\b/i.test(policy) || /\b(private|no-store|no-cache)\b/i.test(policy)) return 0;
-  const seconds = policy.match(/(?:^|,)\s*s-maxage=(\d+)\s*(?:,|$)/i)?.[1];
-  return Math.min(600, Number(seconds) || 0);
+// Only the twelve hub previews and the federation directory can be reused
+// for longer than the ordinary ten-minute first-page window.
+function hubList({ pathname, search }) {
+  if (pathname === '/api/chess-players/federations') return 'federations';
+  if (search !== '?limit=3') return;
+  return /^\/api\/chess-players\/category\/(classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)$/.exec(pathname)?.[1];
 }
 
-function completeRanking(path, data) {
+function rankingTimes(policy, hub) {
+  if (!policy || !/(?:^|,)\s*public\s*(?:,|$)/i.test(policy) || /\b(private|no-store|no-cache)\b/i.test(policy)) return;
+  const seconds = policy.match(/(?:^|,)\s*s-maxage=(\d+)\s*(?:,|$)/i)?.[1];
+  if (!Number(seconds)) return;
+  const fresh = Math.min(hub ? 3600 : 600, Number(seconds));
+  const stale = hub && !/\b(?:must|proxy)-revalidate\b/i.test(policy)
+    ? Number(policy.match(/(?:^|,)\s*stale-while-revalidate=(\d+)\s*(?:,|$)/i)?.[1]) || 0
+    : 0;
+  return { refresh: Math.min(300, fresh / 10), keep: Math.min(86400, fresh + stale) };
+}
+
+function completeRanking(path, data, hub) {
   if (!data || data.error) return false;
   if (path.endsWith('/overview')) {
     // A failed individual count is reported as null, even on HTTP 200.
@@ -317,21 +328,29 @@ function completeRanking(path, data) {
       data.players.every(row => typeof row?.name === 'string' && Number.isInteger(row.rank) &&
         typeof row.title === 'string' && typeof row.lastFederationCode === 'string');
   }
+  if (hub) {
+    if (data.players.length !== 3) return false;
+    const rating = hub === 'classical' ? 'rating' : hub + '_rating';
+    const ids = data.players.map(row => row?.fideid ?? row?.fideId);
+    return new Set(ids).size === 3 && ids.every(id => Number.isSafeInteger(id) && id > 0) &&
+      data.players.every(row => typeof row.name === 'string' && row.name.trim() &&
+        Number.isSafeInteger(row[rating]) && row[rating] > 0);
+  }
   return data.players.every(row =>
     typeof row?.name === 'string' && Number.isInteger(row.fideid ?? row.fideId));
 }
 
-async function storeRanking(cache, key, { status, headers, body, shareable }, now) {
+async function storeRanking(cache, key, { status, headers, body, shareable }, now, hub) {
   if (status !== 200 || !shareable) return;
   const policy = headers['Cache-Control'];
-  const seconds = rankingLifetime(policy);
-  if (!seconds) return;
+  const times = rankingTimes(policy, hub);
+  if (!times) return;
   try {
     // Keep a truncated reply or an error envelope from replacing a good copy.
-    if (!completeRanking(new URL(key.url).pathname, JSON.parse(body))) return;
+    if (!completeRanking(new URL(key.url).pathname, JSON.parse(body), hub)) return;
     await cache.put(key, new Response(body, { headers: {
       'Content-Type': headers['Content-Type'],
-      'Cache-Control': 'public, max-age=' + seconds,
+      'Cache-Control': 'public, max-age=' + times.keep,
       [RANKING_POLICY]: policy,
       [STORED_AT]: String(now()),
     } }));
@@ -341,7 +360,11 @@ async function storeRanking(cache, key, { status, headers, body, shareable }, no
 }
 
 async function cachedRanking(destination, site, ctx, cache, host, now = Date.now) {
-  const key = new Request(`https://${host}/_rankings/list-cache/v1${destination.pathname}${destination.search}`);
+  const hub = hubList(destination);
+  // Separate even in-flight reads across a UTC month boundary. The previous
+  // month's ratings must never warm the next month's cache.
+  const version = hub ? 'hub-' + new Date(now()).toISOString().slice(0, 7) : 'v1';
+  const key = new Request(`https://${host}/_rankings/list-cache/${version}${destination.pathname}${destination.search}`);
   let cached;
   try {
     cached = await cache.match(key);
@@ -349,17 +372,17 @@ async function cachedRanking(destination, site, ctx, cache, host, now = Date.now
     // A failed cache read is a miss.
   }
   const policy = cached?.headers.get(RANKING_POLICY);
-  const lifetime = rankingLifetime(policy) * 1000;
+  const times = rankingTimes(policy, hub);
   const age = now() - Number(cached?.headers.get(STORED_AT));
-  const usable = age >= 0 && age < lifetime;
+  const usable = times && age >= 0 && age < times.keep * 1000;
   let pending;
-  if (!usable || age >= lifetime / 10) {
+  if (!usable || age >= times.refresh * 1000) {
     // Share only buffered results between requests. Keep the read registered
     // until the write completes, without making the first visitor wait for it.
     pending = pendingRankings.get(key.url);
     if (!pending) {
       const read = readJson(destination, site, 'GET', true);
-      const stored = read.then(result => storeRanking(cache, key, result, now))
+      const stored = read.then(result => storeRanking(cache, key, result, now, hub))
         .finally(() => pendingRankings.delete(key.url));
       pending = { read, stored };
       pendingRankings.set(key.url, pending);
