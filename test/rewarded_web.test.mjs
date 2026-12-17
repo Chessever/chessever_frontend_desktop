@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { watchRewarded } from '../web/rewarded_web.js';
 
-test('only a grant for the visible slot unlocks access, once per attempt', async () => {
+test('try video first, fall back only on empty and grant once for the visible slot', async () => {
+  const mixed = '/23394476328/chessever_rewarded_web_10min';
+  const video = mixed + '/chessever_rewarded_video_10min';
+  const paths = [];
   const handlers = new Map();
   let slot, grants = 0, displays = 0, destroyed = 0;
   const ads = {
@@ -19,11 +22,11 @@ test('only a grant for the visible slot unlocks access, once per attempt', async
         enums: {OutOfPageFormat: {REWARDED: 'rewarded'}},
         pubads: () => ads,
         defineOutOfPageSlot(path, format) {
-          assert.equal(path, '/23394476328/chessever_rewarded_web_10min');
+          paths.push(path);
           assert.equal(format, 'rewarded');
           return slot = {addService() {}};
         },
-        enableServices() {},
+        enableServices() { g.pubadsReady = true; },
         display() {},
         destroySlots() { destroyed++; },
       });
@@ -43,10 +46,6 @@ test('only a grant for the visible slot unlocks access, once per attempt', async
   close();
   assert.equal(await first, 'closed');
   assert.equal(grants, 0);
-  const empty = start();
-  await tick();
-  handlers.get('slotRenderEnded')({slot, isEmpty:true});
-  assert.equal(await empty, 'unavailable');
   const last = start();
   await tick();
   ready();
@@ -57,6 +56,60 @@ test('only a grant for the visible slot unlocks access, once per attempt', async
   assert.equal(await last, 'earned');
   assert.equal(displays, 2);
   assert.equal(grants, 1);
-  assert.equal(destroyed, 3);
+  assert.equal(destroyed, 2);
   assert.equal(handlers.size, 0);
+  assert.deepEqual(paths.splice(0), [video, video]);
+
+  const noFill = () => handlers.get('slotRenderEnded')({slot, isEmpty: true});
+  const earn = () => {
+    ready();
+    handlers.get('rewardedSlotGranted')({slot});
+    close();
+  };
+
+  const filled = start();
+  await tick();
+  earn();
+  assert.equal(await filled, 'earned');
+  assert.deepEqual(paths.splice(0), [video]);
+
+  const skipped = start();
+  await tick();
+  ready();
+  noFill(); // A late event cannot start another request after presentation.
+  close();
+  assert.equal(await skipped, 'closed');
+  assert.deepEqual(paths.splice(0), [video]);
+
+  const fallback = start();
+  await tick();
+  const previousSlot = slot;
+  noFill();
+  await tick();
+  assert.equal(await start(), 'unavailable');
+  ready();
+  handlers.get('rewardedSlotGranted')({slot: previousSlot});
+  assert.equal(grants, 2);
+  handlers.get('rewardedSlotGranted')({slot});
+  close();
+  assert.equal(await fallback, 'earned');
+  assert.deepEqual(paths.splice(0), [video, mixed]);
+
+  const neither = start();
+  await tick();
+  noFill();
+  await tick();
+  noFill();
+  assert.equal(await neither, 'unavailable');
+  assert.deepEqual(paths.splice(0), [video, mixed]);
+
+  const hidden = start();
+  await tick();
+  document.hidden = true;
+  noFill();
+  assert.equal(await hidden, 'closed');
+  assert.deepEqual(paths, [video]);
+  assert.equal(grants, 3);
+  assert.equal(handlers.size, 0);
+  assert.equal(destroyed, 9);
 });
