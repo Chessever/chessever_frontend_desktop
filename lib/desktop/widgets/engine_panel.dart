@@ -49,7 +49,7 @@ import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart'
     show TobyHeaderLabel, TobyLeadHosted, TobyViewTabs, WhatTobyThinks;
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
-import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
@@ -424,12 +424,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         GameReportRequestCoordinator(
           accountId: () => Supabase.instance.client.auth.currentUser?.id,
           isPremium:
-              () =>
-                  desktopPremiumAccess(ref.read(subscriptionProvider)) ==
-                  DesktopAccess.allowed,
+              () => ref.read(webToolAccessProvider) == DesktopAccess.allowed,
           accountEpoch: () => ref.read(desktopAccountIdentityProvider),
           entitlementKnown: () {
-            final value = desktopPremiumAccess(ref.read(subscriptionProvider));
+            final value = ref.read(webToolAccessProvider);
             return value == DesktopAccess.allowed ||
                 value == DesktopAccess.premiumRequired;
           },
@@ -487,9 +485,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     void publish() {
       if (!mounted || !identical(sink, widget.reportStateSink)) return;
       final allowed =
-          !kIsWeb ||
-          desktopPremiumAccess(ref.read(subscriptionProvider)) ==
-              DesktopAccess.allowed;
+          !kIsWeb || ref.read(webToolAccessProvider) == DesktopAccess.allowed;
       final current = _reportOwnerIsCurrent?.call() ?? true;
       sink.value =
           allowed && current
@@ -522,9 +518,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       });
     }
     final report =
-        !kIsWeb ||
-                desktopPremiumAccess(ref.read(subscriptionProvider)) ==
-                    DesktopAccess.allowed
+        !kIsWeb || ref.read(webToolAccessProvider) == DesktopAccess.allowed
             ? reportState.report
             : null;
     final reportChanged =
@@ -717,12 +711,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       if (before != null && before != after) _reportController.invalidate();
     });
     final reportAccess =
-        !kIsWeb ||
-        desktopPremiumAccess(ref.watch(subscriptionProvider)) ==
-            DesktopAccess.allowed;
+        !kIsWeb || ref.watch(webToolAccessProvider) == DesktopAccess.allowed;
     if (kIsWeb) {
-      ref.listen<SubscriptionState>(subscriptionProvider, (before, after) {
-        if (desktopPremiumAccess(after) == DesktopAccess.premiumRequired) {
+      ref.listen<DesktopAccess>(webToolAccessProvider, (before, after) {
+        if (after == DesktopAccess.premiumRequired) {
           _reportController.invalidate();
         }
         _onReport();

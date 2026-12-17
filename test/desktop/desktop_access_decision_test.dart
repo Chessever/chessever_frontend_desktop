@@ -45,6 +45,42 @@ void main() {
     action: DesktopAction.openContent,
     origin: DesktopDiscoveryOrigin.gamebase,
   );
+  test(
+    'web rewards expire at ten minutes and cannot transfer to another identity or desktop',
+    () {
+      final expiry = now.add(const Duration(minutes: 10));
+      final rewarded = member.copyWith(webRewardUntil: expiry);
+      DesktopAccessDecision check(
+        DesktopEntitlementSnapshot snapshot,
+        DateTime at, {
+        bool web = true,
+      }) => evaluateDesktopAccess(
+        context: gamebaseOpen,
+        subscription: free,
+        entitlement: snapshot,
+        now: at,
+        isWebApp: web,
+      );
+      expect(check(member, now).isAllowed, isFalse);
+      expect(check(rewarded, now).reason, DesktopAccessReason.allowedWebReward);
+      expect(
+        check(
+          rewarded,
+          expiry.subtract(const Duration(milliseconds: 1)),
+        ).isAllowed,
+        isTrue,
+      );
+      expect(check(rewarded, expiry).isAllowed, isFalse);
+      expect(check(rewarded, now, web: false).isAllowed, isFalse);
+      expect(
+        check(rewarded.copyWith(accountId: 'other'), now).isAllowed,
+        isFalse,
+      );
+      expect(check(rewarded.copyWith(generation: 2), now).isAllowed, isFalse);
+      expect(free.isSubscribed, isFalse);
+    },
+  );
+
   const saveGame = DesktopAccessContext(
     feature: DesktopFeature.ownedDocument,
     action: DesktopAction.save,
@@ -147,6 +183,20 @@ void main() {
       expect(decision.outcome, DesktopAccess.premiumRequired);
       expect(decision.reason, DesktopAccessReason.premiumPaidSource);
       expect(decision.mayOfferPurchase, isTrue);
+    });
+
+    test('an active web reward cannot raise cloud storage limits', () {
+      final result = evaluateDesktopAccess(
+        context: saveGame,
+        subscription: free,
+        entitlement: member.copyWith(
+          usage: const DesktopUsage(cloudSavedGames: 10),
+          webRewardUntil: now.add(const Duration(minutes: 10)),
+        ),
+        now: now,
+        isWebApp: true,
+      );
+      expect(result.outcome, DesktopAccess.quotaExceeded);
     });
 
     test('quotaExceeded: carries the used/limit pair', () {

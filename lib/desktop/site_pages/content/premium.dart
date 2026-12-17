@@ -14,7 +14,7 @@ const kPremiumPage = SitePageDocument(
     SiteHeading('Built around the chess you care about.', anchor: 'features'),
     SiteParagraph([
       SiteSpan(
-        'Follow, explore and prepare your way. On mobile, selected advanced '
+        'Follow, explore and prepare your way. On mobile and web, eligible advanced '
         'tools can also be unlocked by watching an ad.',
       ),
     ]),
@@ -89,8 +89,9 @@ const kPremiumPage = SitePageDocument(
     SiteFaqs([
       SiteFaq('Can I use advanced tools without Premium?', [
         SiteSpan(
-          'On mobile, selected advanced tools can be unlocked by watching a '
-          'rewarded ad. Ad unlocks do not include Desktop Premium.',
+          'On mobile and web, eligible advanced tools can be unlocked by watching a '
+          'rewarded ad. On the web, access lasts 10 minutes in the current tab '
+          'and ends if you reload or change accounts. Desktop Premium is separate.',
         ),
       ]),
       SiteFaq('When does billing start?', [

@@ -188,6 +188,7 @@ class DesktopEntitlementSnapshot {
     this.generation = 0,
     this.usage = DesktopUsage.unknown,
     this.offline = DesktopOfflineVerification.none,
+    this.webRewardUntil,
   }) : assert(generation >= 0);
 
   /// Signed out, nothing measured, nothing on record.
@@ -202,6 +203,7 @@ class DesktopEntitlementSnapshot {
   /// Bumped on every account change. Results fetched under an older
   /// generation must not be published or acted on.
   final int generation;
+  final DateTime? webRewardUntil;
   final DesktopUsage usage;
   final DesktopOfflineVerification offline;
 
@@ -240,6 +242,7 @@ class DesktopEntitlementSnapshot {
     bool? isAnonymous,
     int? generation,
     DesktopUsage? usage,
+    DateTime? webRewardUntil,
     DesktopOfflineVerification? offline,
   }) {
     return DesktopEntitlementSnapshot(
@@ -247,6 +250,12 @@ class DesktopEntitlementSnapshot {
       isAnonymous: isAnonymous ?? this.isAnonymous,
       generation: generation ?? this.generation,
       usage: usage ?? this.usage,
+      webRewardUntil:
+          clearAccountId ||
+                  (accountId != null && accountId != this.accountId) ||
+                  (generation != null && generation != this.generation)
+              ? null
+              : webRewardUntil ?? this.webRewardUntil,
       offline: offline ?? this.offline,
     );
   }
@@ -258,10 +267,17 @@ class DesktopEntitlementSnapshot {
           other.accountId == accountId &&
           other.isAnonymous == isAnonymous &&
           other.generation == generation &&
+          other.webRewardUntil == webRewardUntil &&
           other.usage == usage &&
           other.offline == offline;
 
   @override
-  int get hashCode =>
-      Object.hash(accountId, isAnonymous, generation, usage, offline);
+  int get hashCode => Object.hash(
+    accountId,
+    isAnonymous,
+    generation,
+    usage,
+    offline,
+    webRewardUntil,
+  );
 }
