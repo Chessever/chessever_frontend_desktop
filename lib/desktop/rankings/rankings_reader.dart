@@ -93,6 +93,9 @@ class RankedFederation {
   final int? average;
 }
 
+typedef FederationEvent =
+    ({String title, String path, String date, String? location});
+
 typedef FederationOverview =
     ({
       int? ratedPlayers,
@@ -104,7 +107,7 @@ typedef FederationOverview =
       int? topTenAverage,
       String? dataMonth,
       int? newsCount,
-      List<({String title, String path, String date, String? location})> events,
+      List<FederationEvent> events,
     });
 
 typedef PlayerBiography =
@@ -232,10 +235,47 @@ class RankingSearchLimit implements Exception {
 }
 
 class RankingsReader {
-  RankingsReader(this._client, this._base);
+  RankingsReader(this._client, this._base, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   final http.Client _client;
   final Uri _base;
+  final DateTime Function() _now;
+
+  // A short return to a page should reuse the parsed first page, even after
+  // its widget and auto-disposed providers have gone away. The result type
+  // separates country statistics from rows with the same selection.
+  final _recent =
+      <(Type, Object), ({DateTime started, Future<Object> result})>{};
+
+  Future<T> _firstPage<T extends Object>(
+    Object selection,
+    Future<T> Function() load, {
+    required bool Function(T) complete,
+  }) async {
+    final key = (T, selection);
+    final now = _now();
+    final cached = _recent[key];
+    if (cached != null) {
+      final age = now.difference(cached.started);
+      if (!age.isNegative && age < const Duration(seconds: 30)) {
+        return cached.result as Future<T>;
+      }
+      _recent.remove(key);
+    }
+    if (_recent.length >= 16) _recent.remove(_recent.keys.first);
+    final result = load();
+    _recent[key] = (started: now, result: result);
+    var keep = false;
+    try {
+      final page = await result;
+      keep = complete(page);
+      return page;
+    } finally {
+      // A late failure must not evict a newer read of the same page.
+      if (!keep && identical(_recent[key]?.result, result)) _recent.remove(key);
+    }
+  }
 
   Future<Map<String, dynamic>> _get(
     List<String> segments, [
@@ -257,12 +297,19 @@ class RankingsReader {
     return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
   }
 
-  Future<List<RankedFederation>> federations() async {
+  Future<List<RankedFederation>> federations() => _firstPage(
+    'federations',
+    _loadFederations,
+    complete: (rows) => rows.isNotEmpty,
+  );
+
+  Future<List<RankedFederation>> _loadFederations() async {
     final result = await _get(['federations']);
-    return (result['federations'] as List)
-        .cast<Map<String, dynamic>>()
-        .map(RankedFederation.fromJson)
-        .toList(growable: false);
+    return List<RankedFederation>.unmodifiable(
+      (result['federations'] as List).cast<Map<String, dynamic>>().map(
+        RankedFederation.fromJson,
+      ),
+    );
   }
 
   Future<List<RankedPlayer>> search(String query) async {
@@ -270,7 +317,20 @@ class RankingsReader {
     return _players(result['results']);
   }
 
-  Future<FederationOverview> federationOverview(RankingQuery query) async {
+  Future<FederationOverview> federationOverview(RankingQuery query) =>
+      _firstPage(
+        query,
+        () => _loadFederationOverview(query),
+        // The server returns null for individual count queries that failed.
+        complete:
+            (page) =>
+                page.ratedPlayers != null &&
+                page.grandmasters != null &&
+                page.women != null &&
+                page.juniors != null,
+      );
+
+  Future<FederationOverview> _loadFederationOverview(RankingQuery query) async {
     final data = await _get(
       ['country', query.country!, 'overview'],
       {
@@ -288,17 +348,16 @@ class RankingsReader {
       topTenAverage: data['topTenAverage'] as int?,
       dataMonth: data['dataMonth'] as String?,
       newsCount: data['newsCount'] as int?,
-      events: (data['events'] as List)
-          .cast<Map<String, dynamic>>()
-          .map(
-            (event) => (
-              title: event['title'] as String,
-              path: event['href'] as String,
-              date: event['dateStart'] as String,
-              location: event['location'] as String?,
-            ),
-          )
-          .toList(growable: false),
+      events: List<FederationEvent>.unmodifiable(
+        (data['events'] as List).cast<Map<String, dynamic>>().map(
+          (event) => (
+            title: event['title'] as String,
+            path: event['href'] as String,
+            date: event['dateStart'] as String,
+            location: event['location'] as String?,
+          ),
+        ),
+      ),
     );
   }
 
@@ -420,6 +479,22 @@ class RankingsReader {
     String? cursor,
     int? limit,
     String search = '',
+  }) {
+    if (cursor != null || search.isNotEmpty) {
+      return _loadPlayers(query, cursor: cursor, limit: limit, search: search);
+    }
+    return _firstPage(
+      (query, limit),
+      () => _loadPlayers(query, limit: limit),
+      complete: (page) => page.players.isNotEmpty,
+    );
+  }
+
+  Future<RankingPlayers> _loadPlayers(
+    RankingQuery query, {
+    String? cursor,
+    int? limit,
+    String search = '',
   }) async {
     final result = await _get(
       query.country == null
@@ -443,10 +518,9 @@ class RankingsReader {
     return (players: players, nextCursor: result['nextCursor'] as String?);
   }
 
-  List<RankedPlayer> _players(Object? value) => (value as List)
-      .cast<Map<String, dynamic>>()
-      .map(RankedPlayer.fromJson)
-      .toList(growable: false);
+  List<RankedPlayer> _players(Object? value) => List<RankedPlayer>.unmodifiable(
+    (value as List).cast<Map<String, dynamic>>().map(RankedPlayer.fromJson),
+  );
 }
 
 final rankingsReaderProvider = Provider<RankingsReader>((ref) {

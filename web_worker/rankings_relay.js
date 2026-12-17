@@ -233,27 +233,123 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
       });
     }
   }
-  let upstream;
+  const cache = globalThis.caches?.default;
+  const result = request.method === 'GET' && cache && ctx?.waitUntil && firstRankingPage(route, destination)
+    ? await cachedRanking(destination, site, ctx, cache, url.host)
+    : await readJson(destination, site, request.method);
+  return new Response(result.body, result);
+}
+
+// Only the small set of first-page filters the app sends. Never retain
+// search terms, arbitrary cursors or other public APIs that use this relay.
+function firstRankingPage(route, { searchParams: params }) {
+  return ['federations', 'category', 'country', 'memorial'].includes(route) &&
+    !params.has('q') && !params.has('cursor') && !params.has('page') &&
+    [null, '3'].includes(params.get('limit')) &&
+    [null, 'rapid', 'blitz'].includes(params.get('list')) &&
+    [null, 'all'].includes(params.get('scope'));
+}
+
+function jsonHeaders(type, policy) {
+  const headers = { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' };
+  if (policy) headers['Cache-Control'] = policy;
+  return headers;
+}
+
+async function readJson(destination, site, method, buffer = false) {
   try {
-    upstream = await site.fetch(new Request(destination, {
-      method: request.method,
+    const upstream = await site.fetch(new Request(destination, {
+      method,
       redirect: 'manual',
       headers: { Accept: 'application/json' },
+      // Shared reads must settle even if the first visitor leaves. Keep
+      // them inside RankingsReader's 12s request timeout.
+      signal: buffer ? AbortSignal.timeout(11000) : undefined,
     }));
+    const type = upstream.headers.get('Content-Type');
+    if (type?.startsWith('application/json') && (upstream.status < 300 || upstream.status >= 400)) {
+      return {
+        body: buffer && upstream.body ? await upstream.text() : upstream.body,
+        status: upstream.status,
+        headers: jsonHeaders(type, upstream.headers.get('Cache-Control')),
+        shareable: !upstream.headers.has('Set-Cookie') && upstream.headers.get('Vary') !== '*',
+      };
+    }
+    await upstream.body?.cancel();
   } catch {
-    return new Response(null, { status: 502 });
+    // Treat an unavailable website like a redirect or a non-JSON reply.
   }
-  const contentType = upstream.headers.get('Content-Type');
-  if (!contentType?.startsWith('application/json') ||
-      (upstream.status >= 300 && upstream.status < 400)) {
-    return new Response(null, { status: 502 });
-  }
+  return { body: null, status: 502 };
+}
 
-  const headers = {
-    'Content-Type': contentType,
-    'X-Content-Type-Options': 'nosniff',
-  };
-  const cacheControl = upstream.headers.get('Cache-Control');
-  if (cacheControl) headers['Cache-Control'] = cacheControl;
-  return new Response(upstream.body, { status: upstream.status, headers });
+const pendingRankings = new Map();
+const RANKING_POLICY = 'X-Ranking-Cache-Control';
+
+// Cap public snapshots at ten minutes (five for news and country overviews,
+// per the website). Refresh in the background after the first tenth.
+function rankingLifetime(policy) {
+  if (!policy || !/\bpublic\b/i.test(policy) || /\b(private|no-store|no-cache)\b/i.test(policy)) return 0;
+  const seconds = policy.match(/(?:^|,)\s*s-maxage=(\d+)\s*(?:,|$)/i)?.[1];
+  return Math.min(600, Number(seconds) || 0);
+}
+
+function completeRanking(path, data) {
+  if (!data || data.error) return false;
+  if (path.endsWith('/overview')) {
+    // A failed individual count is reported as null, even on HTTP 200.
+    return Array.isArray(data.events) &&
+      ['ratedPlayers', 'grandmasters', 'women', 'juniors'].every(k => Number.isInteger(data[k]));
+  }
+  if (path.endsWith('/news')) return Array.isArray(data.items);
+  const rows = path.endsWith('/federations') ? data.federations : data.players;
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+async function storeRanking(cache, key, { status, headers, body, shareable }, now) {
+  if (status !== 200 || !shareable) return;
+  const policy = headers['Cache-Control'];
+  const seconds = rankingLifetime(policy);
+  if (!seconds) return;
+  try {
+    // Keep a truncated reply or an error envelope from replacing a good copy.
+    if (!completeRanking(new URL(key.url).pathname, JSON.parse(body))) return;
+    await cache.put(key, new Response(body, { headers: {
+      'Content-Type': headers['Content-Type'],
+      'Cache-Control': 'public, max-age=' + seconds,
+      [RANKING_POLICY]: policy,
+      [STORED_AT]: String(now()),
+    } }));
+  } catch {
+    // Cache failures never change the original reply.
+  }
+}
+
+async function cachedRanking(destination, site, ctx, cache, host, now = Date.now) {
+  const key = new Request(`https://${host}/_rankings/list-cache/v1${destination.pathname}${destination.search}`);
+  let cached;
+  try {
+    cached = await cache.match(key);
+  } catch {
+    // A failed cache read is a miss.
+  }
+  const policy = cached?.headers.get(RANKING_POLICY);
+  const lifetime = rankingLifetime(policy) * 1000;
+  const age = now() - Number(cached?.headers.get(STORED_AT));
+  const usable = age >= 0 && age < lifetime;
+  let pending;
+  if (!usable || age >= lifetime / 10) {
+    // Share only buffered results between requests. Keep the read registered
+    // until the write completes, without making the first visitor wait for it.
+    pending = pendingRankings.get(key.url);
+    if (!pending) {
+      const read = readJson(destination, site, 'GET', true);
+      const stored = read.then(result => storeRanking(cache, key, result, now))
+        .finally(() => pendingRankings.delete(key.url));
+      pending = { read, stored };
+      pendingRankings.set(key.url, pending);
+    }
+    ctx.waitUntil(pending.stored);
+  }
+  if (!usable) return pending.read;
+  return { body: cached.body, headers: jsonHeaders(cached.headers.get('Content-Type'), policy) };
 }

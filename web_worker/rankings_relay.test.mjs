@@ -47,16 +47,14 @@ function waiter() {
   return { pending, waitUntil: (promise) => pending.push(promise) };
 }
 
-const request = (path, method = 'GET') => new Request('https://chessever.com' + path, { method });
-
-async function relay(path, site, ctx, cache, now) {
+async function relay(path, site, ctx, cache, now, { host = 'chessever.com', method = 'GET' } = {}) {
   const previous = globalThis.caches;
   globalThis.caches = { default: cache };
   const realNow = Date.now;
   Date.now = () => now;
   try {
-    const url = new URL('https://chessever.com' + path);
-    return await relayRankings(request(path), url, site, null, ctx);
+    const url = new URL('https://' + host + path);
+    return await relayRankings(new Request(url, { method }), url, site, null, ctx);
   } finally {
     globalThis.caches = previous;
     Date.now = realNow;
@@ -223,4 +221,140 @@ test('the Creators JSON keeps the website 404 and rejects unknown filters', asyn
   const extra = await relay('/_rankings/api/watch/creators?q=x', site, waiter(), fakeCache(), 1_000);
   assert.equal(extra.status, 404);
   assert.equal(site.calls.length, 2);
+});
+
+const ranking = '/_rankings/api/chess-players/';
+const rankingPolicy = 'public, s-maxage=3600, stale-while-revalidate=86400';
+
+function rankingsSite(policy = rankingPolicy) {
+  const calls = [];
+  return {
+    calls,
+    async fetch(request) {
+      calls.push(request.url);
+      const path = new URL(request.url).pathname;
+      const data = path.endsWith('/federations') ? { federations: [{ code: 'POL' }] } :
+        path.endsWith('/overview') ? { events: [], ratedPlayers: 1, grandmasters: 0, women: 1, juniors: 0 } :
+        path.endsWith('/news') ? { items: [] } : { players: [{ fideid: 1 }] };
+      return Response.json({ ...data, revision: calls.length }, {
+        headers: { 'Cache-Control': policy, 'X-Site': 'private' },
+      });
+    },
+  };
+}
+
+test('first-page rankings keep the public headers and separate hosts, lists, scopes and preview sizes', async () => {
+  const cache = fakeCache();
+  const site = rankingsSite();
+  const ctx = waiter();
+  const paths = [
+    'category/classical-rating-leaders?limit=3', 'category/classical-rating-leaders',
+    'federations', 'memorial', 'country/POL', 'country/POL?list=blitz',
+    'country/POL?scope=all&list=blitz', 'country/POL/overview', 'country/POL/news',
+  ];
+  for (const [index, path] of paths.entries()) {
+    const first = await relay(ranking + path, site, ctx, cache, 1_000);
+    await Promise.all(ctx.pending);
+    const hit = await relay(ranking + path, site, ctx, cache, 60_999);
+    assert.equal((await first.json()).revision, index + 1);
+    assert.equal((await hit.json()).revision, index + 1);
+    assert.deepEqual([...hit.headers], [...first.headers]);
+    assert.equal(hit.headers.get('Cache-Control'), rankingPolicy);
+    assert.equal(hit.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(hit.headers.get('X-Site'), null);
+  }
+  const same = await relay(ranking + 'country/POL?list=blitz&scope=all', site, ctx, cache, 2_000);
+  assert.equal((await same.json()).revision, 7);
+  assert.equal(site.calls.length, paths.length);
+  await relay(ranking + 'country/POL', site, ctx, cache, 2_000, { host: 'app.chessever.com' });
+  await Promise.all(ctx.pending);
+  assert.equal(site.calls.length, paths.length + 1);
+});
+
+test('a missing ranking shares a single read and answers before a slow cache write finishes', async () => {
+  const cache = fakeCache();
+  const site = rankingsSite();
+  const ctx = waiter();
+  const put = cache.put;
+  const gate = Promise.withResolvers();
+  cache.put = async (...args) => { await gate.promise; return put(...args); };
+  const read = () => relay(ranking + 'country/POL', site, ctx, cache, 1_000);
+  const first = await read();
+  const second = await read();
+  assert.equal(site.calls.length, 1);
+  assert.deepEqual(await first.json(), await second.json());
+  assert.equal(cache.entries.size, 0);
+  gate.resolve();
+  await Promise.all(ctx.pending);
+  assert.equal(cache.entries.size, 1);
+});
+
+test('a stale overview refreshes in the background and never outlives the upstream shared TTL', async () => {
+  const path = ranking + 'country/POL/overview';
+  const cache = fakeCache();
+  const site = rankingsSite('public, s-maxage=300, stale-while-revalidate=3600');
+  const ctx = waiter();
+  await relay(path, site, ctx, cache, 1_000);
+  await Promise.all(ctx.pending);
+  const stale = await relay(path, site, ctx, cache, 31_000);
+  assert.equal((await stale.json()).revision, 1);
+  await Promise.all(ctx.pending);
+  const fresh = await relay(path, site, ctx, cache, 32_000);
+  assert.equal((await fresh.json()).revision, 2);
+  const down = jsonSite([503, 503]);
+  const retrying = await relay(path, down, ctx, cache, 61_000);
+  assert.equal((await retrying.json()).revision, 2);
+  await Promise.all(ctx.pending);
+  const expired = await relay(path, down, ctx, cache, 331_000);
+  assert.equal(expired.status, 503);
+  assert.deepEqual(await expired.json(), { error: 'x' });
+  await Promise.all(ctx.pending);
+});
+
+test('search, later pages, arbitrary filters, editorial and HEAD bypass the ranking cache', async () => {
+  const cache = fakeCache();
+  const site = rankingsSite();
+  const ctx = waiter();
+  for (const path of [
+    'search?q=test', 'country/POL?q=test', 'category/rapid-rating-leaders?cursor=abc',
+    'country/POL/news?page=2', 'category/rapid-rating-leaders?limit=17',
+    'country/POL?list=unknown', 'player/123/editorial',
+  ]) await relay(ranking + path, site, ctx, cache, 1_000);
+  await relay(ranking + 'federations', site, ctx, cache, 1_000, { method: 'HEAD' });
+  assert.equal(ctx.pending.length, 0);
+  assert.equal(cache.entries.size, 0);
+});
+
+test('the ranking cache ignores private, malformed and failed replies and tolerates cache outages', async () => {
+  const path = ranking + 'country/POL';
+  const cache = fakeCache();
+  const ctx = waiter();
+  for (const policy of ['private, s-maxage=300', 'public, s-maxage=300, no-store',
+    'public, s-maxage=300, no-cache', 'public, s-maxage=0', 'public', '']) {
+    await relay(path, rankingsSite(policy), ctx, cache, 1_000);
+    await Promise.all(ctx.pending);
+  }
+  const headers = { 'Cache-Control': rankingPolicy, 'Content-Type': 'application/json' };
+  for (const reply of [
+    new Response('{"players":', { headers }),
+    Response.json({ error: 'no data' }, { headers }),
+    Response.json({ players: [] }, { headers }),
+    Response.json({ players: [{ fideid: 1 }] }, { headers: { ...headers, 'Set-Cookie': 'test=1' } }),
+    Response.json({ error: 'unavailable' }, { status: 503, headers }),
+  ]) {
+    const result = await relay(path, { fetch: async () => reply }, ctx, cache, 1_000);
+    assert.equal(result.status, reply.status);
+    await Promise.all(ctx.pending);
+  }
+  const partial = { events: [], ratedPlayers: 1, grandmasters: 0, women: null, juniors: 0 };
+  const overview = await relay(path + '/overview', {
+    fetch: async () => Response.json(partial, { headers }),
+  }, ctx, cache, 1_000);
+  assert.deepEqual(await overview.json(), partial);
+  await Promise.all(ctx.pending);
+  assert.equal(cache.entries.size, 0);
+  cache.match = cache.put = async () => { throw new Error('cache down'); };
+  const response = await relay(path, rankingsSite(), ctx, cache, 1_000);
+  assert.deepEqual(await response.json(), { players: [{ fideid: 1 }], revision: 1 });
+  await Promise.all(ctx.pending);
 });

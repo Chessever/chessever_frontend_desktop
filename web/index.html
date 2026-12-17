@@ -575,11 +575,92 @@
         });
       }
       var nativeFetch = window.fetch.bind(window);
+      // Start only this page's public first reads while Flutter loads. Keep
+      // paths and filter order in sync with rankings_location.dart and
+      // RankingsReader. No query text, cursors or account data are forwarded.
+      function preloadRankings() {
+        var path = location.pathname.replace(/^\/webapp(?=\/)/, "").replace(/\/$/, "");
+        if (!/^\/(?:rankings$|memorial$|chess-players\/)/.test(path)) return;
+        var base = new URL("_rankings/api/chess-players/", document.baseURI);
+        if (base.origin !== location.origin) return;
+        var reads = new Map();
+        var expires = Date.now() + 15000;
+        setTimeout(function () { reads.clear(); }, 15000);
+        function start(resource, onDirectory) {
+          var url = base.href + resource;
+          var pending = nativeFetch(url, {
+            headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout?.(10000)
+          }).then(async function (response) {
+            if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
+              return null;
+            }
+            // Consume the body before the timeout can abort its stream on
+            // slow boots. The reader gets fresh, independent bytes.
+            var bytes = await response.arrayBuffer();
+            if (onDirectory && Date.now() < expires) {
+              onDirectory(JSON.parse(new TextDecoder().decode(bytes)).federations);
+            }
+            return bytes;
+          }).catch(function () { return null; });
+          reads.set(url, pending);
+        }
+
+        var params = new URL(location.href).searchParams;
+        var all = params.get("scope") === "all";
+        var country = /^\/chess-players\/country\/([a-z0-9-]+)(\/news)?$/.exec(path);
+        var category = /^\/chess-players\/((?:classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)|(?:women-)?grandmaster-leaders|federation-leaders)$/.exec(path);
+        if (path === "/rankings") {
+          for (var list of ["classical", "rapid", "blitz"]) {
+            start("category/" + list + "-rating-leaders?limit=3");
+          }
+          start("federations");
+        } else if (path === "/chess-players/countries") {
+          start("federations");
+        } else if (path === "/memorial") {
+          start("memorial");
+        } else if (category) {
+          start("category/" + category[1] + (all ? "?scope=all" : ""));
+        } else if (country) {
+          // Resolve the slug from the same directory Flutter will use.
+          start("federations", function (entries) {
+            var code = entries.find(entry => entry.slug === country[1])?.code;
+            if (!/^[A-Z]{3}$/.test(code)) return;
+            var resource = "country/" + code;
+            if (country[2]) {
+              var page = params.get("page");
+              start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              start(resource + "/overview");
+              return;
+            }
+            var list = params.get("list");
+            var filters = [];
+            if (list === "rapid" || list === "blitz") filters.push("list=" + list);
+            if (all) filters.push("scope=all");
+            var query = filters.length ? "?" + filters.join("&") : "";
+            start(resource + query);
+            start(resource + "/overview" + query);
+          });
+        }
+        // BrowserClient uses absolute URLs. Only one matching GET can
+        // claim a read, even if it is still in flight.
+        return function (url, init) {
+          if (!reads.has(url) || Date.now() >= expires || init?.method !== "GET" ||
+              init.signal?.aborted || init.cache && init.cache !== "default") return null;
+          var pending = reads.get(url);
+          reads.delete(url);
+          return pending.then(function (bytes) {
+            if (!bytes || init.signal?.aborted) return nativeFetch(url, init);
+            return new Response(bytes, { headers: { "Content-Type": "application/json" } });
+          });
+        };
+      }
+      var initialRankings = preloadRankings();
       window.fetch = function (input, init) {
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
-        var initial = initialEventResponse(raw, input, init);
+        var initial = initialRankings?.(input, init) || initialEventResponse(raw, input, init);
         if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);
         return nativeFetch(target || input, init);

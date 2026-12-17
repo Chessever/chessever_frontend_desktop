@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .find(([, source]) => source.includes('var relayHosts'))[1];
+const api = '_rankings/api/chess-players/';
+const get = { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } };
+const directory = { federations: [{ code: 'POL', slug: 'poland' }] };
+
+function boot(path, { base = 'https://chessever.com/', respond } = {}) {
+  const calls = [];
+  const timers = [];
+  let now = 0;
+  const window = {
+    async fetch(url, init) {
+      if (init?.signal?.aborted) throw init.signal.reason;
+      calls.push(url);
+      if (respond) return respond(url, init, calls.length);
+      return Response.json(url.endsWith('/federations') ? directory : { call: calls.length });
+    },
+  };
+  class XMLHttpRequest { open() {} }
+  runInNewContext(script, {
+    window, document: { baseURI: base }, location: new URL(path, base),
+    XMLHttpRequest, AbortSignal, URL, Response, TextDecoder,
+    Date: { now: () => now },
+    setTimeout(fn, ms) { timers.push({ fn, ms }); },
+  });
+  return {
+    calls,
+    read: (resource, init = get) => window.fetch(new URL(resource, base + api).href, init),
+    expire() {
+      now = 16000;
+      for (const timer of timers) if (timer.ms <= now) timer.fn();
+    },
+  };
+}
+
+test('hub starts four reads before Flutter, each delivered exactly once', async () => {
+  const { calls, read } = boot('rankings#players');
+  const previews = ['classical', 'rapid', 'blitz'].map(list => 'category/' + list + '-rating-leaders?limit=3');
+  assert.deepEqual(calls, [...previews, 'federations'].map(p => 'https://chessever.com/' + api + p));
+  for (const [i, path] of previews.entries()) {
+    assert.deepEqual(await (await read(path)).json(), { call: i + 1 });
+  }
+  assert.deepEqual(await (await read('federations')).json(), directory);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(await (await read(previews[0])).json(), { call: 5 });
+});
+
+test('country opens start rows and overview from the directory while the app loads', async () => {
+  for (const base of ['https://chessever.com/', 'https://app.chessever.com/', 'https://chessever.com/webapp/']) {
+    const { calls, read } = boot('chess-players/country/poland/?list=rapid&scope=all&q=ignore&cursor=ignore', { base });
+    await new Promise(resolve => setImmediate(resolve));
+    const rows = 'country/POL?list=rapid&scope=all';
+    const overview = 'country/POL/overview?list=rapid&scope=all';
+    assert.deepEqual(calls, ['federations', rows, overview].map(path => base + api + path));
+    assert.deepEqual(await (await read('federations')).json(), directory);
+    for (const path of [rows, overview]) await (await read(path)).json();
+    assert.equal(calls.length, 3);
+  }
+});
+
+test('a slow directory can be claimed in flight and starts just the requested country data', async () => {
+  for (const [path, expected] of [
+    ['poland', ['country/POL', 'country/POL/overview']],
+    ['poland/news?page=2', ['country/POL/news?page=2', 'country/POL/overview']],
+    ['unknown', []],
+  ]) {
+    const gate = Promise.withResolvers();
+    const { calls, read } = boot('chess-players/country/' + path, {
+      respond: url => url.endsWith('/federations') ? gate.promise : Response.json({}),
+    });
+    const pending = read('federations');
+    assert.equal(calls.length, 1);
+    gate.resolve(Response.json(directory));
+    assert.deepEqual(await (await pending).json(), directory);
+    assert.deepEqual(calls, ['federations', ...expected].map(p => 'https://chessever.com/' + api + p));
+  }
+});
+
+test('unrelated pages make no reads and only exact ranking GETs can take the preload', async () => {
+  for (const path of ['events', 'chess-players', 'chess-players/missing', 'player/test/1', '']) {
+    assert.equal(boot(path).calls.length, 0);
+  }
+  const { calls, read } = boot('chess-players/blitz-girls-prospects?scope=all');
+  const page = 'category/blitz-girls-prospects?scope=all';
+  assert.equal(calls.length, 1);
+  await read(page, { method: 'POST' });
+  await read(page, { ...get, cache: 'reload' });
+  await read(page + '&cursor=next');
+  await read(page + '&q=player');
+  await read('https://other.example/' + api + page);
+  await assert.rejects(read(page, { ...get, signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.deepEqual(await (await read(page)).json(), { call: 1 });
+  assert.equal(calls.length, 6);
+});
+
+test('expired, failed and interrupted preloads fall back to the regular fetch', async () => {
+  for (const failure of [
+    () => Promise.reject(new Error('offline')),
+    () => new Response('unavailable', { status: 503 }),
+    () => new Response('<html>'),
+    () => new Response(new ReadableStream({ start(c) { c.error(new Error('aborted')); } }),
+      { headers: { 'Content-Type': 'application/json' } }),
+  ]) {
+    const { read } = boot('chess-players/countries', {
+      respond: (_, __, call) => call === 1 ? failure() : Response.json(directory),
+    });
+    assert.deepEqual(await (await read('federations')).json(), directory);
+  }
+  const { read, expire } = boot('memorial');
+  expire();
+  assert.deepEqual(await (await read('memorial')).json(), { call: 2 });
+});
+
+test('a completed preload remains readable if its original fetch times out before Flutter starts', async () => {
+  let cancel;
+  const { read } = boot('memorial', {
+    respond: (_, __, call) => {
+      assert.equal(call, 1);
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"players":[]}'));
+          controller.close();
+          cancel = () => controller.error(new Error('timeout'));
+        },
+      }), { headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  cancel();
+  assert.deepEqual(await (await read('memorial')).json(), { players: [] });
+});
