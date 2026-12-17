@@ -20,18 +20,23 @@ class DesktopInboxDot extends StatelessWidget {
 }
 
 class DesktopInboxUnreadAnchor extends ConsumerWidget {
-  const DesktopInboxUnreadAnchor({super.key, required this.child});
+  const DesktopInboxUnreadAnchor({
+    super.key,
+    required this.child,
+    this.onIcon = false,
+  });
   final Widget child;
+  final bool onIcon;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Stack(
     clipBehavior: Clip.none,
     children: [
       child,
       if (ref.watch(inboxHasUnreadProvider))
-        const Positioned(
-          top: 4,
-          right: 8,
-          child: IgnorePointer(child: DesktopInboxDot()),
+        Positioned(
+          top: onIcon ? -2 : 4,
+          right: onIcon ? -3 : 8,
+          child: const IgnorePointer(child: DesktopInboxDot()),
         ),
     ],
   );

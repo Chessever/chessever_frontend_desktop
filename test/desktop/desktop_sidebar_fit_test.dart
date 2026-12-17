@@ -199,8 +199,18 @@ void main() {
         for (final pro in [false, true]) {
           final density = densityAt(windowHeight, pro: pro);
           final reason = '$windowHeight px, ${pro ? 'Pro' : 'free'}';
-          if (windowHeight <= 640) {
-            expect(density.rowHeight, lessThan(44), reason: reason);
+          final regular = DesktopSidebarDensity.regular;
+          final fits =
+              regular.bodyExtent(navRows: navRows, showPremium: !pro) <=
+              windowHeight - kDesktopChromeBarHeight;
+          if (fits) {
+            expect(density, regular, reason: reason);
+          } else {
+            expect(
+              density.rowHeight,
+              lessThan(regular.rowHeight),
+              reason: reason,
+            );
           }
           expect(
             slackAt(windowHeight, pro: pro),
@@ -369,16 +379,19 @@ void main() {
               expect(nav.maxScrollExtent, greaterThan(0));
             }
 
+            expect(find.byIcon(Icons.inbox_outlined), findsNothing);
             // The last nav row is always reachable, scrolling if it must.
             await tester.scrollUntilVisible(
-              find.byIcon(Icons.inbox_outlined),
+              find.byIcon(Icons.sports_esports_outlined),
               40,
               scrollable: find.descendant(
                 of: find.byKey(const ValueKey('desktop-sidebar-nav-scroll')),
                 matching: find.byType(Scrollable),
               ),
             );
-            final lastRow = tester.getRect(find.byIcon(Icons.inbox_outlined));
+            final lastRow = tester.getRect(
+              find.byIcon(Icons.sports_esports_outlined),
+            );
             expect(lastRow.bottom, lessThanOrEqualTo(settingsRect.top));
           });
         }
@@ -449,11 +462,11 @@ void main() {
       pro: false,
       onSelect: (_) {},
     );
-    final inbox = find.byIcon(Icons.inbox_outlined);
+    final play = find.byIcon(Icons.sports_esports_outlined);
     final viewport = tester.getRect(
       find.byKey(const ValueKey('desktop-sidebar-nav-scroll')),
     );
-    expect(tester.getRect(inbox).bottom, greaterThan(viewport.bottom));
+    expect(tester.getRect(play).bottom, greaterThan(viewport.bottom));
     // Rows continue below: only the bottom edge fades.
     expect(_edgeFadeOpacities(tester), [0, 1]);
 
@@ -462,13 +475,13 @@ void main() {
       height: 400,
       expanded: true,
       pro: false,
-      current: DesktopPane.inbox,
+      current: DesktopPane.play,
       onSelect: (_) {},
     );
 
-    final inboxRect = tester.getRect(inbox);
-    expect(inboxRect.top, greaterThanOrEqualTo(viewport.top));
-    expect(inboxRect.bottom, lessThanOrEqualTo(viewport.bottom));
+    final playRect = tester.getRect(play);
+    expect(playRect.top, greaterThanOrEqualTo(viewport.top));
+    expect(playRect.bottom, lessThanOrEqualTo(viewport.bottom));
     expect(_edgeFadeOpacities(tester).first, 1);
   });
 

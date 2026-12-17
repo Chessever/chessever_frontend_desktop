@@ -28,9 +28,12 @@ String inboxDate(BuildContext context, DateTime date) => DateFormat.yMMMd(
 /// Inbox belongs to the desktop workspace. Wide panes keep the list beside
 /// the reader; compact panes switch between them without opening a dialog.
 class InboxPane extends ConsumerStatefulWidget {
-  const InboxPane({super.key, this.tabId});
+  const InboxPane({super.key, this.tabId, this.embedded = false});
 
   final String? tabId;
+
+  /// The profile already supplies the title and space above the list.
+  final bool embedded;
 
   @override
   ConsumerState<InboxPane> createState() => _InboxPaneState();
@@ -108,6 +111,12 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                 (selected != null || state.messages.isNotEmpty);
             final reading = !split && selected != null;
             final inset = PageGrid.inset(width);
+            final top =
+                widget.embedded
+                    ? 0.0
+                    : phone
+                    ? PageGrid.space4
+                    : PageGrid.headerTop;
             // Keep the count, refresh action and notices with the list. Its
             // selection fill extends just beyond the text on both sides.
             final contentWidth = width - 2 * inset;
@@ -127,11 +136,11 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                     : '$count ${count == 1 ? 'message' : 'messages'}'
                         '${unread > 0 ? ' · $unread unread' : ''}';
             final header = PageTitleRow(
-              title: reading || phone ? null : 'Inbox',
+              title: reading || phone || widget.embedded ? null : 'Inbox',
               leading:
                   reading
                       ? _InboxPill(
-                        label: 'Inbox',
+                        label: widget.embedded ? 'Messages' : 'Inbox',
                         icon: Icons.arrow_back_rounded,
                         onPress:
                             () => ref.read(_selection.notifier).state = null,
@@ -163,7 +172,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     inset,
-                    phone ? PageGrid.space4 : PageGrid.headerTop,
+                    top,
                     right,
                     phone ? PageGrid.space4 : PageGrid.headerBottom,
                   ),
@@ -204,7 +213,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                   child: Padding(
                     padding: EdgeInsets.only(
                       left: PageGrid.space2,
-                      top: PageGrid.headerTop,
+                      top: top,
                       right: inset,
                     ),
                     child: _reader(state, message, selected, framed: true),
