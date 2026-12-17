@@ -25,7 +25,7 @@ import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
-import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/like_tags_dialog.dart';
@@ -95,15 +95,21 @@ class MyLikesView extends HookConsumerWidget {
     final searchController = useTextEditingController(text: query.search);
     final debounce = useRef<Timer?>(null);
     final selectedId = useState<String?>(null);
+    final byDay = useState(false);
     final collapsed = useState<Set<String>>(const <String>{});
     final focusNode = useFocusNode(debugLabel: 'my-likes');
     useEffect(() => () => debounce.value?.cancel(), const []);
 
     final data = viewAsync.valueOrNull;
 
-    List<SavedAnalysis> visibleOrder() => [
+    final grouped =
+        byDay.value &&
+        !query.hasExplicitSort &&
+        data?.sections.firstOrNull?.key != kMyLikesSortedSectionKey;
+    List<SavedAnalysis> visibleOrder({bool skipFolded = false}) => [
       for (final section in data?.sections ?? const [])
-        for (final entry in section.value) entry.analysis,
+        if (!skipFolded || !grouped || !collapsed.value.contains(section.key))
+          for (final entry in section.value) entry.analysis,
     ];
 
     void onSearchChanged(String value) {
@@ -156,7 +162,7 @@ class MyLikesView extends HookConsumerWidget {
       if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
         return KeyEventResult.ignored;
       }
-      final order = visibleOrder();
+      final order = visibleOrder(skipFolded: true);
       if (order.isEmpty) return KeyEventResult.ignored;
       final index = order.indexWhere((a) => a.id == selectedId.value);
       final key = event.logicalKey;
@@ -218,6 +224,89 @@ class MyLikesView extends HookConsumerWidget {
       );
     }
 
+    final heading = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'My Likes',
+          style: TextStyle(
+            color: kWhiteColor,
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (data != null) ...[
+          const SizedBox(width: 12),
+          Text(
+            query.isNarrowed
+                ? '${data.visibleCount} of ${data.totalLiked}'
+                : data.totalLiked == 1
+                ? '1 game'
+                : '${data.totalLiked} games',
+            style: const TextStyle(
+              color: kWhiteColor70,
+              fontSize: 13,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+    final search = DesktopSearchField(
+      controller: searchController,
+      hintText: 'Search player, event or title',
+      onChanged: onSearchChanged,
+      onClear: () {
+        debounce.value?.cancel();
+        searchController.clear();
+        ref.read(myLikesQueryProvider.notifier).clearSearch();
+      },
+    );
+    final controls = [
+      Builder(
+        builder:
+            (buttonContext) => DesktopToolbarPillButton(
+              label: query.sort.label,
+              icon: Icons.swap_vert_rounded,
+              tooltip: 'Sort likes',
+              onPress: () => _pickSort(buttonContext, ref, query),
+            ),
+      ),
+      Builder(
+        builder:
+            (buttonContext) => DesktopToolbarPillButton(
+              label:
+                  query.structuredFilterCount == 0
+                      ? 'Filters'
+                      : 'Filters ${query.structuredFilterCount}',
+              icon: Icons.tune_rounded,
+              tabularFigures: true,
+              tone:
+                  query.structuredFilterCount == 0
+                      ? DesktopToolbarPillTone.neutral
+                      : DesktopToolbarPillTone.primary,
+              tooltip: 'Filter by result or speed',
+              onPress: () => _pickFilters(buttonContext, ref, query),
+            ),
+      ),
+    ];
+    final actions = [
+      DesktopToolbarPillButton(
+        label: 'Most liked',
+        icon: Icons.leaderboard_outlined,
+        tooltip: 'The games the community liked most',
+        onPress: mostLiked,
+      ),
+      DesktopToolbarPillButton(
+        label: 'Export PGN',
+        icon: Icons.file_download_outlined,
+        tooltip: 'Export the likes in this list as one PGN file',
+        onPress:
+            data == null || data.visibleCount == 0
+                ? null
+                : () => _exportLikes(context, ref, visibleOrder()),
+      ),
+    ];
     return Focus(
       focusNode: focusNode,
       onKeyEvent: onKey,
@@ -228,123 +317,81 @@ class MyLikesView extends HookConsumerWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-              child: Row(
-                children: [
-                  const Text(
-                    'My Likes',
-                    style: TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (data != null) ...[
-                    const SizedBox(width: 10),
-                    Text(
-                      data.totalLiked == 1
-                          ? '1 game'
-                          : '${data.totalLiked} games',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 13,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                  // The search takes the free space, capped and right-aligned,
-                  // so the controls end on the table's right gutter at every
-                  // pane width.
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: DesktopSearchField(
-                        controller: searchController,
-                        hintText: 'Search player, event or title',
-                        onChanged: onSearchChanged,
-                        onClear: () {
-                          debounce.value?.cancel();
-                          searchController.clear();
-                          ref.read(myLikesQueryProvider.notifier).clearSearch();
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Builder(
-                    builder:
-                        (buttonContext) => DesktopToolbarPillButton(
-                          label: query.sort.label,
-                          icon: Icons.swap_vert_rounded,
-                          height: desktopToolbarControlHeight,
-                          tooltip: 'Sort likes',
-                          onPress: () => _pickSort(buttonContext, ref, query),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 1100;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (wide)
+                        Row(
+                          children: [
+                            heading,
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: search,
+                              ),
+                            ),
+                            for (final button in [...controls, ...actions]) ...[
+                              const SizedBox(width: 8),
+                              button,
+                            ],
+                          ],
+                        )
+                      else ...[
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            heading,
+                            Wrap(spacing: 8, runSpacing: 8, children: actions),
+                          ],
                         ),
-                  ),
-                  const SizedBox(width: 8),
-                  Builder(
-                    builder:
-                        (buttonContext) => DesktopToolbarPillButton(
-                          label:
-                              query.structuredFilterCount == 0
-                                  ? 'Filters'
-                                  : 'Filters ${query.structuredFilterCount}',
-                          icon: Icons.tune_rounded,
-                          height: desktopToolbarControlHeight,
-                          tabularFigures: true,
-                          tone:
-                              query.structuredFilterCount == 0
-                                  ? DesktopToolbarPillTone.neutral
-                                  : DesktopToolbarPillTone.primary,
-                          tooltip: 'Filter by result or speed',
-                          onPress:
-                              () => _pickFilters(buttonContext, ref, query),
+                        const SizedBox(height: 12),
+                        if (constraints.maxWidth >= 540)
+                          Row(
+                            children: [
+                              Expanded(child: search),
+                              for (final button in controls) ...[
+                                const SizedBox(width: 8),
+                                button,
+                              ],
+                            ],
+                          )
+                        else
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [search, ...controls],
+                          ),
+                      ],
+                      if (visibleTags.isNotEmpty ||
+                          query.isNarrowed ||
+                          (!query.hasExplicitSort &&
+                              data?.isEmpty == false)) ...[
+                        const SizedBox(height: 14),
+                        _LikeFilters(
+                          tags: visibleTags,
+                          counts: tagCounts,
+                          query: query,
+                          onTag:
+                              (label) => ref
+                                  .read(myLikesQueryProvider.notifier)
+                                  .toggleTag(label),
+                          onClear: clearAll,
+                          grouped: grouped,
+                          onGroup: () => byDay.value = !byDay.value,
                         ),
-                  ),
-                  const SizedBox(width: 8),
-                  // The community ranking of everyone's likes. Free to
-                  // browse, so it is reachable here and not only from the
-                  // For You shelf.
-                  DesktopToolbarPillButton(
-                    label: 'Most liked',
-                    icon: Icons.leaderboard_outlined,
-                    height: desktopToolbarControlHeight,
-                    tooltip: 'The games the community liked most',
-                    onPress: mostLiked,
-                  ),
-                  const SizedBox(width: 8),
-                  DesktopToolbarPillButton(
-                    label: 'Export PGN',
-                    icon: Icons.file_download_outlined,
-                    height: desktopToolbarControlHeight,
-                    tooltip: 'Export the likes in this list as one PGN file',
-                    onPress:
-                        data == null || data.visibleCount == 0
-                            ? null
-                            : () => _exportLikes(context, ref, visibleOrder()),
-                  ),
-                ],
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
-            if (visibleTags.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 0,
-                  children: [
-                    for (final tag in visibleTags)
-                      LikeTagToggle(
-                        tag: tag,
-                        count: tagCounts[tag.label] ?? 0,
-                        selected: query.tags.contains(tag.label),
-                        onPressed:
-                            () => ref
-                                .read(myLikesQueryProvider.notifier)
-                                .toggleTag(tag.label),
-                      ),
-                  ],
-                ),
-              ),
             if (data != null && data.lockedCount > 0)
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
@@ -400,6 +447,7 @@ class MyLikesView extends HookConsumerWidget {
                     );
                   }
                   return _MyLikesList(
+                    grouped: grouped,
                     data: data,
                     selectedId: selectedId.value,
                     collapsed: collapsed.value,
@@ -856,8 +904,168 @@ Future<LibraryFolder?> _pickDatabase(
   );
 }
 
+/// Keep the most used tags in reach, in the familiar catalogue order.
+/// An active filter always stays visible when the strip is folded.
+class _LikeFilters extends HookWidget {
+  const _LikeFilters({
+    required this.tags,
+    required this.counts,
+    required this.query,
+    required this.onTag,
+    required this.onClear,
+    required this.grouped,
+    required this.onGroup,
+  });
+
+  final List<LikeTag> tags;
+  final Map<String, int> counts;
+  final LikedAnalysesQuery query;
+  final ValueChanged<String> onTag;
+  final VoidCallback onClear;
+  final bool grouped;
+  final VoidCallback onGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final expanded = useState(false);
+    final ranked = [...tags]..sort((a, b) {
+      final order = (counts[b.label] ?? 0).compareTo(counts[a.label] ?? 0);
+      return order == 0 ? tags.indexOf(a).compareTo(tags.indexOf(b)) : order;
+    });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final limit = ((constraints.maxWidth - 290) / 146).floor().clamp(1, 7);
+        final quick = ranked.take(limit).toSet();
+        final strip = Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final tag in tags)
+              if (expanded.value ||
+                  quick.contains(tag) ||
+                  query.tags.contains(tag.label))
+                _QuickTag(
+                  tag: tag,
+                  count: counts[tag.label] ?? 0,
+                  active: query.tags.contains(tag.label),
+                  onTap: () => onTag(tag.label),
+                ),
+            if (tags.length > limit)
+              DesktopToolbarPillButton(
+                label: expanded.value ? 'Fewer tags' : 'More tags',
+                icon:
+                    expanded.value
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                height: 32,
+                onPress: () => expanded.value = !expanded.value,
+              ),
+            if (query.isNarrowed)
+              DesktopToolbarPillButton(
+                label: 'Clear all',
+                icon: Icons.close_rounded,
+                height: 32,
+                onPress: onClear,
+              ),
+          ],
+        );
+        if (query.hasExplicitSort) return strip;
+        final toggle = DesktopToolbarPillButton(
+          label: 'Group by day',
+          icon: Icons.calendar_today_outlined,
+          height: 32,
+          tone:
+              grouped
+                  ? DesktopToolbarPillTone.primary
+                  : DesktopToolbarPillTone.neutral,
+          onPress: onGroup,
+        );
+        if (constraints.maxWidth < 540) {
+          return Wrap(spacing: 8, runSpacing: 8, children: [strip, toggle]);
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [Expanded(child: strip), const SizedBox(width: 12), toggle],
+        );
+      },
+    );
+  }
+}
+
+class _QuickTag extends StatelessWidget {
+  const _QuickTag({
+    required this.tag,
+    required this.count,
+    required this.active,
+    required this.onTap,
+  });
+  final LikeTag tag;
+  final int count;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: active,
+      child: DesktopTappable(
+        onPress: onTap,
+        hoverColor: kBlack3Color,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          height: 32,
+          decoration: BoxDecoration(
+            color:
+                active
+                    ? tag.color.withValues(alpha: .14)
+                    : kWhiteColor.withValues(alpha: .04),
+            border: Border.all(
+              color:
+                  active
+                      ? tag.color.withValues(alpha: .55)
+                      : Colors.transparent,
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                active ? Icons.check_rounded : tag.icon,
+                size: 15,
+                color: tag.color,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                tag.label,
+                style: const TextStyle(
+                  color: kWhiteColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                '$count',
+                style: const TextStyle(
+                  color: kWhiteColor70,
+                  fontSize: 11,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MyLikesList extends StatelessWidget {
   const _MyLikesList({
+    required this.grouped,
     required this.data,
     required this.selectedId,
     required this.collapsed,
@@ -868,6 +1076,7 @@ class _MyLikesList extends StatelessWidget {
   });
 
   final MyLikesData data;
+  final bool grouped;
   final String? selectedId;
   final Set<String> collapsed;
   final ValueChanged<String> onToggleSection;
@@ -877,68 +1086,67 @@ class _MyLikesList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopScrollHost(
-      child: CustomScrollView(
-        slivers: [
-          const SliverPadding(
-            padding: EdgeInsets.fromLTRB(24, 0, 24, 6),
-            sliver: SliverToBoxAdapter(child: _MyLikesColumnsHeader()),
+    // Use one lazy list in table mode, even across years of one-game days.
+    final sections =
+        grouped
+            ? data.sections
+            : [
+              MapEntry(kMyLikesSortedSectionKey, [
+                for (final section in data.sections) ...section.value,
+              ]),
+            ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        children: [
+          const _MyLikesColumnsHeader(),
+          Expanded(
+            child: DesktopScrollHost(
+              child: CustomScrollView(
+                slivers: [
+                  for (final section in sections) ...[
+                    if (grouped)
+                      SliverToBoxAdapter(
+                        child: _MyLikesDayHeader(
+                          label: formatLikedDateHeader(section.key),
+                          count: section.value.length,
+                          collapsed: collapsed.contains(section.key),
+                          onToggle: () => onToggleSection(section.key),
+                        ),
+                      ),
+                    if (!grouped || !collapsed.contains(section.key))
+                      SliverList.builder(
+                        itemCount: section.value.length,
+                        itemBuilder: (context, index) {
+                          final entry = section.value[index];
+                          return _MyLikesRow(
+                            entry: entry,
+                            showFullDate: !grouped,
+                            selected: entry.analysis.id == selectedId,
+                            onSelect: () => onSelect(entry.analysis),
+                            onOpen: () => onOpen(entry.analysis),
+                            onContextMenu:
+                                (position) =>
+                                    onContextMenu(entry.analysis, position),
+                          );
+                        },
+                      ),
+                  ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
+              ),
+            ),
           ),
-          for (var i = 0; i < data.sections.length; i++) ...[
-            // A sorted list is one ordered result and the Sort button already
-            // names the order, so it gets no header of its own.
-            if (data.sections[i].key != kMyLikesSortedSectionKey)
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(24, i == 0 ? 0 : 12, 24, 0),
-                sliver: SliverToBoxAdapter(
-                  child: _MyLikesDayHeader(
-                    label: formatLikedDateHeader(data.sections[i].key),
-                    count: data.sections[i].value.length,
-                    collapsed: collapsed.contains(data.sections[i].key),
-                    onToggle: () => onToggleSection(data.sections[i].key),
-                  ),
-                ),
-              ),
-            if (!collapsed.contains(data.sections[i].key))
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                sliver: SliverList.builder(
-                  itemCount: data.sections[i].value.length,
-                  itemBuilder: (context, index) {
-                    final entry = data.sections[i].value[index];
-                    return _MyLikesRow(
-                      entry: entry,
-                      showFullDate:
-                          data.sections[i].key == kMyLikesSortedSectionKey,
-                      selected: entry.analysis.id == selectedId,
-                      onSelect: () => onSelect(entry.analysis),
-                      onOpen: () => onOpen(entry.analysis),
-                      onContextMenu:
-                          (position) => onContextMenu(entry.analysis, position),
-                    );
-                  },
-                ),
-              ),
-          ],
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       ),
     );
   }
 }
 
-const double _kLockColumn = 28;
-const double _kResultColumn = 64;
-const double _kEcoColumn = 56;
-const double _kLikedColumn = 96;
-
-/// Gutter between every table column, so a rating never runs into the next
-/// player's flag and the ECO box never meets the tags.
-const double _kColumnGap = 12;
-
-TextStyle get _headerStyle => const TextStyle(
-  color: kLightGreyColor,
-  fontSize: 11.5,
+const double _kLockColumn = 24;
+const _headerStyle = TextStyle(
+  color: kWhiteColor70,
+  fontSize: 12,
   fontWeight: FontWeight.w600,
 );
 
@@ -947,47 +1155,103 @@ class _MyLikesColumnsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 0, 12, 0),
-      child: Row(
-        children: [
-          const SizedBox(width: _kLockColumn),
-          Expanded(flex: 4, child: Text('White', style: _headerStyle)),
-          const SizedBox(width: _kColumnGap),
-          Expanded(flex: 4, child: Text('Black', style: _headerStyle)),
-          const SizedBox(width: _kColumnGap),
-          SizedBox(
-            width: _kResultColumn,
-            child: Text(
-              'Result',
-              textAlign: TextAlign.center,
-              style: _headerStyle,
-            ),
-          ),
-          const SizedBox(width: _kColumnGap),
-          Expanded(flex: 4, child: Text('Event', style: _headerStyle)),
-          const SizedBox(width: _kColumnGap),
-          SizedBox(
-            width: _kEcoColumn,
-            child: Text(
-              'ECO',
-              textAlign: TextAlign.center,
-              style: _headerStyle,
-            ),
-          ),
-          const SizedBox(width: _kColumnGap),
-          Expanded(flex: 3, child: Text('Tags', style: _headerStyle)),
-          const SizedBox(width: _kColumnGap),
-          SizedBox(
-            width: _kLikedColumn,
-            child: Text(
-              'Liked',
-              textAlign: TextAlign.right,
-              style: _headerStyle,
-            ),
-          ),
-        ],
+    return Container(
+      padding: const EdgeInsets.fromLTRB(3 + _kLockColumn, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: kBlack3Color,
+        borderRadius: BorderRadius.circular(8),
       ),
+      child: DefaultTextStyle.merge(
+        style: _headerStyle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        child: const _LikeCells(
+          header: true,
+          white: Text('White'),
+          black: Text('Black'),
+          result: Center(child: Text('Result')),
+          event: Text('Event'),
+          eco: Center(child: Text('ECO')),
+          tags: Text('Tags'),
+          liked: Text('Liked', textAlign: TextAlign.right),
+        ),
+      ),
+    );
+  }
+}
+
+/// One layout for headings and rows. With both sidebars open, put White
+/// above Black, then move event details below the pair on the smallest panes.
+class _LikeCells extends StatelessWidget {
+  const _LikeCells({
+    required this.white,
+    required this.black,
+    required this.result,
+    required this.event,
+    required this.eco,
+    required this.tags,
+    required this.liked,
+    this.header = false,
+  });
+
+  final Widget white, black, result, event, eco, tags, liked;
+  final bool header;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth < 940;
+        final small = constraints.maxWidth < 570;
+        const gap = SizedBox(width: 14);
+        Widget pair(Widget a, Widget b) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [a, const SizedBox(height: 5), b],
+        );
+        final row = Row(
+          children: [
+            if (stacked)
+              Expanded(
+                flex: 5,
+                child:
+                    header ? const Text('White / Black') : pair(white, black),
+              )
+            else ...[
+              Expanded(flex: 5, child: white),
+              gap,
+              Expanded(flex: 5, child: black),
+            ],
+            gap,
+            SizedBox(width: 62, child: result),
+            gap,
+            if (!small) ...[
+              Expanded(
+                flex: 5,
+                child: stacked && !header ? pair(event, tags) : event,
+              ),
+              gap,
+              SizedBox(width: 48, child: eco),
+              gap,
+              if (!stacked) ...[Expanded(flex: 4, child: tags), gap],
+            ],
+            SizedBox(width: 90, child: liked),
+          ],
+        );
+        if (!small || header) return row;
+        return pair(
+          row,
+          Row(
+            children: [
+              SizedBox(width: 48, child: eco),
+              gap,
+              Expanded(child: event),
+              gap,
+              Expanded(child: tags),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1110,78 +1374,72 @@ class _MyLikesRowState extends State<_MyLikesRow> {
     final md = entry.analysis.chessGame.metadata;
     String meta(String key) => (md[key]?.toString() ?? '').trim();
     final event = entry.game.eventName ?? '';
+    final date = entry.likedAt;
+    final now = DateTime.now();
     final liked =
-        widget.showFullDate
-            ? DateFormat('MMM d, y').format(entry.likedAt)
-            : DateFormat.Hm().format(entry.likedAt);
-
-    final cells = Row(
-      children: [
-        Expanded(
-          flex: 4,
-          child: LibraryTablePlayerCell(
-            name: entry.game.whitePlayer.name,
-            federation: entry.game.whitePlayer.federation,
-            fideId: entry.game.whitePlayer.fideId,
-            title: entry.game.whitePlayer.title,
-            rating: meta('WhiteElo'),
-          ),
-        ),
-        const SizedBox(width: _kColumnGap),
-        Expanded(
-          flex: 4,
-          child: LibraryTablePlayerCell(
-            name: entry.game.blackPlayer.name,
-            federation: entry.game.blackPlayer.federation,
-            fideId: entry.game.blackPlayer.fideId,
-            title: entry.game.blackPlayer.title,
-            rating: meta('BlackElo'),
-          ),
-        ),
-        const SizedBox(width: _kColumnGap),
-        SizedBox(
-          width: _kResultColumn,
-          // Greyscale turns the result hues unreadable, so a locked row draws
-          // its result in the neutral tone.
-          child: LibraryTableResultPill(
-            result: meta('Result'),
-            color: entry.isLocked ? kWhiteColor70 : null,
-          ),
-        ),
-        const SizedBox(width: _kColumnGap),
-        Expanded(
-          flex: 4,
-          child: Text(
-            event,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
-          ),
-        ),
-        const SizedBox(width: _kColumnGap),
-        SizedBox(
-          width: _kEcoColumn,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: LibraryTableEcoCell(eco: meta('ECO')),
-          ),
-        ),
-        const SizedBox(width: _kColumnGap),
-        Expanded(flex: 3, child: _TagLine(tags: entry.analysis.tags)),
-        const SizedBox(width: _kColumnGap),
-        SizedBox(
-          width: _kLikedColumn,
-          child: Text(
-            liked,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 12,
-              fontFeatures: [FontFeature.tabularFigures()],
+        DateUtils.isSameDay(date, now)
+            ? 'Today'
+            : DateUtils.isSameDay(
+              date,
+              DateTime(now.year, now.month, now.day - 1),
+            )
+            ? 'Yesterday'
+            : DateFormat(
+              date.year == now.year ? 'MMM d' : 'MMM d, y',
+            ).format(date);
+    final cells = _LikeCells(
+      white: LibraryTablePlayerCell(
+        name: entry.game.whitePlayer.name,
+        federation: entry.game.whitePlayer.federation,
+        fideId: entry.game.whitePlayer.fideId,
+        title: entry.game.whitePlayer.title,
+        rating: meta('WhiteElo'),
+      ),
+      black: LibraryTablePlayerCell(
+        name: entry.game.blackPlayer.name,
+        federation: entry.game.blackPlayer.federation,
+        fideId: entry.game.blackPlayer.fideId,
+        title: entry.game.blackPlayer.title,
+        rating: meta('BlackElo'),
+      ),
+      result: LibraryTableResultPill(
+        result: meta('Result'),
+        color: entry.isLocked ? kWhiteColor70 : null,
+      ),
+      event: Text(
+        event,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+      ),
+      eco: LibraryTableEcoCell(eco: meta('ECO')),
+      tags: _TagLine(tags: entry.analysis.tags),
+      liked: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (widget.showFullDate)
+            Text(
+              liked,
+              style: const TextStyle(
+                color: kWhiteColor70,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          Text(
+            DateFormat.Hm().format(date),
+            style: TextStyle(
+              color:
+                  widget.showFullDate
+                      ? kWhiteColor.withValues(alpha: .55)
+                      : kWhiteColor70,
+              fontSize: 11.5,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
 
     return MouseRegion(
@@ -1199,8 +1457,8 @@ class _MyLikesRowState extends State<_MyLikesRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 100),
           curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.only(right: 12),
+          constraints: BoxConstraints(minHeight: widget.showFullDate ? 54 : 44),
+          padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
           decoration: librarySelectedRowDecoration(
             selected: widget.selected,
             hovered: _hovered,
@@ -1238,39 +1496,54 @@ class _TagLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (tags.isEmpty) return const SizedBox.shrink();
-    return Row(
-      children: [
-        for (final label in tags.take(2)) ...[
-          SizedBox.square(
-            dimension: 6,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: likeTagByLabel(label)?.color ?? kLightGreyColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
-        if (tags.length > 2)
-          Text(
-            '+${tags.length - 2}',
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 12,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-      ],
+    return DesktopTooltip(
+      message: tags.join(' · '),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final visible =
+              constraints.maxWidth >= 192 && tags.length == 2 ? 2 : 1;
+          return Row(
+            children: [
+              for (final label in tags.take(visible)) ...[
+                if (label != tags.first) const SizedBox(width: 5),
+                Flexible(child: _TagBadge(label: label)),
+              ],
+              if (tags.length > visible)
+                Padding(
+                  padding: const EdgeInsets.only(left: 5),
+                  child: Text('+${tags.length - visible}', style: _headerStyle),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TagBadge extends StatelessWidget {
+  const _TagBadge({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = likeTagByLabel(label)?.color ?? kWhiteColor70;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Color.lerp(color, kWhiteColor, .20),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
     );
   }
 }
