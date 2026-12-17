@@ -456,6 +456,10 @@ class WebUrlSync {
     );
     _onPopState =
         ((web.PopStateEvent event) {
+          // GPT owns this temporary history entry. Restoring the book here
+          // reopens it and removes the ad marker before playback finishes.
+          // Back to the original entry still follows normal navigation.
+          if (web.window.location.hash == '#goog_rewarded') return;
           _workspaceBackPending?.cancel();
           _workspaceBackPending = null;
           final uri = _currentUri();

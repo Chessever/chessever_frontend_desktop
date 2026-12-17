@@ -6,6 +6,7 @@ void main() {
   late CollectionRewardFlow flow;
   late bool current;
   late int shown;
+  final signals = <String?>[];
   late String? token;
   late VerifiedWebPass? pass;
   late Map<String, dynamic> response;
@@ -13,6 +14,7 @@ void main() {
     flow = CollectionRewardFlow('viewer', polls: 1);
     current = true;
     shown = 0;
+    signals.clear();
     token = null;
     pass = null;
     response = {
@@ -21,27 +23,31 @@ void main() {
       'expires_at': '2026-12-17T00:10:00Z',
     };
   });
-  Future<String> watch({bool prepare = true, bool switchViewer = false}) =>
-      flow.unlock(
-        present: (register) async {
-          shown++;
-          if (prepare) expect(await register('video'), id);
-          return 'earned';
-        },
-        current: () => current,
-        activate: (value) => pass = value,
-        onPending: () {},
-        send: (body) async {
-          if (body['action'] == 'prepare') {
-            token = body['session_token'];
-            return {'attempt_id': id};
-          }
-          if (switchViewer) current = false;
-          expect(body['attempt_id'], id);
-          expect(body['session_token'], token);
-          return response;
-        },
-      );
+  Future<String> watch({
+    bool prepare = true,
+    bool switchViewer = false,
+    String outcome = 'earned',
+  }) => flow.unlock(
+    present: (register) async {
+      shown++;
+      if (prepare) expect(await register('video'), id);
+      return outcome;
+    },
+    current: () => current,
+    activate: (value) => pass = value,
+    onPending: () {},
+    send: (body) async {
+      if (body['action'] == 'prepare') {
+        token = body['session_token'];
+        return {'attempt_id': id};
+      }
+      signals.add(body['signal']);
+      if (switchViewer) current = false;
+      expect(body['attempt_id'], id);
+      expect(body['session_token'], token);
+      return response;
+    },
+  );
   test(
     'delayed confirmation reuses the attempt and binds the pass to its viewer',
     () async {
@@ -53,6 +59,7 @@ void main() {
       response = confirmed;
       expect(await watch(), 'earned');
       expect(shown, 1);
+      expect(signals, ['earned', 'retry']);
       expect(token, hasLength(43));
       expect(pass!.tokenFor('viewer'), token);
       expect(pass!.tokenFor('other'), isNull);
@@ -60,6 +67,25 @@ void main() {
       expect(flow.pending, isFalse);
     },
   );
+  test(
+    'close alone checks the server and can recover a verified reward',
+    () async {
+      expect(await watch(outcome: 'dismissed'), 'earned');
+      expect(signals, ['dismissed']);
+      expect(pass!.tokenFor('viewer'), token);
+    },
+  );
+
+  test(
+    'close alone never grants a pending attempt or traps the viewer',
+    () async {
+      response = {'status': 'pending'};
+      expect(await watch(outcome: 'dismissed'), 'unconfirmed');
+      expect(pass, isNull);
+      expect(flow.pending, isFalse);
+    },
+  );
+
   test('client grant without an attempt cannot unlock', () async {
     expect(await watch(prepare: false), 'unavailable');
     expect(pass, isNull);

@@ -396,6 +396,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
               ? 'Waiting for confirmation. Check again without watching another ad.'
               : result == 'expired'
               ? 'This reward has expired.'
+              : result == 'unconfirmed'
+              ? 'The ad closed without a confirmed reward.'
               : result == 'closed'
               ? 'Ad closed. No reward earned.'
               : result == 'earned'
