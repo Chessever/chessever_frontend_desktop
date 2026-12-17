@@ -11,7 +11,7 @@
 > with the path — read the file before you work in that area; it is just as
 > binding.
 
-> **This app also ships as a web app at app.chessever.com.** The same
+> **This repository ships the public website at chessever.com.** The same
 > `lib/desktop/` shell runs in the browser as Wasm (`lib/web/web_main.dart`),
 > and the goal is full feature parity with the desktop app. Every feature and
 > fix is adapted to the browser in the same change, through browser
@@ -21,6 +21,20 @@
 
 ### chessever.com: which repo owns what (since the 2026-12-14/15 cutover)
 
+**ChessEver has one public website, https://chessever.com.** The former
+WebApp is now the site. Use that address for links, tests and release checks.
+The retired `app.chessever.com` redirects there with HTTP 301, preserving the
+path and query. Legacy `/webapp/...` links redirect to canonical routes.
+Keep phone `/app/...` links distinct.
+
+The web workflow can update both the apex Worker and the compatibility
+Worker `chessever-app` (`wrangler.web.jsonc`) from one build. Keep the
+access-protected legacy route intact. “Push live” means web only unless a
+desktop release is explicitly requested. Check the Flutter repo's
+`docs/web_build_feature_parity.md` (Browser app address),
+`web_worker/public_routes.js` and `.github/workflows/web-deploy.yml`
+when older labels conflict.
+
 - `chessever_frontend_desktop` owns the chessever.com **front end**.
   Its apex Worker `chessever-app-apex` (`wrangler.web.apex.jsonc`) receives all of
   `chessever.com/*` and serves the Flutter web app for the migrated pages
@@ -29,8 +43,8 @@
   For crawlers it injects server-rendered HTML (title, description, canonical,
   readable content) into those Flutter pages (`web_worker/*_ssr.js`).
 
-- `chessever_web_frontend` is **no longer the front end, but it is still live as
-  the backend**. The apex Worker forwards everything else to its Next.js Worker
+- `Chessever/chessever-web-frontend` owns the **backend**. Trace each route
+  before editing it. The apex Worker forwards backend requests to the Next.js Worker
   `chessever-web` through the `RANKINGS_SITE` service binding:
   - all `/api/*` (pricing, stripe-checkout, gift checkout, lifetime-seats,
     events API, rankings search)
@@ -43,9 +57,9 @@
 - Routing:
   - Website UI, pages, layout, Premium/paywall screens → `chessever_frontend_desktop`
   - chessever.com APIs, checkout/pricing backend, sitemap, SEO data,
-    not-yet-migrated pages → `chessever_web_frontend`
-  - Moving a route out of `chessever_web_frontend` = add the Flutter page or the
-    Worker handler in desktop first, then remove it from web_frontend.
+    not-yet-migrated pages → `chessever-web-frontend`
+  - Add the Flutter page or Worker handler in the desktop repository before
+    removing a migrated route from the backend.
 
 ## Fast checks — run these first
 
@@ -81,7 +95,7 @@ This file is the orientation Claude reads on every Ralph-loop iteration. It is t
 - Turn the existing iOS/Android Chessever app into a **first-class native desktop application** for macOS and Windows.
 - Match or exceed professional desktop-database ergonomics on the parts we already do well: live broadcast viewing, engine analysis, opening prep, game library, FEN/PGN import, study tools.
 - Preserve the *visual identity* and *domain logic* of mobile. Replace only the things that are demonstrably wrong for keyboard+mouse on a 1440p display.
-- Keep the browser port at **app.chessever.com** updated together with the
+- Keep the browser port at **chessever.com** updated together with the
   desktop app. Full desktop feature parity is the target; shared features and
   fixes must reach both distributions.
 
@@ -171,7 +185,7 @@ On demand — read `docs/agents/definition-of-done.md` before working on this ar
 
 - ❌ Reimplementing the chess board, eval bar, or PV list because it "looks mobile-y." Resize and reuse. (Game cards in `desktop_game_card.dart` are NOT covered by this rule — redesign them however reads best on desktop.)
 - ❌ Adding `if (kIsWeb)` branches for features. The browser build at
-  app.chessever.com (`lib/web/`, `scripts/build_web.sh`, `scripts/deploy_web.sh`)
+  chessever.com (`lib/web/`, `scripts/build_web.sh`, `scripts/deploy_web.sh`)
   runs this same shell as Wasm. Adapt platform mechanisms through browser
   implementations instead of hiding shared features. Keep it compiling: ask
   `lib/utils/host_platform.dart` (`hostIsMacOS`, …) instead of `dart:io`'s
@@ -323,7 +337,7 @@ path.
 | Signing | `Release.entitlements`, Developer ID | `AppStore.entitlements` (+ `AppStoreHelper.entitlements` for helpers) and the store provisioning profile |
 | Feedback, analytics | Screenshot on by default | Screenshot off by default, feedback needs a session, ad consent denied |
 
-The browser build at app.chessever.com (`lib/web/`) is a third distribution
+The browser build at chessever.com (`lib/web/`) is a third distribution
 of the same shell, gated by `kIsWeb`. Its sign-in is Supabase-hosted OAuth
 that redirects back to the page (PKCE), because a tab cannot run the loopback
 server. It has no installer updater: `DesktopUpdaterService` watches for a
@@ -333,15 +347,11 @@ native builds take the same branch as before.
 
 ### Web port parity and synchronized updates
 
-**app.chessever.com is the web port of this desktop app, with full feature
-parity as the goal.** Link to https://app.chessever.com/ for the browser
-app. The site Worker permanently redirects old bookmarks to the browser app.
-Use `lib/web/web_mount.dart` for same-origin paths. This repository owns its
-Flutter source and deployment:
-`lib/web/web_main.dart` boots the shared `lib/desktop/` shell. The sibling
-`../chessever_web_frontend` repository owns the Next.js backend and remaining
-legacy routes. Both the apex Flutter UI and app.chessever.com live here. Keep this policy in both
-repositories' `AGENTS.md` files.
+**The website at https://chessever.com shares the desktop Flutter shell.**
+Use `lib/web/web_mount.dart` for same-origin paths. This repository owns the
+Flutter source and deployment. `lib/web/web_main.dart` boots the shared
+`lib/desktop/` shell. Keep the website ownership guidance synchronized
+with the backend repository's `AGENTS.md`.
 
 - For every desktop feature, fix, auth change or shared behavior change,
   assess and update the browser path in the same change. Reuse shared widgets,
@@ -364,7 +374,7 @@ repositories' `AGENTS.md` files.
   browser APIs, and exercise the affected browser surface when available.
   After deployment, verify the active Worker and the served `/version.json`
   against the intended version/build. A desktop push alone does not update
-  app.chessever.com. State explicitly if web deployment or verification remains
+  chessever.com. State explicitly if web deployment or verification remains
   incomplete.
 
 When a change touches sign-in, billing or the paywall, updates, engine paths,
@@ -430,7 +440,7 @@ downloads them. Manual PGN and Combined sources stay local.
 
 Repertoire (saved openings and positions, the star and the feed's pace,
 band and sort) is one list per account across the phone, this app and
-app.chessever.com. The contract is the mobile repo's Repertoire sync
+chessever.com. The contract is the mobile repo's Repertoire sync
 contract and its migration
 (`chessever-frontend` `supabase/migrations/20261211120000_repertoire_sync.sql`):
 tables `repertoire_entries` and `repertoire_settings`, last write wins on a
@@ -546,7 +556,7 @@ event, Combined view, non-repeating knockout and For You renders as before.
 **Three copies, one rule.** Here: `lib/desktop/knockout/match_play.dart`
 (used by `event_games_table.dart`, `tournament_games_view.dart`,
 `desktop_game_card.dart`), tested in `test/desktop/match_play_knockout_test.dart`.
-chessever.com: `chessever_web_frontend` `src/broadcast/components/knockout.ts`.
+The backend copy lives in `chessever-web-frontend` at `src/broadcast/components/knockout.ts`.
 Phone: `chessever-frontend` `knockout_match_detector.dart` and
 `games_tour_flattened_layout.dart`. Change one, change all three, each with
 its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
