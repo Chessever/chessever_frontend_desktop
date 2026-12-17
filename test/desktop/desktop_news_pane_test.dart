@@ -14,6 +14,7 @@ import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/news/phone_news_card.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 
 Map<String, dynamic> _row(int id, String title, String body, String day) => {
@@ -53,8 +54,11 @@ Widget _app({
   List<Map<String, dynamic>>? rows,
   NewsGroupRepository? groups,
   NewsFavorites? favorites,
+  DesktopEditorialLinkOpener? openLink,
 }) => ProviderScope(
   overrides: [
+    if (openLink != null)
+      desktopEditorialLinkOpenerProvider.overrideWithValue(openLink),
     if (favorites != null)
       newsFavoritesProvider.overrideWithValue(AsyncData(favorites)),
     desktopNewsCatalogFactoryProvider.overrideWithValue(
@@ -311,6 +315,29 @@ void main() {
     expect(find.textContaining('Photo credit: Example'), findsOneWidget);
   });
 
+  testWidgets('house article without a source links to the news channel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      _app(
+        openLink: (_, uri) async {
+          opened.add(uri);
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final link = find.text('Follow ChessEver News on Telegram');
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://t.me/chesseverapp')]);
+  });
+
   testWidgets('photo credit toggles independently of the article source', (
     tester,
   ) async {
@@ -337,6 +364,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(credit, findsOneWidget);
     expect(find.text('Open Source'), findsOneWidget);
+    final telegram = find.text('Follow ChessEver News on Telegram');
+    expect(telegram, findsOneWidget);
+    expect(
+      tester.getTopLeft(telegram).dy,
+      greaterThan(tester.getTopLeft(find.text('Open Source')).dy),
+    );
     await tester.tap(toggle);
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();

@@ -426,6 +426,14 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
             onPress: () => unawaited(_openNewsOriginal(context, news)),
           ),
         ),
+      if (news.publisher == NewsPublisher.chessever)
+        () => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: _FooterLink(
+            label: 'Follow ChessEver News on Telegram',
+            onPress: () => _openLink(Uri.parse('https://t.me/chesseverapp')),
+          ),
+        ),
       if (!news.publisher.isPartner)
         () => NewsRelatedArticles(
           key: ValueKey('news_related_${news.key}'),
