@@ -63,7 +63,7 @@ void main() {
                       ),
                       builder:
                           (_) => const WebPremiumPaywall(
-                            subtitle: 'Premium for your next move.',
+                            headline: 'Premium for your next move.',
                             children: [],
                           ),
                     ),
@@ -286,7 +286,7 @@ void main() {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: WebPremiumPaywall(
-                          subtitle: 'Full Countrymen games, with Premium.',
+                          headline: 'Unlock Countrymen games',
                           children: [
                             WebPremiumPlans(
                               pricing: DesktopPricing.resolveForCountry('US'),
@@ -322,10 +322,7 @@ void main() {
           tester,
           '${size.width.toInt()}-${size.height.toInt()}-${scale.toInt()}x-top',
         );
-        expect(
-          find.text('Full Countrymen games, with Premium.'),
-          findsOneWidget,
-        );
+        expect(find.text('Unlock Countrymen games'), findsOneWidget);
         if (scale == 1 && size.width >= 390) {
           expect(
             tester.getRect(find.byType(WebPremiumCheckoutButton)).bottom,
@@ -334,7 +331,7 @@ void main() {
             ),
           );
         }
-        expect(find.textContaining('Botvinnik'), findsOneWidget);
+        expect(find.textContaining('Botvinnik'), findsNothing);
         expect(
           tester.getSize(find.byType(WebPremiumPaywall)).width,
           lessThanOrEqualTo(WebPremiumPaywall.maxWidth),

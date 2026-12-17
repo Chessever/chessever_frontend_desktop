@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
@@ -14,275 +13,115 @@ import 'package:chessever/utils/png_asset.dart';
 class WebPremiumPaywall extends StatelessWidget {
   const WebPremiumPaywall({
     super.key,
-    required this.subtitle,
+    required this.headline,
     required this.children,
-    this.contextDetail,
-    this.capacityLine,
+    this.detail,
   });
 
-  static const maxWidth = 856.0;
+  static const maxWidth = 480.0;
   static double maxHeight(double windowHeight) =>
       (windowHeight * .9).clamp(0.0, 800.0);
 
-  final String subtitle;
-  final String? contextDetail;
-  final String? capacityLine;
+  final String headline;
+  final String? detail;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final wide =
-          constraints.maxWidth >= 760 &&
-          MediaQuery.textScalerOf(context).scale(14) <= 18;
-      final panelWidth = wide ? constraints.maxWidth * .48 : 0.0;
-      final headlineSize =
-          wide
-              ? 28.0
-              : constraints.maxWidth < 320
-              ? 20.0
-              : 23.0;
-      final intro = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              subtitle,
-              style: TextStyle(
-                color: kWhiteColor,
-                fontSize: headlineSize,
-                height: 1.18,
-                letterSpacing: -.65,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+      final narrow = constraints.maxWidth < 400;
+      final inset = narrow ? 18.0 : 26.0;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: const Alignment(.15, -.38),
+            colors: [
+              kPrimaryColor.withValues(alpha: .105),
+              kPrimaryColor.withValues(alpha: 0),
+            ],
           ),
-          if (contextDetail != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              contextDetail!,
-              style: const TextStyle(
-                color: kWhiteColor70,
-                fontSize: 14,
-                height: 1.48,
-              ),
-            ),
-          ],
-          if (capacityLine != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              capacityLine!,
-              style: const TextStyle(
-                color: kWhiteColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ],
-      );
-      final checkout = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      );
-
-      // Keep dismissal fixed while plans and messages share one scroll
-      // position. On narrow screens put checkout before the benefits.
-      final body =
-          wide
-              ? _wideBody(panelWidth, intro, checkout)
-              : Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    intro,
-                    const SizedBox(height: 16),
-                    checkout,
-                    const Divider(height: 26, color: kDividerColor),
-                    const _Benefits(compact: true),
-                  ],
-                ),
-              );
-
-      return SizedBox(
-        width: wide ? constraints.maxWidth : 520,
-        child: Stack(
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (wide)
-              Positioned(
-                top: 0,
-                bottom: 0,
-                left: 0,
-                width: panelWidth,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color.alphaBlend(
-                          kPrimaryColor.withValues(alpha: .12),
-                          kBackgroundColor,
+            // Keep dismissal visible at large text sizes and short heights.
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, narrow ? 12 : 16, 14, 10),
+              child: Row(
+                children: [
+                  Image.asset(
+                    PngAsset.premium2Icon,
+                    width: 20,
+                    height: 20,
+                    excludeFromSemantics: true,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'ChessEver Premium',
+                      style: TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                  DesktopDialogIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Close',
+                    onPress: () => Navigator.of(context).maybePop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: DesktopScrollHost(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(inset, 2, inset, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          headline,
+                          style: TextStyle(
+                            color: kWhiteColor,
+                            fontSize: narrow ? 23 : 27,
+                            height: 1.18,
+                            letterSpacing: -.65,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                        kBackgroundColor,
+                      ),
+                      if (detail != null) ...[
+                        const SizedBox(height: 7),
+                        Text(
+                          detail!,
+                          style: const TextStyle(
+                            color: kWhiteColor70,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
+                        ),
                       ],
-                    ),
-                    border: const Border(
-                      right: BorderSide(color: kDividerColor),
-                    ),
+                      SizedBox(height: narrow ? 16 : 20),
+                      ...children,
+                    ],
                   ),
                 ),
               ),
-
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _header(context, panelWidth),
-                Flexible(
-                  child: DesktopScrollHost(
-                    child: SingleChildScrollView(child: body),
-                  ),
-                ),
-              ],
             ),
           ],
         ),
       );
     },
   );
-
-  Widget _header(BuildContext context, double panelWidth) {
-    final wide = panelWidth > 0;
-    return Padding(
-      padding:
-          wide
-              ? const EdgeInsets.fromLTRB(28, 22, 14, 20)
-              : const EdgeInsets.fromLTRB(20, 12, 14, 10),
-      child: Row(
-        children: [
-          if (wide) ...[
-            SizedBox(width: panelWidth, child: const _Brand()),
-            const Expanded(
-              child: Text(
-                'Choose your plan',
-                style: TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 19,
-                  letterSpacing: -.3,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ] else
-            const Expanded(child: _Brand()),
-          DesktopDialogIconButton(
-            icon: Icons.close_rounded,
-            tooltip: 'Close',
-            onPress: () => Navigator.of(context).maybePop(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _wideBody(double panelWidth, Widget intro, Widget checkout) => Stack(
-    children: [
-      Positioned(
-        left: 0,
-        bottom: 0,
-        width: panelWidth,
-        child: SvgPicture.asset(
-          'assets/svgs/premium_board.svg',
-          excludeFromSemantics: true,
-        ),
-      ),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: panelWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  intro,
-                  const SizedBox(height: 26),
-                  const _Benefits(),
-                  // Reserve the illustration's height even before it loads.
-                  SizedBox(height: panelWidth * .4),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 0, 28, 22),
-              child: checkout,
-            ),
-          ),
-        ],
-      ),
-    ],
-  );
 }
 
-class _Brand extends StatelessWidget {
-  const _Brand();
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Image.asset(
-        PngAsset.premium2Icon,
-        width: 22,
-        height: 22,
-        excludeFromSemantics: true,
-      ),
-      const SizedBox(width: 11),
-      const Expanded(
-        child: Text(
-          'ChessEver Premium',
-          style: TextStyle(
-            color: kWhiteColor,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            height: 1.2,
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
-class _Benefits extends StatelessWidget {
-  const _Benefits({this.compact = false});
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Text(
-        'Every plan includes',
-        style: TextStyle(
-          fontSize: 14,
-          color: kWhiteColor,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      SizedBox(height: compact ? 10 : 14),
-      for (final benefit in kPremiumPlanBenefits)
-        PremiumPlanBenefit(benefit, highlighted: true, compact: compact),
-    ],
-  );
-}
-
-/// What every Premium plan unlocks, in every edition. The Mac App Store
-/// paywall shows the same list beside its prices (App Review 3.1.2(c)).
+/// The store edition lists subscription benefits beside its prices.
 const kPremiumPlanBenefits = <String>[
   'Full games, databases and player profiles',
   'Unlimited game reports, saves and favorites',
@@ -292,45 +131,23 @@ const kPremiumPlanBenefits = <String>[
 
 /// One checked line of [kPremiumPlanBenefits].
 class PremiumPlanBenefit extends StatelessWidget {
-  const PremiumPlanBenefit(
-    this.title, {
-    super.key,
-    this.highlighted = false,
-    this.compact = false,
-  });
+  const PremiumPlanBenefit(this.title, {super.key});
   final String title;
-  final bool highlighted;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(
-      bottom:
-          compact
-              ? 8
-              : highlighted
-              ? 12
-              : 9,
-    ),
+    padding: const EdgeInsets.only(bottom: 9),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(
-          Icons.check_rounded,
-          size: highlighted ? 18 : 16,
-          color: highlighted ? kPrimaryColor : kWhiteColor70,
-        ),
+        const Icon(Icons.check_rounded, size: 16, color: kWhiteColor70),
         const SizedBox(width: 9),
         Expanded(
           child: Text(
             title,
-            style: TextStyle(
-              color:
-                  highlighted
-                      ? kWhiteColor.withValues(alpha: .85)
-                      : kWhiteColor70,
-              fontSize: highlighted && !compact ? 13 : 12,
-              letterSpacing: highlighted ? -.1 : null,
+            style: const TextStyle(
+              color: kWhiteColor70,
+              fontSize: 12,
               height: 1.4,
             ),
           ),
@@ -509,7 +326,7 @@ class _PlanChoice extends StatelessWidget {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
             child: Row(
               children: [
                 Icon(
@@ -596,107 +413,124 @@ class WebPremiumAdOffer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FTheme(
     data: FThemes.zinc.dark,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 16),
-        const Row(
-          children: [
-            Expanded(child: Divider(height: 1, color: kDividerColor)),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                'or',
-                style: TextStyle(color: kWhiteColor70, fontSize: 12),
-              ),
-            ),
-            Expanded(child: Divider(height: 1, color: kDividerColor)),
-          ],
+    child: Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: FButton.raw(
+        style: desktopDialogButtonStyle(
+          tone: DesktopDialogButtonTone.secondary,
+          radius: 11,
         ),
-        const SizedBox(height: 14),
-        FButton(
-          style: desktopDialogButtonStyle(
-            tone: DesktopDialogButtonTone.secondary,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-          ),
-          onPress: onPress,
-          prefix: const Icon(
-            Icons.play_circle_outline_rounded,
-            size: 20,
-            color: kWhiteColor,
-          ),
-          child: Flexible(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
+        onPress: onPress,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.play_circle_outline_rounded,
+                size: 24,
                 color: kWhiteColor,
-                fontSize: 13.5,
-                height: 1.3,
-                fontWeight: FontWeight.w600,
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 14,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message ?? '10 min on eligible tools · Ends on reload',
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: kWhiteColor70,
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 9),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            message ??
-                'Eligible tools only. Access ends if you reload this tab.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 12,
-              height: 1.4,
-            ),
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }
 
-/// A secondary action with a wrapping label at larger text sizes.
+/// Keep renewal information and the membership check on one line when possible.
 class WebPremiumRefresh extends StatelessWidget {
   const WebPremiumRefresh({
     super.key,
     required this.onPress,
     required this.refreshing,
+    required this.showsTrial,
   });
 
   final VoidCallback? onPress;
   final bool refreshing;
+  final bool showsTrial;
 
   @override
   Widget build(BuildContext context) => FTheme(
     data: FThemes.zinc.dark,
-    child: FButton(
-      onPress: onPress,
-      style: desktopDialogButtonStyle(tone: DesktopDialogButtonTone.ghost),
-      child: Flexible(
-        child: Text.rich(
-          TextSpan(
-            children: [
-              if (!refreshing) const TextSpan(text: 'Already Premium?  '),
-              TextSpan(
-                text: refreshing ? 'Refreshing…' : 'Refresh',
-                style: const TextStyle(
-                  color: kPrimaryColor,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        Text(
+          showsTrial && DesktopPricing.trialDays > 0
+              ? DesktopPricing.premiumAssuranceLabel(showsTrial: true)
+              : 'Cancel anytime',
+          textAlign: TextAlign.center,
           style: const TextStyle(
             color: kWhiteColor70,
-            fontSize: 13,
+            fontSize: 12.5,
             height: 1.4,
-            fontWeight: FontWeight.w400,
           ),
-          textAlign: TextAlign.center,
         ),
-      ),
+        FButton(
+          onPress: onPress,
+          mainAxisSize: MainAxisSize.min,
+          prefix: const Icon(
+            Icons.refresh_rounded,
+            size: 16,
+            color: kPrimaryColor,
+          ),
+          style: desktopDialogButtonStyle(
+            tone: DesktopDialogButtonTone.ghost,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+          ),
+          child: Flexible(
+            child: Text(
+              refreshing ? 'Refreshing…' : 'Refresh membership',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: kPrimaryColor,
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }

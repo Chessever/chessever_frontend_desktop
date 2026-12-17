@@ -44,7 +44,7 @@ const _twic = DesktopAccessContext(
   action: DesktopAction.openContent,
   origin: DesktopDiscoveryOrigin.twic,
 );
-const _adAction = 'Watch an ad for 10 minutes of Premium';
+const _adAction = 'Watch an ad';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -77,7 +77,11 @@ void main() {
     DesktopEntitlementSnapshot entitlement = _member,
     Future<DesktopResolvedPricing>? pendingPrice,
     bool browser = false,
-    DesktopAccessContext accessContext = _countrymen,
+    DesktopAccessContext? accessContext = _countrymen,
+    DesktopAccessDecision decision = const DesktopAccessDecision(
+      DesktopAccess.premiumRequired,
+      DesktopAccessReason.premiumPaidSource,
+    ),
     Size size = const Size(1040, 920),
     double scale = 1,
   }) async {
@@ -135,10 +139,7 @@ void main() {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: DesktopPaywallView(
-                      decision: const DesktopAccessDecision(
-                        DesktopAccess.premiumRequired,
-                        DesktopAccessReason.premiumPaidSource,
-                      ),
+                      decision: decision,
                       accessContext: accessContext,
                     ),
                   ),
@@ -255,6 +256,10 @@ void main() {
       await mount(tester, browser: true, accessContext: _twic);
 
       expect(find.text('Unlock ChessEver games'), findsOneWidget);
+      expect(find.textContaining('browse for free'), findsNothing);
+      expect(find.textContaining('Every plan includes'), findsNothing);
+      expect(find.textContaining('10 min on eligible tools'), findsOneWidget);
+      expect(find.text('Refresh membership'), findsOneWidget);
       expect(find.text(r'$0.99'), findsNothing);
       expect(find.text(r'$10.99'), findsOneWidget);
       expect(find.text(r'$99.99'), findsOneWidget);
@@ -285,6 +290,114 @@ void main() {
       await capture(tester, 'browser-chessever-annual');
     },
   );
+
+  testWidgets('an export uses the game source even on a restored board', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      browser: true,
+      accessContext: const DesktopAccessContext(
+        feature: DesktopFeature.broadcast,
+        action: DesktopAction.export,
+        origin: DesktopDiscoveryOrigin.countrymen,
+      ),
+    );
+    expect(find.text('Export Countrymen games'), findsOneWidget);
+    expect(find.text('Unlock ChessEver games'), findsNothing);
+    expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a game report has its own prompt without a discovery source', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      browser: true,
+      accessContext: null,
+      decision: const DesktopAccessDecision(
+        DesktopAccess.premiumRequired,
+        DesktopAccessReason.premiumGameReport,
+      ),
+    );
+    expect(find.text('Get unlimited game reports'), findsOneWidget);
+    expect(find.text('Choose your plan'), findsNothing);
+    await capture(tester, 'browser-reports');
+  });
+
+  testWidgets('Explorer asks to continue at the current depth', (tester) async {
+    await mount(
+      tester,
+      browser: true,
+      accessContext: const DesktopAccessContext(
+        feature: DesktopFeature.openingExplorer,
+        action: DesktopAction.previewNavigate,
+        origin: DesktopDiscoveryOrigin.gamebase,
+        playedPlies: 21,
+      ),
+      decision: const DesktopAccessDecision(
+        DesktopAccess.premiumRequired,
+        DesktopAccessReason.premiumExplorerDepth,
+      ),
+    );
+    expect(find.text('Explore beyond move 10'), findsOneWidget);
+    expect(find.text('Unlock ChessEver games'), findsNothing);
+    expect(find.text(_adAction), findsOneWidget);
+    await capture(tester, 'browser-explorer');
+  });
+
+  testWidgets(
+    'a storage limit keeps its count and never offers a temporary pass',
+    (tester) async {
+      await mount(
+        tester,
+        browser: true,
+        accessContext: null,
+        decision: const DesktopAccessDecision(
+          DesktopAccess.quotaExceeded,
+          DesktopAccessReason.quotaCloudSavedGames,
+          capacity: DesktopQuotaCapacity(
+            quota: DesktopQuota.cloudSavedGames,
+            used: 10,
+            limit: 10,
+            requested: 1,
+          ),
+        ),
+      );
+      expect(find.text('Save unlimited games'), findsOneWidget);
+      expect(find.text('10 of 10 saved games used'), findsOneWidget);
+      expect(find.byType(WebPremiumAdOffer), findsNothing);
+      await capture(tester, 'browser-saves');
+    },
+  );
+
+  testWidgets(
+    'general upgrades give a short overview without naming a source',
+    (tester) async {
+      await mount(tester, browser: true, accessContext: null);
+      expect(find.text('Choose your plan'), findsOneWidget);
+      expect(find.textContaining('unlimited reports'), findsOneWidget);
+      expect(find.text('Unlock ChessEver games'), findsNothing);
+      await capture(tester, 'browser-general');
+    },
+  );
+
+  testWidgets('a membership prompt distinguishes separately sold collections', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      browser: true,
+      accessContext: null,
+      decision: const DesktopAccessDecision(
+        DesktopAccess.premiumRequired,
+        DesktopAccessReason.premiumCollectionMembership,
+      ),
+    );
+    expect(find.text('Get Premium for collections'), findsOneWidget);
+    expect(find.textContaining('separate purchase'), findsOneWidget);
+    expect(find.byType(WebPremiumAdOffer), findsNothing);
+  });
 
   for (final (size, scale) in [
     (const Size(390, 844), 1.0),

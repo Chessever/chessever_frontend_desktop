@@ -698,15 +698,9 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if ((kIsWeb || !isMacAppStore) &&
         (shown.outcome == DesktopAccess.premiumRequired ||
             shown.outcome == DesktopAccess.quotaExceeded)) {
-      final countrymen =
-          shown.reason == DesktopAccessReason.premiumPaidSource &&
-          (widget.accessContext?.origin == DesktopDiscoveryOrigin.countrymen ||
-              widget.accessContext?.feature == DesktopFeature.countrymen);
       return WebPremiumPaywall(
-        subtitle:
-            countrymen ? 'Full Countrymen games, with Premium.' : copy.title,
-        contextDetail: countrymen ? null : copy.body,
-        capacityLine: copy.capacityLine,
+        headline: copy.planTitle ?? copy.title,
+        detail: copy.capacityLine ?? copy.planDetail,
         children: [
           ..._pricingBody(),
           if (_error != null) ...[
@@ -731,12 +725,12 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Header(title: copy.title),
-                const SizedBox(height: 8),
+                if (copy.body.isNotEmpty) const SizedBox(height: 8),
                 if (shown.outcome == DesktopAccess.checking)
                   // The progress row carries the body line; the title already
                   // names what is being checked.
                   _Progress(label: copy.body)
-                else
+                else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
                     style: const TextStyle(
@@ -790,7 +784,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
               ? (_rewardMessage == null ? 'Loading ad…' : 'Checking reward…')
               : ref.read(collectionRewardFlowProvider)?.pending == true
               ? 'Check reward'
-              : 'Watch an ad for 10 minutes of Premium',
+              : 'Watch an ad',
       message: _rewardMessage,
       onPress: _requestingReward ? null : _watchAd,
     );
@@ -902,23 +896,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? _openPlansInApp
                 : () => _purchase(pricing),
       ),
-      const SizedBox(height: 10),
-      Text(
-        _interval == 'month'
-            ? 'Cancel anytime in your account.'
-            : DesktopPricing.premiumAssuranceLabel(showsTrial: showsTrial),
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+      const SizedBox(height: 5),
+      WebPremiumRefresh(
+        showsTrial: showsTrial,
+        refreshing: _phase == _PaywallPhase.refreshing,
+        onPress: _phase == _PaywallPhase.idle ? _refresh : null,
       ),
       if (browserCheckout &&
           _phase == _PaywallPhase.idle &&
           widget.permitsAdOffer)
         _adOffer(ref.watch(desktopEntitlementProvider)),
-      const SizedBox(height: 12),
-      WebPremiumRefresh(
-        refreshing: _phase == _PaywallPhase.refreshing,
-        onPress: _phase == _PaywallPhase.idle ? _refresh : null,
-      ),
       if (pendingTrial != null) ...[
         const SizedBox(height: 16),
         _PendingTrialConfirm(
@@ -1135,12 +1122,12 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
                     height: 1.3,
                   ),
                 ),
-                const SizedBox(height: 8),
+                if (copy.body.isNotEmpty) const SizedBox(height: 8),
                 if (decision.outcome == DesktopAccess.checking)
                   // The progress row carries the body line; the title already
                   // names what is being checked.
                   _Progress(label: copy.body)
-                else
+                else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
                     style: const TextStyle(

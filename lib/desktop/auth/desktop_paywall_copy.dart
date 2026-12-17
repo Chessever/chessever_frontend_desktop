@@ -19,15 +19,22 @@ import 'package:chessever/desktop/services/toby/toby_label.dart';
 class DesktopPaywallCopy {
   const DesktopPaywallCopy({
     required this.title,
-    required this.body,
+    this.body = '',
+    this.planTitle,
+    this.planDetail,
     this.capacityLine,
   });
 
   /// Short, names the locked thing.
   final String title;
 
-  /// One or two sentences.
+  /// Explanation for a locked view or an account prompt.
   final String body;
+
+  /// Where the plans themselves are visible, lead with the action they
+  /// unlock. Only add a line for a restriction or a general plan overview.
+  final String? planTitle;
+  final String? planDetail;
 
   /// "10 of 10 saved games used" for quota decisions, else null.
   final String? capacityLine;
@@ -144,57 +151,36 @@ DesktopPaywallCopy _unavailableCopy(
   }
 }
 
-String _sourceName(DesktopAccessContext? context) {
-  final origin = context?.origin;
-  switch (origin) {
-    case DesktopDiscoveryOrigin.favorites:
-      return 'Favorites';
-    case DesktopDiscoveryOrigin.miniatures:
-      return 'Miniatures';
-    case DesktopDiscoveryOrigin.countrymen:
-      return 'Countrymen';
-    case DesktopDiscoveryOrigin.smartCollection:
-      return 'smart collections';
-    case DesktopDiscoveryOrigin.playerProfile:
-      return 'player profiles';
-    case DesktopDiscoveryOrigin.twic:
-    case DesktopDiscoveryOrigin.gamebase:
-      return 'the ChessEver database';
-    default:
-      break;
-  }
-  switch (context?.feature) {
-    case DesktopFeature.countrymen:
-      return 'Countrymen';
-    case DesktopFeature.smartCollection:
-      return 'smart collections';
-    case DesktopFeature.play:
-      return 'Play';
-    case DesktopFeature.playerProfile:
-      return 'player profiles';
-    default:
-      return 'the ChessEver database';
-  }
-}
-
-String _contentVerb(DesktopAccessContext? context) {
-  switch (context?.action) {
-    case DesktopAction.previewNavigate:
-      return 'Stepping through games';
-    case DesktopAction.fetchPgn:
-    case DesktopAction.insertMove:
-      return 'Loading moves from games';
-    case DesktopAction.copy:
-      return 'Copying games';
-    case DesktopAction.save:
-      return 'Saving games';
-    case DesktopAction.share:
-      return 'Sharing games';
-    case DesktopAction.export:
-      return 'Exporting games';
-    default:
-      return 'Opening games';
-  }
+/// A restored board can be a broadcast with a different discovery origin.
+/// Prefer that origin to the current surface when naming the games.
+String _sourceTitle(DesktopAccessContext context) {
+  final games = switch (context.origin) {
+    DesktopDiscoveryOrigin.favorites => 'games from Favorites',
+    DesktopDiscoveryOrigin.miniatures => 'Miniatures',
+    DesktopDiscoveryOrigin.countrymen => 'Countrymen games',
+    DesktopDiscoveryOrigin.smartCollection => 'games in smart collections',
+    DesktopDiscoveryOrigin.playerProfile => 'games from player profiles',
+    DesktopDiscoveryOrigin.twic ||
+    DesktopDiscoveryOrigin.gamebase => 'ChessEver games',
+    _ => switch (context.feature) {
+      DesktopFeature.favorites => 'games from Favorites',
+      DesktopFeature.miniatures => 'Miniatures',
+      DesktopFeature.countrymen => 'Countrymen games',
+      DesktopFeature.smartCollection => 'games in smart collections',
+      DesktopFeature.playerProfile => 'games from player profiles',
+      _ => 'ChessEver games',
+    },
+  };
+  final action = switch (context.action) {
+    DesktopAction.previewNavigate => 'Step through',
+    DesktopAction.fetchPgn || DesktopAction.insertMove => 'Load moves from',
+    DesktopAction.copy => 'Copy',
+    DesktopAction.save => 'Save',
+    DesktopAction.share => 'Share',
+    DesktopAction.export => 'Export',
+    _ => 'Unlock',
+  };
+  return '$action $games';
 }
 
 DesktopPaywallCopy _premiumCopy(
@@ -205,34 +191,40 @@ DesktopPaywallCopy _premiumCopy(
   switch (reason) {
     case DesktopAccessReason.premiumGameReport:
       return const DesktopPaywallCopy(
+        planTitle: 'Get unlimited game reports',
         title: 'Game Reports are Premium',
         body: 'Upgrade to create and open Game Reports.',
       );
     case DesktopAccessReason.quotaPrepOwnAccounts:
       return const DesktopPaywallCopy(
+        planTitle: 'Connect more accounts',
         title: 'Your three prep accounts are in use',
         body:
             'Upgrade to attach more of your own accounts. Existing accounts stay available.',
       );
     case DesktopAccessReason.quotaPrepOpponents:
       return const DesktopPaywallCopy(
+        planTitle: 'Prepare for more opponents',
         title: 'Your free opponent profile is in use',
         body:
             'Upgrade to prepare against more opponents. Your existing profile stays available.',
       );
     case DesktopAccessReason.premiumPgnImport:
       return const DesktopPaywallCopy(
+        planTitle: 'Import games from PGN',
         title: 'Importing PGN is Premium',
         body: 'Upgrade to import games from files or your clipboard.',
       );
     case DesktopAccessReason.premiumPgnCopy:
       return const DesktopPaywallCopy(
+        planTitle: 'Copy games as PGN',
         title: 'Copying PGN is Premium',
         body:
             'Upgrade to copy games as PGN. Copying a position as FEN stays free.',
       );
     case DesktopAccessReason.premiumBoardSplit:
       return const DesktopPaywallCopy(
+        planTitle: 'Follow multiple boards at once',
         title: 'Split boards are Premium',
         body:
             'Upgrade to follow up to nine other boards in Round Wall. Opening a game '
@@ -240,6 +232,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumHeadToHead:
       return const DesktopPaywallCopy(
+        planTitle: 'See head-to-head results',
         title: 'Head to Head is Premium',
         body:
             'Upgrade to see the score of any two players or countries and '
@@ -248,61 +241,57 @@ DesktopPaywallCopy _premiumCopy(
     case DesktopAccessReason.premiumCollectionRead:
       return const DesktopPaywallCopy(
         title: 'Open Premium collections',
+        planDetail: 'Separately sold collections are excluded.',
         body:
             'Watch an ad for 10 minutes of access or subscribe. Separately sold collections are excluded.',
       );
     case DesktopAccessReason.premiumCollectionMembership:
       return const DesktopPaywallCopy(
+        planTitle: 'Get Premium for collections',
+        planDetail: 'Some collections require a separate purchase.',
         title: 'Premium membership',
         body: 'Temporary web ad passes do not apply to this collection.',
       );
     case DesktopAccessReason.premiumTobyPrediction:
       return const DesktopPaywallCopy(
+        planTitle: 'Unlock $kTobyFeatureLabel',
         title: '$kTobyFeatureLabel is Premium',
         body:
             'Upgrade to see which moves players at this level are likely to '
             'choose, and how each one tends to end.',
       );
     case DesktopAccessReason.premiumLikes:
+      return const DesktopPaywallCopy(
+        planTitle: 'Open your liked games',
+        title: 'Opening liked games is Premium',
+        body: 'Upgrade to open your liked games.',
+      );
     case DesktopAccessReason.premiumCommunityLikes:
       return const DesktopPaywallCopy(
+        planTitle: 'Open the most liked games',
         title: 'Opening liked games is Premium',
         body:
             'Upgrade to open liked games. Browsing and liking games stay free.',
       );
     case DesktopAccessReason.premiumEventDiscovery:
       return const DesktopPaywallCopy(
+        planTitle: 'Open archived games',
         title: 'Opening archived games is Premium',
         body:
             'Get Premium to open older games from past events. '
             'Browsing events, rounds and standings stays free.',
       );
-    case DesktopAccessReason.premiumPaidSource when context == null:
-      // Legacy shared guards that do not pass a request yet.
-      return const DesktopPaywallCopy(
-        title: 'This is part of Premium',
-        body: 'Everything you already have stays available.',
-      );
     case DesktopAccessReason.premiumPaidSource:
-      if (context != null &&
-          context.action == DesktopAction.openContent &&
-          (context.origin == DesktopDiscoveryOrigin.twic ||
-              context.feature == DesktopFeature.twic)) {
+      if (context == null || context.feature == DesktopFeature.purchase) {
         return const DesktopPaywallCopy(
-          title: 'Unlock ChessEver games',
-          body:
-              'You can still browse for free and open games you’ve saved to your library.',
+          title: 'Choose your plan',
+          planDetail: 'Full games, unlimited reports and advanced Explorer.',
         );
       }
-      return DesktopPaywallCopy(
-        title:
-            '${_contentVerb(context)} from ${_sourceName(context)} is Premium',
-        body:
-            'Browsing the list stays free. Games you already saved to your '
-            'own library stay open to you.',
-      );
+      return DesktopPaywallCopy(title: _sourceTitle(context));
     case DesktopAccessReason.premiumPrepareTarget:
       return const DesktopPaywallCopy(
+        planTitle: 'Add a preparation target',
         title: 'Adding preparation targets is Premium',
         body:
             'Players you already prepared stay here to browse, rename, remove '
@@ -310,6 +299,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumPrepareSource:
       return const DesktopPaywallCopy(
+        planTitle: 'Sync your preparation games',
         title: 'Downloading and syncing prep games is Premium',
         body:
             'Connecting Lichess, Chess.com or ChessEver sources, refreshing '
@@ -318,6 +308,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumPrepareComputed:
       return const DesktopPaywallCopy(
+        planTitle: 'Prepare for your opponent',
         title: 'Preparation statistics are Premium',
         body:
             'Computed stats, comparisons, drilldowns and the combined database '
@@ -325,12 +316,14 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumPlay:
       return const DesktopPaywallCopy(
+        planTitle: 'Play against engines',
         title: 'Starting games is Premium',
         body:
             'Play against engines and enter tournaments with Premium. Your existing games remain yours.',
       );
     case DesktopAccessReason.premiumEngineTournament:
       return const DesktopPaywallCopy(
+        planTitle: 'Run engine tournaments',
         title: 'Starting engine tournaments is Premium',
         body:
             'Results you already ran stay viewable and exportable, and a '
@@ -338,16 +331,19 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumOpeningTreeBuild:
       return const DesktopPaywallCopy(
+        planTitle: 'Build opening trees',
         title: 'Building opening trees is Premium',
         body: 'Trees you already built stay on disk to export or remove.',
       );
     case DesktopAccessReason.premiumOpeningTreeExplore:
       return const DesktopPaywallCopy(
+        planTitle: 'Explore opening trees',
         title: 'Exploring opening trees is Premium',
         body: 'Tree files stay on disk to export or remove.',
       );
     case DesktopAccessReason.premiumExplorerDepth:
       return const DesktopPaywallCopy(
+        planTitle: 'Explore beyond move 10',
         title: 'Explorer statistics past move 10 are Premium',
         body:
             'Every line is free up to move 10. Your own board keeps working '
@@ -355,6 +351,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumExplorerPlayerScope:
       return const DesktopPaywallCopy(
+        planTitle: 'Explore openings by player',
         title: 'Player-scoped explorer is Premium',
         body:
             'Rating, year, result and time-control filters stay free. '
@@ -362,46 +359,55 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumExplorerExactPosition:
       return const DesktopPaywallCopy(
+        planTitle: 'Explore this position',
         title: 'Explorer for set-up positions is Premium',
         body: 'Games from the starting position are free up to move 10.',
       );
     case DesktopAccessReason.premiumProfileFilterCombination:
       return const DesktopPaywallCopy(
+        planTitle: 'Combine game filters',
         title: 'Combining player game filters is Premium',
         body: 'One filter at a time stays free.',
       );
     case DesktopAccessReason.premiumProfileBulkOperation:
       return const DesktopPaywallCopy(
+        planTitle: 'Select multiple games',
         title: 'Bulk actions on player games are Premium',
         body: 'Browsing a player\'s games stays free.',
       );
     case DesktopAccessReason.premiumStructuredFilter:
       return const DesktopPaywallCopy(
+        planTitle: 'Use advanced filters',
         title: 'Structured database filters are Premium',
         body: 'Text search and tags stay free.',
       );
     case DesktopAccessReason.premiumStructuredSort:
       return const DesktopPaywallCopy(
+        planTitle: 'Sort your database',
         title: 'Sorting cloud databases is Premium',
         body: 'The default order and text search stay free.',
       );
     case DesktopAccessReason.premiumMultiKeySort:
       return const DesktopPaywallCopy(
+        planTitle: 'Sort by multiple columns',
         title: 'Sorting by more than one column is Premium',
         body: 'Sorting local files by a single column stays free.',
       );
     case DesktopAccessReason.premiumLocalPositionQuery:
       return const DesktopPaywallCopy(
+        planTitle: 'Find this position in your files',
         title: 'Position search in local files is Premium',
         body: 'Opening, editing and text search in your files stay free.',
       );
     case DesktopAccessReason.premiumLikesOutsideWindow:
       return const DesktopPaywallCopy(
+        planTitle: 'Open older liked games',
         title: 'Likes older than 7 days are Premium',
         body: 'Every like stays in your list to view, tag and remove.',
       );
     case DesktopAccessReason.premiumRepertoireGames:
       return const DesktopPaywallCopy(
+        planTitle: 'Open games in your repertoire',
         title: 'Opening games in Repertoire are Premium',
         body:
             'Your saved openings stay in your list. Games that reach a saved '
@@ -409,6 +415,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumRepertoireEntries:
       return const DesktopPaywallCopy(
+        planTitle: 'Save unlimited openings',
         title: 'Repertoire holds 4 entries for free',
         body:
             'Premium saves as many openings and positions as you like. '
@@ -416,11 +423,13 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumMiniatureNotToday:
       return const DesktopPaywallCopy(
+        planTitle: 'Unlock all Miniatures',
         title: 'Only today\'s Miniatures are free',
         body: 'Earlier, undated and upcoming games need Premium.',
       );
     case DesktopAccessReason.premiumCommunityLikesNotToday:
       return const DesktopPaywallCopy(
+        planTitle: 'Open top games from any day',
         title: 'Only today\'s most liked games open free',
         body:
             'Every ranking stays free to browse. Premium opens games from '
@@ -429,6 +438,7 @@ DesktopPaywallCopy _premiumCopy(
     case DesktopAccessReason.premiumBotvinnikAllowance:
       // Never "unlimited": Botvinnik is a daily allowance set by the server.
       return const DesktopPaywallCopy(
+        planTitle: 'Get more daily Botvinnik messages',
         title: 'Botvinnik is part of Premium',
         body:
             'Your plan does not include Botvinnik messages. Premium adds a '
@@ -436,6 +446,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.quotaFavoritePlayers:
       return DesktopPaywallCopy(
+        planTitle: 'Follow unlimited players',
         title: 'Favorite player limit reached',
         body:
             'Free accounts follow $desktopFreeFavoritePlayers players. '
@@ -444,6 +455,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.quotaCloudDatabases:
       return DesktopPaywallCopy(
+        planTitle: 'Create unlimited databases',
         title: 'Database limit reached',
         body:
             'Free accounts keep $desktopFreeCloudDatabases cloud databases. '
@@ -452,6 +464,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.quotaCloudSavedGames:
       return DesktopPaywallCopy(
+        planTitle: 'Save unlimited games',
         title: 'Saved game limit reached',
         body:
             'Free accounts save $desktopFreeCloudSavedGames games to the '
@@ -460,6 +473,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.quotaGameReportsPerUtcDay:
       return DesktopPaywallCopy(
+        planTitle: 'Get unlimited game reports',
         title: 'Your free game report is used',
         body:
             'Free accounts include one successful game report. Premium adds '
@@ -468,9 +482,7 @@ DesktopPaywallCopy _premiumCopy(
       );
     default:
       return DesktopPaywallCopy(
-        title:
-            '${_contentVerb(context)} from ${_sourceName(context)} is Premium',
-        body: 'Browsing stays free.',
+        title: 'Choose your plan',
         capacityLine: capacityLine,
       );
   }

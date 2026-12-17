@@ -106,9 +106,12 @@ discount-code table; otherwise the buyer enters it on Stripe, as the page says.
 A feature's Premium prompt in the browser sends the reader to this page with
 the chosen plan selected (it no longer opens the old website's
 `/premium?interval=…`, where the reader was signed out). The browser and
-direct-download apps show both regional subscription prices. Neither requests
-a first-month promotion. An older client that submits a retired offer must
-show the current price and get a new confirmation before checkout.
+direct-download apps use one compact dialog with both regional prices. Its
+headline names the action or game source that triggered it. A quota prompt
+shows measured usage, and a general upgrade prompt gives a short overview.
+Neither app requests a first-month promotion. An older client that submits a
+retired offer must show the current price and get a new confirmation before
+checkout.
 Campaign links, receipts and store-specific billing retain their existing
 flows. Watch uses the website's
 section tabs, language filter, and expandable thumbnail cards. The public
