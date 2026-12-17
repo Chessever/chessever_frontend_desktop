@@ -37,7 +37,7 @@ class DesktopPaywallCopy {
 /// larger DAILY allowance, not unlimited. Keep the two distinct.
 const List<String> desktopPremiumIncludes = <String>[
   'Unlimited game reports, saved games, databases and favorite players',
-  'Full games from Countrymen, player profiles, TWIC and databases',
+  'Full games from Countrymen, player profiles and the ChessEver database',
   'Explorer past move 10, by player and for set-up positions',
   'Prepare, opening trees and engine tournaments',
   'A larger daily Botvinnik allowance',
@@ -158,7 +158,6 @@ String _sourceName(DesktopAccessContext? context) {
     case DesktopDiscoveryOrigin.playerProfile:
       return 'player profiles';
     case DesktopDiscoveryOrigin.twic:
-      return 'TWIC';
     case DesktopDiscoveryOrigin.gamebase:
       return 'the ChessEver database';
     default:
@@ -173,8 +172,6 @@ String _sourceName(DesktopAccessContext? context) {
       return 'Play';
     case DesktopFeature.playerProfile:
       return 'player profiles';
-    case DesktopFeature.twic:
-      return 'TWIC';
     default:
       return 'the ChessEver database';
   }
@@ -251,7 +248,8 @@ DesktopPaywallCopy _premiumCopy(
     case DesktopAccessReason.premiumCollectionRead:
       return const DesktopPaywallCopy(
         title: 'Open Premium collections',
-        body: 'Watch an ad for 10 minutes of access or subscribe. Separately sold collections are excluded.',
+        body:
+            'Watch an ad for 10 minutes of access or subscribe. Separately sold collections are excluded.',
       );
     case DesktopAccessReason.premiumCollectionMembership:
       return const DesktopPaywallCopy(
@@ -286,6 +284,16 @@ DesktopPaywallCopy _premiumCopy(
         body: 'Everything you already have stays available.',
       );
     case DesktopAccessReason.premiumPaidSource:
+      if (context != null &&
+          context.action == DesktopAction.openContent &&
+          (context.origin == DesktopDiscoveryOrigin.twic ||
+              context.feature == DesktopFeature.twic)) {
+        return const DesktopPaywallCopy(
+          title: 'Unlock ChessEver games',
+          body:
+              'You can still browse for free and open games you’ve saved to your library.',
+        );
+      }
       return DesktopPaywallCopy(
         title:
             '${_contentVerb(context)} from ${_sourceName(context)} is Premium',
