@@ -284,7 +284,8 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                           final child = items[index]();
                           if (size == 0) return child;
                           final media = MediaQuery.of(context);
-                          final scale = media.textScaler.scale(17) / 17;
+                          final sizePx = kNewsBodyStyle.fontSize!;
+                          final scale = media.textScaler.scale(sizePx) / sizePx;
                           return MediaQuery(
                             data: media.copyWith(
                               textScaler: TextScaler.linear(
@@ -326,7 +327,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                 NewsCoverImage(
                   url: news.imageUrl,
                   width: column,
-                  height: math.min(column / aspect, 374),
+                  height: math.min(column / aspect, 320),
                   sourceAspectRatio: aspect,
                 ),
                 Positioned(
@@ -357,7 +358,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
             news.title,
             style: TextStyle(
               color: kWhiteColor,
-              fontSize: (column * 0.049).clamp(27.0, 40.0),
+              fontSize: (column * 0.049).clamp(27.0, 32.0),
               height: 1.16,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.9,
@@ -390,11 +391,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           28,
           Text(
             news.summary,
-            style: const TextStyle(
-              color: kWhiteColor70,
-              fontSize: 17.5,
-              height: 1.55,
-            ),
+            style: kNewsBodyStyle.copyWith(color: kWhiteColor70, height: 1.55),
           ),
         ),
       for (final block in document.blocks) () => gap(22, _block(block, column)),
