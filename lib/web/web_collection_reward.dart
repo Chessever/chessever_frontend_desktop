@@ -51,9 +51,14 @@ class CollectionRewardFlow {
     _age = null;
   }
 
+  bool get hasSignedInSession {
+    final user = Supabase.instance.client.auth.currentSession?.user;
+    return user != null && !user.isAnonymous && user.id == account;
+  }
+
   Future<Map<String, dynamic>> request(Map<String, String> body) async {
     final client = Supabase.instance.client;
-    if (client.auth.currentSession?.user.id != account) {
+    if (!hasSignedInSession) {
       throw StateError('Account changed');
     }
     // Keep the observed browser event visible in the existing request

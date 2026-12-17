@@ -209,6 +209,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final viewer in [DesktopEntitlementSnapshot.guest, _guest]) {
+    for (final collection in [false, true]) {
+      testWidgets(
+        'web ad requires sign-in (anonymous: ${viewer.isAnonymous}, collection: $collection)',
+        (tester) async {
+          var signIns = 0;
+          debugDesktopPaywallSignIn = (_) async {
+            signIns++;
+            return false;
+          };
+          await mount(
+            tester,
+            entitlement: viewer,
+            browser: true,
+            accessContext: collection ? null : _twic,
+            decision: DesktopAccessDecision(
+              DesktopAccess.premiumRequired,
+              collection
+                  ? DesktopAccessReason.premiumCollectionRead
+                  : DesktopAccessReason.premiumPaidSource,
+            ),
+          );
+          expect(find.text(_adAction), findsNothing);
+          final signIn = find.text('Sign in to watch an ad');
+          await tester.ensureVisible(signIn);
+          await tester.tap(signIn);
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+          expect(signIns, 1);
+          expect(find.text(_adAction), findsNothing);
+          expect(signIn, findsOneWidget);
+        },
+      );
+    }
+  }
+
   testWidgets('guest sees the standard price and signs in before checkout', (
     tester,
   ) async {

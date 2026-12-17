@@ -28,7 +28,7 @@ function loadTag() {
 }
 
 export async function watchRewarded(stillEligible, grant, prepare) {
-  if (active) return 'unavailable';
+  if (active || typeof prepare !== 'function' || !stillEligible()) return 'unavailable';
   active = true;
   const deadline = Date.now() + 15000;
   try {
@@ -86,10 +86,10 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
         try {
           // Prepare only the filled slot. Neither a bearer token nor the
           // tab's capability may ever be passed to the ad frame.
-          const id = prepare ? await prepare(unit) : null;
+          const id = await prepare(unit);
           if (done) return;
           if (!stillEligible() || document.hidden) return finish('closed');
-          if (prepare && !id) return finish('unavailable');
+          if (!id) return finish('unavailable');
           showing = true;
           verifying = Boolean(id && id !== 'local-tool');
           const visible = verifying

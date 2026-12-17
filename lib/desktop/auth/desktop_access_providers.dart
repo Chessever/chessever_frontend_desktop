@@ -56,7 +56,7 @@ final collectionRewardFlowProvider = Provider<CollectionRewardFlow?>((ref) {
     _membership.select((e) => (e.accountId, e.generation, e.isAnonymous)),
   );
   final id = identity.$1;
-  if (id == null) return null;
+  if (id == null || identity.$3) return null;
   final flow = CollectionRewardFlow(id);
   ref.onDispose(flow.dispose);
   return flow;

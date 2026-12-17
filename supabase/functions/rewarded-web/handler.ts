@@ -18,7 +18,9 @@ const reply = (status: number, body: unknown = {}) =>
 type Services = {
   enabled: boolean;
   canary?: string;
-  getUser: (jwt: string) => Promise<string | null>;
+  getUser: (
+    jwt: string,
+  ) => Promise<{ id: string; is_anonymous?: boolean } | null>;
   key: (id: string) => Promise<string>;
   rpc: (name: string, args: Record<string, unknown>) => Promise<unknown>;
 };
@@ -79,8 +81,11 @@ export async function handle(req: Request, api: Services) {
       typeof body?.session_token !== "string" ||
       !/^[\w-]{43}$/.test(body.session_token)
     ) return reply(400);
-    const user = await api.getUser(bearer);
-    if (!user || !uuid.test(user)) return reply(401);
+    const viewer = await api.getUser(bearer);
+    if (!viewer || viewer.is_anonymous !== false || !uuid.test(viewer.id)) {
+      return reply(401);
+    }
+    const user = viewer.id;
     const bytes = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(body.session_token),
