@@ -155,6 +155,37 @@ void main() {
   });
 
   group('reader document', () {
+    test('photo links and separate license notices stay together', () {
+      for (final credit in [
+        'Cover: Ballroom. Archive photo, cropped. Credit: [Host](https://example.org).',
+        '2019 archive photo of a player: [A](https://example.org).\n\n'
+            'The adapted image is available under [CC BY](https://example.org/license).',
+        '[2023 archive photo: A](https://example.org).\n\n'
+            'Photo scaled and padded. [CC BY](https://example.org/license).',
+      ]) {
+        final row = ownRow(1, publishedAt: '2026-12-05T18:38:39Z');
+        row['content'] =
+            'Story.\n\n$credit\n\n<!-- related: /events/example -->';
+        final document = newsReaderDocument(normalizeNewsRow(row)!);
+        expect(document.photoCredit, credit);
+        expect(document.blocks.single, const NewsMarkdownBlock('Story.'));
+        expect(document.sourceLabel, 'Open Source');
+      }
+    });
+
+    test('leave ordinary text and mid-story credits in place', () {
+      for (final text in [
+        'Story.\n\nA photo from [the event](https://example.org).',
+        'Photo: [A](https://example.org).\n\nThe final score was 4–3.',
+        'Story.\n\nCover: no attribution.',
+        'Story.\n\nPhoto: [A](https://example.org).\n\nThe match resumes.',
+      ]) {
+        final blocks = newsReaderBlocks(text);
+        expect(takeNewsPhotoCredit(blocks), isNull);
+        expect(blocks.single, NewsMarkdownBlock(text));
+      }
+    });
+
     test('markers become blocks, the author a byline, metadata is hidden', () {
       final news =
           normalizeNewsRow(ownRow(828, publishedAt: '2026-12-05T18:38:39Z'))!;

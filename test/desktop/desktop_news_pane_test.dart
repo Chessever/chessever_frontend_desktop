@@ -83,6 +83,35 @@ Future<void> _pumpAt(WidgetTester tester, Size size) async {
 }
 
 void main() {
+  testWidgets('photo credit toggles independently of the article source', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final row = _row(
+      3,
+      'Rapid final',
+      'Story.\n\nCover: Ballroom. Archive photo, cropped. '
+          'Credit: [Host](https://example.org/photo).',
+      '2026-12-06T10:00:00Z',
+    )..['source_url'] = 'https://example.org/result';
+    await tester.pumpWidget(_app(rows: [row]));
+    await tester.pumpAndSettle();
+    final toggle = find.text('Photo credit');
+    final credit = find.textContaining('Ballroom', findRichText: true);
+    expect(credit, findsNothing);
+    await tester.tap(toggle);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(credit, findsOneWidget);
+    expect(find.text('Open Source'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(credit, findsNothing);
+  });
+
   testWidgets('an indexed News article opens the reader while signed out', (
     tester,
   ) async {

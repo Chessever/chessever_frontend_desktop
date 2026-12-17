@@ -267,9 +267,18 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           ),
         ),
       for (final block in document.blocks) () => gap(22, _block(block, column)),
-      if (document.sourceUri case final Uri source)
+      if (document.photoCredit case final String credit)
         () => Padding(
           padding: const EdgeInsets.only(top: 16),
+          child: _PhotoCredit(
+            key: ValueKey('photo_credit_${news.key}'),
+            markdown: credit,
+            onLink: _openLink,
+          ),
+        ),
+      if (document.sourceUri case final Uri source)
+        () => Padding(
+          padding: EdgeInsets.only(top: document.photoCredit == null ? 16 : 8),
           child: _FooterLink(
             label: document.sourceLabel ?? 'Open Source',
             onPress: () => _openLink(source),
@@ -394,9 +403,49 @@ class _ActionPill extends StatelessWidget {
   );
 }
 
-/// A full-width link at the foot of the article.
+/// Keeps full linked attribution available without interrupting the story.
+class _PhotoCredit extends StatefulWidget {
+  const _PhotoCredit({super.key, required this.markdown, required this.onLink});
+
+  final String markdown;
+  final NewsLinkHandler onLink;
+
+  @override
+  State<_PhotoCredit> createState() => _PhotoCreditState();
+}
+
+class _PhotoCreditState extends State<_PhotoCredit> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(
+        expanded: _expanded,
+        child: _FooterLink(
+          label: 'Photo credit',
+          expanded: _expanded,
+          onPress: () => setState(() => _expanded = !_expanded),
+        ),
+      ),
+      if (_expanded)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: NewsMarkdown(markdown: widget.markdown, onLink: widget.onLink),
+        ),
+    ],
+  );
+}
+
 class _FooterLink extends StatelessWidget {
-  const _FooterLink({required this.label, required this.onPress});
+  const _FooterLink({
+    required this.label,
+    required this.onPress,
+    this.expanded,
+  });
+
+  final bool? expanded;
 
   final String label;
   final VoidCallback onPress;
@@ -426,7 +475,14 @@ class _FooterLink extends StatelessWidget {
                   ),
                 ),
               ),
-              NewsOutArrow(color: hovered ? kWhiteColor : kWhiteColor70),
+              if (expanded case final bool open)
+                Icon(
+                  open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                  size: 20,
+                  color: hovered ? kWhiteColor : kWhiteColor70,
+                )
+              else
+                NewsOutArrow(color: hovered ? kWhiteColor : kWhiteColor70),
             ],
           ),
         ),

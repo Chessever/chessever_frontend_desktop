@@ -417,6 +417,44 @@ List<NewsBlock> newsReaderBlocks(String content) {
   return out;
 }
 
+// Only recognize trailing attribution paragraphs in sanitized house copy.
+// Leave ambiguous prose, standalone stories and fenced examples untouched.
+final _creditStart = RegExp(
+  r'^\[?(?:\d{4} )?(?:(?:archive|archival|awards|cover) )?'
+  r'(?:(?:photo(?:graph)?|portrait|image)(?: credit)?(?:\s*:| (?:of|from|by|at) )|cover:)',
+  caseSensitive: false,
+);
+final _creditContinuation = RegExp(
+  r'^(?:The adapted image is |Photo (?:scaled|cropped|resized|adapted) |'
+  r'\[?CC BY|Licen[cs]e:|Credit:)',
+  caseSensitive: false,
+);
+
+/// Moves only a final photo attribution into the reader footer. The original
+/// article, including its links and modification notices, stays intact.
+String? takeNewsPhotoCredit(List<NewsBlock> blocks) {
+  if (blocks.isEmpty) return null;
+  final last = blocks.last;
+  if (last is! NewsMarkdownBlock) return null;
+  final text = last.markdown;
+  if (text.contains('```') || text.contains('~~~')) return null;
+  final parts = text.split(RegExp(r'\n{2,}'));
+  var start = parts.length - 1;
+  while (start > 0 && _creditContinuation.hasMatch(parts[start])) {
+    start--;
+  }
+  if (!_creditStart.hasMatch(parts[start])) return null;
+  final credit = parts.skip(start).join('\n\n');
+  if (!credit.contains('](https://') && !credit.contains('©')) return null;
+  if (start == 0) {
+    if (blocks.length == 1) return null;
+    blocks.removeLast();
+  } else {
+    blocks.last = NewsMarkdownBlock(parts.take(start).join('\n\n'));
+  }
+  return credit;
+}
+
 final RegExp _htmlComment = RegExp(r'<!--[\s\S]*?(?:-->|$)');
 final RegExp _fence = RegExp(r'^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^\n]*$');
 

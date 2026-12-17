@@ -289,6 +289,7 @@ NewsLink? newsLinkOfKey(String key) {
 class NewsReaderDocument {
   const NewsReaderDocument._({
     required this.blocks,
+    required this.photoCredit,
     required this.author,
     required this.showLead,
     required this.webUri,
@@ -306,8 +307,14 @@ class NewsReaderDocument {
         sourceUri != null &&
         !news.publisher.isPartner &&
         newsArticleAt(sourceUri, [news])?.key != news.key;
+    final blocks = newsReaderBlocks(news.content);
+    final credit =
+        news.publisher == NewsPublisher.chessever
+            ? takeNewsPhotoCredit(blocks)
+            : null;
     return NewsReaderDocument._(
-      blocks: List.unmodifiable(newsReaderBlocks(news.content)),
+      blocks: List.unmodifiable(blocks),
+      photoCredit: credit,
       author: resolveNewsAuthor(news.content),
       // A summary the row did not set is the body's first words; skip it
       // then. A partner's summary is usually its first paragraph.
@@ -326,6 +333,7 @@ class NewsReaderDocument {
   }
 
   final List<NewsBlock> blocks;
+  final String? photoCredit;
   final NewsAuthor? author;
 
   /// Whether the summary adds something above the body.
