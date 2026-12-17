@@ -107,6 +107,7 @@ Future<bool> showDesktopPremiumPaywall(
   final live = readDesktopAccess(
     container.read,
     accessContext ?? _premiumProbe,
+    allowWebReward: _rewardEligible(accessContext, decision?.reason),
   );
   if (live.isAllowed) return Future<bool>.value(true);
   final shown =
@@ -234,6 +235,7 @@ bool _rewardEligible(
     permitsWebReward(context) &&
     !const {
       DesktopAccessReason.premiumCollectionMembership,
+      DesktopAccessReason.premiumRepertoireEntries,
       DesktopAccessReason.premiumTobyPrediction,
       DesktopAccessReason.premiumBotvinnikAllowance,
       DesktopAccessReason.quotaFavoritePlayers,
@@ -454,6 +456,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ),
         subscription: subscription,
         entitlement: entitlement,
+        allowWebReward: widget.permitsAdOffer,
       );
       return live.outcome == DesktopAccess.accountRequired ? initial : live;
     }

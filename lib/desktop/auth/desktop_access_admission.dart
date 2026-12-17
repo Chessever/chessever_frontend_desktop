@@ -34,6 +34,7 @@ DesktopAccessDecision readDesktopAccess(
   DesktopProviderRead read,
   DesktopAccessContext context, {
   DateTime? now,
+  bool allowWebReward = true,
 }) {
   final withoutMembership = desktopAccessWithoutMembership(context, now: now);
   if (withoutMembership.isAllowed) return withoutMembership;
@@ -42,6 +43,7 @@ DesktopAccessDecision readDesktopAccess(
     subscription: read(subscriptionProvider),
     entitlement: read(desktopEntitlementProvider),
     now: now,
+    allowWebReward: allowWebReward,
   );
 }
 

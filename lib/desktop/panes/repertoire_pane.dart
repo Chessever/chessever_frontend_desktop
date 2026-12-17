@@ -344,9 +344,10 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         if (mounted && _selected == missing) setState(() => _selected = null);
       });
     }
+    final openingAccess = ref.watch(repertoireOpeningAccessProvider);
     final unionOpen = repertoireUnionGamesOpen(
       hasOpenings: repertoire.openings.isNotEmpty,
-      subscribed: subscribed,
+      subscribed: openingAccess,
     );
     // The PageView starts on Games when it is mounted again.
     final compact = isCompactWebLayout(context);
@@ -396,7 +397,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
             ? unionOpen
             : repertoireEntryGamesOpen(
               isOpening: shown.isOpening,
-              subscribed: subscribed,
+              subscribed: openingAccess,
             );
     final feed = ValueListenableBuilder<TextEditingValue>(
       valueListenable: _search,

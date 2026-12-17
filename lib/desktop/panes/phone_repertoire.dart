@@ -65,7 +65,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
         context,
         RepertoirePremiumAsk.games,
       );
-      return mounted && ref.read(subscriptionProvider).isSubscribed;
+      return mounted && ref.read(repertoireOpeningAccessProvider);
     } finally {
       _asking = false;
     }
@@ -84,7 +84,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
   Future<void> _open(RepertoireEntry entry) async {
     final open = repertoireEntryGamesOpen(
       isOpening: entry.isOpening,
-      subscribed: widget.subscribed,
+      subscribed: ref.read(repertoireOpeningAccessProvider),
     );
     if (!open && !await _requestGames()) return;
     if (!mounted || !widget.entries.any((e) => e.id == entry.id)) return;
@@ -343,7 +343,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             filters: widget.filters,
             open: repertoireEntryGamesOpen(
               isOpening: detail.isOpening,
-              subscribed: widget.subscribed,
+              subscribed: ref.watch(repertoireOpeningAccessProvider),
             ),
             onRemove: () => widget.onRemove(detail, ask: true),
           ),
@@ -359,7 +359,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             ? _games && widget.unionOpen
             : repertoireEntryGamesOpen(
               isOpening: detail.isOpening,
-              subscribed: widget.subscribed,
+              subscribed: ref.watch(repertoireOpeningAccessProvider),
             );
     return ColoredBox(
       color: kBackgroundColor,
