@@ -551,6 +551,20 @@ Phone: `chessever-frontend` `knockout_match_detector.dart` and
 `games_tour_flattened_layout.dart`. Change one, change all three, each with
 its tests. Check against SCC XI (tour `fqCjSUpE`, round `60IswAYI`).
 
+**Time-control segments** (SCC 5+1, then 3+1, then 1+1; any match that
+changes clocks between games). The rule is
+`lib/utils/match_time_control_segments.dart` (pure Dart, no imports; the
+phone copies it byte for byte): a match's played games, game 1 first, cut
+into runs by their PGN `TimeControl` tag, each run scored for side A and
+side B. It is active only with 2+ runs and no clock coming back; a played
+game with an unknown clock turns it off, and shells are skipped. Rows carry
+no PGN, so `lib/desktop/knockout/match_time_controls.dart` reads the tag once
+per played game of an open match and keeps it. The board rail draws a quiet
+divider (icon, clock, segment score) before each run; the Games tab match
+header adds one line of segments. Nothing changes for a one-clock match.
+Fixture: `test/fixtures/scc_2026_r16_caruana_sindarov.json` (3/3/2.5 vs
+4/5/4.5, as chess.com's broadcast showed).
+
 ## Knockout stages and round order: one rule with the phone
 
 Turkish Championship 2026 (tour `iSldnVU7`): rounds "<Stage> | Game 1",

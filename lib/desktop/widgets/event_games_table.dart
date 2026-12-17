@@ -6,6 +6,9 @@ import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/combined/combined_category.dart';
 import 'package:chessever/desktop/knockout/match_play.dart';
+import 'package:chessever/desktop/knockout/match_time_controls.dart';
+import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart';
+import 'package:chessever/utils/match_time_control_segments.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -118,15 +121,13 @@ typedef EventRailMatchupExpansionState =
 typedef EventRailSmartMatchupExpansionState =
     ({bool? collapseAllOverride, Map<String, bool> manualOverrides});
 
-final _eventRailMatchupExpansionProvider = StateProvider.autoDispose.family<
-  EventRailSmartMatchupExpansionState,
-  String
->(
-  (ref, scope) => (
-    collapseAllOverride: null,
-    manualOverrides: const <String, bool>{},
-  ),
-);
+final _eventRailMatchupExpansionProvider = StateProvider.autoDispose
+    .family<EventRailSmartMatchupExpansionState, String>(
+      (ref, scope) => (
+        collapseAllOverride: null,
+        manualOverrides: const <String, bool>{},
+      ),
+    );
 
 Set<String> _resolveExpandedEventRoundIds({
   required Set<String>? stored,
@@ -2069,6 +2070,23 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// game of the same match gets its first move while the reader watches,
   /// open that game in this Board tab. The decision is
   /// [decideMatchPlayFocusFollow]; this only observes and acts on it.
+  /// The time-control segments of an open match-play match in the rail
+  /// (`lib/utils/match_time_control_segments.dart`), or an empty list.
+  List<MatchTimeControlSegment> _railMatchTimeControlSegments(
+    _EventRoundSegment segment,
+  ) {
+    final chronology = segment.matchPlayChronology;
+    final anchors = segment.matchPlayAnchors;
+    if (chronology == null || anchors == null) {
+      return const <MatchTimeControlSegment>[];
+    }
+    return watchMatchPlayTimeControlSegments(
+      ref,
+      chronology: chronology,
+      anchorIsWhiteById: anchors,
+    );
+  }
+
   bool _followMatchPlayFocus({
     required List<_EventRoundGroup> groups,
     required String activeTabId,
@@ -2165,7 +2183,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       return;
     }
     final activeSourceStatus =
-        activeArgs?.gameId == focusId ? activeArgs?.sourceGame?.gameStatus : null;
+        activeArgs?.gameId == focusId
+            ? activeArgs?.sourceGame?.gameStatus
+            : null;
     final roundFacts = <LiveRoundBoardRoundFacts>[
       for (final group in groups)
         LiveRoundBoardRoundFacts(
@@ -2796,10 +2816,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       roundGroups: roundGroups,
       selectedGameId: activeSelectedGameId,
     );
-    bool isSegmentExpanded(
-      _EventRoundGroup group,
-      _EventRoundSegment segment,
-    ) {
+    bool isSegmentExpanded(_EventRoundGroup group, _EventRoundSegment segment) {
       if (segment.title == null) return true;
       final matchupId = _eventRailMatchupId(group, segment);
       return eventRailResolveMatchupExpanded(
@@ -3857,103 +3874,123 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             segment,
             liveFirst: liveFirst,
           );
-          for (
-            var start = 0;
-            start < segmentGames.length;
-            start += rowChunkSize
-          ) {
-            final end = math.min(start + rowChunkSize, segmentGames.length);
-            final chunk = segmentGames.sublist(start, end);
-            final matchPlayAnchors = segment.matchPlayAnchors;
-            entry(
-              id: 'rail-chunk-$matchupId-$start',
-              signature: _RailChunkSignature(
-                tabId: widget.tabId,
-                groupId: matchupId,
-                kind: resolved.kind,
-                start: start,
-                games: chunk,
-                streaming: liveBatchKeyByGameId.isNotEmpty,
-                showBoardColumn: showBoardColumn,
-                selectedGameId: selectedGameId,
-                highlightedGameId: _highlightedGameId,
-                highlightedGameIds: _highlightedGameIds,
-                matchPlaySides: _matchPlaySidesSignature(
-                  chunk,
-                  matchPlayAnchors,
+          final runs = _railTimeControlRuns(
+            segmentGames,
+            _railMatchTimeControlSegments(segment),
+          );
+          for (final run in runs) {
+            final runSegment = run.segment;
+            if (runSegment != null) {
+              entry(
+                id: 'rail-tc-$matchupId-${runSegment.firstGame}',
+                build: () => MatchSegmentDivider(segment: runSegment),
+              );
+            }
+            for (
+              var start = run.start;
+              start < run.end;
+              start += rowChunkSize
+            ) {
+              final end = math.min(start + rowChunkSize, run.end);
+              final chunk = segmentGames.sublist(start, end);
+              final matchPlayAnchors = segment.matchPlayAnchors;
+              final topPadding =
+                  runSegment != null && start == run.start
+                      ? 3.0
+                      : start == 0
+                      ? 5.0
+                      : 0.0;
+              entry(
+                id: 'rail-chunk-$matchupId-$start',
+                signature: _RailChunkSignature(
+                  tabId: widget.tabId,
+                  groupId: matchupId,
+                  kind: resolved.kind,
+                  start: start,
+                  games: chunk,
+                  streaming: liveBatchKeyByGameId.isNotEmpty,
+                  showBoardColumn: showBoardColumn,
+                  selectedGameId: selectedGameId,
+                  highlightedGameId: _highlightedGameId,
+                  highlightedGameIds: _highlightedGameIds,
+                  matchPlaySides: _matchPlaySidesSignature(
+                    chunk,
+                    matchPlayAnchors,
+                  ),
+                  topPadding: topPadding,
                 ),
-              ),
-              build:
-                  () => Padding(
-                    padding: EdgeInsets.only(top: start == 0 ? 5 : 0),
-                    child: _EventRoundTable(
-                      games: chunk,
-                      matchPlayAnchors: matchPlayAnchors,
-                      copyScopeGamesOf: () => _railLatestScopeGames,
-                      selectedGameId: selectedGameId,
-                      selectedGameIds: _highlightedGameIds,
-                      highlightedGameId: _highlightedGameId,
-                      selectedRowKey:
-                          chunk.any(
-                                (game) =>
-                                    game.id ==
-                                    (_highlightedGameId ?? selectedGameId),
-                              )
-                              ? selectedRowKey
-                              : null,
-                      liveBatchKeyByGameId: liveBatchKeyByGameId,
-                      showBoardColumn: showBoardColumn,
-                      onHighlightGame: _highlightGame,
-                      onRangeHighlightGame:
-                          (game) => _highlightGameRange(
-                            _railLatestOrderedGames,
-                            game,
-                            fallbackAnchorGameId: selectedGameId,
-                          ),
-                      onOpenGame: (
-                        game, {
-                        required bool inNewTab,
-                        bool inNewWindow = false,
-                        bool focus = true,
-                      }) async {
-                        await _openEventGame(
-                          ref: ref,
-                          context: context,
-                          container: ProviderScope.containerOf(
-                            context,
-                            listen: false,
-                          ),
-                          kind: _railLatestKind,
-                          game: _eventSummaryWithCurrentLiveUpdate(
-                            ref,
-                            game,
-                            _railLatestLiveBatchKeys[game.id],
-                          ),
-                          eventGames: _railLatestScopeGames,
-                          tournamentTitle: _railLatestTitle,
-                          activeArgs: _railLatestArgs,
-                          inNewTab: inNewTab,
-                          inNewWindow: inNewWindow,
-                          focus: focus,
-                        );
-                      },
-                      onInsertGame:
-                          (game) => _insertEventGame(
+                build:
+                    () => Padding(
+                      padding: EdgeInsets.only(top: topPadding),
+                      child: _EventRoundTable(
+                        games: chunk,
+                        matchPlayAnchors: matchPlayAnchors,
+                        copyScopeGamesOf: () => _railLatestScopeGames,
+                        selectedGameId: selectedGameId,
+                        selectedGameIds: _highlightedGameIds,
+                        highlightedGameId: _highlightedGameId,
+                        selectedRowKey:
+                            chunk.any(
+                                  (game) =>
+                                      game.id ==
+                                      (_highlightedGameId ?? selectedGameId),
+                                )
+                                ? selectedRowKey
+                                : null,
+                        liveBatchKeyByGameId: liveBatchKeyByGameId,
+                        showBoardColumn: showBoardColumn,
+                        onHighlightGame: _highlightGame,
+                        onRangeHighlightGame:
+                            (game) => _highlightGameRange(
+                              _railLatestOrderedGames,
+                              game,
+                              fallbackAnchorGameId: selectedGameId,
+                            ),
+                        onOpenGame: (
+                          game, {
+                          required bool inNewTab,
+                          bool inNewWindow = false,
+                          bool focus = true,
+                        }) async {
+                          await _openEventGame(
                             ref: ref,
-                            game: game,
+                            context: context,
+                            container: ProviderScope.containerOf(
+                              context,
+                              listen: false,
+                            ),
+                            kind: _railLatestKind,
+                            game: _eventSummaryWithCurrentLiveUpdate(
+                              ref,
+                              game,
+                              _railLatestLiveBatchKeys[game.id],
+                            ),
+                            eventGames: _railLatestScopeGames,
                             tournamentTitle: _railLatestTitle,
                             activeArgs: _railLatestArgs,
-                          ),
-                      onCopyGames:
-                          (games) => _copyEventGameSummariesAsPgn(
-                            context: context,
-                            ref: ref,
-                            games: games,
-                            activeArgs: _railLatestArgs,
-                          ),
+                            inNewTab: inNewTab,
+                            inNewWindow: inNewWindow,
+                            focus: focus,
+                          );
+                        },
+                        onInsertGame:
+                            (game) => _insertEventGame(
+                              ref: ref,
+                              game: game,
+                              tournamentTitle: _railLatestTitle,
+                              activeArgs: _railLatestArgs,
+                            ),
+                        onCopyGames:
+                            (games) => _copyEventGameSummariesAsPgn(
+                              context: context,
+                              ref: ref,
+                              games: games,
+                              activeArgs: _railLatestArgs,
+                            ),
+                      ),
                     ),
-                  ),
-            );
+              );
+            }
           }
         }
       }
@@ -5445,9 +5482,7 @@ List<_EventRoundGroup> _withCompleteRailMatchPlayGroups(
         group.id: group,
   };
   if (fullById.isEmpty) return windowGroups;
-  return [
-    for (final group in windowGroups) fullById[group.id] ?? group,
-  ];
+  return [for (final group in windowGroups) fullById[group.id] ?? group];
 }
 
 _EventRoundGroup _matchPlayGroupInWindow(
@@ -5524,6 +5559,45 @@ class _EventRoundSegment {
 
   bool get isMatchPlay => matchPlayAnchors != null;
 }
+
+/// Splits a match's rows (in render order) into runs that each start at a
+/// time-control divider. Rows outside every segment (unplayed shells) stay in
+/// the run before them. Without segments, one run without a divider: the
+/// rail renders exactly as before.
+@visibleForTesting
+List<({int start, int end, MatchTimeControlSegment? segment})>
+eventRailTimeControlRuns(
+  List<String> gameIds,
+  List<MatchTimeControlSegment> segments,
+) {
+  if (segments.isEmpty || gameIds.isEmpty) {
+    return [(start: 0, end: gameIds.length, segment: null)];
+  }
+  final segmentById = <String, MatchTimeControlSegment>{
+    for (final segment in segments)
+      for (final id in segment.gameIds) id: segment,
+  };
+  final runs = <({int start, int end, MatchTimeControlSegment? segment})>[];
+  var start = 0;
+  MatchTimeControlSegment? current;
+  for (var index = 0; index < gameIds.length; index++) {
+    final segment = segmentById[gameIds[index]];
+    if (segment == null || identical(segment, current)) continue;
+    if (index > start) {
+      runs.add((start: start, end: index, segment: current));
+    }
+    start = index;
+    current = segment;
+  }
+  runs.add((start: start, end: gameIds.length, segment: current));
+  return runs;
+}
+
+List<({int start, int end, MatchTimeControlSegment? segment})>
+_railTimeControlRuns(
+  List<TournamentGameSummary> games,
+  List<MatchTimeControlSegment> segments,
+) => eventRailTimeControlRuns([for (final game in games) game.id], segments);
 
 /// A segment's rows in render order. Match-play rows are already in match
 /// order (the game in play, finished newest first, then shells); a live-first
@@ -8767,6 +8841,7 @@ class _RailChunkSignature {
     required this.highlightedGameId,
     required this.highlightedGameIds,
     this.matchPlaySides = '',
+    this.topPadding = 0,
   });
 
   final String tabId;
@@ -8785,6 +8860,10 @@ class _RailChunkSignature {
   /// the match arrives), so the cached chunk must not outlive it.
   final String matchPlaySides;
 
+  /// Room above the chunk: more when it opens a round, less under a
+  /// time-control divider.
+  final double topPadding;
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
@@ -8799,6 +8878,7 @@ class _RailChunkSignature {
         other.highlightedGameId != highlightedGameId ||
         !identical(other.highlightedGameIds, highlightedGameIds) ||
         other.matchPlaySides != matchPlaySides ||
+        other.topPadding != topPadding ||
         other.games.length != games.length) {
       return false;
     }
