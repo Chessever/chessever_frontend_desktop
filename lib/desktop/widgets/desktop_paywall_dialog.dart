@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/web/rewarded_ad.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -175,6 +176,7 @@ Future<bool> _presentPaywall(
     container.read,
     accessContext: accessContext,
     account: session.account,
+    reason: decision.reason,
   );
   if (!verified) return false;
   if (resume != null && (resume.stillMatches?.call() ?? true)) {
@@ -196,6 +198,21 @@ const DesktopAccessContext _premiumProbe = DesktopAccessContext(
   origin: DesktopDiscoveryOrigin.gamebase,
 );
 
+bool _rewardEligible(
+  DesktopAccessContext? context,
+  DesktopAccessReason? reason,
+) =>
+    permitsWebReward(context) &&
+    !const {
+      DesktopAccessReason.premiumTobyPrediction,
+      DesktopAccessReason.premiumBotvinnikAllowance,
+      DesktopAccessReason.quotaFavoritePlayers,
+      DesktopAccessReason.quotaCloudDatabases,
+      DesktopAccessReason.quotaCloudSavedGames,
+      DesktopAccessReason.quotaPrepOwnAccounts,
+      DesktopAccessReason.quotaPrepOpponents,
+    }.contains(reason);
+
 /// Whether the live membership admits [accessContext] for [account].
 ///
 /// Purchase and quota requests are verified as "Premium is active", because a
@@ -205,6 +222,7 @@ bool desktopPaywallVerified(
   DesktopProviderRead read, {
   DesktopAccessContext? accessContext,
   required String? account,
+  DesktopAccessReason? reason,
 }) {
   final entitlement = read(desktopEntitlementProvider);
   if (entitlement.accountId != account) return false;
@@ -216,7 +234,12 @@ bool desktopPaywallVerified(
           : accessContext.copyWith(
             entitlementGeneration: desktopUnassertedGeneration,
           );
-  return readDesktopAccess(read, probe).isAllowed;
+  return evaluateDesktopAccess(
+    context: probe,
+    subscription: read(subscriptionProvider),
+    entitlement: entitlement,
+    allowWebReward: _rewardEligible(accessContext, reason),
+  ).isAllowed;
 }
 
 enum _PaywallPhase { idle, openingCheckout, awaitingCheckout, refreshing }
@@ -268,6 +291,52 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     super.dispose();
   }
 
+  bool _requestingReward = false;
+  String? _rewardMessage;
+
+  Future<void> _watchAd() async {
+    if (_requestingReward || _phase != _PaywallPhase.idle) return;
+    final initial = ref.read(desktopEntitlementProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    bool sameViewer() {
+      final current = container.read(desktopEntitlementProvider);
+      return current.accountId == initial.accountId &&
+          current.generation == initial.generation &&
+          current.isAnonymous == initial.isAnonymous;
+    }
+
+    setState(() {
+      _requestingReward = true;
+      _rewardMessage = null;
+    });
+    var result = 'unavailable';
+    try {
+      result = await watchWebReward(
+        () =>
+            mounted &&
+            !_closing &&
+            _phase == _PaywallPhase.idle &&
+            ModalRoute.of(context)?.isCurrent == true &&
+            sameViewer(),
+        () {
+          if (sameViewer()) container.read(webRewardProvider.notifier).grant();
+        },
+      );
+    } catch (_) {
+      // Blocked scripts and unsupported browsers must leave checkout usable.
+    }
+    if (!mounted) return;
+    setState(() {
+      _requestingReward = false;
+      _rewardMessage =
+          result == 'closed'
+              ? 'Ad closed. No reward earned.'
+              : result == 'earned'
+              ? null
+              : 'No ad available right now. Try again later.';
+    });
+  }
+
   bool get _targetsPremium {
     final context = widget.accessContext;
     return context == null ||
@@ -296,6 +365,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
     final premium = evaluateDesktopAccess(
       context: _premiumProbe,
+      allowWebReward: _rewardEligible(context, initial.reason),
       subscription: subscription,
       entitlement: entitlement,
     );
@@ -568,6 +638,27 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         contextDetail: countrymen ? null : copy.body,
         capacityLine: copy.capacityLine,
         children: [
+          if (kIsWeb &&
+              _phase == _PaywallPhase.idle &&
+              _rewardEligible(
+                widget.accessContext,
+                widget.decision.reason,
+              )) ...[
+            OutlinedButton(
+              onPressed: _requestingReward ? null : _watchAd,
+              child: Text(
+                _requestingReward
+                    ? 'Loading ad…'
+                    : 'Watch an ad for 10 minutes of Premium',
+              ),
+            ),
+            Text(
+              _rewardMessage ??
+                  'Unlock eligible tools in this tab until you reload or 10 minutes pass.',
+              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+          ],
           ..._pricingBody(),
           if (_error != null) ...[
             const SizedBox(height: 12),

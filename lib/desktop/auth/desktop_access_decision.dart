@@ -12,6 +12,7 @@ import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 enum DesktopAccessReason {
   allowedFree('allowed_free'),
   allowedPremium('allowed_premium'),
+  allowedWebReward('allowed_web_reward'),
   allowedOfflineGrace('allowed_offline_grace'),
   allowedOwnedDocument('allowed_owned_document'),
   allowedWithinFreeQuota('allowed_within_free_quota'),
@@ -193,6 +194,7 @@ DesktopAccessDecision evaluateDesktopAccess({
   required DesktopEntitlementSnapshot entitlement,
   DateTime? now,
   bool isWebApp = kIsWeb,
+  bool allowWebReward = true,
 }) {
   final at = now ?? DateTime.now();
 
@@ -227,7 +229,18 @@ DesktopAccessDecision evaluateDesktopAccess({
   }
 
   final requirement = _requirementFor(context, at, isWebApp: isWebApp);
-  final premium = _premiumStatus(subscription, entitlement, at);
+  final until = entitlement.webRewardUntil;
+  final premium =
+      isWebApp &&
+              allowWebReward &&
+              permitsWebReward(context) &&
+              until != null &&
+              at.isBefore(until)
+          ? const _PremiumStatus(
+            DesktopAccess.allowed,
+            DesktopAccessReason.allowedWebReward,
+          )
+          : _premiumStatus(subscription, entitlement, at);
 
   final blocked = requirement.blocked;
   if (blocked != null) {
@@ -840,4 +853,14 @@ DesktopAccessReason _quotaReason(DesktopQuota quota) {
     case DesktopQuota.none:
       return DesktopAccessReason.quotaGameReportsPerUtcDay;
   }
+}
+
+// A temporary pass cannot increase permanent cloud or favourite capacity.
+bool permitsWebReward(DesktopAccessContext? context) {
+  if (context == null) return true;
+  return context.feature != DesktopFeature.purchase &&
+      context.feature != DesktopFeature.botvinnik &&
+      context.feature != DesktopFeature.tobyPrediction &&
+      (context.effectiveQuota == DesktopQuota.none ||
+          context.effectiveQuota == DesktopQuota.gameReportsPerUtcDay);
 }
