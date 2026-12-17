@@ -157,6 +157,13 @@ void main() {
   group('reader document', () {
     test('photo links and separate license notices stay together', () {
       for (final credit in [
+        'Official event artwork: Vugar Gashimov Memorial 2026, via '
+            '[gashimovchess.com](https://gashimovchess.com/). Cover layout by ChessEver.',
+        'Official tournament artwork: Federación Argentina de Ajedrez (cropped).',
+        '[Official tournament artwork](https://example.org/poster).',
+        'Event logo: [Organizer](https://example.org).\n\nCover layout by ChessEver.',
+        'Graphic: ChessEver.',
+        'Image: Official event promotional artwork.',
         'Cover: Ballroom. Archive photo, cropped. Credit: [Host](https://example.org).',
         '2019 archive photo of a player: [A](https://example.org).\n\n'
             'The adapted image is available under [CC BY](https://example.org/license).',
@@ -178,6 +185,8 @@ void main() {
         'Story.\n\nA photo from [the event](https://example.org).',
         'Photo: [A](https://example.org).\n\nThe final score was 4–3.',
         'Story.\n\nCover: no attribution.',
+        'Story.\n\nThe official event artwork is at [the site](https://example.org).',
+        'Story.\n\nOfficial event artwork: [A](https://example.org).\n\nMore news.',
         'Story.\n\nPhoto: [A](https://example.org).\n\nThe match resumes.',
       ]) {
         final blocks = newsReaderBlocks(text);

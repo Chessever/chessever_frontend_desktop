@@ -419,13 +419,20 @@ List<NewsBlock> newsReaderBlocks(String content) {
 
 // Only recognize trailing attribution paragraphs in sanitized house copy.
 // Leave ambiguous prose, standalone stories and fenced examples untouched.
+// Explicit credit labels may be plain text or the text of a Markdown link.
+final _visualCreditLabel = RegExp(
+  r'^\[?(?:\d{4} )?(?:official )?(?:(?:event|tournament|archive|archival|awards|cover|organizer) )?'
+  r'(?:artwork|logo|poster|illustration|graphic|image|photo(?:graph)?|portrait)'
+  r'(?: credit)?(?:\s*:\s*\S|\]\(https?://)',
+  caseSensitive: false,
+);
 final _creditStart = RegExp(
   r'^\[?(?:\d{4} )?(?:(?:archive|archival|awards|cover) )?'
   r'(?:(?:photo(?:graph)?|portrait|image)(?: credit)?(?:\s*:| (?:of|from|by|at) )|cover:)',
   caseSensitive: false,
 );
 final _creditContinuation = RegExp(
-  r'^(?:The adapted image is |Photo (?:scaled|cropped|resized|adapted) |'
+  r'^(?:The adapted image is |Cover layout by |Photo (?:scaled|cropped|resized|adapted) |'
   r'\[?CC BY|Licen[cs]e:|Credit:)',
   caseSensitive: false,
 );
@@ -443,9 +450,12 @@ String? takeNewsPhotoCredit(List<NewsBlock> blocks) {
   while (start > 0 && _creditContinuation.hasMatch(parts[start])) {
     start--;
   }
-  if (!_creditStart.hasMatch(parts[start])) return null;
   final credit = parts.skip(start).join('\n\n');
-  if (!credit.contains('](https://') && !credit.contains('©')) return null;
+  if (!_visualCreditLabel.hasMatch(parts[start])) {
+    // Ambiguous introductions like "Cover:" need additional evidence.
+    if (!_creditStart.hasMatch(parts[start])) return null;
+    if (!credit.contains('](https://') && !credit.contains('©')) return null;
+  }
   if (start == 0) {
     if (blocks.length == 1) return null;
     blocks.removeLast();
