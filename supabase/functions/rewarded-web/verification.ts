@@ -27,7 +27,7 @@ export function parseCallback(url: string) {
     throw new Error("invalid_parameter");
   }
   const content = query.slice(0, marker);
-  return { params, signed: new TextEncoder().encode(content) };
+  return { params, content };
 }
 
 function decode64(value: string) {
@@ -74,12 +74,27 @@ export async function verifyCallback(url: string, pem: string) {
     false,
     ["verify"],
   );
-  const valid = await crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
-    key,
-    derToRaw(decode64(callback.params.get("signature")!)),
-    callback.signed,
+  const signature = derToRaw(decode64(callback.params.get("signature")!));
+  const verify = (content: string) =>
+    crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signature,
+      new TextEncoder().encode(content),
+    );
+  if (await verify(callback.content)) return callback.params;
+  // Ad Manager signs literal slashes in the web unit path but sends %2F.
+  // The console also signs literal spaces in reward names. Preserve field
+  // order, all other bytes and query boundaries (especially %26 and %3D).
+  const canonical = callback.content.replace(
+    /(^|&)ad_unit=[^&]*/,
+    (field) => field.replace(/%2f/gi, "/"),
+  ).replace(
+    /(^|&)reward_item=[^&]*/,
+    (field) => field.replace(/%20|[+]/g, " "),
   );
-  if (!valid) throw new Error("invalid_signature");
+  if (canonical === callback.content || !await verify(canonical)) {
+    throw new Error("invalid_signature");
+  }
   return callback.params;
 }
