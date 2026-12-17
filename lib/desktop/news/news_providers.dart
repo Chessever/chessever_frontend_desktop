@@ -309,9 +309,12 @@ class NewsReaderDocument {
         newsArticleAt(sourceUri, [news])?.key != news.key;
     final blocks = newsReaderBlocks(news.content);
     final credit =
-        news.publisher == NewsPublisher.chessever
-            ? takeNewsPhotoCredit(blocks)
-            : null;
+        news.publisher.isAuxiliary
+            ? null
+            : takeNewsPhotoCredit(
+              blocks,
+              partnerCover: news.publisher.isPartner && news.imageUrl != null,
+            );
     return NewsReaderDocument._(
       blocks: List.unmodifiable(blocks),
       photoCredit: credit,

@@ -5,6 +5,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
 import 'package:chessever/desktop/news/news_content.dart';
+import 'package:chessever/desktop/news/news_filter.dart';
+import 'package:chessever/desktop/news/news_models.dart';
+import 'package:chessever/desktop/news/news_reader.dart';
+import 'package:chessever/repository/favorites/models/favorite_event.dart';
+import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/news/phone_news_card.dart';
@@ -47,8 +52,11 @@ Widget _app({
   Widget home = const DesktopNewsPane(tabId: 'news'),
   List<Map<String, dynamic>>? rows,
   NewsGroupRepository? groups,
+  NewsFavorites? favorites,
 }) => ProviderScope(
   overrides: [
+    if (favorites != null)
+      newsFavoritesProvider.overrideWithValue(AsyncData(favorites)),
     desktopNewsCatalogFactoryProvider.overrideWithValue(
       () => NewsCatalogRepository(
         fetchOwn:
@@ -83,6 +91,190 @@ Future<void> _pumpAt(WidgetTester tester, Size size) async {
 }
 
 void main() {
+  test(
+    'a trailing RookReview cover credit keeps its link without consuming prose',
+    () {
+      const content =
+          'The standings.\n\nCredit: [Photographer](https://example.com/photo)';
+      final blocks = newsReaderBlocks(content);
+      expect(takeNewsPhotoCredit(blocks), isNull);
+      expect(
+        takeNewsPhotoCredit(blocks, partnerCover: true),
+        'Credit: [Photographer](https://example.com/photo)',
+      );
+      expect((blocks.single as NewsMarkdownBlock).markdown, 'The standings.');
+    },
+  );
+
+  final day = DateTime.utc(2026, 12, 6);
+  final player = FavoritePlayer(
+    id: 'p',
+    userId: 'owner',
+    playerName: 'Carlsen, Magnus',
+    fideId: '1503014',
+    metadata: const {},
+    createdAt: day,
+    updatedAt: day,
+  );
+  final event = FavoriteEvent(
+    id: 'e',
+    userId: 'owner',
+    eventName: 'Zürich Open',
+    eventId: 'Z8open',
+    metadata: const {},
+    createdAt: day,
+    updatedAt: day,
+  );
+  final favorites = NewsFavorites('owner', [player], [event]);
+
+  test(
+    'Favorites use whole names and direct references scoped to the active account',
+    () {
+      FeedNews article(String title, {String? group, String body = ''}) =>
+          FeedNews(
+            id: 1,
+            title: title,
+            summary: '',
+            content: body,
+            publishedAt: day,
+            groupBroadcastId: group,
+          );
+      expect(favorites.matches(article('Zurich Open starts')), isTrue);
+      expect(favorites.matches(article('Results', group: 'Z8open')), isTrue);
+      expect(
+        favorites.matches(
+          article(
+            'Results',
+            body: '[Standings](/broadcast/edition/Z8open/standings)',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        favorites.matches(
+          article('News', body: '[Winner](/player/magnus/1503014)'),
+        ),
+        isTrue,
+      );
+      expect(
+        favorites.matches(article('News', body: 'Magnus Carlsen wins.')),
+        isTrue,
+      );
+      expect(
+        favorites.matches(
+          article('Carlsenson plays', body: '[Winner](/player/15030145)'),
+        ),
+        isFalse,
+      );
+      expect(
+        NewsFavorites(
+          'other',
+          [player],
+          [event],
+        ).matches(article('Magnus Carlsen', group: 'Z8open')),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'heart filter, keyboard navigation, search and reading controls work together',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          favorites: favorites,
+          rows: [
+            _rows[0],
+            _rows[1],
+            {..._rows[2], 'group_broadcast_id': 'Z8open'},
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+      await tester.tap(find.text('Favorites'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      expect(find.text('Manage'), findsOneWidget);
+      expect(find.byKey(const ValueKey('news_row_2')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Body of the Svane story.'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.view_sidebar_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Latest'), findsNothing);
+      await tester.tap(find.byIcon(Icons.view_sidebar_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.text_fields_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('110%'), findsOneWidget);
+      await tester.tap(find.text('Latest'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), 'oro');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('news_row_2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('news_row_3')), findsNothing);
+      expect(find.textContaining('Body of the Oro story.'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('RookReview'));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching stories'), findsOneWidget);
+    },
+  );
+
+  testWidgets('partner credit and one original link follow the story', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final story = FeedNews(
+      id: 4,
+      title: 'Event report',
+      summary: '',
+      content: 'Final standings.\n\nPhoto credit: Example',
+      publishedAt: day,
+      publisher: NewsPublisher.rookReview,
+      webUrl: 'https://rookreview.com/news/report',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: DesktopNewsReader(
+            news: story,
+            controller: controller,
+            onOpenArticle: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final credit = find.text('Photo credit');
+    final source = find.text('Read on RookReview');
+    expect(source, findsOneWidget);
+    expect(
+      tester.getTopLeft(credit).dy,
+      greaterThan(
+        tester.getTopLeft(find.textContaining('Final standings.')).dy,
+      ),
+    );
+    expect(
+      tester.getTopLeft(source).dy,
+      greaterThan(tester.getTopLeft(credit).dy),
+    );
+    await tester.tap(credit);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Photo credit: Example'), findsOneWidget);
+  });
+
   testWidgets('photo credit toggles independently of the article source', (
     tester,
   ) async {

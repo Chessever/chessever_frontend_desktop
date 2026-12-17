@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 import 'package:chessever/desktop/news/article_event_links.dart';
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
+import 'package:chessever/desktop/news/news_controls.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
@@ -26,7 +28,7 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Widest the article's text runs; longer lines stop reading well.
-const double kNewsReadingWidth = 720;
+const double kNewsReadingWidth = 848;
 
 /// The reader's content edges when no page grid places it.
 const EdgeInsets kNewsReaderMargin = EdgeInsets.symmetric(horizontal: 32);
@@ -75,6 +77,8 @@ class DesktopNewsReader extends ConsumerStatefulWidget {
     required this.news,
     required this.controller,
     required this.onOpenArticle,
+    this.navigation,
+    this.onNext,
     this.margin = kNewsReaderMargin,
   });
 
@@ -83,6 +87,8 @@ class DesktopNewsReader extends ConsumerStatefulWidget {
   /// Where the page's content edges sit inside the reader: the actions row
   /// ends on the right one and the article column is centred between them.
   final EdgeInsets margin;
+  final Widget? navigation;
+  final VoidCallback? onNext;
 
   /// Owned by the pane, so PageUp / PageDown can scroll the article.
   final ScrollController controller;
@@ -94,7 +100,54 @@ class DesktopNewsReader extends ConsumerStatefulWidget {
   ConsumerState<DesktopNewsReader> createState() => _DesktopNewsReaderState();
 }
 
+final _readingSize = StateProvider<int>((_) => 0);
+
 class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
+  bool _adjusting = false;
+
+  void _expandCover() {
+    final article = widget.news;
+    unawaited(
+      showDesktopDialog<void>(
+        context,
+        builder:
+            (context) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: LayoutBuilder(
+                  builder:
+                      (context, bounds) => Stack(
+                        children: [
+                          InteractiveViewer(
+                            child: NewsCoverImage(
+                              url: article.imageUrl,
+                              width: bounds.maxWidth,
+                              height: bounds.maxHeight,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.center,
+                            ),
+                          ),
+                          Positioned(
+                            right: 8,
+                            top: 8,
+                            child: ColoredBox(
+                              color: kBlack2Color,
+                              child: NewsIconButton(
+                                'Close photo',
+                                Icons.close_rounded,
+                                () => Navigator.of(context).pop(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                ),
+              ),
+            ),
+      ),
+    );
+  }
+
   void _openLink(Uri uri) {
     // Another story opens right here, in the reader.
     final link = NewsLink.parse(uri);
@@ -134,11 +187,9 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
     final news = widget.news;
     final document = newsReaderDocument(news);
     final margin = widget.margin;
+    final size = ref.watch(_readingSize);
     return LayoutBuilder(
       builder: (context, constraints) {
-        // The article column is centred between the page's content edges;
-        // the actions above it end on the page's end edge, under the title
-        // row's own controls.
         final available = math.max(
           0.0,
           constraints.maxWidth - margin.horizontal,
@@ -152,13 +203,65 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
-                margin.left,
-                0,
-                margin.right,
-                PageGrid.space3,
+                start,
+                column < 420 ? 10 : 18,
+                end,
+                10,
               ),
-              child: _ReaderActions(news: news),
+              child: Row(
+                children: [
+                  if (widget.navigation case final navigation?) navigation,
+                  const Spacer(),
+                  NewsIconButton(
+                    'Text size',
+                    Icons.text_fields_rounded,
+                    () => setState(() => _adjusting = !_adjusting),
+                    active: _adjusting,
+                  ),
+                  const SizedBox(width: 8),
+                  if (column < 380)
+                    NewsIconButton(
+                      'Copy link',
+                      Icons.link_rounded,
+                      () => unawaited(copyNewsLink(context, news)),
+                    )
+                  else
+                    _ActionPill(
+                      label: 'Copy link',
+                      icon: Icons.link_rounded,
+                      onPress: () => unawaited(copyNewsLink(context, news)),
+                    ),
+                ],
+              ),
             ),
+            if (_adjusting)
+              Padding(
+                padding: EdgeInsets.only(right: end, bottom: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    NewsIconButton(
+                      'Smaller text',
+                      Icons.remove_rounded,
+                      size <= -2
+                          ? null
+                          : () => ref.read(_readingSize.notifier).state--,
+                    ),
+                    _ActionPill(
+                      label: '${100 + size * 10}%',
+                      icon: Icons.restart_alt_rounded,
+                      onPress: () => ref.read(_readingSize.notifier).state = 0,
+                    ),
+                    NewsIconButton(
+                      'Larger text',
+                      Icons.add_rounded,
+                      size >= 5
+                          ? null
+                          : () => ref.read(_readingSize.notifier).state++,
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: SelectionArea(
                 child: CustomScrollView(
@@ -175,7 +278,20 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                       ),
                       sliver: SliverList.builder(
                         itemCount: items.length,
-                        itemBuilder: (context, index) => items[index](),
+                        itemBuilder: (context, index) {
+                          final child = items[index]();
+                          if (size == 0) return child;
+                          final media = MediaQuery.of(context);
+                          final scale = media.textScaler.scale(17) / 17;
+                          return MediaQuery(
+                            data: media.copyWith(
+                              textScaler: TextScaler.linear(
+                                scale * (1 + size / 10),
+                              ),
+                            ),
+                            child: child,
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -202,12 +318,31 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
         () => gap(
           28,
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: NewsCoverImage(
-              url: news.imageUrl,
-              width: column,
-              height: math.min(column / aspect, 420),
-              sourceAspectRatio: aspect,
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              children: [
+                NewsCoverImage(
+                  url: news.imageUrl,
+                  width: column,
+                  height: math.min(column / aspect, 374),
+                  sourceAspectRatio: aspect,
+                ),
+                Positioned(
+                  bottom: 12,
+                  right: 12,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xB3151517),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: NewsIconButton(
+                      'Expand photo',
+                      Icons.open_in_full_rounded,
+                      _expandCover,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -218,12 +353,12 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           header: true,
           child: Text(
             news.title,
-            style: const TextStyle(
+            style: TextStyle(
               color: kWhiteColor,
-              fontSize: 30,
-              height: 1.22,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
+              fontSize: (column * 0.049).clamp(27.0, 40.0),
+              height: 1.16,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.9,
             ),
           ),
         ),
@@ -248,12 +383,6 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
             style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
           ),
         ),
-      if (news.publisher == NewsPublisher.chessever)
-        () => ArticleEventLinks(
-          key: ValueKey('article_events_${news.key}'),
-          articleKey: news.key,
-          onOpen: _openLink,
-        ),
       if (document.showLead)
         () => gap(
           28,
@@ -267,6 +396,12 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           ),
         ),
       for (final block in document.blocks) () => gap(22, _block(block, column)),
+      if (news.publisher == NewsPublisher.chessever)
+        () => ArticleEventLinks(
+          key: ValueKey('article_events_${news.key}'),
+          articleKey: news.key,
+          onOpen: _openLink,
+        ),
       if (document.photoCredit case final String credit)
         () => Padding(
           padding: const EdgeInsets.only(top: 16),
@@ -286,7 +421,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
         ),
       if (news.publisher.isPartner && document.webUri != null)
         () => Padding(
-          padding: EdgeInsets.only(top: document.sourceUri == null ? 16 : 8),
+          padding: EdgeInsets.only(top: document.photoCredit == null ? 16 : 8),
           child: _FooterLink(
             label: _newsOriginalLabel(news),
             onPress: () => unawaited(_openNewsOriginal(context, news)),
@@ -298,6 +433,18 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           articleId: news.id,
           publisher: news.publisher,
           onOpen: widget.onOpenArticle,
+        ),
+      if (widget.onNext case final next?)
+        () => Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: _ActionPill(
+              label: 'Next story',
+              icon: Icons.arrow_forward_rounded,
+              onPress: next,
+            ),
+          ),
         ),
     ];
   }
@@ -335,52 +482,33 @@ class _PublisherLine extends StatelessWidget {
   final FeedNews news;
 
   @override
-  Widget build(BuildContext context) => Text.rich(
-    TextSpan(
-      children: [
-        TextSpan(
-          text: news.publisher.name,
-          style: const TextStyle(
-            color: kWhiteColor,
-            fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) => Row(
+    children: [
+      const SizedBox(
+        width: 20,
+        height: 2,
+        child: ColoredBox(color: kPrimaryColor),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: news.publisher.name,
+                style: const TextStyle(
+                  color: kPrimaryColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              TextSpan(text: '   ·   ${formatNewsDate(news.publishedAt)}'),
+            ],
           ),
+          style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
         ),
-        TextSpan(text: '  ·  ${formatNewsDate(news.publishedAt)}'),
-      ],
-    ),
-    style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+      ),
+    ],
   );
-}
-
-/// Copy link and the credited original, above the article.
-class _ReaderActions extends StatelessWidget {
-  const _ReaderActions({required this.news});
-
-  final FeedNews news;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasOriginal =
-        news.publisher.isPartner && newsReaderDocument(news).webUri != null;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        _ActionPill(
-          label: 'Copy link',
-          icon: Icons.link_rounded,
-          onPress: () => unawaited(copyNewsLink(context, news)),
-        ),
-        if (hasOriginal) ...[
-          const SizedBox(width: PageGrid.space2),
-          _ActionPill(
-            label: _newsOriginalLabel(news),
-            icon: Icons.north_east_rounded,
-            onPress: () => unawaited(_openNewsOriginal(context, news)),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 /// The toolbar pill, reachable with Tab, Enter and Space.
@@ -425,6 +553,7 @@ class _PhotoCreditState extends State<_PhotoCredit> {
         expanded: _expanded,
         child: _FooterLink(
           label: 'Photo credit',
+          icon: Icons.photo_camera_outlined,
           expanded: _expanded,
           onPress: () => setState(() => _expanded = !_expanded),
         ),
@@ -443,9 +572,11 @@ class _FooterLink extends StatelessWidget {
     required this.label,
     required this.onPress,
     this.expanded,
+    this.icon = Icons.link_rounded,
   });
 
   final bool? expanded;
+  final IconData icon;
 
   final String label;
   final VoidCallback onPress;
@@ -461,10 +592,13 @@ class _FooterLink extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           decoration: BoxDecoration(
             color: hovered ? kBlack3Color : kBlack2Color,
+            border: Border.all(color: kDividerColor),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
             children: [
+              Icon(icon, size: 18, color: kWhiteColor70),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   label,
@@ -522,6 +656,7 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
   bool _loading = true;
   bool _failed = false;
   bool _more = false;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -560,87 +695,92 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
     if (!_loading && !_failed && _items.isEmpty) return const SizedBox.shrink();
     final time = DateFormat('MMM d · h:mm a');
     return Padding(
-      padding: EdgeInsets.only(top: widget.inline ? 0 : 40),
+      padding: EdgeInsets.only(top: widget.inline ? 0 : 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!widget.inline) ...[
-            const Text('More from this day', style: PageTitleRow.sectionStyle),
-            const SizedBox(height: 10),
-          ],
-          for (final item in _items)
-            NewsLinkSurface(
-              key: ValueKey('news_related_row_${item.key}'),
-              label: item.title,
-              onPress: () => widget.onOpen(item.key),
-              builder:
-                  (hovered) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 100),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: hovered ? kBlack3Color : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            height: 1.4,
+          if (!widget.inline)
+            _FooterLink(
+              label: 'Related articles',
+              icon: Icons.newspaper_rounded,
+              expanded: _expanded,
+              onPress: () => setState(() => _expanded = !_expanded),
+            ),
+          if (widget.inline || _expanded) ...[
+            for (final item in _items)
+              NewsLinkSurface(
+                key: ValueKey('news_related_row_${item.key}'),
+                label: item.title,
+                onPress: () => widget.onOpen(item.key),
+                builder:
+                    (hovered) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 100),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hovered ? kBlack3Color : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: kWhiteColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              height: 1.4,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          time.format(item.publishedAt.toLocal()),
-                          style: const TextStyle(
-                            color: kWhiteColor70,
-                            fontSize: 12,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                          const SizedBox(height: 3),
+                          Text(
+                            time.format(item.publishedAt.toLocal()),
+                            style: const TextStyle(
+                              color: kWhiteColor70,
+                              fontSize: 12,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+              ),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 18,
+                    child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
                   ),
-            ),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: SizedBox.square(
-                  dimension: 18,
-                  child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+                ),
+              )
+            else if (_failed || _more)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _ActionPill(
+                    label:
+                        _failed
+                            ? "Couldn't load. Retry"
+                            : widget.inline
+                            ? 'Load more articles'
+                            : 'More from this day',
+                    icon:
+                        _failed
+                            ? Icons.refresh_rounded
+                            : Icons.expand_more_rounded,
+                    onPress: () => unawaited(_load()),
+                  ),
                 ),
               ),
-            )
-          else if (_failed || _more)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _ActionPill(
-                  label:
-                      _failed
-                          ? "Couldn't load. Retry"
-                          : widget.inline
-                          ? 'Load more articles'
-                          : 'More from this day',
-                  icon:
-                      _failed
-                          ? Icons.refresh_rounded
-                          : Icons.expand_more_rounded,
-                  onPress: () => unawaited(_load()),
-                ),
-              ),
-            ),
+          ],
         ],
       ),
     );
@@ -655,6 +795,8 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
     required this.articleKey,
     required this.controller,
     required this.onOpenArticle,
+    this.navigation,
+    this.onNext,
     this.margin = kNewsReaderMargin,
   });
 
@@ -664,6 +806,8 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
 
   /// See [DesktopNewsReader.margin].
   final EdgeInsets margin;
+  final Widget? navigation;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -677,37 +821,63 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
         news: listed,
         controller: controller,
         onOpenArticle: onOpenArticle,
+        navigation: navigation,
+        onNext: onNext,
         margin: margin,
       );
     }
+    // Keep Back and list controls reachable even for a broken deep link.
+    Widget status(Widget child) {
+      final controls = navigation;
+      if (controls == null) return child;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(margin.left, 12, margin.right, 8),
+            child: controls,
+          ),
+          Expanded(child: child),
+        ],
+      );
+    }
+
     final article = ref.watch(desktopNewsArticleProvider(articleKey));
     return article.when(
       loading:
-          () => const Center(
-            child: SizedBox.square(
-              dimension: 20,
-              child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          () => status(
+            const Center(
+              child: SizedBox.square(
+                dimension: 20,
+                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+              ),
             ),
           ),
       error:
-          (_, _) => NewsPaneMessage(
-            title: "Couldn't load this article",
-            body: 'Check your connection and try again.',
-            actionLabel: 'Retry',
-            onAction:
-                () => ref.invalidate(desktopNewsArticleProvider(articleKey)),
+          (_, _) => status(
+            NewsPaneMessage(
+              title: "Couldn't load this article",
+              body: 'Check your connection and try again.',
+              actionLabel: 'Retry',
+              onAction:
+                  () => ref.invalidate(desktopNewsArticleProvider(articleKey)),
+            ),
           ),
       data:
           (news) =>
               news == null
-                  ? const NewsPaneMessage(
-                    title: 'Article unavailable',
-                    body: 'It may have been unpublished or moved.',
+                  ? status(
+                    const NewsPaneMessage(
+                      title: 'Article unavailable',
+                      body: 'It may have been unpublished or moved.',
+                    ),
                   )
                   : DesktopNewsReader(
                     news: news,
                     controller: controller,
                     onOpenArticle: onOpenArticle,
+                    navigation: navigation,
+                    onNext: onNext,
                     margin: margin,
                   ),
     );

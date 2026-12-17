@@ -439,7 +439,10 @@ final _creditContinuation = RegExp(
 
 /// Moves only a final photo attribution into the reader footer. The original
 /// article, including its links and modification notices, stays intact.
-String? takeNewsPhotoCredit(List<NewsBlock> blocks) {
+String? takeNewsPhotoCredit(
+  List<NewsBlock> blocks, {
+  bool partnerCover = false,
+}) {
   if (blocks.isEmpty) return null;
   final last = blocks.last;
   if (last is! NewsMarkdownBlock) return null;
@@ -450,8 +453,17 @@ String? takeNewsPhotoCredit(List<NewsBlock> blocks) {
   while (start > 0 && _creditContinuation.hasMatch(parts[start])) {
     start--;
   }
+  // RookReview also ends cover captions with a standalone credit line.
+  final partnerCredit =
+      partnerCover &&
+      RegExp(r'^Credit:\s+\S', caseSensitive: false).hasMatch(parts.last);
+  if (partnerCredit &&
+      !_visualCreditLabel.hasMatch(parts[start]) &&
+      !_creditStart.hasMatch(parts[start])) {
+    start = parts.length - 1;
+  }
   final credit = parts.skip(start).join('\n\n');
-  if (!_visualCreditLabel.hasMatch(parts[start])) {
+  if (!partnerCredit && !_visualCreditLabel.hasMatch(parts[start])) {
     // Ambiguous introductions like "Cover:" need additional evidence.
     if (!_creditStart.hasMatch(parts[start])) return null;
     if (!credit.contains('](https://') && !credit.contains('©')) return null;
@@ -1373,6 +1385,12 @@ final Map<int, String> _nfkdFold = () {
   }
   return map;
 }();
+
+/// Word boundaries for feed search and names in editorial text.
+String normalizeNewsWords(String text) =>
+    _foldNfkd(text.toLowerCase()).replaceAll(_nonWords, ' ').trim();
+
+final _nonWords = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
 String _foldNfkd(String input) {
   final out = StringBuffer();

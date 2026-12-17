@@ -22,13 +22,13 @@ typedef NewsLinkHandler = void Function(Uri uri);
 const double _radius = 8;
 
 /// Widest an inline article picture is drawn: the reading column.
-const double kNewsInlineImageMaxWidth = 720;
+const double kNewsInlineImageMaxWidth = 848;
 
 /// The reader's body text, shared by prose and the blocks around it.
 const TextStyle kNewsBodyStyle = TextStyle(
-  color: kWhiteColor,
-  fontSize: 15.5,
-  height: 1.7,
+  color: Color(0xFFF0F0F3),
+  fontSize: 17.5,
+  height: 1.62,
 );
 
 const TextStyle _smallStyle = TextStyle(
@@ -87,11 +87,17 @@ class NewsMarkdown extends StatelessWidget {
         pPadding: const EdgeInsets.only(bottom: 8),
         listIndent: 22,
         listBullet: kNewsBodyStyle.copyWith(color: kWhiteColor70),
-        blockquote: kNewsBodyStyle.copyWith(color: kWhiteColor70),
-        blockquotePadding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        blockquoteDecoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(_radius),
+        blockquote: kNewsBodyStyle.copyWith(
+          color: kWhiteColor,
+          fontWeight: FontWeight.w500,
+        ),
+        blockquotePadding: const EdgeInsets.fromLTRB(24, 20, 22, 20),
+        blockquoteDecoration: const BoxDecoration(
+          color: Color(0xFF1A2023),
+          border: Border(left: BorderSide(color: kPrimaryColor, width: 3)),
+          borderRadius: BorderRadius.horizontal(
+            right: Radius.circular(_radius),
+          ),
         ),
         code: _smallStyle.copyWith(
           fontFamily: 'monospace',
