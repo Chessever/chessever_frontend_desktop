@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/utils/host_platform.dart';
 
 @immutable
@@ -32,6 +33,20 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     paletteTitle: 'Open Home',
     paletteSubtitle: 'Live broadcasts and recent events',
     icon: Icons.home_outlined,
+  ),
+  DesktopMainRoute(
+    pane: DesktopPane.events,
+    label: 'Events',
+    paletteTitle: 'Open Events',
+    paletteSubtitle: 'Browse live, upcoming, and past chess events',
+    icon: Icons.event_outlined,
+  ),
+  DesktopMainRoute(
+    pane: DesktopPane.rankings,
+    label: 'Rankings',
+    paletteTitle: 'Open Rankings',
+    paletteSubtitle: 'Browse FIDE player and federation rankings',
+    icon: Icons.groups_outlined,
   ),
   DesktopMainRoute(
     pane: DesktopPane.library,
@@ -102,21 +117,8 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     icon: Icons.account_tree_outlined,
   ),
   DesktopMainRoute(
-    pane: DesktopPane.events,
-    label: 'Events',
-    paletteTitle: 'Open Events',
-    paletteSubtitle: 'Browse live, upcoming, and past chess events',
-    icon: Icons.event_outlined,
-  ),
-  DesktopMainRoute(
-    pane: DesktopPane.rankings,
-    label: 'Rankings',
-    paletteTitle: 'Open Rankings',
-    paletteSubtitle: 'Browse FIDE player and federation rankings',
-    icon: Icons.groups_outlined,
-  ),
-  DesktopMainRoute(
     pane: DesktopPane.news,
+    showInSidebar: false,
     label: 'News',
     paletteTitle: 'Open News',
     icon: Icons.newspaper_outlined,
@@ -136,23 +138,57 @@ const List<LogicalKeyboardKey> desktopMainRouteShortcutKeys = [
   LogicalKeyboardKey.digit0,
 ];
 
-/// Number shortcuts follow the sidebar from top to bottom. Inbox is an
-/// auxiliary action below the primary routes and has no number shortcut.
-List<DesktopMainRoute> get _routesInShortcutOrder => [
+/// The sidebar and compact web menu share the same order. Creators opens a
+/// site page through the existing URL handler, not a dedicated pane.
+@immutable
+class DesktopSidebarEntry {
+  const DesktopSidebarEntry({
+    required this.label,
+    required this.icon,
+    this.pane,
+    this.page,
+    this.primaryShortcutKey,
+  });
+
+  final String label;
+  final IconData icon;
+  final DesktopPane? pane;
+  final SitePage? page;
+  final String? primaryShortcutKey;
+}
+
+final desktopSidebarRoutes = <DesktopSidebarEntry>[
   for (final route in desktopMainRoutes)
-    if (route.showInSidebar && route.pane != DesktopPane.inbox) route,
+    if (route.showInSidebar) ...[
+      DesktopSidebarEntry(
+        label: route.label,
+        icon: route.icon,
+        pane: route.pane,
+      ),
+      if (route.pane == DesktopPane.events)
+        const DesktopSidebarEntry(
+          label: 'Creators',
+          icon: Icons.ondemand_video_outlined,
+          page: SitePage.creators,
+        ),
+    ],
 ];
+
+/// Inbox remains an auxiliary action without a number shortcut.
+final _routesInShortcutOrder = desktopSidebarRoutes
+    .where((route) => route.pane != DesktopPane.inbox)
+    .toList(growable: false);
 
 String desktopPrimaryShortcutLabel(String key, {bool? isMacOS}) {
   final usesMacOS = isMacOS ?? keyboardUsesMacModifiers;
   return usesMacOS ? '⌘$key' : 'Ctrl+$key';
 }
 
-/// The digit [pane]'s shortcut uses: 1 to 9, then 0 for the tenth route.
-int? desktopMainRouteShortcutNumber(DesktopPane pane) {
-  final index = _routesInShortcutOrder.indexWhere(
-    (route) => route.pane == pane,
-  );
+int? desktopMainRouteShortcutNumber(DesktopPane pane) => _shortcutNumber(
+  _routesInShortcutOrder.indexWhere((route) => route.pane == pane),
+);
+
+int? _shortcutNumber(int index) {
   if (index < 0 || index >= desktopMainRouteShortcutKeys.length) return null;
   return (index + 1) % 10;
 }
@@ -163,11 +199,26 @@ String? desktopMainRouteShortcutLabel(DesktopPane pane, {bool? isMacOS}) {
   return desktopPrimaryShortcutLabel('$number', isMacOS: isMacOS);
 }
 
-Iterable<({LogicalKeyboardKey key, DesktopPane pane})>
+String? desktopSidebarShortcutLabel(
+  DesktopSidebarEntry entry, {
+  bool? isMacOS,
+}) {
+  final number = _shortcutNumber(_routesInShortcutOrder.indexOf(entry));
+  final key = number?.toString() ?? entry.primaryShortcutKey;
+  return key == null
+      ? null
+      : desktopPrimaryShortcutLabel(key, isMacOS: isMacOS);
+}
+
+Iterable<({LogicalKeyboardKey key, DesktopPane? pane, SitePage? page})>
 desktopMainRouteShortcutBindings() sync* {
   final routes = _routesInShortcutOrder;
   for (var i = 0; i < routes.length; i++) {
     if (i >= desktopMainRouteShortcutKeys.length) break;
-    yield (key: desktopMainRouteShortcutKeys[i], pane: routes[i].pane);
+    yield (
+      key: desktopMainRouteShortcutKeys[i],
+      pane: routes[i].pane,
+      page: routes[i].page,
+    );
   }
 }

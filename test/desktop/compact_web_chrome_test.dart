@@ -456,6 +456,16 @@ void main() {
       );
       await tester.tap(find.byIcon(Icons.menu_rounded));
       await tester.pumpAndSettle();
+      expect(find.text('More'), findsNothing);
+      expect(find.text('News'), findsNothing);
+      expect(find.text('Creators'), findsOneWidget);
+      expect(find.byIcon(Icons.help_outline).hitTestable(), findsOneWidget);
+      expect(
+        find.byIcon(Icons.feedback_outlined).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(find.text('Library'), 80);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Library'));
       await tester.pumpAndSettle();
       expect(actions, [DesktopPane.library]);

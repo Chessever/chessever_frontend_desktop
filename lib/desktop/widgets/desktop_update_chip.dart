@@ -12,12 +12,8 @@ import 'package:chessever/desktop/widgets/pressable_scale.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-/// Top-left "Update" chip rendered with forui primitives + the same primary
-/// button vocabulary used by onboarding / board editor (cyan
-/// [kPrimaryColor], `PressableScale` press feedback, 8-px radius). Hover
-/// reveals a popover showing the release notes; clicking the chip (or the
-/// "Restart & Update" button inside the popover) terminates the running
-/// app and lets the platform installer swap the binary in place.
+/// Compact title-bar action. Hover explains how the update will be applied.
+/// Both buttons use the same platform-specific updater action.
 ///
 /// Renders nothing while idle so the corner stays clean for users who are
 /// already on the latest build. Major-version bumps go through
@@ -130,30 +126,17 @@ class _DesktopUpdateChipState extends ConsumerState<DesktopUpdateChip>
                 _scheduleDismiss();
               }),
           child: ClickCursor(
-            child: _ChipPrimaryButton(
+            child: _UpdateButton(
               onPress: () => _handleAction(state),
               prefix: const Icon(Icons.arrow_circle_up_rounded),
-              child: Text(_label(state)),
+              compact: true,
+              child: const Text('Update'),
             ),
           ),
         ),
       ),
     );
   }
-
-  // Always "Update [version]" — the chip is only ever rendered while the
-  // download is finished and ready to install (see [isReadyToApply]). The
-  // `installing` substate exists for ~80ms between the tap and the
-  // platform terminate call, but the app is on its way out by then so we
-  // don't flicker the label to "Updating…".
-  String _label(DesktopUpdateState state) =>
-      state.requiresManualDownload
-          ? 'Download latest'
-          : DesktopUpdaterService.instance.appliesByReload
-          ? 'New update available'
-          : state.version.isEmpty
-          ? 'Update'
-          : 'Update ${state.version}';
 }
 
 class _PopoverBody extends StatelessWidget {
@@ -165,12 +148,8 @@ class _PopoverBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byReload = DesktopUpdaterService.instance.appliesByReload;
-    final notes =
-        state.requiresManualDownload
-            ? (state.errorMessage ?? '').trim()
-            : state.releaseNotes.trim();
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360, minWidth: 280),
+      constraints: const BoxConstraints(maxWidth: 300),
       child: Material(
         color: Colors.transparent,
         child: Container(
@@ -201,13 +180,9 @@ class _PopoverBody extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      state.version.isEmpty
-                          ? (state.requiresManualDownload
-                              ? 'Manual update required'
-                              : 'New version available')
-                          : state.requiresManualDownload
-                          ? 'Download ${state.version}'
-                          : 'Version ${state.version} is ready',
+                      state.requiresManualDownload
+                          ? 'Manual update required'
+                          : 'Update available',
                       style: const TextStyle(
                         color: kWhiteColor,
                         fontSize: 13,
@@ -220,16 +195,11 @@ class _PopoverBody extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                notes.isNotEmpty
-                    ? notes
-                    : state.requiresManualDownload
-                    ? 'The automatic updater could not complete safely. Open '
-                        'the website and download the latest desktop version.'
+                state.requiresManualDownload
+                    ? 'Download the latest version of ChessEver to update manually.'
                     : byReload
-                    ? 'A new version of ChessEver is live. Reload the page to '
-                        'switch to it.'
-                    : 'A new build of ChessEver has been downloaded in the '
-                        'background. Click below to install it and restart.',
+                    ? 'Reload the page to apply the latest update.'
+                    : 'Restart ChessEver to apply the latest update.',
                 style: const TextStyle(
                   color: kWhiteColor70,
                   fontSize: 12,
@@ -239,7 +209,7 @@ class _PopoverBody extends StatelessWidget {
               const SizedBox(height: 14),
               Align(
                 alignment: Alignment.centerRight,
-                child: _ChipPrimaryButton(
+                child: _UpdateButton(
                   onPress: onApply,
                   prefix: Icon(
                     state.requiresManualDownload
@@ -265,27 +235,26 @@ class _PopoverBody extends StatelessWidget {
   }
 }
 
-/// The chip's cyan primary button: [PressableScale] press/hover scale plus a
-/// hover spring that eases the fill, edge and glow in step with that scale.
-/// forui would otherwise swap the hovered decoration in one frame beside the
-/// springing scale, and stack its own unfiltered 0.97 tap bounce on top.
-class _ChipPrimaryButton extends StatefulWidget {
-  const _ChipPrimaryButton({
+/// The title bar uses a tinted button. The popover keeps a solid action.
+class _UpdateButton extends StatefulWidget {
+  const _UpdateButton({
     required this.onPress,
     required this.prefix,
     required this.child,
+    this.compact = false,
   });
 
   final VoidCallback onPress;
   final Widget prefix;
   final Widget child;
+  final bool compact;
 
   @override
-  State<_ChipPrimaryButton> createState() => _ChipPrimaryButtonState();
+  State<_UpdateButton> createState() => _UpdateButtonState();
 }
 
-class _ChipPrimaryButtonState extends State<_ChipPrimaryButton>
-    with DeferredPointerStateMixin<_ChipPrimaryButton> {
+class _UpdateButtonState extends State<_UpdateButton>
+    with DeferredPointerStateMixin<_UpdateButton> {
   bool _hovered = false;
 
   void _setHovered(bool hovered) {
@@ -303,7 +272,10 @@ class _ChipPrimaryButtonState extends State<_ChipPrimaryButton>
         motion: DesktopMotion.hover,
         builder:
             (context, hover, _) => FButton(
-              style: _chipPrimaryStyle(hover: hover.clamp(0.0, 1.0)),
+              style: _updateStyle(
+                hover: hover.clamp(0.0, 1.0),
+                compact: widget.compact,
+              ),
               onPress: widget.onPress,
               onHoverChange: _setHovered,
               mainAxisSize: MainAxisSize.min,
@@ -315,40 +287,25 @@ class _ChipPrimaryButtonState extends State<_ChipPrimaryButton>
   }
 }
 
-/// Cyan primary button styling that mirrors the onboarding / editor primary
-/// tone: [kPrimaryColor] fill, dark text, hover-brighten + glow, 8-px radius.
-/// Lives here (rather than shared) because the chip's geometry is tighter
-/// than the form-field-sized onboarding buttons.
-///
-/// [hover] (0..1, from the button's hover spring) blends the rest and
-/// hovered decorations, so the surface eases instead of switching.
-FBaseButtonStyle Function(FButtonStyle style) _chipPrimaryStyle({
+FBaseButtonStyle Function(FButtonStyle style) _updateStyle({
   required double hover,
+  required bool compact,
 }) {
-  final hovered = BoxDecoration(
-    color: const Color(0xFF22C4F4),
+  final foreground = compact ? kPrimaryColor : kBackgroundColor;
+  BoxDecoration decoration(bool hovered) => BoxDecoration(
+    color:
+        compact
+            ? kPrimaryColor.withValues(alpha: hovered ? 0.16 : 0.10)
+            : hovered
+            ? const Color(0xFF22C4F4)
+            : kPrimaryColor,
     borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: kLightYellowColor.withValues(alpha: 0.58)),
-    boxShadow: [
-      BoxShadow(
-        color: kPrimaryColor.withValues(alpha: 0.22),
-        blurRadius: 18,
-        offset: const Offset(0, 5),
-      ),
-    ],
+    border: Border.all(
+      color: kPrimaryColor.withValues(alpha: hovered ? 0.55 : 0.35),
+    ),
   );
-  final rest = BoxDecoration(
-    color: kPrimaryColor,
-    borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: kPrimaryColor.withValues(alpha: 0.65)),
-    boxShadow: [
-      BoxShadow(
-        color: kPrimaryColor.withValues(alpha: 0.12),
-        blurRadius: 12,
-        offset: const Offset(0, 3),
-      ),
-    ],
-  );
+  final rest = decoration(false);
+  final hovered = decoration(true);
   return FButtonStyle.primary(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
@@ -368,19 +325,22 @@ FBaseButtonStyle Function(FButtonStyle style) _chipPrimaryStyle({
           (tappable) => tappable.copyWith(motion: (_) => FTappableMotion.none),
       contentStyle:
           (content) => content.copyWith(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            spacing: 7,
+            padding:
+                compact
+                    ? const EdgeInsets.symmetric(horizontal: 9, vertical: 6)
+                    : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            spacing: compact ? 5 : 7,
             textStyle: FWidgetStateMap.all(
-              const TextStyle(
-                color: kBackgroundColor,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
+              TextStyle(
+                color: foreground,
+                fontSize: compact ? 12 : 12.5,
+                fontWeight: compact ? FontWeight.w600 : FontWeight.w700,
                 letterSpacing: 0.2,
                 height: 1,
               ),
             ),
             iconStyle: FWidgetStateMap.all(
-              const IconThemeData(color: kBackgroundColor, size: 14),
+              IconThemeData(color: foreground, size: 14),
             ),
           ),
     ),

@@ -129,7 +129,7 @@ void main() {
     () {
       expect(desktopMainRouteShortcutNumber(DesktopPane.inbox), isNull);
       expect(desktopMainRouteShortcutNumber(DesktopPane.collections), isNull);
-      expect(desktopMainRouteShortcutNumber(DesktopPane.play), 5);
+      expect(desktopMainRouteShortcutNumber(DesktopPane.play), 8);
       for (final entry
           in {
             'inbox': '/app/inbox',
@@ -225,7 +225,8 @@ void main() {
       body:
           '## Study this\n\n**Important**\n\n- First step\n- Second step\n\n[Open Library](/app/library)',
       isMarkdown: true,
-      publishedAt: DateTime.utc(2026, 10, 14),
+      // The reader displays local time, so midnight UTC can show the day before.
+      publishedAt: DateTime(2026, 10, 14).toUtc(),
       imageUrl:
           'https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/object/public/editorial-inbox/fixture.jpg',
       actionLabel: 'See collections',

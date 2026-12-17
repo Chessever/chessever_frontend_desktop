@@ -30,7 +30,7 @@ import 'package:chessever/desktop/widgets/desktop_sidebar_premium_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
-import 'package:chessever/providers/app_version_provider.dart';
+import 'package:chessever/desktop/widgets/desktop_sidebar_footer.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -39,11 +39,7 @@ import '../widgets/motion_translate.dart';
 
 /// Vertical rhythm of the sidebar rail.
 ///
-/// At the designed spacing ([regular], 44 px rows) the rail needs about
-/// 920 px for its 14–15 rows plus the pinned Premium / Settings / version
-/// footer. That is taller than a maximized window on 1366×768 at 100 % or
-/// 1920×1080 at 125 % / 150 % Windows scaling, where the footer used to be
-/// pushed off the window. On a shorter window the rows and gaps tighten in
+/// The rail tightens rows and gaps on shorter windows in
 /// whole pixels, down to 30 px rows, so the rail fills exactly the height it
 /// has. Icons and labels keep their sizes at every density, so the interface
 /// never shrinks. Below the [tightest] density the nav rows scroll and the
@@ -65,7 +61,6 @@ class DesktopSidebarDensity {
     minRowHeight,
   );
 
-  static const double versionLineHeight = 14;
   static const double collapsedProfileHeight = kDesktopChromeBarHeight;
 
   /// The expanded Get Premium button keeps its designed 36 px height unless
@@ -92,7 +87,8 @@ class DesktopSidebarDensity {
       math.min(_premiumExpandedMaxHeight, rowHeight);
 
   /// Height of [navRows] nav rows including the gaps around them.
-  double navExtent(int navRows) => navGap * 2 + navRows * rowExtent;
+  double navExtent(int navRows) =>
+      navGap * (2 + _groupStarts.length) + navRows * rowExtent;
 
   /// Height of the pinned footer: Get Premium, Download app (web only),
   /// divider, Settings, version. The button terms use [rowHeight], which is
@@ -101,6 +97,7 @@ class DesktopSidebarDensity {
     required bool showPremium,
     bool showDownload = false,
     bool showActivity = false,
+    bool collapsed = false,
   }) =>
       (showPremium ? rowHeight + premiumGap * 2 : 0) +
       (showDownload ? downloadExtent(showPremium: showPremium) : 0) +
@@ -108,7 +105,8 @@ class DesktopSidebarDensity {
       1 +
       rowExtent +
       versionTopGap +
-      versionLineHeight +
+      DesktopSidebarFooter.buttonSize +
+      (collapsed ? DesktopSidebarFooter.versionHeight : 0) +
       versionBottomGap;
 
   /// Download app button plus its gaps. Directly under Get Premium it
@@ -124,6 +122,7 @@ class DesktopSidebarDensity {
     required bool showPremium,
     bool showDownload = false,
     bool showActivity = false,
+    bool collapsed = false,
     bool showCollapsedProfile = false,
   }) =>
       (showCollapsedProfile ? collapsedProfileHeight : 0) +
@@ -132,6 +131,7 @@ class DesktopSidebarDensity {
         showPremium: showPremium,
         showDownload: showDownload,
         showActivity: showActivity,
+        collapsed: collapsed,
       );
 
   /// Gaps scale with the row height so every density keeps the regular
@@ -161,6 +161,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
   required bool showPremium,
   bool showDownload = false,
   bool showActivity = false,
+  bool collapsed = false,
   bool showCollapsedProfile = false,
 }) {
   for (
@@ -175,6 +176,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
           showPremium: showPremium,
           showDownload: showDownload,
           showActivity: showActivity,
+          collapsed: collapsed,
           showCollapsedProfile: showCollapsedProfile,
         )) {
       return density;
@@ -287,7 +289,6 @@ class DesktopSidebar extends StatelessWidget {
               onSelect: onSelect,
               onSearch: onSearch,
               onHowToUse: onHowToUse,
-              onToggleExpanded: onToggleExpanded,
               onOpenUserProfile: readOnlyPreview ? null : onOpenUserProfile,
               feedbackScreenshotKey: feedbackScreenshotKey,
               loadEntitlement: loadEntitlement,
@@ -311,7 +312,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
     required this.onSelect,
     required this.onSearch,
     required this.onHowToUse,
-    required this.onToggleExpanded,
     required this.onOpenUserProfile,
     required this.feedbackScreenshotKey,
     required this.loadEntitlement,
@@ -324,7 +324,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
   final void Function(DesktopPane pane, {required bool inNewTab}) onSelect;
   final VoidCallback onSearch;
   final VoidCallback onHowToUse;
-  final VoidCallback onToggleExpanded;
   final VoidCallback? onOpenUserProfile;
   final GlobalKey feedbackScreenshotKey;
   final Future<EntitlementSnapshot?> Function() loadEntitlement;
@@ -336,14 +335,12 @@ class _SidebarBody extends ConsumerStatefulWidget {
 }
 
 class _SidebarBodyState extends ConsumerState<_SidebarBody> {
-  bool _moreExpanded = false;
-
   late final Future<EntitlementSnapshot?> _entitlementFuture =
       widget.readOnlyPreview ? Future.value(null) : widget.loadEntitlement();
 
   @override
   Widget build(BuildContext context) {
-    final entries = _navEntriesInOrder(moreExpanded: _moreExpanded);
+    final entries = _navEntries;
     final activeSiteTabId =
         widget.readOnlyPreview
             ? null
@@ -394,6 +391,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                 showPremium: true,
                 showDownload: showDownload,
                 showActivity: showActivity,
+                collapsed: !widget.expanded,
                 showCollapsedProfile: showCollapsedProfile,
               ),
           builder:
@@ -417,13 +415,22 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final entry in entries)
+                            for (final entry in entries) ...[
+                              if (_groupStarts.contains(entry.pane))
+                                Divider(
+                                  height: density.navGap,
+                                  thickness: 1,
+                                  indent: 16,
+                                  endIndent: 16,
+                                  color: kDividerColor,
+                                ),
                               _navRow(
                                 context,
                                 entry,
                                 density,
                                 creatorsSelected: creatorsSelected,
                               ),
+                            ],
                           ],
                         ),
                       ),
@@ -476,7 +483,30 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                     },
                   ),
                   SizedBox(height: density.versionTopGap),
-                  _VersionFooter(expanded: widget.expanded),
+                  DesktopSidebarFooter(
+                    collapsed: !widget.expanded,
+                    onHelp:
+                        widget.readOnlyPreview
+                            ? null
+                            : () {
+                              WebEvent.navigationClick.track(
+                                WebPlacement.sidebar,
+                              );
+                              widget.onHowToUse();
+                            },
+                    onFeedback:
+                        widget.readOnlyPreview
+                            ? null
+                            : () {
+                              WebEvent.navigationClick.track(
+                                WebPlacement.sidebar,
+                              );
+                              DesktopFeedbackDialog.show(
+                                context,
+                                screenshotKey: widget.feedbackScreenshotKey,
+                              );
+                            },
+                  ),
                   SizedBox(height: density.versionBottomGap),
                 ],
               ),
@@ -496,24 +526,13 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
 
   Widget _navRow(
     BuildContext context,
-    _NavEntry entry,
+    DesktopSidebarEntry entry,
     DesktopSidebarDensity density, {
     bool creatorsSelected = false,
   }) {
-    // Search, How to use and Feedback are actions, never a selected pane.
     final VoidCallback? action = switch (entry) {
       _ when identical(entry, _searchEntry) => widget.onSearch,
-      _ when identical(entry, _howToUseEntry) => widget.onHowToUse,
-      _ when identical(entry, _moreEntry) => () {
-        setState(() => _moreExpanded = !_moreExpanded);
-        if (_moreExpanded && !widget.expanded) widget.onToggleExpanded();
-      },
       _ when entry.page != null => () => _openSitePage(entry.page!),
-      _ when identical(entry, _feedbackEntry) =>
-        () => DesktopFeedbackDialog.show(
-          context,
-          screenshotKey: widget.feedbackScreenshotKey,
-        ),
       _ => null,
     };
     Widget item = _SidebarItem(
@@ -521,9 +540,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
       expanded: widget.expanded,
       density: density,
       selected:
-          identical(entry, _moreEntry)
-              ? _moreExpanded
-              : identical(entry, _creatorsEntry)
+          entry.page == SitePage.creators
               ? creatorsSelected
               : action == null && entry.pane == widget.current,
       onTap: ({required bool inNewTab}) {
@@ -536,10 +553,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         widget.onSelect(entry.pane!, inNewTab: inNewTab);
       },
     );
-    if (identical(entry, _moreEntry) ||
-        entry.page != null ||
-        identical(entry, _howToUseEntry) ||
-        identical(entry, _feedbackEntry)) {
+    if (entry.page != null) {
       item = DesktopKeyboardAction(
         label: entry.label,
         focusRingRadius: 8,
@@ -547,28 +561,14 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         child: item,
       );
     }
-    return identical(entry, _inboxEntry) && !widget.readOnlyPreview
+    return entry.pane == DesktopPane.inbox && !widget.readOnlyPreview
         ? DesktopInboxUnreadAnchor(child: item)
         : item;
   }
 }
 
-/// Nav rows top to bottom. Settings is not here: it lives in the pinned
-/// footer.
-List<_NavEntry> _navEntriesInOrder({bool moreExpanded = false}) => [
-  _searchEntry,
-  for (var i = 0; i < _primaryNav.length; i++) ...[
-    _primaryNav[i],
-    // The auxiliary actions follow the last primary route, so the numbered
-    // shortcuts keep following the sidebar from top to bottom.
-    if (i == _primaryNav.length - 1) ...[
-      _inboxEntry,
-      _creatorsEntry,
-      _moreEntry,
-      if (moreExpanded) ...[_howToUseEntry, _feedbackEntry],
-    ],
-  ],
-];
+const _groupStarts = {DesktopPane.library, DesktopPane.inbox};
+final _navEntries = [_searchEntry, ...desktopSidebarRoutes];
 
 /// Scroll viewport for the nav rows. While every row fits it is inert; once
 /// the rows overflow, the edge that hides rows fades into the rail colour so
@@ -669,43 +669,6 @@ class _SidebarNavViewportState extends State<_SidebarNavViewport> {
                 end: top ? Alignment.bottomCenter : Alignment.topCenter,
                 colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _VersionFooter extends ConsumerWidget {
-  const _VersionFooter({required this.expanded});
-
-  final bool expanded;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final version = ref.watch(appVersionProvider).valueOrNull;
-    // A fixed line height keeps DesktopSidebarDensity.footerExtent exact
-    // whatever font metrics the platform resolves.
-    if (version == null) {
-      return const SizedBox(height: DesktopSidebarDensity.versionLineHeight);
-    }
-    return SizedBox(
-      height: DesktopSidebarDensity.versionLineHeight,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Align(
-          alignment: expanded ? Alignment.centerLeft : Alignment.center,
-          child: Text(
-            'v$version',
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.visible,
-            style: const TextStyle(
-              color: kLightGreyColor,
-              fontSize: 11,
-              height: 1.2,
-              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ),
@@ -928,7 +891,7 @@ class _SidebarItem extends StatefulWidget {
     required this.onTap,
   });
 
-  final _NavEntry entry;
+  final DesktopSidebarEntry entry;
   final bool expanded;
   final DesktopSidebarDensity density;
   final bool selected;
@@ -980,11 +943,8 @@ class _SidebarItemState extends State<_SidebarItem>
   @override
   Widget build(BuildContext context) {
     final selected = widget.selected;
-    final icon =
-        identical(widget.entry, _moreEntry) && selected
-            ? Icons.expand_less
-            : widget.entry.icon;
-    final shortcut = _shortcutLabelForEntry(widget.entry);
+    final icon = widget.entry.icon;
+    final shortcut = desktopSidebarShortcutLabel(widget.entry);
 
     // Tiny spring-driven nudge: on hover the row content slides 3px to
     // the right; on press it dips back ~1.5px. The Container background
@@ -1126,104 +1086,35 @@ class _SidebarItemState extends State<_SidebarItem>
   }
 }
 
-class _NavEntry {
-  const _NavEntry({
-    required this.label,
-    required this.icon,
-    this.pane,
-    this.primaryShortcutKey,
-    this.page,
-  });
-  _NavEntry.fromMainRoute(DesktopMainRoute route)
-    : pane = route.pane,
-      label = route.label,
-      icon = route.icon,
-      primaryShortcutKey = null,
-      page = null;
-
-  final DesktopPane? pane;
-  final SitePage? page;
-  final String label;
-
-  /// Material `_outlined` icon. The brand SVGs under `assets/svgs/` were
-  /// inconsistent (Favorites and Players shared the same two-people glyph,
-  /// Board and Board Editor were both abstract grids, mix of filled and
-  /// stroked styles). The outlined Material family ships uniform stroke
-  /// weight, sizing, and proportion across every entry — and the panes
-  /// already use it (`account_tree_outlined`, `emoji_events_outlined`,
-  /// `menu_book_outlined`, …) so the sidebar finally matches them.
-  final IconData icon;
-  final String? primaryShortcutKey;
-}
-
-const _NavEntry _searchEntry = _NavEntry(
+const _searchEntry = DesktopSidebarEntry(
   label: 'Search',
   icon: Icons.search,
   primaryShortcutKey: 'F',
 );
 
-final List<_NavEntry> _primaryNav = desktopMainRoutes
-    .where((route) => route.showInSidebar && route.pane != DesktopPane.inbox)
-    .map(_NavEntry.fromMainRoute)
-    .toList(growable: false);
-
-const _NavEntry _inboxEntry = _NavEntry(
-  pane: DesktopPane.inbox,
-  label: 'Inbox',
-  icon: Icons.inbox_outlined,
-);
-
-const _NavEntry _feedbackEntry = _NavEntry(
-  pane: DesktopPane.settings,
-  label: 'Feedback',
-  icon: Icons.feedback_outlined,
-);
-
-const _moreEntry = _NavEntry(label: 'More', icon: Icons.expand_more);
-const _creatorsEntry = _NavEntry(
-  label: 'Creators',
-  icon: Icons.ondemand_video_outlined,
-  page: SitePage.creators,
-);
-const _premiumEntry = _NavEntry(
+const _premiumEntry = DesktopSidebarEntry(
   label: 'Premium',
   icon: Icons.workspace_premium_outlined,
   page: SitePage.premium,
 );
 
-const _NavEntry _howToUseEntry = _NavEntry(
-  label: 'How to use',
-  icon: Icons.help_outline,
-);
-
-const _NavEntry _settingsEntry = _NavEntry(
+const _settingsEntry = DesktopSidebarEntry(
   pane: DesktopPane.settings,
   label: 'Settings',
   icon: Icons.settings_outlined,
   primaryShortcutKey: ',',
 );
 
-String? _shortcutLabelForEntry(_NavEntry entry, {bool? isMacOS}) {
-  final pane = entry.pane;
-  if (pane != null) {
-    final routeShortcut = desktopMainRouteShortcutLabel(pane, isMacOS: isMacOS);
-    if (routeShortcut != null) return routeShortcut;
-  }
-  final key = entry.primaryShortcutKey;
-  if (key == null) return null;
-  return desktopPrimaryShortcutLabel(key, isMacOS: isMacOS);
-}
-
 @visibleForTesting
 List<String> debugDesktopSidebarLabelsInOrder() => [
-  for (final entry in _navEntriesInOrder()) entry.label,
+  for (final entry in _navEntries) entry.label,
   _settingsEntry.label,
 ];
 
 @visibleForTesting
 DesktopPane? debugDesktopSidebarPaneForLabel(String label) {
   if (_searchEntry.label == label) return _searchEntry.pane;
-  for (final entry in _primaryNav) {
+  for (final entry in desktopSidebarRoutes) {
     if (entry.label == label) return entry.pane;
   }
   if (_settingsEntry.label == label) return _settingsEntry.pane;
@@ -1233,15 +1124,15 @@ DesktopPane? debugDesktopSidebarPaneForLabel(String label) {
 @visibleForTesting
 String? debugDesktopSidebarShortcutForLabel(String label, {bool? isMacOS}) {
   if (_searchEntry.label == label) {
-    return _shortcutLabelForEntry(_searchEntry, isMacOS: isMacOS);
+    return desktopSidebarShortcutLabel(_searchEntry, isMacOS: isMacOS);
   }
-  for (final entry in _primaryNav) {
+  for (final entry in desktopSidebarRoutes) {
     if (entry.label == label) {
-      return _shortcutLabelForEntry(entry, isMacOS: isMacOS);
+      return desktopSidebarShortcutLabel(entry, isMacOS: isMacOS);
     }
   }
   if (_settingsEntry.label == label) {
-    return _shortcutLabelForEntry(_settingsEntry, isMacOS: isMacOS);
+    return desktopSidebarShortcutLabel(_settingsEntry, isMacOS: isMacOS);
   }
   return null;
 }
