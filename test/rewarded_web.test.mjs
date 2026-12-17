@@ -148,6 +148,17 @@ test('try video first, fall back only on empty and grant once for the visible sl
   close();
   assert.equal(await completed, 'completed');
   assert.equal(grants, 3);
+  for (const lateGrant of [true, false]) {
+    const closing = watchRewarded(() => true, () => {}, async () => 'opaque');
+    await tick();
+    ready();
+    await tick();
+    close();
+    await tick();
+    if (lateGrant) handlers.get('rewardedSlotGranted')({slot});
+    assert.equal(await closing, lateGrant ? 'earned' : 'dismissed');
+    assert.equal(handlers.size, 0);
+  }
   const local = watchRewarded(() => true, () => grants++, async () => 'local-tool');
   await tick();
   handlers.get('rewardedSlotReady')({slot, makeRewardedVisible(value) { options = value; }});

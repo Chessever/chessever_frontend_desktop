@@ -48,11 +48,13 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
   return new Promise(resolve => {
     let tag, slot, ads, preparing = false, showing = false, granted = false, done = false;
     let completed = false, verifying = false;
+    let closeTimer;
     const handlers = {};
     const finish = result => {
       if (done) return;
       done = true;
       clearTimeout(timeout);
+      clearTimeout(closeTimer);
       resolve(result);
       for (const [name, fn] of Object.entries(handlers)) {
         ads.removeEventListener(name, fn);
@@ -103,13 +105,21 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
         if (showing && !granted) {
           granted = true;
           grant();
+          if (closeTimer != null) finish('earned');
         }
       });
       // Completion can start a server check. It cannot grant any access.
       listen('rewardedSlotVideoCompleted', () => {
         if (showing && verifying) completed = true;
       });
-      listen('rewardedSlotClosed', () => finish(granted ? 'earned' : completed ? 'completed' : 'closed'));
+      listen('rewardedSlotClosed', () => {
+        if (granted) return finish('earned');
+        if (!verifying) return finish('closed');
+        // Closing and completion are independent GPT messages. Keep the
+        // slot alive briefly for queued events, then consult the server
+        // even if the frame sent only a close.
+        closeTimer ??= setTimeout(() => finish(completed ? 'completed' : 'dismissed'), 750);
+      });
       if (!tag.pubadsReady) tag.enableServices();
       tag.display(slot);
     }).catch(() => finish('unavailable'));

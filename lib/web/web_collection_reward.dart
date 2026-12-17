@@ -56,8 +56,15 @@ class CollectionRewardFlow {
     if (client.auth.currentSession?.user.id != account) {
       throw StateError('Account changed');
     }
+    // Keep the observed browser event visible in the existing request
+    // logs. Never put the token, viewer or attempt ID in the URL.
+    final signal = body['signal'];
     final result = await client.functions
-        .invoke('rewarded-web', body: body)
+        .invoke(
+          'rewarded-web',
+          body: body,
+          queryParameters: signal == null ? null : {'signal': signal},
+        )
         .timeout(const Duration(seconds: 7));
     return Map<String, dynamic>.from(result.data as Map);
   }
@@ -73,6 +80,7 @@ class CollectionRewardFlow {
     if (_busy || _disposed) return 'unavailable';
     _busy = true;
     final call = send ?? request;
+    var signal = 'retry';
     bool valid() => !_disposed && current();
     try {
       if (!pending) {
@@ -112,17 +120,27 @@ class CollectionRewardFlow {
           if (result == 'earned') grantLocalTool!();
           return result;
         }
-        if (result != 'earned' && result != 'completed') return result;
+        if (result != 'dismissed' &&
+            result != 'earned' &&
+            result != 'completed') {
+          return result;
+        }
+        signal = result;
         if (attempt == null) return 'unavailable';
         _attempt = attempt;
         _token = token;
         _age = Stopwatch()..start();
       }
       onPending();
-      for (var i = 0; i < polls && valid(); i++) {
+      // A dismissed frame can still have a signed grant in flight. A
+      // skipped ad should not block the viewer for the whole attempt TTL.
+      final dismissOnly = signal == 'dismissed';
+      final checks = dismissOnly ? min(polls, 3) : polls;
+      for (var i = 0; i < checks && valid(); i++) {
         final elapsed = Stopwatch()..start();
         final data = await call({
           'action': 'activate',
+          'signal': signal,
           'attempt_id': _attempt!,
           'session_token': _token!,
         });
@@ -146,7 +164,11 @@ class CollectionRewardFlow {
           return 'expired';
         }
         if (data['status'] != 'pending') break;
-        if (i + 1 < polls) await Future<void>.delayed(delay);
+        if (i + 1 < checks) await Future<void>.delayed(delay);
+      }
+      if (dismissOnly) {
+        _clear();
+        return 'unconfirmed';
       }
       return 'pending';
     } catch (_) {

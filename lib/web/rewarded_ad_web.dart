@@ -14,7 +14,7 @@ Future<String> watchWebReward(
   Future<String> Function(String unit)? prepare,
 }) async {
   final module = _RewardModule(
-    await importModule('/rewarded_web.js?ssv=1'.toJS).toDart,
+    await importModule('/rewarded_web.js?ssv=2'.toJS).toDart,
   );
   final callback =
       prepare == null
