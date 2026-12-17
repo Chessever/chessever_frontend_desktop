@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
@@ -82,6 +83,7 @@ Future<String?> addRepertoireOpening(
   BuildContext context,
   WidgetRef ref, {
   ValueChanged<String>? onSeeGames,
+  bool keepOpen = false,
 }) async {
   final scope = repertoireScope(ref);
   if (repertoireIsFull(ref, scope)) {
@@ -91,66 +93,80 @@ Future<String?> addRepertoireOpening(
     );
     return null;
   }
-  final subscribed = _subscribed(ref);
+  String? lastId;
+  Set<String> savedIds() => {
+    for (final opening in ref.read(myRepertoireProvider(scope)).openings)
+      opening.id,
+  };
+  int? room() =>
+      _subscribed(ref)
+          ? null
+          : (freeRepertoireEntries -
+                  ref.read(myRepertoireProvider(scope)).openings.length -
+                  ref.read(repertoirePositionsProvider(scope)).length)
+              .clamp(0, freeRepertoireEntries);
+
+  Future<OpeningBatchResult?> save(
+    List<OpeningSearchSelection> selections,
+  ) async {
+    if (!context.mounted || repertoireScope(ref) != scope) return null;
+    final notifier = ref.read(myRepertoireProvider(scope).notifier);
+    var saved = 0;
+    var failed = 0;
+    var limited = false;
+    for (final selection in selections) {
+      if (!context.mounted || repertoireScope(ref) != scope) return null;
+      final result = await notifier.save(selection, premium: _subscribed(ref));
+      if (result == RepertoireSave.saved) {
+        saved++;
+        lastId = RepertoireOpening(selection).id;
+      } else if (result == RepertoireSave.unavailable) {
+        failed++;
+      } else if (result == RepertoireSave.limit) {
+        limited = true;
+        break;
+      }
+    }
+    if (!context.mounted || repertoireScope(ref) != scope) return null;
+    if (saved > 0) {
+      WebEvent.repertoireSave.track(WebPlacement.library);
+      if (!keepOpen) {
+        showDesktopToast(
+          context,
+          saved == 1 ? 'Opening added' : '$saved openings added',
+          actionLabel: onSeeGames == null ? null : 'See games',
+          onAction: onSeeGames == null ? null : () => onSeeGames(lastId!),
+        );
+      }
+    } else if (failed == 0 && !limited) {
+      showDesktopToast(context, 'That opening is already in your repertoire.');
+    }
+    if (failed > 0) {
+      showDesktopToast(
+        context,
+        failed == 1
+            ? 'Couldn’t save one opening. Try again.'
+            : 'Couldn’t save $failed openings. Try again.',
+        error: true,
+      );
+    }
+    if (limited) {
+      await ref.read(repertoirePremiumPromptProvider)(
+        context,
+        RepertoirePremiumAsk.entries,
+      );
+    }
+    if (!context.mounted || repertoireScope(ref) != scope) return null;
+    return (added: saved, savedIds: savedIds(), room: room());
+  }
+
   final selections = await showRepertoireOpeningPicker(
     context,
-    savedIds: {
-      for (final opening in ref.read(myRepertoireProvider(scope)).openings)
-        opening.id,
-    },
-    room:
-        subscribed
-            ? null
-            : freeRepertoireEntries -
-                ref.read(myRepertoireProvider(scope)).openings.length -
-                ref.read(repertoirePositionsProvider(scope)).length,
+    savedIds: savedIds(),
+    room: room(),
+    onSave: keepOpen ? save : null,
   );
-  if (selections.isEmpty || !context.mounted) return null;
-  if (repertoireScope(ref) != scope) return null;
-  final notifier = ref.read(myRepertoireProvider(scope).notifier);
-  String? lastId;
-  var saved = 0;
-  var failed = 0;
-  var limited = false;
-  for (final selection in selections) {
-    final result = await notifier.save(selection, premium: _subscribed(ref));
-    if (result == RepertoireSave.saved) {
-      saved++;
-      lastId = RepertoireOpening(selection).id;
-    } else if (result == RepertoireSave.unavailable) {
-      failed++;
-    } else if (result == RepertoireSave.limit) {
-      limited = true;
-      break;
-    }
-  }
-  if (!context.mounted) return lastId;
-  if (saved > 0) {
-    WebEvent.repertoireSave.track(WebPlacement.library);
-    showDesktopToast(
-      context,
-      saved == 1 ? 'Opening added' : '$saved openings added',
-      actionLabel: onSeeGames == null ? null : 'See games',
-      onAction: onSeeGames == null ? null : () => onSeeGames(lastId!),
-    );
-  } else if (failed == 0 && !limited) {
-    showDesktopToast(context, 'That opening is already in your repertoire.');
-  }
-  if (failed > 0) {
-    showDesktopToast(
-      context,
-      failed == 1
-          ? 'Couldn’t save one opening. Try again.'
-          : 'Couldn’t save $failed openings. Try again.',
-      error: true,
-    );
-  }
-  if (limited) {
-    await ref.read(repertoirePremiumPromptProvider)(
-      context,
-      RepertoirePremiumAsk.entries,
-    );
-  }
+  if (selections.isNotEmpty) await save(selections);
   return lastId;
 }
 
@@ -163,6 +179,7 @@ Future<String?> addRepertoirePosition(
   List<String> moves = const [],
   String? suggestedTitle,
   ValueChanged<String>? onSeeGames,
+  bool keepOpen = false,
 }) async {
   final scope = repertoireScope(ref);
   if (repertoireIsFull(ref, scope)) {
@@ -181,43 +198,55 @@ Future<String?> addRepertoirePosition(
       return null;
     }
   }
+  String? lastId;
+  Future<bool> save(RepertoirePosition position) async {
+    if (!context.mounted || repertoireScope(ref) != scope) return false;
+    final result = await ref
+        .read(repertoirePositionsProvider(scope).notifier)
+        .save(position, premium: _subscribed(ref));
+    if (!context.mounted || repertoireScope(ref) != scope) return false;
+    switch (result) {
+      case PositionSave.saved:
+        WebEvent.repertoireSave.track(WebPlacement.library);
+        if (!keepOpen) {
+          showDesktopToast(
+            context,
+            'Position added to Repertoire',
+            actionLabel: onSeeGames == null ? null : 'See games',
+            onAction: onSeeGames == null ? null : () => onSeeGames(position.id),
+          );
+        }
+        lastId = position.id;
+        return true;
+      case PositionSave.duplicate:
+        showDesktopToast(
+          context,
+          'That position is already in your repertoire.',
+        );
+      case PositionSave.limit:
+        await ref.read(repertoirePremiumPromptProvider)(
+          context,
+          RepertoirePremiumAsk.entries,
+        );
+      case PositionSave.unavailable:
+        showDesktopToast(
+          context,
+          'Couldn’t save this position. Try again.',
+          error: true,
+        );
+    }
+    return false;
+  }
+
   final position = await showRepertoirePositionDialog(
     context,
     fen: fen,
     moves: moves,
     suggestedTitle: suggestedTitle,
+    onSave: keepOpen && fen == null ? save : null,
   );
-  if (position == null || !context.mounted) return null;
-  if (repertoireScope(ref) != scope) return null;
-  final result = await ref
-      .read(repertoirePositionsProvider(scope).notifier)
-      .save(position, premium: _subscribed(ref));
-  if (!context.mounted) return null;
-  switch (result) {
-    case PositionSave.saved:
-      WebEvent.repertoireSave.track(WebPlacement.library);
-      showDesktopToast(
-        context,
-        'Position added to Repertoire',
-        actionLabel: onSeeGames == null ? null : 'See games',
-        onAction: onSeeGames == null ? null : () => onSeeGames(position.id),
-      );
-      return position.id;
-    case PositionSave.duplicate:
-      showDesktopToast(context, 'That position is already in your repertoire.');
-    case PositionSave.limit:
-      await ref.read(repertoirePremiumPromptProvider)(
-        context,
-        RepertoirePremiumAsk.entries,
-      );
-    case PositionSave.unavailable:
-      showDesktopToast(
-        context,
-        'Couldn’t save this position. Try again.',
-        error: true,
-      );
-  }
-  return null;
+  if (position != null) await save(position);
+  return lastId;
 }
 
 /// Removes an opening at once; the toast's Undo saves it again through the

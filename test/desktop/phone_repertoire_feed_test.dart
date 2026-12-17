@@ -9,7 +9,9 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_feed_view.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_saved_list.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
+import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
@@ -87,13 +89,16 @@ class _History extends Fake implements GamebaseRepository {
   }
 }
 
-final _position = RepertoireEntry.position(
-  RepertoirePosition.fromJson({
-    'fen': repertoireLineEnd(['d4', 'd5', 'c4'])!.fen,
-    'title': 'Queen’s Gambit',
-    'moves': ['d4', 'd5', 'c4'],
-  })!,
-);
+RepertoireEntry _saved(String name, List<String> moves) =>
+    RepertoireEntry.position(
+      RepertoirePosition(
+        fen: repertoireLineEnd(moves)!.fen,
+        title: name,
+        moves: moves,
+      ),
+    );
+
+final _position = _saved('Queen’s Gambit', ['d4', 'd5', 'c4']);
 
 GamesTourModel _game(
   String id, {
@@ -119,8 +124,9 @@ GamesTourModel _game(
     whiteClockCentiseconds: 0,
     blackClockCentiseconds: 0,
     gameStatus: live ? GameStatus.ongoing : GameStatus.whiteWins,
-    gameDay: DateTime.now(),
-    lastMoveTime: moved ?? DateTime.now(),
+    gameDay: DateTime.now().toUtc(),
+    lastMoveTime:
+        moved ?? DateTime.now().toUtc().subtract(const Duration(seconds: 1)),
     lastMove: 'c2c4',
     fen: _position.boardFen,
     pgn: '1. d4 d5 2. c4',
@@ -163,6 +169,8 @@ Future<_Feed> _pump(
   WidgetTester tester, {
   Size size = const Size(390, 760),
   bool active = false,
+  List<RepertoireEntry>? entries,
+  String search = '',
   bool open = true,
   bool detail = false,
   GamesListViewMode mode = GamesListViewMode.gamesCard,
@@ -229,6 +237,7 @@ Future<_Feed> _pump(
                           ? RepertoireFeedView.entry(
                             account: 'reader',
                             entry: _position,
+                            search: search,
                             filters: filters ?? GameFilter(),
                             active: active,
                             open: open,
@@ -236,7 +245,8 @@ Future<_Feed> _pump(
                           )
                           : RepertoireFeedView.whole(
                             account: 'reader',
-                            entries: [_position],
+                            entries: entries ?? [_position],
+                            search: search,
                             filters: filters ?? GameFilter(),
                             active: active,
                             open: open,
@@ -256,6 +266,229 @@ Future<_Feed> _pump(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final mode in GamesListViewMode.values) {
+    testWidgets(
+      'desktop uses the event ${mode.name} layout even for one game',
+      (tester) async {
+        await _pump(
+          tester,
+          size: const Size(1220, 800),
+          mode: mode,
+          data: RepertoireFeedState(
+            loaded: true,
+            days: [
+              (day: DateTime(2026, 11, 21), games: [_game('only')]),
+            ],
+          ),
+        );
+        final cards = find.byType(LiveDesktopGameCard);
+        final card = tester.widget<LiveDesktopGameCard>(cards);
+        expect(card.layout, mode.desktopLayout);
+        expect(card.routeGames.single.gameId, 'only');
+        expect(card.onTap, isNotNull);
+        expect(find.byType(DesktopGameCardsSliverFlow), findsOneWidget);
+        if (mode == GamesListViewMode.chessBoardGrid) {
+          expect(tester.getSize(cards).width, closeTo((1220 - 48 - 24) / 4, 1));
+        }
+        await tester.tap(find.byType(RoundHeaderCard));
+        await tester.pump();
+        expect(cards, findsNothing);
+        await tester.tap(find.byType(RoundHeaderCard));
+        await tester.pump();
+        expect(cards, findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('desktop board navigation follows promoted and folded groups', (
+    tester,
+  ) async {
+    await _pump(tester, size: const Size(1250, 840));
+    List<String> route() =>
+        tester
+            .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard).first)
+            .routeGames
+            .map((game) => game.gameId)
+            .toList();
+    expect(route(), ['live', 'finished', 'older']);
+    await tester.tap(find.byType(RoundHeaderCard).at(1));
+    await tester.pump();
+    expect(route(), ['live', 'older']);
+  });
+
+  testWidgets(
+    'desktop always promotes in-play games and keeps stale games under their date',
+    (tester) async {
+      await _pump(
+        tester,
+        size: const Size(1250, 840),
+        data: RepertoireFeedState(
+          loaded: true,
+          days: [
+            (
+              day: DateTime.now(),
+              games: [
+                _game('finished'),
+                _game('now', live: true),
+                _game(
+                  'stale',
+                  live: true,
+                  moved: DateTime.now().subtract(const Duration(days: 3)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(
+        tester
+            .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard).first)
+            .routeGames
+            .map((game) => game.gameId),
+        ['now', 'finished', 'stale'],
+      );
+      expect(find.byType(RoundHeaderCard), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'desktop finds a named position after a transposition, including an exact FEN without PGN',
+    (tester) async {
+      final other = _saved('Other line', ['e4', 'e5']);
+      await _pump(
+        tester,
+        size: const Size(1250, 840),
+        entries: [_position, other],
+        search: "queen's gambit",
+        data: RepertoireFeedState(
+          loaded: true,
+          days: [
+            (
+              day: DateTime.now(),
+              games: [
+                _game('exact').copyWith(clearPgn: true),
+                _game('transposed').copyWith(
+                  pgn: '1. c4 d5 2. d4 e6',
+                  fen: repertoireLineEnd(['c4', 'd5', 'd4', 'e6'])!.fen,
+                ),
+                _game('other').copyWith(pgn: '1. e4 e5', fen: other.boardFen),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(
+        tester
+            .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard).first)
+            .routeGames
+            .map((game) => game.gameId),
+        ['exact', 'transposed'],
+      );
+    },
+  );
+
+  testWidgets(
+    'desktop finds players in either order across event and opening fields',
+    (tester) async {
+      await _pump(
+        tester,
+        size: const Size(1250, 840),
+        search: 'carlsen magnus invitational b90 sicilian defense',
+        data: RepertoireFeedState(
+          loaded: true,
+          days: [
+            (
+              day: DateTime.now(),
+              games: [
+                _game(
+                  'matching',
+                ).copyWith(eco: 'B90', openingName: 'Sicilian defence'),
+                _game(
+                  'other',
+                ).copyWith(eco: 'B92', openingName: 'Sicilian defence'),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(
+        tester
+            .widget<LiveDesktopGameCard>(find.byType(LiveDesktopGameCard))
+            .game
+            .gameId,
+        'matching',
+      );
+    },
+  );
+
+  testWidgets(
+    'Saved searches numbered moves and only removes visible positions',
+    (tester) async {
+      final first = _saved('Sicilian', ['e4', 'c5']);
+      final second = _saved('Open Sicilian', ['e4', 'c5', 'Nf3']);
+      var removed = <RepertoireEntry>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [boardSettingsProviderNew.overrideWith(_Settings.new)],
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: Scaffold(
+                body: RepertoireSavedList(
+                  entries: [first, _position, second],
+                  selectedId: _position.id,
+                  subscribed: true,
+                  unionOpen: true,
+                  search: '1.e4 c5',
+                  onSelect: (_) {},
+                  onRemove: (_) {},
+                  onRemoveMany: (rows) => removed = rows,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Queen’s Gambit'), findsNothing);
+      expect(find.text('Sicilian'), findsOneWidget);
+      expect(find.text('Open Sicilian'), findsOneWidget);
+      for (final key in [
+        'repertoire_select',
+        'repertoire_select_all',
+        'repertoire_remove_checked',
+      ]) {
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+      }
+      expect(removed, [first, second]);
+    },
+  );
+
+  testWidgets(
+    'search offers to check older days without fetching unbounded history',
+    (tester) async {
+      final feed = await _pump(
+        tester,
+        size: const Size(1250, 840),
+        active: true,
+        search: 'Other player',
+        data: RepertoireFeedState(
+          loaded: true,
+          hasMore: true,
+          days: [
+            (day: DateTime.now(), games: [_game('one')]),
+          ],
+        ),
+      );
+      expect(find.text('No matches in the loaded games.'), findsOneWidget);
+      expect(feed.older, 0);
+      await tester.tap(find.text('Load older games'));
+      await tester.pump();
+      expect(feed.older, 1);
+    },
+  );
 
   testWidgets('desktop loads older days when one game cannot scroll', (
     tester,

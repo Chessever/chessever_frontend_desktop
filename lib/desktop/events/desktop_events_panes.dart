@@ -91,8 +91,9 @@ FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle({
   ),
 );
 
-class _EventTextButton extends StatelessWidget {
-  const _EventTextButton({
+class DesktopEventTab extends StatelessWidget {
+  const DesktopEventTab({
+    super.key,
     required this.label,
     required this.onPress,
     this.selected = false,
@@ -677,7 +678,7 @@ class _EventPreviewPane extends StatelessWidget {
                 children: [
                   if (card case final event?) _EventHero(card: event),
                   if (loadingTabs)
-                    _EventToolbar(
+                    DesktopEventToolbar(
                       navigation: _EventTabsPending(showGames: showGamesTab),
                     ),
                 ],
@@ -701,7 +702,7 @@ class _EventTabsPending extends StatelessWidget {
     spacing: 8,
     children: [
       if (showGames)
-        const _EventTextButton(label: 'Games', selected: true, onPress: null),
+        const DesktopEventTab(label: 'Games', selected: true, onPress: null),
       Semantics(
         label: 'Loading event tabs',
         child: const Skeletonizer(
@@ -929,7 +930,7 @@ class _EventPage extends HookConsumerWidget {
                         (item == EventSection.players
                             ? data.hasPlayerRoster && started
                             : data.card.state != 'upcoming' || data.isSeries))
-                      _EventTextButton(
+                      DesktopEventTab(
                         label:
                             item == EventSection.players
                                 ? 'View roster'
@@ -1035,7 +1036,7 @@ class _EventPage extends HookConsumerWidget {
       spacing: 4,
       children: [
         for (final item in visibleSections) ...[
-          _EventTextButton(
+          DesktopEventTab(
             label: item.label,
             selected: selectedTab == item.name,
             onPress: () => navigate(selectEventSection(normalized, item)),
@@ -1044,7 +1045,7 @@ class _EventPage extends HookConsumerWidget {
             for (final tab in coverageTabs)
               if (details.showTab(tab, section) &&
                   !details.sections.any((s) => s.name == tab))
-                _EventTextButton(
+                DesktopEventTab(
                   label:
                       tab == 'standings' && !started
                           ? 'Players'
@@ -1080,7 +1081,7 @@ class _EventPage extends HookConsumerWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _EventTextButton(
+                DesktopEventTab(
                   label: '← Events',
                   onPress:
                       () => ref
@@ -1179,7 +1180,7 @@ class _EventPage extends HookConsumerWidget {
                   ],
                 ),
                 const Divider(height: 1, color: kDividerColor),
-                _EventToolbar(navigation: sectionNavigation()),
+                DesktopEventToolbar(navigation: sectionNavigation()),
               ],
             ),
           ),
@@ -1335,12 +1336,85 @@ class _EventHero extends StatelessWidget {
           card.start!.split('T').first != card.end!.split('T').first)
         _eventDate(card.end),
     ].join(' – ');
+    return DesktopEventHero(
+      title: card.title,
+      artwork:
+          (width) => EventHeroArtwork(
+            image: card.image,
+            tourImage: tourImage,
+            width: width,
+          ),
+      selectors: selectors,
+      search: search,
+      roundActions: roundActions,
+      gamesControls: gamesControls,
+      details: [
+        if (!isSeries && heroDates.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              heroDates,
+              style: const TextStyle(fontSize: 14, color: kWhiteColor70),
+            ),
+          ),
+        if (card.location case final venue? when venue.isNotEmpty)
+          Text(
+            venue,
+            style: const TextStyle(fontSize: 14, color: kWhiteColor70),
+          ),
+        if (ticketUrl case final href?)
+          DesktopEventTab(
+            label: 'Official tickets',
+            onPress: () => launchUrl(Uri.parse(href)),
+          ),
+        if (card.state == 'live')
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: _LiveEventStatus(),
+          ),
+      ],
+    );
+  }
+}
+
+/// The event identity and adaptive controls, shared with Repertoire.
+class DesktopEventHero extends StatelessWidget {
+  const DesktopEventHero({
+    super.key,
+    required this.title,
+    required this.artwork,
+    required this.details,
+    this.selectors = const [],
+    this.search,
+    this.roundActions,
+    this.gamesControls,
+    this.titleMaxLines,
+    this.artworkMaxWidth,
+  });
+
+  final String title;
+  final Widget Function(double width) artwork;
+
+  /// Allow a strip of saved boards to use some of the free title space.
+  final double? artworkMaxWidth;
+  final List<Widget> details;
+  final List<Widget> selectors;
+  final Widget? search;
+  final Widget? roundActions;
+  final Widget? gamesControls;
+  final int? titleMaxLines;
+
+  @override
+  Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, bounds) {
         final compact = bounds.maxWidth < 940;
-        final imageWidth = compact ? 96.0 : 176.0;
         final padding = compact ? 12.0 : 20.0;
         final width = bounds.maxWidth - padding * 2;
+        final imageWidth =
+            artworkMaxWidth == null
+                ? (compact ? 96.0 : 176.0)
+                : math.min(artworkMaxWidth!, width * .43);
         final inline = width >= 900;
         // Reserve space for the artwork and a readable title. The controls
         // can wrap into two rows inside the existing artwork height.
@@ -1380,18 +1454,17 @@ class _EventHero extends StatelessWidget {
         );
         final identity = Row(
           children: [
-            EventHeroArtwork(
-              image: card.image,
-              tourImage: tourImage,
-              width: imageWidth,
-            ),
+            artwork(imageWidth),
             SizedBox(width: compact ? 12 : 20),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    card.title,
+                    title,
+                    maxLines: titleMaxLines,
+                    overflow:
+                        titleMaxLines == null ? null : TextOverflow.ellipsis,
                     style: TextStyle(
                       color: kWhiteColor,
                       fontSize: compact ? 20 : 30,
@@ -1399,35 +1472,7 @@ class _EventHero extends StatelessWidget {
                       height: 1.15,
                     ),
                   ),
-                  if (!isSeries && heroDates.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        heroDates,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: kWhiteColor70,
-                        ),
-                      ),
-                    ),
-                  if (card.location case final venue? when venue.isNotEmpty)
-                    Text(
-                      venue,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: kWhiteColor70,
-                      ),
-                    ),
-                  if (ticketUrl case final href?)
-                    _EventTextButton(
-                      label: 'Official tickets',
-                      onPress: () => launchUrl(Uri.parse(href)),
-                    ),
-                  if (card.state == 'live')
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: _LiveEventStatus(),
-                    ),
+                  ...details,
                 ],
               ),
             ),
@@ -1495,8 +1540,8 @@ class _EventSearch extends HookWidget {
 String _capitalized(String value) =>
     '${value[0].toUpperCase()}${value.substring(1)}';
 
-class _EventToolbar extends StatelessWidget {
-  const _EventToolbar({required this.navigation});
+class DesktopEventToolbar extends StatelessWidget {
+  const DesktopEventToolbar({super.key, required this.navigation});
 
   final Widget navigation;
 
@@ -2347,7 +2392,7 @@ class _EventEntries extends StatelessWidget {
     }
     return Align(
       alignment: Alignment.centerLeft,
-      child: _EventTextButton(
+      child: DesktopEventTab(
         label: label,
         onPress: () {
           if (round != null) {
@@ -2547,7 +2592,7 @@ class _EventRefreshNotice extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            _EventTextButton(
+            DesktopEventTab(
               label: 'Try again',
               onPress: onRetry,
               selected: true,

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/repertoire/desktop_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -22,6 +24,12 @@ import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 
 part 'phone_repertoire_openings.dart';
 
+typedef OpeningBatchResult = ({int added, Set<String> savedIds, int? room});
+typedef SaveOpeningBatch =
+    Future<OpeningBatchResult?> Function(
+      List<OpeningSearchSelection> selections,
+    );
+
 /// Picks openings to save, as many as the reader ticks. With the field empty
 /// it browses the whole opening tree ([ecoFilterBrowseTree], the phone's
 /// Opening filter tree), every family collapsed; typing filters that tree
@@ -30,11 +38,12 @@ part 'phone_repertoire_openings.dart';
 /// [RepertoireOpening.id]s already saved: those rows read as in Repertoire
 /// and cannot be ticked. [room] caps the selection for a free reader.
 ///
-/// Resolves to the ticked openings in the order they were ticked, or empty.
+/// With [onSave], persist each batch in place. Otherwise return the selection.
 Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
   BuildContext context, {
   Set<String> savedIds = const {},
   int? room,
+  SaveOpeningBatch? onSave,
 }) async {
   final compact = isCompactWebLayout(context);
   return await showDesktopDialog<List<OpeningSearchSelection>>(
@@ -42,7 +51,11 @@ Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
         builder:
             (_) => CompactWebLayout(
               enabled: compact,
-              child: RepertoireOpeningPicker(savedIds: savedIds, room: room),
+              child: RepertoireOpeningPicker(
+                savedIds: savedIds,
+                room: room,
+                onSave: onSave,
+              ),
             ),
       ) ??
       const [];
@@ -54,10 +67,12 @@ class RepertoireOpeningPicker extends StatefulWidget {
     super.key,
     this.savedIds = const {},
     this.room,
+    this.onSave,
   });
 
   final Set<String> savedIds;
   final int? room;
+  final SaveOpeningBatch? onSave;
 
   @override
   State<RepertoireOpeningPicker> createState() =>
@@ -100,7 +115,6 @@ class _Row {
 }
 
 const double _rowExtent = 34;
-const double _previewSize = 200;
 const List<String> _volumes = ['A', 'B', 'C', 'D', 'E'];
 const int _searchLimit = 24;
 
@@ -125,6 +139,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   final _searchClosed = <String>{};
   final _searchOpened = <String>{};
 
+  OpeningBatchResult? _batch;
+  int? get _room => _batch == null ? widget.room : _batch!.room;
+  bool _saving = false;
+  int _added = 0;
   final _savedKeys = <String, bool>{};
 
   late final Map<String, List<EcoBrowseNode>> _tree = ecoFilterBrowseTree();
@@ -136,7 +154,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   List<OpeningSearchSuggestion> _results = const [];
   late List<_Row> _rows = _buildRows();
   String? _cursorId;
-  OpeningSearchSuggestion? _hovered;
+  final _desktopLine = PhoneRepertoireLine();
+  OpeningLineMatches? _boardMatches;
+  bool _lastMatches = false;
   bool _roomFull = false;
 
   bool get _searching => _results.isNotEmpty;
@@ -161,9 +181,8 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   }
 
   bool _isSaved(OpeningSearchSuggestion suggestion) =>
-      _savedKeys[suggestion.id] ??= widget.savedIds.contains(
-        RepertoireOpening(suggestion.selection).id,
-      );
+      _savedKeys[suggestion.id] ??= (_batch?.savedIds ?? widget.savedIds)
+          .contains(RepertoireOpening(suggestion.selection).id);
 
   // ---- Rows ---------------------------------------------------------------
 
@@ -181,6 +200,24 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   }
 
   List<_Row> _buildRows() {
+    // A single move such as e4 can match hundreds of openings. Resolve only
+    // the visible rows, keeping the phone's ordering and transpositions.
+    if (_boardMatches case final matches?) {
+      return UnmodifiableListView(
+        Iterable.generate(matches.length, (index) {
+          final item = matches[index];
+          return _Row.opening(
+            suggestion: item,
+            depth: 0,
+            hasChildren: false,
+            expanded: false,
+            matched: true,
+            label: item.fullTitle,
+            parentIndex: -1,
+          );
+        }),
+      );
+    }
     final rows = <_Row>[];
     final selectedLines = _selectedLinesByCode();
     if (_searching) {
@@ -385,18 +422,51 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 
   // ---- Changes ------------------------------------------------------------
 
+  // Opening a branch, moving the keyboard cursor, or choosing a search
+  // result seeds the playable board. Hover alone never erases a draft.
+  void _previewRow(_Row row) {
+    _cursorId = row.id;
+    final item = row.suggestion;
+    if (item == null || isCompactWebLayout(context)) return;
+    _desktopLine.load(item.movePath);
+    if (!_desktopLine.canUndo ||
+        _desktopLine.currentPly != item.movePath.length) {
+      _desktopLine.load(repertoireEcoLine(item.codeLabel));
+    }
+  }
+
+  void _played() {
+    setState(() {
+      _added = 0;
+      _field.clear();
+      _query = '';
+      _results = const [];
+      _cursorId = null;
+      _roomFull = false;
+      _boardMatches =
+          _desktopLine.canUndo
+              ? _desktopLine.matches ?? OpeningLineMatches.empty()
+              : null;
+      _lastMatches = (_boardMatches?.length ?? 0) > 0 && _desktopLine.retained;
+      _rows = _buildRows();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   void _onQueryChanged(String value) {
     setState(() {
+      _added = 0;
       _query = value;
-      _hovered = null;
+      _boardMatches = null;
       _results = searchOpeningSuggestions(value, limit: _searchLimit);
       _searchClosed.clear();
       _searchOpened.clear();
       _rows = _buildRows();
-      _cursorId =
-          _searching
-              ? _rows.firstWhere((row) => row.matched, orElse: _firstRow).id
-              : null;
+      if (_searching) {
+        _previewRow(_rows.firstWhere((row) => row.matched, orElse: _firstRow));
+      } else {
+        _cursorId = null;
+      }
     });
     if (_phoneSearch.currentContext case final search?) {
       Scrollable.ensureVisible(search);
@@ -411,10 +481,11 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   );
 
   void _toggleSelected(OpeningSearchSuggestion suggestion) {
-    if (_isSaved(suggestion)) return;
+    if (_saving || _isSaved(suggestion)) return;
     setState(() {
+      _added = 0;
       if (_selected.remove(suggestion.id) == null) {
-        final room = widget.room;
+        final room = _room;
         if (room != null && _selected.length >= room) {
           _roomFull = true;
           return;
@@ -446,7 +517,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   }
 
   void _pressRow(_Row row) {
-    setState(() => _cursorId = row.id);
+    setState(() => _previewRow(row));
     if (row.hasChildren) {
       _toggleExpanded(row);
     } else {
@@ -472,7 +543,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return;
     }
     if (index >= _rows.length) return;
-    setState(() => _cursorId = _rows[index].id);
+    setState(() => _previewRow(_rows[index]));
     _treeFocus.requestFocus();
     _revealRow(index);
   }
@@ -507,7 +578,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     if (row.expanded) {
       _toggleExpanded(row);
     } else if (row.parentIndex >= 0) {
-      setState(() => _cursorId = _rows[row.parentIndex].id);
+      setState(() => _previewRow(_rows[row.parentIndex]));
       _revealRow(row.parentIndex);
     }
   }
@@ -521,27 +592,48 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       _toggleExpanded(row);
     } else if (index + 1 < _rows.length &&
         _rows[index + 1].parentIndex == index) {
-      setState(() => _cursorId = _rows[index + 1].id);
+      setState(() => _previewRow(_rows[index + 1]));
       _revealRow(index + 1);
     }
   }
 
-  void _submit() {
-    if (_selected.isNotEmpty) {
-      Navigator.of(
-        context,
-      ).pop([for (final suggestion in _selected.values) suggestion.selection]);
+  Future<void> _submit() async {
+    if (_saving || ModalRoute.of(context)?.isCurrent == false) return;
+    final selections = [for (final item in _selected.values) item.selection];
+    if (selections.isEmpty) {
+      // Enter with no ticks adds the row under the cursor.
+      final item = _cursorRow?.suggestion;
+      if (item == null || _room == 0 || _isSaved(item)) return;
+      selections.add(item.selection);
+    }
+    final save = widget.onSave;
+    if (save == null) {
+      Navigator.of(context).pop(selections);
       return;
     }
-    // Nothing ticked: Enter adds the row under the cursor, as the field's
-    // Enter always picked its top result.
-    final suggestion = _cursorRow?.suggestion;
-    if (suggestion == null || _isSaved(suggestion)) return;
-    Navigator.of(context).pop([suggestion.selection]);
+    setState(() {
+      _saving = true;
+      _added = 0;
+    });
+    try {
+      final batch = await save(selections);
+      if (!mounted || batch == null) return;
+      _batch = batch;
+      _added = batch.added;
+      _savedKeys.clear();
+      _selected.removeWhere((_, item) => _isSaved(item));
+      _roomFull = false;
+      _rows = _buildRows();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (!_treeFocus.hasFocus && !_fieldFocus.hasFocus) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -630,76 +722,136 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     }
     final count = _selected.length;
     return RepertoireDialogFrame(
-      width: 780,
+      width: 940,
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Add openings', style: RepertoireType.heading),
-            const SizedBox(height: 4),
-            const Text(
-              'Tick as many as you like. Every game that reaches one gathers '
-              'in Repertoire.',
-              style: RepertoireType.meta,
-            ),
-            const SizedBox(height: 14),
-            RepertoireField(
-              controller: _field,
-              focusNode: _fieldFocus,
-              autofocus: true,
-              hint: 'Najdorf, B90 or 1.e4 c5 2.Nf3',
-              onChanged: _onQueryChanged,
-              onSubmitted: (_) {
-                _submit();
-                // Keep typing after an Enter that added nothing.
-                if (mounted) _fieldFocus.requestFocus();
-              },
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 400,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final stacked = bounds.maxWidth < 640;
+            final boardSize = math.min(
+              stacked ? bounds.maxWidth : bounds.maxWidth * .41,
+              (bounds.maxHeight - DesktopRepertoireEditor.controlsHeight - 196)
+                  .clamp(224.0, 380.0)
+                  .toDouble(),
+            );
+            final bodyHeight =
+                boardSize + DesktopRepertoireEditor.controlsHeight + 56;
+            final board = _editor(boardSize);
+            final catalogue = _catalogue();
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: _treeView()),
-                  const SizedBox(width: 20),
-                  SizedBox(width: _previewSize, child: _preview()),
+                  const Text('Add openings', style: RepertoireType.heading),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Play moves to find matching openings, or search by name or ECO code. Select one or more lines to save.',
+                    style: RepertoireType.meta,
+                  ),
+                  const SizedBox(height: 16),
+                  if (stacked) ...[
+                    Center(child: board),
+                    const SizedBox(height: 12),
+                    SizedBox(height: 300, child: catalogue),
+                  ] else
+                    SizedBox(
+                      height: bodyHeight,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          board,
+                          const SizedBox(width: 24),
+                          Expanded(child: catalogue),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  const Divider(height: 1, color: kDividerColor),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: _footerNote(count)),
+                      DesktopDialogButton(
+                        label: widget.onSave == null ? 'Cancel' : 'Done',
+                        onPress:
+                            _saving ? null : () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(width: 8),
+                      DesktopDialogButton(
+                        label: switch (count) {
+                          0 => 'Add openings',
+                          1 => 'Add 1 opening',
+                          _ => 'Add $count openings',
+                        },
+                        tone: DesktopDialogButtonTone.primary,
+                        onPress: count == 0 || _saving ? null : _submit,
+                      ),
+                    ],
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(child: _footerNote(count)),
-                DesktopDialogButton(
-                  label: 'Cancel',
-                  onPress: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(width: 8),
-                DesktopDialogButton(
-                  label: switch (count) {
-                    0 => 'Add openings',
-                    1 => 'Add 1 opening',
-                    _ => 'Add $count openings',
-                  },
-                  tone: DesktopDialogButtonTone.primary,
-                  onPress: count == 0 ? null : _submit,
-                ),
-              ],
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
   }
 
+  Widget _catalogue() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RepertoireField(
+          controller: _field,
+          focusNode: _fieldFocus,
+          autofocus: true,
+          hint: 'Najdorf, B90 or 1.e4 c5 2.Nf3',
+          onChanged: _onQueryChanged,
+          onSubmitted: (_) {
+            _submit();
+            if (mounted) _fieldFocus.requestFocus();
+          },
+        ),
+        const SizedBox(height: 12),
+        if (_boardMatches case final matches?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _lastMatches
+                        ? 'Last matching openings'
+                        : 'Matching openings',
+                    style: RepertoireType.body,
+                  ),
+                ),
+                Text('${matches.length}', style: RepertoireType.count),
+                const SizedBox(width: 12),
+                DesktopDialogButton(
+                  label: 'Browse all',
+                  tone: DesktopDialogButtonTone.ghost,
+                  onPress: () => _onQueryChanged(''),
+                ),
+              ],
+            ),
+          ),
+        Expanded(child: _treeView()),
+      ],
+    );
+  }
+
   Widget _footerNote(int count) {
-    final room = widget.room;
+    if (_added > 0) {
+      return RepertoireAddedNote(
+        _added == 1 ? 'Opening added' : '$_added openings added',
+      );
+    }
+    final room = _room;
     if (_roomFull && room != null) {
       return Text(
         'The free plan keeps $freeRepertoireEntries entries. '
@@ -717,6 +869,15 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   }
 
   Widget _treeView() {
+    if (_boardMatches?.length == 0) {
+      return const Center(
+        child: Text(
+          'No named opening yet. Keep playing or search for a line.',
+          textAlign: TextAlign.center,
+          style: RepertoireType.note,
+        ),
+      );
+    }
     if (_noMatch) {
       return Center(
         child: Text(
@@ -750,81 +911,76 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     final ticked = saved || _selected.containsKey(suggestion.id);
     // While searching, the rows that only lead to a match step back.
     final lead = !_searching || row.matched;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = suggestion),
-      onExit: (_) {
-        if (_hovered?.id == suggestion.id) setState(() => _hovered = null);
-      },
-      child: ExcludeFocus(
-        child: DesktopTappable(
-          key: ValueKey('repertoire-opening-${suggestion.id}'),
-          onPress: () => _pressRow(row),
-          semanticsLabel: '${suggestion.fullTitle}, ${suggestion.codeLabel}',
-          borderRadius: BorderRadius.circular(6),
-          hoverColor: kBlack3Color,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            padding: EdgeInsets.only(left: 2 + row.depth * 20.0, right: 10),
-            decoration: BoxDecoration(
-              color: cursor ? kBlack3Color : kBlack3Color.withValues(alpha: 0),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Row(
-              children: [
-                SizedBox.square(
-                  dimension: 24,
-                  child:
-                      row.hasChildren
-                          ? _Disclosure(
-                            key: ValueKey(
-                              'repertoire-opening-toggle-${suggestion.id}',
-                            ),
-                            expanded: row.expanded,
-                            label: suggestion.fullTitle,
-                            onPress: () {
-                              setState(() => _cursorId = row.id);
-                              _toggleExpanded(row);
-                            },
-                          )
-                          : null,
-                ),
-                const SizedBox(width: 4),
-                FCheckbox(
-                  key: ValueKey('repertoire-opening-check-${suggestion.id}'),
-                  value: ticked,
-                  enabled: !saved,
-                  semanticsLabel:
-                      saved
-                          ? '${suggestion.fullTitle}, in Repertoire'
-                          : 'Select ${suggestion.fullTitle}',
-                  onChange: (_) {
-                    setState(() => _cursorId = row.id);
-                    _toggleSelected(suggestion);
-                  },
-                  style:
-                      (style) => style.copyWith(
-                        size: 16,
-                        childPadding: EdgeInsets.zero,
-                      ),
-                ),
+    return ExcludeFocus(
+      child: DesktopTappable(
+        key: ValueKey('repertoire-opening-${suggestion.id}'),
+        onPress: () => _pressRow(row),
+        semanticsLabel: '${suggestion.fullTitle}, ${suggestion.codeLabel}',
+        borderRadius: BorderRadius.circular(6),
+        hoverColor: kBlack3Color,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: EdgeInsets.only(
+            left: 2 + math.min(row.depth, 4) * 16.0,
+            right: 10,
+          ),
+          decoration: BoxDecoration(
+            color: cursor ? kBlack3Color : kBlack3Color.withValues(alpha: 0),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 24,
+                child:
+                    row.hasChildren
+                        ? _Disclosure(
+                          key: ValueKey(
+                            'repertoire-opening-toggle-${suggestion.id}',
+                          ),
+                          expanded: row.expanded,
+                          label: suggestion.fullTitle,
+                          onPress: () {
+                            setState(() => _previewRow(row));
+                            _toggleExpanded(row);
+                          },
+                        )
+                        : null,
+              ),
+              const SizedBox(width: 4),
+              FCheckbox(
+                key: ValueKey('repertoire-opening-check-${suggestion.id}'),
+                value: ticked,
+                enabled: !saved,
+                semanticsLabel:
+                    saved
+                        ? '${suggestion.fullTitle}, in Repertoire'
+                        : 'Select ${suggestion.fullTitle}',
+                onChange: (_) {
+                  setState(() => _previewRow(row));
+                  _toggleSelected(suggestion);
+                },
+                style:
+                    (style) =>
+                        style.copyWith(size: 16, childPadding: EdgeInsets.zero),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: _label(row.label, lead: lead, saved: saved)),
+              if (saved) ...[
                 const SizedBox(width: 10),
-                Expanded(child: _label(row.label, lead: lead, saved: saved)),
-                if (saved) ...[
-                  const SizedBox(width: 10),
-                  const Text('In Repertoire', style: RepertoireType.meta),
-                ],
-                const SizedBox(width: 12),
-                Text(
-                  suggestion.codeLabel,
-                  style: RepertoireType.count.copyWith(
-                    color:
-                        lead
-                            ? kWhiteColor70
-                            : kWhiteColor70.withValues(alpha: 0.5),
-                  ),
-                ),
+                const Text('In Repertoire', style: RepertoireType.meta),
               ],
-            ),
+              const SizedBox(width: 12),
+              Text(
+                suggestion.codeLabel,
+                style: RepertoireType.count.copyWith(
+                  color:
+                      lead
+                          ? kWhiteColor70
+                          : kWhiteColor70.withValues(alpha: 0.5),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -872,63 +1028,39 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     );
   }
 
-  Widget _preview() {
-    final suggestion = _hovered ?? _cursorRow?.suggestion;
-    if (suggestion == null) {
-      return const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _editor(double size) {
+    final item = _cursorRow?.suggestion ?? _desktopLine.label;
+    return SizedBox(
+      width: size,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          RepertoireBoard(fen: _startFen, size: _previewSize),
-          SizedBox(height: 12),
-          Text(
-            'Point at an opening to see the position its line reaches.',
-            style: RepertoireType.meta,
+          DesktopRepertoireEditor(
+            line: _desktopLine,
+            size: size,
+            onChanged: _played,
+          ),
+          SizedBox(
+            height: 56,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                item == null
+                    ? (_desktopLine.canUndo
+                        ? 'No named opening yet'
+                        : 'Click or drag pieces to play both sides.')
+                    : '${item.codeLabel}  ·  ${item.fullTitle}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: item == null ? RepertoireType.note : RepertoireType.body,
+              ),
+            ),
           ),
         ],
-      );
-    }
-    final line = repertoireLineBoard(moves: suggestion.movePath);
-    final board =
-        line.fen == null
-            ? repertoireLineBoard(
-              moves: repertoireEcoLine(suggestion.codeLabel),
-            )
-            : line;
-    final after = repertoireAfterLine(suggestion.movePath);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        RepertoireBoard(
-          fen: board.fen,
-          lastMove: board.lastMove,
-          size: _previewSize,
-        ),
-        const SizedBox(height: 12),
-        Text(
-          suggestion.hierarchyLabel.isEmpty
-              ? suggestion.fullTitle
-              : suggestion.hierarchyLabel,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: RepertoireType.body,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          [
-            suggestion.codeLabel,
-            if (after != null) after,
-            if (suggestion.isAggregate) 'every line',
-          ].join(' · '),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: RepertoireType.meta,
-        ),
-      ],
+      ),
     );
   }
 }
-
-const _startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 /// The label over one ECO volume: its name, and its code range lined up
 /// with the codes of the rows below.

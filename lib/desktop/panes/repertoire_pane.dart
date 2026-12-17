@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/desktop_events_panes.dart'
+    show DesktopEventHero, DesktopEventTab, DesktopEventToolbar;
 import 'package:chessever/desktop/events/phone_event_header.dart';
+import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
@@ -19,7 +29,6 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart'
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
-import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -36,19 +45,6 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/widgets/search/eco_browse_tree.dart';
 
 part 'phone_repertoire.dart';
-
-/// Below this width Repertoire is one column with Games and Saved as
-/// segments, as on the phone; above it the saved list stands beside the
-/// games.
-const double kRepertoireSplitBreakpoint = 900;
-
-/// The saved list's width beside the games.
-const double _kRailWidth = 340;
-
-/// The saved list and the games pad their content this far in from their
-/// own edges; the page inset takes the rest, so their content starts and
-/// ends on the title row's edges.
-const double _kBodyContentPadding = 24;
 
 /// A request to show one saved entry, from a link or a push: a saved
 /// position's four-field key, or the ECO code its game matched by (the
@@ -67,8 +63,7 @@ final repertoireFocusRequestProvider = StateProvider<RepertoireFocusRequest?>(
 );
 
 /// The reader's Repertoire: openings and positions they saved, and the games
-/// that reach them. The phone's My Space › Repertoire, laid out for a wide
-/// window: the saved list beside the games, every entry with its board.
+/// that reach them. Desktop uses the same tabs and controls as an event.
 class RepertoirePane extends ConsumerWidget {
   const RepertoirePane({super.key, required this.tabId});
 
@@ -81,7 +76,7 @@ class RepertoirePane extends ConsumerWidget {
   }
 }
 
-enum _NarrowPage { games, saved }
+enum _RepertoirePage { games, saved }
 
 class _RepertoireView extends ConsumerStatefulWidget {
   const _RepertoireView({super.key, required this.account});
@@ -100,8 +95,10 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   /// may move its own landing as entries load.
   bool _picked = false;
 
-  _NarrowPage _narrowPage = _NarrowPage.games;
-  final _pages = PageController();
+  _RepertoirePage _page = _RepertoirePage.games;
+  final _pages = PageController(keepPage: false);
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode(debugLabel: 'repertoire-search');
 
   @override
   void initState() {
@@ -114,6 +111,8 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
 
   @override
   void dispose() {
+    _search.dispose();
+    _searchFocus.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -158,8 +157,10 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   void _select(String? id) {
     setState(() {
       _picked = true;
+      _searchFocus.unfocus();
+      _search.clear();
       _selected = id;
-      _narrowPage = _NarrowPage.games;
+      _page = _RepertoirePage.games;
     });
     if (_pages.hasClients) {
       unawaited(
@@ -172,8 +173,15 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     }
   }
 
-  void _showNarrowPage(_NarrowPage page) {
-    setState(() => _narrowPage = page);
+  void _changePage(_RepertoirePage page) {
+    if (_page == page) return;
+    _searchFocus.unfocus();
+    _search.clear();
+    setState(() => _page = page);
+  }
+
+  void _showPage(_RepertoirePage page) {
+    _changePage(page);
     if (_pages.hasClients) {
       unawaited(
         _pages.animateToPage(
@@ -183,6 +191,60 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         ),
       );
     }
+  }
+
+  Future<void> _editView() async {
+    final next = await showDesktopGameFilterDialog(
+      context: context,
+      currentFilter: _repertoire.filters,
+      sections: const {
+        DesktopGameFilterSection.timeControl,
+        DesktopGameFilterSection.rating,
+      },
+    );
+    if (next == null || !mounted) return;
+    await _saveFilters(
+      _repertoire.filters.copyWith(
+        timeControl: next.timeControl,
+        minRating: next.minRating,
+        maxRating: next.maxRating,
+      ),
+    );
+  }
+
+  Future<void> _saveFilters(GameFilter filters) async {
+    final saved = await ref
+        .read(myRepertoireProvider(widget.account).notifier)
+        .setFilters(filters);
+    if (!saved && mounted) {
+      showDesktopToast(context, 'Couldn’t save your view.', error: true);
+    }
+  }
+
+  Future<void> _pickSort(Offset at) async {
+    final current = _repertoire.filters.sorts.firstOrNull;
+    final choice = await showDesktopContextMenu<RepertoireSortChoice>(
+      context: context,
+      position: at,
+      width: 220,
+      entries: [
+        for (final choice in RepertoireSortChoice.values)
+          DesktopContextMenuItem(
+            value: choice,
+            icon:
+                choice.matches(current)
+                    ? Icons.check_rounded
+                    : Icons.sort_rounded,
+            label: choice.label,
+          ),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    await _saveFilters(
+      _repertoire.filters.copyWith(
+        sorts: [if (choice.criterion case final criterion?) criterion],
+      ),
+    );
   }
 
   Future<void> _add(Offset at) async {
@@ -204,11 +266,12 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
       ],
     );
     if (!mounted || choice == null) return;
-    final id =
-        choice == 0
-            ? await addRepertoireOpening(context, ref)
-            : await addRepertoirePosition(context, ref);
-    if (id != null && mounted) _select(id);
+    // Keep the current tab, line and search when the reader finishes adding.
+    if (choice == 0) {
+      await addRepertoireOpening(context, ref, keepOpen: true);
+    } else {
+      await addRepertoirePosition(context, ref, keepOpen: true);
+    }
   }
 
   Future<void> _remove(RepertoireEntry entry, {bool ask = false}) async {
@@ -285,7 +348,10 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
       hasOpenings: repertoire.openings.isNotEmpty,
       subscribed: subscribed,
     );
-    if (isCompactWebLayout(context)) {
+    // The PageView starts on Games when it is mounted again.
+    final compact = isCompactWebLayout(context);
+    if (compact || entries.isEmpty) _page = _RepertoirePage.games;
+    if (compact) {
       return Focus(
         onKeyEvent: _onKey,
         child: _PhoneRepertoire(
@@ -307,226 +373,549 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
       selected = entries.where((entry) => !entry.isOpening).firstOrNull;
     }
 
-    final shown = selected;
-    Widget feed({required bool split}) =>
-        shown == null
-            ? RepertoireFeedView.whole(
-              key: const ValueKey('repertoire_whole'),
-              account: widget.account,
-              entries: entries,
-              filters: repertoire.filters,
-              open: unionOpen,
-              onOpenSaved:
-                  split ? null : () => _showNarrowPage(_NarrowPage.saved),
-            )
-            : RepertoireFeedView.entry(
-              key: ValueKey('repertoire_entry:${shown.id}'),
-              account: widget.account,
-              entry: shown,
-              filters: repertoire.filters,
-              open: repertoireEntryGamesOpen(
-                isOpening: shown.isOpening,
-                subscribed: subscribed,
-              ),
-              onRemove: () => _remove(shown, ask: true),
-              // Beside the list, the list is the way back.
-              onBack: split ? null : () => _select(null),
-            );
+    if (entries.isEmpty) {
+      return ColoredBox(
+        color: kBackgroundColor,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: PageTitleRow(title: 'Repertoire'),
+            ),
+            Expanded(child: _EmptyRepertoire(onAdd: _add)),
+          ],
+        ),
+      );
+    }
 
+    final shown = selected;
+    final games = _page == _RepertoirePage.games;
+    final open =
+        shown == null
+            ? unionOpen
+            : repertoireEntryGamesOpen(
+              isOpening: shown.isOpening,
+              subscribed: subscribed,
+            );
+    final feed = ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _search,
+      builder:
+          (context, query, _) =>
+              shown == null
+                  ? RepertoireFeedView.whole(
+                    key: const ValueKey('repertoire_whole'),
+                    account: widget.account,
+                    entries: entries,
+                    filters: repertoire.filters,
+                    open: open,
+                    search: query.text,
+                    active: games,
+                    onOpenSaved: () => _showPage(_RepertoirePage.saved),
+                  )
+                  : RepertoireFeedView.entry(
+                    key: ValueKey('repertoire_entry:${shown.id}'),
+                    account: widget.account,
+                    entry: shown,
+                    filters: repertoire.filters,
+                    open: open,
+                    search: query.text,
+                    active: games,
+                    onRemove: () => _remove(shown, ask: true),
+                  ),
+    );
+    final sync = ref.watch(repertoireSyncStatusProvider(widget.account));
+    final openings = repertoire.openings.length;
+    final counts = [
+      if (openings > 0) '$openings ${openings == 1 ? 'opening' : 'openings'}',
+      if (positions.isNotEmpty)
+        '${positions.length} ${positions.length == 1 ? 'position' : 'positions'}',
+    ].join(' · ');
+    final title = !games ? 'Saved lines' : shown?.title ?? 'All games';
+    final canFilter = games && open;
+    final current = games ? shown : null;
+    final hint = canFilter ? 'Search games or lines' : 'Search saved lines';
+    Widget navigation() => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        for (final page in _RepertoirePage.values)
+          DesktopEventTab(
+            label: page == _RepertoirePage.games ? 'Games' : 'Saved',
+            selected: _page == page,
+            onPress: () => _showPage(page),
+          ),
+      ],
+    );
     return Focus(
       onKeyEvent: _onKey,
       child: ColoredBox(
         color: kBackgroundColor,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final split = constraints.maxWidth >= kRepertoireSplitBreakpoint;
-            final inset = PageGrid.inset(constraints.maxWidth);
-            // Centres the body inside the page's width on the widest panes.
-            final bodyInset = EdgeInsets.symmetric(
-              horizontal: (inset - _kBodyContentPadding).clamp(
-                0.0,
-                double.infinity,
-              ),
-            );
-            final header = _Header(
-              inset: inset,
-              account: widget.account,
-              openings: repertoire.openings.length,
-              positions: positions.length,
-              narrowPage: split || entries.isEmpty ? null : _narrowPage,
-              onNarrowPage: _showNarrowPage,
-              onAdd: _add,
-            );
-            if (entries.isEmpty) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  header,
-                  Expanded(child: _EmptyRepertoire(onAdd: _add)),
-                ],
-              );
-            }
-            final saved = RepertoireSavedList(
-              account: widget.account,
-              entries: entries,
-              selectedId: selected?.id,
-              subscribed: subscribed,
-              unionOpen: unionOpen,
-              onSelect: _select,
-              onRemove: (entry) => unawaited(_remove(entry)),
-              onRemoveMany: (list) => unawaited(_removeMany(list)),
-            );
-            if (split) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  header,
-                  Expanded(
-                    child: Padding(
-                      padding: bodyInset,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(width: _kRailWidth, child: saved),
-                          Expanded(child: feed(split: true)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-            return Column(
+        child: CollapsingHeaderLayout(
+          resetKey: (_page, shown?.id),
+          collapsedBar: CollapsedHeaderBar(
+            title: title,
+            height: 60,
+            leading: RepertoireBoard(
+              fen: (current ?? entries.first).boardFen,
+              lastMove: (current ?? entries.first).lastMove,
+              size: 36,
+            ),
+            navigation: navigation(),
+            searchFocus: _searchFocus,
+            searchTooltip: hint,
+            revealLabel: 'Show repertoire details',
+          ),
+          header: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                header,
-                Expanded(
-                  // The segments are pages, as on the phone: a trackpad swipe
-                  // turns between them and a segment press slides there.
+                Row(
+                  children: [
+                    Expanded(
+                      child:
+                          current == null
+                              ? const Text(
+                                'Repertoire',
+                                style: RepertoireType.heading,
+                              )
+                              : Align(
+                                alignment: Alignment.centerLeft,
+                                child: DesktopEventTab(
+                                  label: '← All games',
+                                  onPress: () => _select(null),
+                                ),
+                              ),
+                    ),
+                    if (games && shown != null) ...[
+                      DesktopToolbarPillButton(
+                        label: 'Remove',
+                        icon: Icons.delete_outline_rounded,
+                        tooltip: 'Remove from Repertoire',
+                        onPress: () => _remove(shown, ask: true),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    const RepertoireStarButton(),
+                    const SizedBox(width: 8),
+                    _AddButton(onAdd: _add),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: kBlack2Color,
+                    border: Border.all(color: kDividerColor),
+                  ),
                   child: Padding(
-                    padding: bodyInset,
-                    child: PageView(
-                      controller: _pages,
-                      onPageChanged:
-                          (index) => setState(
-                            () => _narrowPage = _NarrowPage.values[index],
+                    padding: const EdgeInsets.all(1),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DesktopEventHero(
+                          title: title,
+                          titleMaxLines: 3,
+                          artworkMaxWidth: current == null ? 504 : 96,
+                          artwork:
+                              (width) =>
+                                  current == null
+                                      ? _BoardStrip(
+                                        entries: entries,
+                                        width: width,
+                                        onSelect: _select,
+                                        onMore:
+                                            () => _showPage(
+                                              _RepertoirePage.saved,
+                                            ),
+                                      )
+                                      : RepertoireBoard(
+                                        fen: current.boardFen,
+                                        lastMove: current.lastMove,
+                                        size: width,
+                                      ),
+                          details: [
+                            const SizedBox(height: 6),
+                            if (games && shown != null) ...[
+                              if (shown.caption.isNotEmpty)
+                                Text(shown.caption, style: RepertoireType.note),
+                              if (shown.moves.isNotEmpty)
+                                RepertoireMoveLine(moves: shown.moves),
+                            ] else ...[
+                              Text(counts, style: RepertoireType.note),
+                              if (sync != null)
+                                Text(sync, style: RepertoireType.meta),
+                            ],
+                          ],
+                          search: _LineSearch(
+                            controller: _search,
+                            focus: _searchFocus,
+                            hint: hint,
+                            entries: entries,
+                            suggest: games,
+                            onSelect: _select,
                           ),
-                      children: [feed(split: false), saved],
+                          gamesControls:
+                              canFilter ? const GameViewModeToggle() : null,
+                        ),
+                        const Divider(height: 1, color: kDividerColor),
+                        ColoredBox(
+                          color: kBackgroundColor,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              DesktopEventToolbar(navigation: navigation()),
+                              if (canFilter)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  child: _ViewControls(
+                                    view: RepertoireFeedFilter.of(
+                                      repertoire.filters,
+                                    ),
+                                    onEditView: _editView,
+                                    onPickSort: _pickSort,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ],
-            );
-          },
+            ),
+          ),
+          body: PageView(
+            controller: _pages,
+            onPageChanged:
+                (index) => _changePage(_RepertoirePage.values[index]),
+            children: [
+              feed,
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _search,
+                builder:
+                    (context, query, _) => RepertoireSavedList(
+                      search: query.text,
+                      entries: entries,
+                      selectedId: shown?.id,
+                      subscribed: subscribed,
+                      unionOpen: unionOpen,
+                      onSelect: _select,
+                      onRemove: (entry) => unawaited(_remove(entry)),
+                      onRemoveMany: (list) => unawaited(_removeMany(list)),
+                    ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// The page's title row on the page grid: the title, what is saved, the
-/// Games and Saved segments in one-column mode, Star and Add.
-class _Header extends ConsumerWidget {
-  const _Header({
-    required this.inset,
-    required this.account,
-    required this.openings,
-    required this.positions,
-    required this.narrowPage,
-    required this.onNarrowPage,
-    required this.onAdd,
+/// Keep the header at one row regardless of the size of the collection.
+class _BoardStrip extends StatelessWidget {
+  const _BoardStrip({
+    required this.entries,
+    required this.width,
+    required this.onSelect,
+    required this.onMore,
   });
 
-  final double inset;
-  final String? account;
-  final int openings;
-  final int positions;
+  final List<RepertoireEntry> entries;
+  final double width;
+  final ValueChanged<String> onSelect;
+  final VoidCallback onMore;
 
-  /// The segment on show in one-column mode; null beside the list.
-  final _NarrowPage? narrowPage;
-  final ValueChanged<_NarrowPage> onNarrowPage;
+  @override
+  Widget build(BuildContext context) {
+    const gap = 8.0;
+    const minimum = 48.0;
+    final slots = math.max(1, ((width + gap) / (minimum + gap)).floor());
+    final visible = entries.length <= slots ? entries.length : slots - 1;
+    final remaining = entries.length - visible;
+    final cells = visible + (remaining == 0 ? 0 : 1);
+    final size = math.min(88.0, ((width + gap) / cells - gap).floorToDouble());
+    Widget tile(String id, String label, VoidCallback onTap, Widget child) =>
+        DesktopTooltip(
+          message: label,
+          maxWidth: 320,
+          child: DesktopTappable(
+            key: ValueKey('repertoire_thumbnail:$id'),
+            semanticsLabel: label,
+            onPress: onTap,
+            child: child,
+          ),
+        );
+    return SizedBox(
+      height: 88,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: gap,
+        children: [
+          for (final entry in entries.take(visible))
+            tile(
+              entry.id,
+              [
+                entry.title,
+                if (entry.caption.isNotEmpty) entry.caption,
+              ].join(' · '),
+              () => onSelect(entry.id),
+              RepertoireBoard(
+                fen: entry.boardFen,
+                lastMove: entry.lastMove,
+                size: size,
+                radius: 5,
+              ),
+            ),
+          if (remaining > 0)
+            tile(
+              'more',
+              'View all ${entries.length} saved lines',
+              onMore,
+              Container(
+                width: size,
+                height: size,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(5),
+                  color: kPrimaryColor.withValues(alpha: .08),
+                  border: Border.all(
+                    color: kPrimaryColor.withValues(alpha: .32),
+                  ),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '+$remaining',
+                    style: RepertoireType.heading.copyWith(
+                      color: kPrimaryColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Games can jump directly to a matching saved line, even when its games
+/// aren't in the loaded days yet. The Saved tab filters its own rows.
+class _LineSearch extends StatelessWidget {
+  const _LineSearch({
+    required this.controller,
+    required this.focus,
+    required this.hint,
+    required this.entries,
+    required this.suggest,
+    required this.onSelect,
+  });
+  final TextEditingController controller;
+  final FocusNode focus;
+  final String hint;
+  final List<RepertoireEntry> entries;
+  final bool suggest;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field(VoidCallback? submit) => DesktopSearchField(
+      controller: controller,
+      focusNode: focus,
+      hintText: hint,
+      onChanged: (_) {},
+      onEditingComplete: submit,
+      onDismissEmpty: focus.unfocus,
+    );
+    if (!suggest) return field(null);
+    return RawAutocomplete<RepertoireEntry>(
+      textEditingController: controller,
+      focusNode: focus,
+      displayStringForOption: (entry) => entry.title,
+      fieldViewBuilder: (_, _, _, submit) => field(submit),
+      optionsBuilder: (value) {
+        final query = value.text.trim();
+        if (query.isEmpty) return const [];
+        return entries.where(RepertoireSearch(query).matchesEntry);
+      },
+      onSelected: (entry) => onSelect(entry.id),
+      optionsViewBuilder: (context, choose, options) {
+        final matches = options.toList();
+        final active = AutocompleteHighlightedOption.of(context);
+        return Container(
+          margin: const EdgeInsets.only(top: 4),
+          constraints: const BoxConstraints(maxHeight: 310),
+          decoration: BoxDecoration(
+            color: kBlack2Color,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: kDividerColor),
+            boxShadow: const [
+              BoxShadow(color: Color(0x44000000), blurRadius: 16),
+            ],
+          ),
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(4),
+            itemCount: matches.length,
+            itemBuilder: (context, i) {
+              final entry = matches[i];
+              if (i == active) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!context.mounted) return;
+                  Scrollable.ensureVisible(context, alignment: .5);
+                });
+              }
+              return DesktopTappable(
+                key: ValueKey('repertoire_suggestion:${entry.id}'),
+                onPress: () => choose(entry),
+                hoverColor: kWhiteColor.withValues(alpha: .05),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(5),
+                    color:
+                        i == active
+                            ? kPrimaryColor.withValues(alpha: .1)
+                            : null,
+                  ),
+                  child: Row(
+                    children: [
+                      RepertoireBoard(
+                        fen: entry.boardFen,
+                        lastMove: entry.lastMove,
+                        size: 38,
+                        radius: 4,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: RepertoireType.body,
+                            ),
+                            if (entry.caption.isNotEmpty)
+                              Text(
+                                entry.caption,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: RepertoireType.meta,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AddButton extends StatelessWidget {
+  const _AddButton({required this.onAdd});
+
   final ValueChanged<Offset> onAdd;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sync = ref.watch(repertoireSyncStatusProvider(account));
-    final counts = [
-      if (openings > 0) '$openings ${openings == 1 ? 'opening' : 'openings'}',
-      if (positions > 0)
-        '$positions ${positions == 1 ? 'position' : 'positions'}',
-    ].join(' · ');
-    final meta = [
-      if (counts.isNotEmpty) counts,
-      if (sync != null) sync,
-    ].join(' · ');
-    final page = narrowPage;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        inset,
-        PageGrid.headerTop,
-        inset,
-        PageGrid.headerBottom,
-      ),
-      child: PageTitleRow(
-        title: 'Repertoire',
-        subtitle: meta.isEmpty ? null : meta,
-        tabs:
-            page == null
-                ? null
-                : DesktopSegmentedTabs<_NarrowPage>(
-                  tabs: const [
-                    DesktopSegmentedTab(
-                      value: _NarrowPage.games,
-                      label: 'Games',
-                    ),
-                    DesktopSegmentedTab(
-                      value: _NarrowPage.saved,
-                      label: 'Saved',
-                    ),
-                  ],
-                  selected: page,
-                  onChanged: onNarrowPage,
-                ),
-        // Nothing saved: the page's own Add to Repertoire is the one way in.
-        actions: [
-          if (openings + positions > 0) ...[
-            const RepertoireStarButton(),
-            Builder(
-              builder: (buttonContext) {
-                void add() {
-                  final box = buttonContext.findRenderObject() as RenderBox?;
-                  final at =
-                      box == null
-                          ? Offset.zero
-                          : box.localToGlobal(Offset(0, box.size.height + 6));
-                  onAdd(at);
-                }
+  Widget build(BuildContext buttonContext) {
+    void add() {
+      final box = buttonContext.findRenderObject() as RenderBox?;
+      final at =
+          box == null
+              ? Offset.zero
+              : box.localToGlobal(Offset(0, box.size.height + 6));
+      onAdd(at);
+    }
 
-                return Semantics(
-                  container: true,
-                  button: true,
-                  label: 'Add an opening or a position',
-                  onTap: add,
-                  excludeSemantics: true,
-                  child: DesktopKeyboardAction(
-                    focusRingRadius: 8,
-                    onPress: add,
-                    child: DesktopToolbarPillButton(
-                      label: 'Add',
-                      icon: Icons.add_rounded,
-                      tooltip: 'Add an opening or a position',
-                      onPress: add,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
-        ],
-        // The segments and two short controls sit beside the title on
-        // every pane this layout serves; stack only when they would not.
-        stackBelow: 560,
+    return Semantics(
+      container: true,
+      button: true,
+      label: 'Add an opening or a position',
+      onTap: add,
+      excludeSemantics: true,
+      child: DesktopKeyboardAction(
+        focusRingRadius: 8,
+        onPress: add,
+        child: DesktopToolbarPillButton(
+          label: 'Add',
+          tone: DesktopToolbarPillTone.primary,
+          icon: Icons.add_rounded,
+          tooltip: 'Add an opening or a position',
+          onPress: add,
+        ),
       ),
+    );
+  }
+}
+
+class _ViewControls extends StatelessWidget {
+  const _ViewControls({
+    required this.view,
+    required this.onEditView,
+    required this.onPickSort,
+  });
+
+  final RepertoireFeedFilter view;
+  final VoidCallback onEditView;
+  final ValueChanged<Offset> onPickSort;
+
+  @override
+  Widget build(BuildContext context) {
+    final narrowedCount =
+        (view.pace != GameTimeControlFilter.all ? 1 : 0) +
+        (view.minRating != GameFilter.defaultMinRating ||
+                view.maxRating != GameFilter.absoluteMaxRating
+            ? 1
+            : 0);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Builder(
+          builder:
+              (buttonContext) => DesktopToolbarPillButton(
+                label: RepertoireSortChoice.of(view.sort).label,
+                icon: Icons.swap_vert_rounded,
+                tooltip: 'Order of the games',
+                onPress: () {
+                  final box = buttonContext.findRenderObject() as RenderBox?;
+                  onPickSort(
+                    box == null
+                        ? Offset.zero
+                        : box.localToGlobal(Offset(0, box.size.height + 6)),
+                  );
+                },
+              ),
+        ),
+        DesktopToolbarPillButton(
+          label: narrowedCount == 0 ? 'Filter' : 'Filter · $narrowedCount',
+          icon: Icons.tune_rounded,
+          tone:
+              narrowedCount == 0
+                  ? DesktopToolbarPillTone.neutral
+                  : DesktopToolbarPillTone.primary,
+          tooltip: 'Narrow the games by pace and rating',
+          tabularFigures: true,
+          onPress: onEditView,
+        ),
+      ],
     );
   }
 }

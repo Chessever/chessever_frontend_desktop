@@ -1,7 +1,9 @@
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
+import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
+import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_opening_picker.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
@@ -10,6 +12,7 @@ import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:chessever/widgets/search/eco_browse_tree.dart';
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
+import 'package:dartchess/dartchess.dart' show Square;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,10 +87,80 @@ Future<void> _type(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _play(WidgetTester tester, Square from, Square to) async {
+  final rect = tester.getRect(find.byType(DesktopChessBoard));
+  for (final square in [from, to]) {
+    await tester.tapAt(
+      rect.topLeft +
+          Offset(
+            (square.file + .5) * rect.width / 8,
+            (7.5 - square.rank) * rect.height / 8,
+          ),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('playing moves finds and saves the matching opening', (
+    tester,
+  ) async {
+    List<OpeningSearchSelection>? added;
+    await _openPicker(tester, result: (value) => added = value);
+    await _play(tester, Square.e2, Square.e4);
+    await _play(tester, Square.c7, Square.c5);
+    final position = repertoireLineEnd(['e4', 'c5'])!;
+    final match = OpeningLineMatches.atPosition(position)[0];
+    expect(find.text('Matching openings'), findsOneWidget);
+    expect(
+      tester.widget<DesktopChessBoard>(find.byType(DesktopChessBoard)).fen,
+      position.fen,
+    );
+    await tester.tap(_row(match.id));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 1 opening'));
+    await tester.pumpAndSettle();
+    expect(added!.single.hierarchyLabel, match.hierarchyLabel);
+    expect(added!.single.movePath, match.movePath);
+  });
+
+  testWidgets(
+    'clicking a catalogue row loads a playable board at different widths',
+    (tester) async {
+      await _openPicker(tester, result: (_) {});
+      final row = ecoFilterBrowseTree()['A']!.firstWhere(
+        (node) =>
+            node.suggestion.movePath.isNotEmpty &&
+            repertoireLineEnd(node.suggestion.movePath) != null,
+      );
+      await tester.tap(_row(row.suggestion.id));
+      await tester.pumpAndSettle();
+      final position = repertoireLineEnd(row.suggestion.movePath)!;
+      for (final size in const [
+        Size(1024, 720),
+        Size(768, 640),
+        Size(480, 720),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DesktopChessBoard>(find.byType(DesktopChessBoard)).fen,
+          position.fen,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byIcon(Icons.undo_rounded));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DesktopChessBoard>(find.byType(DesktopChessBoard)).fen,
+        isNot(position.fen),
+      );
+    },
+  );
 
   testWidgets('an empty field shows the whole tree, every family collapsed', (
     tester,
@@ -312,5 +385,25 @@ void main() {
       for (final root in roots.take(3)) root.suggestion.filter,
     ]);
     expect(find.text('3 openings added'), findsOneWidget);
+    expect(find.text('In Repertoire'), findsNWidgets(3));
+    expect(
+      tester.widget<FCheckbox>(_check(roots.first.suggestion.id)).enabled,
+      isFalse,
+    );
+    await tester.tap(_check(roots[3].suggestion.id));
+    await tester.pumpAndSettle();
+    expect(find.text('3 openings added'), findsNothing);
+    await tester.tap(find.text('Add 1 opening'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opening added'), findsOneWidget);
+    expect(
+      container.read(myRepertoireProvider(_account)).openings,
+      hasLength(4),
+    );
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opening added'), findsNothing);
+    expect(find.text('All games'), findsWidgets);
+    expect(find.text('← All games'), findsNothing);
   });
 }

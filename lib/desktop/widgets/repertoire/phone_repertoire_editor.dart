@@ -21,7 +21,12 @@ class PhoneRepertoireLine {
   Side orientation = Side.white;
   Position get position => _plies[_index].position;
   Move? get lastMove => _plies[_index].move;
+  int get currentPly => _index;
+  int get plyCount => _plies.length - 1;
   bool get canUndo => _index > 0;
+  bool get canRedo => _index < plyCount;
+  void seek(int ply) => _index = ply.clamp(0, plyCount);
+
   bool get canReset => _plies.length > 1 || !atStart;
   bool get atStart =>
       repertoirePositionKey(position.fen) ==
@@ -100,6 +105,57 @@ class _Ply {
   late final validMoves = makeLegalMoves(position);
 }
 
+/// Both Add dialogs use the same legal move map and chessground position.
+class RepertoireLineBoard extends StatelessWidget {
+  const RepertoireLineBoard({
+    super.key,
+    required this.line,
+    required this.size,
+    required this.onMove,
+    required this.fixed,
+    required this.pieceShiftMethod,
+  });
+  final PhoneRepertoireLine line;
+  final double size;
+  final ValueChanged<Move> onMove;
+  final bool fixed;
+  final PieceShiftMethod pieceShiftMethod;
+
+  @override
+  Widget build(BuildContext context) {
+    final position = line.position;
+    if (fixed) {
+      return RepertoireBoard(
+        size: size,
+        orientation: line.orientation,
+        fen: position.fen,
+        lastMove: line.lastMove,
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: DesktopChessBoard(
+        size: size,
+        fen: position.fen,
+        orientation: line.orientation,
+        lastMove: line.lastMove,
+        pieceShiftMethod: pieceShiftMethod,
+        showInlineViewSelector: false,
+        playerSide:
+            position.isGameOver
+                ? PlayerSide.none
+                : position.turn == Side.white
+                ? PlayerSide.white
+                : PlayerSide.black,
+        sideToMove: position.turn,
+        isCheck: position.isCheck,
+        validMoves: line._plies[line._index].validMoves,
+        onMove: (move, {bool? viaDragAndDrop}) => onMove(move),
+      ),
+    );
+  }
+}
+
 /// The board, move strip and pinned controls are shared by the two Add flows.
 /// Scroll only the content between the header and save button, as on phone.
 class PhoneRepertoireEditor extends StatefulWidget {
@@ -155,42 +211,6 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
         _notation.position.ensureVisible(current, alignment: .75);
       }
     });
-  }
-
-  Widget _board(double size) {
-    final line = widget.line;
-    final position = line.position;
-    if (widget.fixed) {
-      return RepertoireBoard(
-        size: size,
-        orientation: line.orientation,
-        fen: position.fen,
-        lastMove: line.lastMove,
-      );
-    }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: DesktopChessBoard(
-        size: size,
-        fen: position.fen,
-        orientation: line.orientation,
-        lastMove: line.lastMove,
-        pieceShiftMethod: PieceShiftMethod.tapTwoSquares,
-        showInlineViewSelector: false,
-        playerSide:
-            position.isGameOver
-                ? PlayerSide.none
-                : position.turn == Side.white
-                ? PlayerSide.white
-                : PlayerSide.black,
-        sideToMove: position.turn,
-        isCheck: position.isCheck,
-        validMoves: line._plies[line._index].validMoves,
-        onMove:
-            (move, {bool? viaDragAndDrop}) =>
-                _change((line) => line.play(move)),
-      ),
-    );
   }
 
   Widget _lineRow() {
@@ -385,7 +405,20 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                                 ),
                                 sliver: SliverToBoxAdapter(
                                   child: Column(
-                                    children: [_board(size), _lineRow()],
+                                    children: [
+                                      RepertoireLineBoard(
+                                        line: widget.line,
+                                        size: size,
+                                        fixed: widget.fixed,
+                                        pieceShiftMethod:
+                                            PieceShiftMethod.tapTwoSquares,
+                                        onMove:
+                                            (move) => _change(
+                                              (line) => line.play(move),
+                                            ),
+                                      ),
+                                      _lineRow(),
+                                    ],
                                   ),
                                 ),
                               ),

@@ -47,6 +47,31 @@ abstract final class RepertoireType {
   );
 }
 
+/// A quiet inline confirmation that screen readers announce without moving focus.
+class RepertoireAddedNote extends StatelessWidget {
+  const RepertoireAddedNote(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.check_rounded, size: 16, color: kPrimaryColor),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            message,
+            style: RepertoireType.count.copyWith(color: kPrimaryColor),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 /// A still board in the reader's own colours and pieces, the move that
 /// reached it marked, no coordinates. Repertoire's every thumbnail.
 class RepertoireBoard extends ConsumerWidget {
@@ -93,6 +118,39 @@ class RepertoireBoard extends ConsumerWidget {
                     ),
                   ),
         ),
+      ),
+    );
+  }
+}
+
+/// The saved line in standard algebraic notation.
+class RepertoireMoveLine extends StatelessWidget {
+  const RepertoireMoveLine({super.key, required this.moves});
+
+  final List<String> moves;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (var i = 0; i < moves.length; i++) ...[
+            if (i.isEven)
+              TextSpan(
+                text: '${i ~/ 2 + 1}.',
+                style: const TextStyle(color: kWhiteColor70),
+              ),
+            TextSpan(text: '${moves[i]}${i == moves.length - 1 ? '' : ' '}'),
+          ],
+        ],
+      ),
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: kWhiteColor,
+        fontSize: 13,
+        height: 1.6,
+        fontFeatures: [FontFeature.tabularFigures()],
       ),
     );
   }

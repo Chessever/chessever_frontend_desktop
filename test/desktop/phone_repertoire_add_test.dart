@@ -306,12 +306,15 @@ void main() {
     });
   }
 
-  testWidgets('a wide browser retains the original Add position dialog', (
+  testWidgets('a wide browser uses the desktop playable position dialog', (
     tester,
   ) async {
     await _open(tester, position: true, size: const Size(1350, 840));
     expect(find.text('Add a position'), findsOneWidget);
-    expect(_board, findsNothing);
+    expect(
+      tester.widget<DesktopChessBoard>(_board).pieceShiftMethod,
+      PieceShiftMethod.either,
+    );
     expect(find.byType(TextField), findsNWidgets(2));
   });
 }

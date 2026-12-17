@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
@@ -10,6 +11,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/repertoire/desktop_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -50,44 +52,43 @@ import 'package:chessever/theme/app_theme.dart';
   return (fen: end.fen, moves: tokens, error: null);
 }
 
-/// Names a position to save. [fen] and [moves] arrive filled when the
-/// position comes from a board; otherwise the reader types a FEN or a line
-/// of moves and the board follows. Resolves to the position to save.
+/// A position from an existing game stays fixed. From Repertoire the reader
+/// can play a line or paste moves or a FEN, then continue from that position.
 Future<RepertoirePosition?> showRepertoirePositionDialog(
   BuildContext context, {
   String? fen,
   List<String> moves = const [],
   String? suggestedTitle,
+  Future<bool> Function(RepertoirePosition)? onSave,
 }) {
   final compact = isCompactWebLayout(context);
   return showDesktopDialog<RepertoirePosition>(
     context,
     builder:
-        (_) =>
-            compact
-                ? _PhonePositionDialog(
-                  fen: fen,
-                  moves: moves,
-                  suggestedTitle: suggestedTitle,
-                )
-                : _PositionDialog(
-                  fen: fen,
-                  moves: moves,
-                  suggestedTitle: suggestedTitle,
-                ),
+        (_) => _PositionDialog(
+          compact: compact,
+          fen: fen,
+          moves: moves,
+          suggestedTitle: suggestedTitle,
+          onSave: onSave,
+        ),
   );
 }
 
-class _PhonePositionDialog extends HookWidget {
-  const _PhonePositionDialog({
+class _PositionDialog extends HookWidget {
+  const _PositionDialog({
+    required this.compact,
     required this.fen,
     required this.moves,
     required this.suggestedTitle,
+    required this.onSave,
   });
 
+  final bool compact;
   final String? fen;
   final List<String> moves;
   final String? suggestedTitle;
+  final Future<bool> Function(RepertoirePosition)? onSave;
 
   @override
   Widget build(BuildContext context) {
@@ -100,21 +101,49 @@ class _PhonePositionDialog extends HookWidget {
     final input = useTextEditingController();
     final entering = useState(false);
     final error = useState<String?>(null);
-    final label = line.label?.hierarchyLabel;
-    final ready = error.value == null && (fixed || !line.atStart);
+    final opening = line.label;
+    final label = opening?.hierarchyLabel;
+    final saving = useState(false);
+    final added = useState(false);
+    final ready =
+        !saving.value &&
+        !added.value &&
+        error.value == null &&
+        (fixed || !line.atStart);
 
-    void save() {
-      if (!ready || ModalRoute.of(context)?.isCurrent == false) return;
+    Future<void> save() async {
+      if (saving.value ||
+          added.value ||
+          !ready ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
       final name = title.text.trim();
       final result = RepertoirePosition.fromJson({
         'fen': fen ?? line.position.fen,
         'moves': fixed ? moves : line.moves,
         'title': name.isEmpty ? label ?? 'Saved position' : name,
       });
-      if (result != null) Navigator.of(context).pop(result);
+      if (result == null) return;
+      final persist = onSave;
+      if (persist == null) {
+        Navigator.of(context).pop(result);
+        return;
+      }
+      final draft = revision.value;
+      saving.value = true;
+      try {
+        final saved = await persist(result);
+        if (!context.mounted || !saved || draft != revision.value) return;
+        added.value = true;
+        title.clear();
+      } finally {
+        if (context.mounted) saving.value = false;
+      }
     }
 
     void changed() {
+      added.value = false;
       error.value = null;
       input.clear();
       entering.value = false;
@@ -122,10 +151,152 @@ class _PhonePositionDialog extends HookWidget {
     }
 
     void typed(String value) {
+      added.value = false;
       final read = readRepertoirePositionInput(value);
       error.value = read.error;
-      line.load(read.moves, fen: read.fen);
+      // Leave the last valid board visible while typing a partial move.
+      if (compact || read.error == null) line.load(read.moves, fen: read.fen);
       revision.value++;
+    }
+
+    if (!compact) {
+      final after = repertoireAfterLine(line.moves);
+      final details = [
+        if (opening != null) opening.codeLabel,
+        if (after != null) after,
+      ].join(' · ');
+      final fields = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            label ??
+                (line.atStart && !fixed ? 'Play a line' : 'Custom position'),
+            style: RepertoireType.heading,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            details.isNotEmpty
+                ? details
+                : line.atStart && !fixed
+                ? 'Drag a piece or click two squares to make a move.'
+                : 'Games that reach this position will appear in your repertoire.',
+            style: RepertoireType.note,
+          ),
+          const SizedBox(height: 18),
+          const Text('Position name', style: RepertoireType.body),
+          const SizedBox(height: 8),
+          RepertoireField(
+            key: const ValueKey('repertoire-position-title'),
+            controller: title,
+            autofocus: fixed,
+            hint: label ?? 'Optional',
+            onSubmitted: (_) => save(),
+          ),
+          if (!fixed) ...[
+            const SizedBox(height: 20),
+            const Text('Paste FEN or moves', style: RepertoireType.body),
+            const SizedBox(height: 8),
+            RepertoireField(
+              key: const ValueKey('repertoire-position-fen'),
+              controller: input,
+              monospace: true,
+              maxLines: 4,
+              hint: '1.e4 c5 2.Nf3 d6',
+              onChanged: typed,
+            ),
+            const SizedBox(height: 8),
+            if (error.value case final problem?)
+              Text(
+                problem,
+                style: RepertoireType.meta.copyWith(color: kRedColor),
+              )
+            else
+              const Text(
+                'You can keep playing from the pasted position.',
+                style: RepertoireType.meta,
+              ),
+          ],
+        ],
+      );
+      return RepertoireDialogFrame(
+        width: fixed ? 660 : 840,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              fixed ? 'Save position to Repertoire' : 'Add a position',
+              style: RepertoireType.title,
+            ),
+            const SizedBox(height: 18),
+            Flexible(
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  final stacked = bounds.maxWidth < 560;
+                  final available =
+                      stacked ? bounds.maxWidth : bounds.maxWidth - 294;
+                  final size = math.min(
+                    math.min(available, fixed ? 256.0 : 416.0),
+                    math.max(
+                      232.0,
+                      bounds.maxHeight - DesktopRepertoireEditor.controlsHeight,
+                    ),
+                  );
+                  final editor = DesktopRepertoireEditor(
+                    line: line,
+                    size: size,
+                    fixed: fixed,
+                    onChanged: changed,
+                  );
+                  return SingleChildScrollView(
+                    child:
+                        stacked
+                            ? Column(
+                              children: [
+                                editor,
+                                const SizedBox(height: 16),
+                                fields,
+                              ],
+                            )
+                            : Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                editor,
+                                const SizedBox(width: 24),
+                                Expanded(child: fields),
+                              ],
+                            ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child:
+                      added.value
+                          ? const RepertoireAddedNote('Position added')
+                          : const SizedBox.shrink(),
+                ),
+                DesktopDialogButton(
+                  label: onSave == null ? 'Cancel' : 'Done',
+                  onPress:
+                      saving.value ? null : () => Navigator.of(context).pop(),
+                ),
+                const SizedBox(width: 8),
+                DesktopDialogButton(
+                  key: const ValueKey('repertoire-save-position'),
+                  label: 'Save position',
+                  tone: DesktopDialogButtonTone.primary,
+                  onPress: ready ? save : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
     }
 
     return PhoneRepertoireEditor(
@@ -220,147 +391,6 @@ class _PhonePositionDialog extends HookWidget {
     );
   }
 }
-
-class _PositionDialog extends HookConsumerWidget {
-  const _PositionDialog({
-    required this.fen,
-    required this.moves,
-    required this.suggestedTitle,
-  });
-
-  final String? fen;
-  final List<String> moves;
-  final String? suggestedTitle;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final fixed = fen != null;
-    final title = useTextEditingController(text: suggestedTitle ?? '');
-    final input = useTextEditingController();
-    final typed = useState('');
-    final attempted = useState(false);
-    useListenable(title);
-    final read =
-        fixed
-            ? (fen: fen, moves: moves, error: null)
-            : readRepertoirePositionInput(typed.value);
-    final board = repertoireLineBoard(moves: read.moves, fen: read.fen);
-    final name = title.text.trim();
-    final ready = read.fen != null && name.isNotEmpty;
-    final after = repertoireAfterLine(read.moves);
-
-    void save() {
-      attempted.value = true;
-      if (!ready) return;
-      final position = RepertoirePosition.fromJson({
-        'fen': read.fen,
-        'title': name,
-        'moves': read.moves,
-      });
-      if (position != null) Navigator.of(context).pop(position);
-    }
-
-    String? problem;
-    if (attempted.value) {
-      if (read.fen == null) {
-        problem = read.error ?? 'Enter a FEN or a line of moves.';
-      } else if (name.isEmpty) {
-        problem = 'Give the position a name.';
-      }
-    } else if (read.error != null && typed.value.trim().isNotEmpty) {
-      problem = read.error;
-    }
-
-    return RepertoireDialogFrame(
-      width: 600,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            fixed ? 'Save position to Repertoire' : 'Add a position',
-            style: RepertoireType.heading,
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Every game that reaches it, whatever the move order, gathers '
-            'here. Its games are free.',
-            style: RepertoireType.meta,
-          ),
-          const SizedBox(height: 18),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              RepertoireBoard(
-                fen: board.fen ?? read.fen ?? _startFen,
-                lastMove: board.lastMove,
-                size: 208,
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    RepertoireField(
-                      controller: title,
-                      autofocus: fixed,
-                      hint: 'Name, like "My Najdorf with 6.Be3"',
-                      onSubmitted: (_) => save(),
-                    ),
-                    if (!fixed) ...[
-                      const SizedBox(height: 10),
-                      RepertoireField(
-                        controller: input,
-                        autofocus: true,
-                        monospace: true,
-                        maxLines: 4,
-                        hint: 'FEN, or moves: 1.e4 c5 2.Nf3 d6',
-                        onChanged: (value) => typed.value = value,
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    if (after != null)
-                      Text(after, style: RepertoireType.meta)
-                    else if (read.fen != null && read.moves.isEmpty)
-                      const Text(
-                        'A set-up position, without the moves to it.',
-                        style: RepertoireType.meta,
-                      ),
-                    if (problem != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        problem,
-                        style: RepertoireType.meta.copyWith(color: kRedColor),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              DesktopDialogButton(
-                label: 'Cancel',
-                onPress: () => Navigator.of(context).pop(),
-              ),
-              const SizedBox(width: 8),
-              DesktopDialogButton(
-                label: 'Save position',
-                tone: DesktopDialogButtonTone.primary,
-                onPress: save,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-const _startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 /// The key a saved position is known by, for a FEN from anywhere.
 String repertoireKeyOfFen(String fen) {

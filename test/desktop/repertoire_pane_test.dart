@@ -1,5 +1,6 @@
 import 'dart:ui' show CheckedState;
 
+import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
@@ -7,7 +8,7 @@ import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/widgets/board_context_menu.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
@@ -139,6 +140,11 @@ Future<ProviderContainer> _pump(
   return container;
 }
 
+Future<void> _showSaved(WidgetTester tester) async {
+  await tester.tap(find.text('Saved').hitTestable().first);
+  await tester.pumpAndSettle(const Duration(milliseconds: 50));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -162,48 +168,51 @@ void main() {
     expect(find.text('Add position…'), findsOneWidget);
   });
 
-  testWidgets('wide: the saved list beside the games, the phone\'s gate', (
-    tester,
-  ) async {
-    await _prefs(openings: [_najdorf], positions: [_iqp]);
-    await _pump(tester, size: const Size(1400, 900));
+  testWidgets(
+    'wide: the Saved tab and board previews respect the Premium gate',
+    (tester) async {
+      await _prefs(openings: [_najdorf], positions: [_iqp]);
+      await _pump(tester, size: const Size(1400, 900));
 
-    // The list and the games side by side; no Games/Saved switch.
-    expect(
-      find.bySemanticsLabel('All games in your repertoire'),
-      findsOneWidget,
-    );
-    expect(find.text('Openings'), findsOneWidget);
-    expect(find.text('Positions'), findsOneWidget);
-    expect(find.text('Saved'), findsNothing);
-    expect(
-      find.textContaining('2 of $freeRepertoireEntries free'),
-      findsOneWidget,
-    );
+      // A free reader with an opening saved lands on a position's free games.
+      expect(find.text('My IQP'), findsWidgets);
+      expect(find.text('Remove'), findsOneWidget);
+      expect(
+        find.text('Opening games in Repertoire are Premium'),
+        findsNothing,
+      );
+      await _showSaved(tester);
+      expect(
+        find.bySemanticsLabel('All games in your repertoire'),
+        findsOneWidget,
+      );
+      expect(find.text('Openings'), findsOneWidget);
+      expect(find.text('Positions'), findsOneWidget);
+      expect(
+        find.textContaining('2 of $freeRepertoireEntries free'),
+        findsOneWidget,
+      );
 
-    // A free reader with an opening saved lands on a position's free games.
-    expect(find.text('My IQP'), findsNWidgets(2));
-    expect(find.text('Remove'), findsOneWidget);
-    expect(find.text('Opening games in Repertoire are Premium'), findsNothing);
+      // The whole repertoire and the opening ask for Premium, inline.
+      await tester.tap(find.bySemanticsLabel('All games in your repertoire'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Opening games in Repertoire are Premium'),
+        findsOneWidget,
+      );
+      expect(find.text('View plans'), findsOneWidget);
 
-    // The whole repertoire and the opening ask for Premium, inline.
-    await tester.tap(find.bySemanticsLabel('All games in your repertoire'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(
-      find.text('Opening games in Repertoire are Premium'),
-      findsOneWidget,
-    );
-    expect(find.text('View plans'), findsOneWidget);
-
-    await tester.tap(find.text('Sicilian Najdorf'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(
-      find.text('Opening games in Repertoire are Premium'),
-      findsOneWidget,
-    );
-    // The opening's name, code and where its line stops.
-    expect(find.text('B90 · After 5...a6'), findsWidgets);
-  });
+      await _showSaved(tester);
+      await tester.tap(find.text('Sicilian Najdorf'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Opening games in Repertoire are Premium'),
+        findsOneWidget,
+      );
+      // The opening's name, code and where its line stops.
+      expect(find.text('B90 · After 5...a6'), findsWidgets);
+    },
+  );
 
   testWidgets('Premium opens every feed', (tester) async {
     await _prefs(openings: [_najdorf], positions: [_iqp]);
@@ -215,7 +224,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Newest first'), findsOneWidget);
-    expect(find.text('Pace and rating'), findsOneWidget);
+    expect(find.text('Filter'), findsOneWidget);
+    expect(find.text('All lines'), findsNothing);
+    expect(find.text('Live'), findsNothing);
     // No allowance line with Premium.
     expect(find.textContaining('of $freeRepertoireEntries free'), findsNothing);
   });
@@ -245,28 +256,199 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Saved').first);
-    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    await _showSaved(tester);
     expect(find.text('Openings'), findsOneWidget);
 
     await tester.tap(find.text('My IQP'));
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
-    // The entry, under its board, with the way back.
     expect(find.text('No recent games here yet.'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is DesktopTooltip &&
-            widget.message == 'Back to the whole repertoire',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('All games').first);
+    await tester.tap(find.text('← All games').hitTestable().first);
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle(const Duration(milliseconds: 50));
     expect(
       find.text('No recent games in your repertoire yet.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('save several positions and return to the filtered Saved tab', (
+    tester,
+  ) async {
+    await _prefs(positions: [_iqp]);
+    final container = await _pump(
+      tester,
+      size: const Size(1280, 860),
+      premium: true,
+    );
+    await _showSaved(tester);
+    await tester.enterText(find.byType(EditableText).last, 'IQP');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add position…'));
+    await tester.pumpAndSettle();
+
+    Finder field(String suffix) => find.descendant(
+      of: find.byKey(ValueKey('repertoire-position-$suffix')),
+      matching: find.byType(EditableText),
+    );
+    final save = find.byKey(const ValueKey('repertoire-save-position'));
+    await tester.enterText(field('fen'), '1.e4 c5');
+    await tester.enterText(field('title'), 'My first position');
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Position added'), findsOneWidget);
+    expect(find.text('1.e4'), findsWidgets);
+    expect(find.text('My first position'), findsNothing);
+    await tester.enterText(field('fen'), '1.e4 c5 2.Nf3');
+    await tester.pumpAndSettle();
+    expect(find.text('Position added'), findsNothing);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Position added'), findsOneWidget);
+    final positions = container.read(repertoirePositionsProvider(_account));
+    expect(positions, hasLength(3));
+    expect(positions[1].title, 'My first position');
+    expect(positions.last.title, isNot('My first position'));
+    expect(positions.last.moves, ['e4', 'c5', 'Nf3']);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add a position'), findsNothing);
+    expect(find.text('Saved lines'), findsWidgets);
+    expect(find.text('IQP'), findsOneWidget);
+    expect(find.text('My IQP'), findsWidgets);
+  });
+
+  testWidgets('a different saved line clears game search', (tester) async {
+    await _prefs(positions: [_iqp, _carlsbad]);
+    await _pump(tester, size: const Size(1400, 900), premium: true);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(DesktopSearchField),
+        matching: find.byType(EditableText),
+      ),
+      'Tari',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No matches in the loaded games.'), findsOneWidget);
+    await _showSaved(tester);
+    await tester.tap(find.text('Carlsbad'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tari'), findsNothing);
+    expect(find.text('No recent games here yet.'), findsOneWidget);
+    expect(find.text('Every game that reached this position'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a board opens its line and search can switch directly to another',
+    (tester) async {
+      await _prefs(openings: [_najdorf], positions: [_iqp, _carlsbad]);
+      await _pump(tester, size: const Size(1360, 820), premium: true);
+      await tester.tap(find.byKey(ValueKey('repertoire_thumbnail:${_iqp.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('My IQP'), findsWidgets);
+      final field = find.descendant(
+        of: find.byType(DesktopSearchField),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, 'B90');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('repertoire_suggestion:${_najdorf.id}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sicilian Najdorf'), findsWidgets);
+      expect(find.text('B90 · After 5...a6'), findsWidgets);
+      await tester.enterText(field, 'carls');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Carlsbad'), findsWidgets);
+      expect(find.text('carls'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'preview strip stays one row and overflow opens searchable Saved',
+    (tester) async {
+      final positions = <RepertoirePosition>[];
+      for (final file in 'abcdefgh'.split('')) {
+        for (final rank in [3, 4]) {
+          final moves = ['$file$rank'];
+          positions.add(
+            RepertoirePosition(
+              fen: repertoireLineEnd(moves)!.fen,
+              title: 'Pawn $file$rank',
+              moves: moves,
+            ),
+          );
+        }
+      }
+      await _prefs(positions: positions);
+      await _pump(tester, size: const Size(1360, 820), premium: true);
+      final thumb = find.byKey(
+        ValueKey('repertoire_thumbnail:${positions.first.id}'),
+      );
+      final more = find.byKey(const ValueKey('repertoire_thumbnail:more'));
+      expect(
+        tester
+            .getSize(
+              find.descendant(
+                of: thumb,
+                matching: find.byType(RepertoireBoard),
+              ),
+            )
+            .width,
+        greaterThanOrEqualTo(48),
+      );
+      expect(tester.getCenter(more).dy, tester.getCenter(thumb).dy);
+      expect(find.text('+8'), findsOneWidget);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('Saved lines'), findsWidgets);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(DesktopSearchField),
+          matching: find.byType(EditableText),
+        ),
+        'Pawn h4',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pawn a3'), findsNothing);
+      await tester.tap(
+        find.byKey(ValueKey('repertoire_row:${positions.last.id}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('← All games'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Undo after deleting every saved line restores the Games tab', (
+    tester,
+  ) async {
+    await _prefs(positions: [_iqp, _carlsbad]);
+    await _pump(tester, size: const Size(1400, 900), premium: true);
+    await _showSaved(tester);
+    for (final key in [
+      'repertoire_select',
+      'repertoire_select_all',
+      'repertoire_remove_checked',
+    ]) {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved lines'), findsNothing);
+    expect(
+      find.text('No recent games in your repertoire yet.'),
+      findsOneWidget,
+    );
+    expect(find.text('Newest first'), findsOneWidget);
+    await _showSaved(tester);
+    expect(find.text('My IQP'), findsOneWidget);
+    expect(find.text('Carlsbad'), findsOneWidget);
   });
 
   testWidgets('Remove asks first, then removes with Undo', (tester) async {
@@ -302,8 +484,8 @@ void main() {
     await tester.pump();
     // The Najdorf, named by its code, under its board and its line.
     expect(find.text('No recent games here yet.'), findsOneWidget);
-    expect(find.text('Sicilian Najdorf'), findsNWidgets(2));
-    expect(find.text('Every game that reached this position'), findsOneWidget);
+    expect(find.text('Sicilian Najdorf'), findsWidgets);
+    expect(find.text('B90 · After 5...a6'), findsWidgets);
   });
 
   testWidgets('the board menu offers Save position to Repertoire', (
@@ -379,6 +561,7 @@ void main() {
   ) async {
     await _prefs(openings: [_najdorf], positions: [_iqp]);
     await _pump(tester, size: const Size(1400, 900), premium: true);
+    await _showSaved(tester);
 
     // No mouse: nothing to hover with, so every row shows its More button.
     expect(moreOpacity(tester, _najdorf.id), 1);
@@ -414,6 +597,7 @@ void main() {
       size: const Size(1400, 900),
       premium: true,
     );
+    await _showSaved(tester);
 
     rowFocus(tester, 'My IQP').requestFocus();
     await tester.pump();
@@ -449,6 +633,7 @@ void main() {
       size: const Size(1400, 900),
       premium: true,
     );
+    await _showSaved(tester);
 
     await tester.tap(find.byKey(const ValueKey('repertoire_select')));
     await tester.pump(const Duration(milliseconds: 300));
@@ -496,6 +681,7 @@ void main() {
       size: const Size(1400, 900),
       premium: true,
     );
+    await _showSaved(tester);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.tap(row(_iqp.id));
@@ -529,6 +715,7 @@ void main() {
   testWidgets('the row menu offers Select several and Remove', (tester) async {
     await _prefs(openings: [_najdorf], positions: [_iqp]);
     await _pump(tester, size: const Size(1400, 900), premium: true);
+    await _showSaved(tester);
 
     await tester.tap(find.bySemanticsLabel('More for Sicilian Najdorf'));
     await tester.pump(const Duration(milliseconds: 300));

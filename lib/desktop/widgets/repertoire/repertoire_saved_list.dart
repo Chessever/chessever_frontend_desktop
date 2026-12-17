@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
@@ -28,8 +27,8 @@ import 'package:chessever/theme/app_theme.dart';
 class RepertoireSavedList extends StatefulWidget {
   const RepertoireSavedList({
     super.key,
-    required this.account,
     required this.entries,
+    this.search = '',
     required this.selectedId,
     required this.subscribed,
     required this.unionOpen,
@@ -38,8 +37,8 @@ class RepertoireSavedList extends StatefulWidget {
     required this.onRemoveMany,
   });
 
-  final String? account;
   final List<RepertoireEntry> entries;
+  final String search;
 
   /// The entry on show; null is the whole repertoire.
   final String? selectedId;
@@ -56,6 +55,16 @@ class RepertoireSavedList extends StatefulWidget {
 }
 
 class _RepertoireSavedListState extends State<RepertoireSavedList> {
+  // All selection and keyboard operations use the same rows we draw.
+  late List<RepertoireEntry> _visible;
+
+  List<RepertoireEntry> _filtered() =>
+      widget.search.trim().isEmpty
+          ? widget.entries
+          : widget.entries
+              .where(RepertoireSearch(widget.search).matchesEntry)
+              .toList();
+
   /// Whether rows are being checked to remove together.
   bool _selecting = false;
   Set<String> _checked = const {};
@@ -76,13 +85,21 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
   @override
   void initState() {
     super.initState();
+    _visible = _filtered();
     _mouse.addListener(_onMouseChanged);
   }
 
   @override
   void didUpdateWidget(RepertoireSavedList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final ids = {for (final entry in widget.entries) entry.id};
+    _visible = _filtered();
+    if (oldWidget.search != widget.search) {
+      _anchor = null;
+      _refocusId = null;
+      _selecting = false;
+      _checked = const {};
+    }
+    final ids = {for (final entry in _visible) entry.id};
     for (final id in _nodes.keys.where((id) => !ids.contains(id)).toList()) {
       _nodes.remove(id)!.dispose();
     }
@@ -142,7 +159,11 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
     setState(() {
       final next = {
         ..._checked,
-        if (!_selecting && keepShown && shown != null && shown != entry.id)
+        if (!_selecting &&
+            keepShown &&
+            shown != null &&
+            shown != entry.id &&
+            _visible.any((item) => item.id == shown))
           shown,
       };
       if (!next.remove(entry.id)) next.add(entry.id);
@@ -153,7 +174,7 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
   }
 
   void _selectRange(RepertoireEntry entry) {
-    final ids = [for (final item in widget.entries) item.id];
+    final ids = [for (final item in _visible) item.id];
     final from = ids.indexOf(_anchor ?? widget.selectedId ?? entry.id);
     final to = ids.indexOf(entry.id);
     if (to < 0) return;
@@ -182,12 +203,11 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
   }
 
   bool get _allChecked =>
-      widget.entries.isNotEmpty && _checked.length == widget.entries.length;
+      _visible.isNotEmpty && _checked.length == _visible.length;
 
   void _toggleAll() {
     setState(() {
-      _checked =
-          _allChecked ? const {} : {for (final e in widget.entries) e.id};
+      _checked = _allChecked ? const {} : {for (final e in _visible) e.id};
     });
   }
 
@@ -196,7 +216,7 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
   void _planRefocus(Set<String> leaving) {
     final focused = _focusedId;
     if (focused == null) return;
-    final ids = [for (final entry in widget.entries) entry.id];
+    final ids = [for (final entry in _visible) entry.id];
     final at = ids.indexOf(focused);
     if (at < 0) return;
     _refocusId =
@@ -216,7 +236,7 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
 
   void _removeChecked() {
     final leaving = [
-      for (final entry in widget.entries)
+      for (final entry in _visible)
         if (_checked.contains(entry.id)) entry,
     ];
     if (leaving.isEmpty) return;
@@ -236,7 +256,7 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
         return KeyEventResult.handled;
       }
       final focused =
-          widget.entries.where((entry) => entry.id == _focusedId).firstOrNull;
+          _visible.where((entry) => entry.id == _focusedId).firstOrNull;
       if (focused == null) return KeyEventResult.ignored;
       _removeOne(focused);
       return KeyEventResult.handled;
@@ -249,7 +269,7 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
     final keys = HardwareKeyboard.instance;
     if (key == LogicalKeyboardKey.keyA &&
         (keys.isMetaPressed || keys.isControlPressed)) {
-      setState(() => _checked = {for (final e in widget.entries) e.id});
+      setState(() => _checked = {for (final e in _visible) e.id});
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -257,7 +277,8 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = widget.entries;
+    final entries = _visible;
+    final total = widget.entries.length;
     final openings = [
       for (final entry in entries)
         if (entry.isOpening) entry,
@@ -299,30 +320,53 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_selecting || entries.length > 1)
-            _SelectBar(
-              selecting: _selecting,
-              checked: _checked.length,
-              allChecked: _allChecked,
-              onBegin: _beginSelecting,
-              onToggleAll: _toggleAll,
-              onRemove: _removeChecked,
-              onDone: _endSelecting,
-            ),
+          _SelectBar(
+            allowance:
+                widget.subscribed
+                    ? null
+                    // Past the limit (Premium ended): everything
+                    // stays, and the line says so rather than
+                    // "5 of 4".
+                    : total > freeRepertoireEntries
+                    ? '$total saved, '
+                        '$freeRepertoireEntries free'
+                    : '$total of $freeRepertoireEntries free',
+            canSelect: entries.length > 1,
+            selecting: _selecting,
+            checked: _checked.length,
+            allChecked: _allChecked,
+            onBegin: _beginSelecting,
+            onToggleAll: _toggleAll,
+            onRemove: _removeChecked,
+            onDone: _endSelecting,
+          ),
           Expanded(
             child: ListView(
-              key: const PageStorageKey<String>('repertoire_saved_list'),
+              key:
+                  widget.search.trim().isEmpty
+                      ? const PageStorageKey<String>('repertoire_saved_list')
+                      : ValueKey(widget.search),
               physics: const DesktopScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 0, 12, 24),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               children: [
-                _WholeRow(
-                  entries: entries,
-                  selected: !_selecting && widget.selectedId == null,
-                  locked: !widget.unionOpen,
-                  // While rows are being checked the whole repertoire is
-                  // not one of them.
-                  onSelect: _selecting ? null : () => widget.onSelect(null),
-                ),
+                if (entries.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'No saved lines match your search.',
+                      textAlign: TextAlign.center,
+                      style: RepertoireType.note,
+                    ),
+                  ),
+                if (widget.search.trim().isEmpty)
+                  _WholeRow(
+                    entries: entries,
+                    selected: !_selecting && widget.selectedId == null,
+                    locked: !widget.unionOpen,
+                    // While rows are being checked the whole repertoire is
+                    // not one of them.
+                    onSelect: _selecting ? null : () => widget.onSelect(null),
+                  ),
                 if (openings.isNotEmpty) ...[
                   _SectionLabel('Openings', count: openings.length),
                   for (final entry in openings) row(entry),
@@ -331,19 +375,6 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
                   _SectionLabel('Positions', count: positions.length),
                   for (final entry in positions) row(entry),
                 ],
-                const SizedBox(height: 16),
-                _PrivacyNote(
-                  allowance:
-                      widget.subscribed
-                          ? null
-                          // Past the limit (Premium ended): everything
-                          // stays, and the line says so rather than
-                          // "5 of 4".
-                          : entries.length > freeRepertoireEntries
-                          ? '${entries.length} saved, '
-                              '$freeRepertoireEntries free'
-                          : '${entries.length} of $freeRepertoireEntries free',
-                ),
               ],
             ),
           ),
@@ -356,6 +387,8 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
 /// Above the list: Select, or while checking, All, Remove and Done.
 class _SelectBar extends StatelessWidget {
   const _SelectBar({
+    required this.allowance,
+    required this.canSelect,
     required this.selecting,
     required this.checked,
     required this.allChecked,
@@ -365,6 +398,8 @@ class _SelectBar extends StatelessWidget {
     required this.onDone,
   });
 
+  final String? allowance;
+  final bool canSelect;
   final bool selecting;
   final int checked;
   final bool allChecked;
@@ -378,19 +413,20 @@ class _SelectBar extends StatelessWidget {
     const gap = SizedBox(width: 6);
     return Padding(
       // The rows' own edges, so the pills line up with them.
-      padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
       child: Row(
         children: [
           if (!selecting) ...[
-            const Spacer(),
-            DesktopToolbarPillButton(
-              key: const ValueKey('repertoire_select'),
-              label: 'Select',
-              icon: Icons.checklist_rounded,
-              tooltip: 'Select several to remove',
-              height: 30,
-              onPress: onBegin,
-            ),
+            Expanded(child: _PrivacyNote(allowance: allowance)),
+            if (canSelect)
+              DesktopToolbarPillButton(
+                key: const ValueKey('repertoire_select'),
+                label: 'Select',
+                icon: Icons.checklist_rounded,
+                tooltip: 'Select several to remove',
+                height: 30,
+                onPress: onBegin,
+              ),
           ] else ...[
             DesktopToolbarPillButton(
               key: const ValueKey('repertoire_select_all'),
@@ -592,8 +628,7 @@ class _RowSurfaceState extends State<_RowSurface> {
   }
 }
 
-/// The whole repertoire: its first boards as a small mosaic, and what the
-/// feed holds.
+/// The combined feed, distinct from individual position thumbnails.
 class _WholeRow extends StatelessWidget {
   const _WholeRow({
     required this.entries,
@@ -611,7 +646,6 @@ class _WholeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final boards = entries.take(4).toList();
     return AnimatedOpacity(
       opacity: onSelect == null ? 0.45 : 1,
       duration: const Duration(milliseconds: 140),
@@ -622,42 +656,32 @@ class _WholeRow extends StatelessWidget {
         child:
             (_) => Row(
               children: [
-                SizedBox.square(
-                  dimension: 52,
-                  child: Wrap(
-                    spacing: 2,
-                    runSpacing: 2,
-                    children: [
-                      for (var i = 0; i < 4; i++)
-                        i < boards.length
-                            ? RepertoireBoard(
-                              fen: boards[i].boardFen,
-                              size: 25,
-                              radius: 3,
-                            )
-                            : const SizedBox.square(
-                              dimension: 25,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: kBlack3Color,
-                                  borderRadius: BorderRadius.all(
-                                    Radius.circular(3),
-                                  ),
-                                ),
-                              ),
-                            ),
-                    ],
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: (selected ? kPrimaryColor : kWhiteColor).withValues(
+                      alpha: .08,
+                    ),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(
+                    Icons.grid_view_rounded,
+                    size: 24,
+                    color: selected ? kPrimaryColor : kWhiteColor70,
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('All games', style: RepertoireType.body),
-                      SizedBox(height: 2),
+                      const Text('All games', style: RepertoireType.body),
+                      const SizedBox(height: 2),
                       Text(
-                        'Everything you saved, newest first',
+                        entries.length == 1
+                            ? '1 saved line'
+                            : 'All ${entries.length} saved lines',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RepertoireType.meta,
@@ -759,8 +783,8 @@ class _EntryRow extends StatelessWidget {
               RepertoireBoard(
                 fen: entry.boardFen,
                 lastMove: entry.lastMove,
-                size: 52,
-                radius: 4,
+                size: 80,
+                radius: 5,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -781,6 +805,10 @@ class _EntryRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: RepertoireType.meta,
                       ),
+                    ],
+                    if (entry.moves.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      RepertoireMoveLine(moves: entry.moves),
                     ],
                   ],
                 ),
@@ -875,14 +903,14 @@ class _LockMark extends StatelessWidget {
   }
 }
 
-class _PrivacyNote extends ConsumerWidget {
+class _PrivacyNote extends StatelessWidget {
   const _PrivacyNote({this.allowance});
 
   /// "2 of 4 free" for a reader without Premium.
   final String? allowance;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -9,7 +8,6 @@ import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_games.dart' show isPhoneLiveGame;
 import 'package:chessever/desktop/panes/desktop_smart_event_pane.dart'
     show formatSmartEventDayLabel;
-import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
@@ -19,29 +17,28 @@ import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart'
     show PhoneGlassButton;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
-import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
-    show DesktopCardLayout, GamesListViewModeDesktopX;
-import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
+    show DesktopGameCardsSliverFlow, GamesListViewModeDesktopX;
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
-import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
+import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/eco_openings.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 part 'phone_repertoire_feed.dart';
@@ -49,6 +46,44 @@ part 'phone_repertoire_feed.dart';
 /// How often a feed on screen reads its newest day again (the phone's
 /// "about every 30 seconds").
 const Duration kRepertoireRefreshInterval = Duration(seconds: 30);
+
+/// Search the fetched card fields and any saved lines the game reached.
+/// A combined feed can contain games from several lines with the same ECO.
+/// Position matches therefore use FEN or replay when a PGN is available.
+bool Function(GamesTourModel) _gameSearch(
+  String query,
+  List<RepertoireEntry> entries,
+) {
+  final search = RepertoireSearch(query);
+  final saved = entries.where(search.matchesEntry).toList();
+  // Even a card without notation belongs to the line of a single-line feed.
+  if (saved.isNotEmpty && saved.length == entries.length) return (_) => true;
+  final match = RepertoireMatch.union(saved.map((entry) => entry.match));
+  final positions = match.positionKeys.toSet();
+  return (game) {
+    if (search.matchesText([
+      game.whitePlayer.displayName,
+      game.blackPlayer.displayName,
+      game.tourName,
+      game.eventName,
+      game.openingName ?? EcoOpenings.getOpeningName(game.eco),
+      game.eco,
+    ])) {
+      return true;
+    }
+    if (match.ecoCodes.contains(game.eco?.toUpperCase())) return true;
+    if (positions.isEmpty) return false;
+    final fen = game.fen;
+    if (fen != null && positions.contains(repertoirePositionKey(fen))) {
+      return true;
+    }
+    return repertoireReplayFenForPgn(
+          game.pgn,
+          candidates: match.positionKeys,
+        ) !=
+        null;
+  };
+}
 
 /// One feed of Repertoire games: the whole repertoire's, or one entry's
 /// under its board.
@@ -61,9 +96,9 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
     required this.open,
     required this.onOpenSaved,
     this.active = true,
+    this.search = '',
   }) : entry = null,
-       onRemove = null,
-       onBack = null;
+       onRemove = null;
 
   const RepertoireFeedView.entry({
     super.key,
@@ -72,7 +107,7 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
     required this.filters,
     required this.open,
     required VoidCallback this.onRemove,
-    this.onBack,
+    this.search = '',
     this.active = true,
   }) : entries = null,
        onOpenSaved = null;
@@ -97,8 +132,8 @@ class RepertoireFeedView extends ConsumerStatefulWidget {
 
   final VoidCallback? onRemove;
 
-  /// Back to the whole repertoire, where the pane is one column.
-  final VoidCallback? onBack;
+  /// Desktop filters only the fetched games. Phone filtering stays in its feed.
+  final String search;
 
   /// Shows the saved list, where the pane is one column.
   final VoidCallback? onOpenSaved;
@@ -111,6 +146,21 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     with LiveCardsScrollPause<RepertoireFeedView> {
   final _scroll = DesktopScrollController();
   Timer? _refresh;
+  final _folded = <String>{};
+
+  @override
+  void didUpdateWidget(RepertoireFeedView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.search != widget.search ||
+        oldWidget.filters != widget.filters) {
+      _folded.clear();
+      if (_scroll.hasClients && _scroll.offset != 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+        });
+      }
+    }
+  }
 
   @override
   late final String liveCardsPauseReason =
@@ -165,60 +215,6 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     _refresh?.cancel();
     _scroll.dispose();
     super.dispose();
-  }
-
-  Future<void> _editView() async {
-    final next = await showDesktopGameFilterDialog(
-      context: context,
-      currentFilter: widget.filters,
-      sections: const {
-        DesktopGameFilterSection.timeControl,
-        DesktopGameFilterSection.rating,
-      },
-    );
-    if (next == null || !mounted) return;
-    await _saveFilters(
-      widget.filters.copyWith(
-        timeControl: next.timeControl,
-        minRating: next.minRating,
-        maxRating: next.maxRating,
-      ),
-    );
-  }
-
-  Future<void> _saveFilters(GameFilter filters) async {
-    final saved = await ref
-        .read(myRepertoireProvider(widget.account).notifier)
-        .setFilters(filters);
-    if (!saved && mounted) {
-      showDesktopToast(context, 'Couldn’t save your view.', error: true);
-    }
-  }
-
-  Future<void> _pickSort(Offset at) async {
-    final current = widget.filters.sorts.firstOrNull;
-    final choice = await showDesktopContextMenu<RepertoireSortChoice>(
-      context: context,
-      position: at,
-      width: 220,
-      entries: [
-        for (final choice in RepertoireSortChoice.values)
-          DesktopContextMenuItem(
-            value: choice,
-            icon:
-                choice.matches(current)
-                    ? Icons.check_rounded
-                    : Icons.sort_rounded,
-            label: choice.label,
-          ),
-      ],
-    );
-    if (choice == null || !mounted) return;
-    await _saveFilters(
-      widget.filters.copyWith(
-        sorts: [if (choice.criterion case final criterion?) criterion],
-      ),
-    );
   }
 
   void _openGame(GamesTourModel game, List<GamesTourModel> route) {
@@ -299,31 +295,12 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     final view = RepertoireFeedFilter.of(widget.filters);
     final entry = widget.entry;
     final phone = isCompactWebLayout(context);
-    final header =
-        entry == null
-            ? _WholeHeader(
-              view: view,
-              showControls: widget.open,
-              onEditView: _editView,
-              onPickSort: _pickSort,
-            )
-            : _EntryHeader(
-              entry: entry,
-              view: view,
-              showControls: widget.open,
-              onEditView: _editView,
-              onPickSort: _pickSort,
-              onRemove: widget.onRemove!,
-              onBack: widget.onBack,
-            );
     if (!widget.open) {
       return ListView(
         physics: const DesktopScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
         children: [
-          if (!phone)
-            header
-          else if (entry != null)
+          if (phone && entry != null)
             _PhoneEntryStrip(entry: entry, onRemove: widget.onRemove!),
           const SizedBox(height: 24),
           _LockedGames(
@@ -337,17 +314,27 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
     final key = _key;
     final state = ref.watch(repertoireFeedProvider(key));
     final active = widget.active && TickerMode.valuesOf(context).enabled;
+    final layout =
+        phone ? null : ref.watch(gamesListViewModeProvider).desktopLayout;
+    final query = widget.search.trim();
+    final matches =
+        query.isEmpty
+            ? null
+            : _gameSearch(query, entry == null ? widget.entries! : [entry]);
     final canLoadOlder =
         active &&
         state.hasMore &&
         state.error == null &&
         !state.loadingOlder &&
         !state.loading;
+    // Don't page through the entire archive trying to fill a filtered or
+    // folded viewport. Search can explicitly reach back one more day.
+    final autoPage = canLoadOlder && query.isEmpty && _folded.isEmpty;
     return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
         if (!active || notification.depth != 0) return false;
         markLiveCardsScrolling();
-        if (canLoadOlder && notification.metrics.extentAfter < 600) {
+        if (autoPage && notification.metrics.extentAfter < 600) {
           unawaited(ref.read(repertoireFeedProvider(key).notifier).loadOlder());
         }
         return false;
@@ -368,7 +355,7 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
           }
           // A sparse day can fit entirely below the header. Until the grid
           // scrolls there is no scroll update to request the next day.
-          if (canLoadOlder) {
+          if (autoPage) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted ||
                   !widget.active ||
@@ -376,6 +363,8 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                   !_scroll.hasClients ||
                   !TickerMode.valuesOf(context).enabled ||
                   isCompactWebLayout(context) ||
+                  widget.search.trim().isNotEmpty ||
+                  _folded.isNotEmpty ||
                   key != _key ||
                   !identical(ref.read(repertoireFeedProvider(key)), state)) {
                 return;
@@ -390,46 +379,59 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
               }
             });
           }
-          const gutter = 24.0;
-          const spacing = 8.0;
-          const minTileWidth = 248.0;
-          final columns = math.max(
-            1,
-            ((constraints.maxWidth - gutter * 2 + spacing) /
-                    (minTileWidth + spacing))
-                .floor(),
-          );
-          final route = sortRepertoireGames(state.all, view);
-          final live = sortRepertoireGames(state.live, view);
-          final liveIds = {for (final game in live) game.gameId};
-          final groups = <({String label, List<GamesTourModel> games})>[
-            if (live.isNotEmpty) (label: 'Live', games: live),
-            if (view.sort == null)
-              for (final day in state.days)
-                if ([
-                      for (final game in day.games)
-                        if (!liveIds.contains(game.gameId)) game,
-                    ]
-                    case final games when games.isNotEmpty)
-                  (label: formatSmartEventDayLabel(day.day), games: games)
-                else
-                  ...<({String label, List<GamesTourModel> games})>[]
-            else if ([
-                  for (final game in route)
-                    if (!liveIds.contains(game.gameId)) game,
-                ]
-                case final games when games.isNotEmpty)
-              (label: RepertoireSortChoice.of(view.sort).label, games: games),
+          const gutter = EdgeInsets.symmetric(horizontal: 24);
+          final live = <GamesTourModel>[];
+          final finished = <GamesTourModel>[];
+          final groups = <({String label, List<GamesTourModel> games})>[];
+          for (final day in state.days) {
+            final dated = <GamesTourModel>[];
+            for (final game in day.games) {
+              if (matches != null && !matches(game)) continue;
+              if (_inPlay(game)) {
+                live.add(game);
+              } else {
+                (view.sort == null ? dated : finished).add(game);
+              }
+            }
+            if (dated.isNotEmpty) {
+              groups.add((
+                label: formatSmartEventDayLabel(day.day),
+                games: dated,
+              ));
+            }
+          }
+          if (live.isNotEmpty) {
+            groups.insert(0, (
+              label: 'Live',
+              games: sortRepertoireGames(live, view),
+            ));
+          }
+          if (finished.isNotEmpty) {
+            groups.add((
+              label: RepertoireSortChoice.of(view.sort).label,
+              games: sortRepertoireGames(finished, view),
+            ));
+          }
+          // Board navigation follows the visible cards, including promoted games.
+          final route = [
+            for (final group in groups)
+              if (!_folded.contains(group.label)) ...group.games,
           ];
+          Widget card(GamesTourModel game) => LiveDesktopGameCard(
+            key: ValueKey<String>('repertoire:${game.gameId}'),
+            game: game,
+            tournamentTitle: game.tourName ?? game.eventName ?? 'Repertoire',
+            routeTitle: widget.entry?.title ?? 'Repertoire',
+            routeGames: route,
+            layout: layout!,
+            streamingEnabled: active && _inPlay(game),
+            onTap: () => _openGame(game, route),
+          );
           final history = entry?.historyFen;
           return CustomScrollView(
             controller: _scroll,
             physics: const DesktopScrollPhysics(),
             slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: gutter),
-                sliver: SliverToBoxAdapter(child: header),
-              ),
               if (state.loading && state.days.isEmpty)
                 const SliverToBoxAdapter(child: _FeedSpinner())
               else if (state.error != null && state.days.isEmpty)
@@ -452,7 +454,9 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                 SliverToBoxAdapter(
                   child: _FeedNote(
                     text:
-                        view.narrowed
+                        query.isNotEmpty
+                            ? 'No matches in the loaded games.'
+                            : view.narrowed
                             ? 'No recent games in this pace and rating band.'
                             : entry == null
                             ? 'No recent games in your repertoire yet.'
@@ -461,50 +465,45 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                             : 'No recent games here yet.',
                   ),
                 ),
-              for (var i = 0; i < groups.length; i++) ...[
+              for (final group in groups)
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    i == 0 ? 20 : 24,
-                    gutter,
-                    10,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: DesktopGameSectionHeading(
-                      label: groups[i].label,
-                      gameCount: groups[i].games.length,
-                    ),
+                  key: ValueKey(group.label),
+                  padding: gutter,
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: RoundHeaderCard(
+                          round: GamesAppBarModel(
+                            id: group.label,
+                            name: group.label,
+                            startsAt: null,
+                            roundStatus:
+                                _inPlay(group.games.first)
+                                    ? RoundStatus.live
+                                    : RoundStatus.completed,
+                          ),
+                          gameCount: group.games.length,
+                          expanded: !_folded.contains(group.label),
+                          onToggle:
+                              () => setState(() {
+                                if (!_folded.remove(group.label)) {
+                                  _folded.add(group.label);
+                                }
+                              }),
+                        ),
+                      ),
+                      if (!_folded.contains(group.label)) ...[
+                        const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                        DesktopGameCardsSliverFlow(
+                          layout: layout!,
+                          itemCount: group.games.length,
+                          itemBuilder: (_, index) => card(group.games[index]),
+                        ),
+                      ],
+                      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                    ],
                   ),
                 ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: gutter),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisSpacing: spacing,
-                      crossAxisSpacing: spacing,
-                      childAspectRatio: 0.95,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final game = groups[i].games[index];
-                        return LiveDesktopGameCard(
-                          key: ValueKey<String>('repertoire:${game.gameId}'),
-                          game: game,
-                          tournamentTitle:
-                              game.tourName ?? game.eventName ?? 'Repertoire',
-                          routeTitle: widget.entry?.title ?? 'Repertoire',
-                          routeGames: route,
-                          layout: DesktopCardLayout.grid,
-                          onTap: () => _openGame(game, route),
-                        );
-                      },
-                      childCount: groups[i].games.length,
-                      addAutomaticKeepAlives: false,
-                    ),
-                  ),
-                ),
-              ],
               if (state.loadingOlder)
                 const SliverToBoxAdapter(child: _FeedSpinner())
               else if (state.error != null && state.days.isNotEmpty)
@@ -522,28 +521,36 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                           ),
                     ),
                   ),
+                )
+              else if (canLoadOlder && !autoPage)
+                SliverToBoxAdapter(
+                  child: _OlderGames(
+                    label:
+                        query.isEmpty
+                            ? 'More games are available.'
+                            : 'Search includes loaded games.',
+                    action: 'Load older games',
+                    onPress:
+                        () => unawaited(
+                          ref
+                              .read(repertoireFeedProvider(key).notifier)
+                              .loadOlder(),
+                        ),
+                  ),
                 ),
               // The feed reaches back only as far as the server indexed a
               // position's games; a position's own way on is every game
               // Gamebase holds for it.
-              if (!state.loading && !state.hasMore && state.loaded) ...[
+              if (!state.loading &&
+                  !state.hasMore &&
+                  state.loaded &&
+                  query.isEmpty) ...[
                 if (history != null)
                   SliverToBoxAdapter(
                     child: _OlderGames(
                       label: 'Every game that reached this position',
                       action: 'All games',
                       onPress: () => _openOlderGames(history, entry!.title),
-                    ),
-                  )
-                else if (entry == null &&
-                    (widget.entries ?? const []).any(
-                      (entry) => !entry.isOpening,
-                    ))
-                  SliverToBoxAdapter(
-                    child: _OlderGames(
-                      label: 'Older games: open any saved position',
-                      action: widget.onOpenSaved == null ? null : 'Saved',
-                      onPress: widget.onOpenSaved,
                     ),
                   ),
               ],
@@ -586,241 +593,6 @@ enum RepertoireSortChoice {
   static RepertoireSortChoice of(GameSortCriterion? sort) =>
       values.where((choice) => choice.matches(sort)).firstOrNull ??
       (sort == null ? newest : strongest);
-}
-
-class _ViewControls extends StatelessWidget {
-  const _ViewControls({
-    required this.view,
-    required this.onEditView,
-    required this.onPickSort,
-  });
-
-  final RepertoireFeedFilter view;
-  final VoidCallback onEditView;
-  final ValueChanged<Offset> onPickSort;
-
-  @override
-  Widget build(BuildContext context) {
-    final narrowedCount =
-        (view.pace != GameTimeControlFilter.all ? 1 : 0) +
-        (view.minRating != GameFilter.defaultMinRating ||
-                view.maxRating != GameFilter.absoluteMaxRating
-            ? 1
-            : 0);
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        Builder(
-          builder:
-              (buttonContext) => DesktopToolbarPillButton(
-                label: RepertoireSortChoice.of(view.sort).label,
-                icon: Icons.swap_vert_rounded,
-                tooltip: 'Order of the games',
-                onPress: () {
-                  final box = buttonContext.findRenderObject() as RenderBox?;
-                  onPickSort(
-                    box == null
-                        ? Offset.zero
-                        : box.localToGlobal(Offset(0, box.size.height + 6)),
-                  );
-                },
-              ),
-        ),
-        DesktopToolbarPillButton(
-          label:
-              narrowedCount == 0
-                  ? 'Pace and rating'
-                  : [
-                    if (view.pace != GameTimeControlFilter.all)
-                      view.pace.displayText,
-                    if (view.minRating != GameFilter.defaultMinRating ||
-                        view.maxRating != GameFilter.absoluteMaxRating)
-                      '${view.minRating}–${view.maxRating}',
-                  ].join(' · '),
-          icon: Icons.tune_rounded,
-          tone:
-              narrowedCount == 0
-                  ? DesktopToolbarPillTone.neutral
-                  : DesktopToolbarPillTone.primary,
-          tooltip: 'Narrow the games by pace and rating',
-          tabularFigures: true,
-          onPress: onEditView,
-        ),
-      ],
-    );
-  }
-}
-
-class _WholeHeader extends StatelessWidget {
-  const _WholeHeader({
-    required this.view,
-    required this.showControls,
-    required this.onEditView,
-    required this.onPickSort,
-  });
-
-  final RepertoireFeedFilter view;
-  final bool showControls;
-  final VoidCallback onEditView;
-  final ValueChanged<Offset> onPickSort;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const Expanded(
-            child: Text(
-              'Every game that reaches something you saved, in play first.',
-              style: RepertoireType.note,
-            ),
-          ),
-          if (showControls) ...[
-            const SizedBox(width: 16),
-            _ViewControls(
-              view: view,
-              onEditView: onEditView,
-              onPickSort: onPickSort,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _EntryHeader extends StatelessWidget {
-  const _EntryHeader({
-    required this.entry,
-    required this.view,
-    required this.showControls,
-    required this.onEditView,
-    required this.onPickSort,
-    required this.onRemove,
-    this.onBack,
-  });
-
-  final RepertoireEntry entry;
-  final RepertoireFeedFilter view;
-  final bool showControls;
-  final VoidCallback onEditView;
-  final ValueChanged<Offset> onPickSort;
-  final VoidCallback onRemove;
-  final VoidCallback? onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final boardSize = constraints.maxWidth >= 620 ? 176.0 : 120.0;
-        return Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (onBack case final back?) ...[
-                DesktopToolbarPillButton(
-                  label: 'All games',
-                  icon: Icons.arrow_back_rounded,
-                  tooltip: 'Back to the whole repertoire',
-                  onPress: back,
-                ),
-                const SizedBox(height: 16),
-              ],
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  RepertoireBoard(
-                    fen: entry.boardFen,
-                    lastMove: entry.lastMove,
-                    size: boardSize,
-                    radius: 8,
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: RepertoireType.title,
-                        ),
-                        if (entry.caption.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(entry.caption, style: RepertoireType.meta),
-                        ],
-                        if (entry.moves.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          _MoveLine(moves: entry.moves),
-                        ],
-                        const SizedBox(height: 16),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (showControls)
-                              _ViewControls(
-                                view: view,
-                                onEditView: onEditView,
-                                onPickSort: onPickSort,
-                              ),
-                            DesktopToolbarPillButton(
-                              label: 'Remove',
-                              icon: Icons.delete_outline_rounded,
-                              tooltip: 'Remove from Repertoire',
-                              onPress: onRemove,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// The saved line as notation: move numbers quiet, moves in ink.
-class _MoveLine extends StatelessWidget {
-  const _MoveLine({required this.moves});
-
-  final List<String> moves;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          for (var i = 0; i < moves.length; i++) ...[
-            if (i.isEven)
-              TextSpan(
-                text: '${i ~/ 2 + 1}.',
-                style: const TextStyle(color: kWhiteColor70),
-              ),
-            TextSpan(text: '${moves[i]}${i == moves.length - 1 ? '' : ' '}'),
-          ],
-        ],
-      ),
-      maxLines: 3,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
-        fontSize: 13,
-        height: 1.6,
-        fontFeatures: [FontFeature.tabularFigures()],
-      ),
-    );
-  }
 }
 
 class _LockedGames extends StatelessWidget {

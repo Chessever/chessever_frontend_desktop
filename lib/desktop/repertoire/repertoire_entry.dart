@@ -316,3 +316,38 @@ String? repertoireReplayFenForPgn(
     return null;
   }
 }
+
+/// Saved and Games use the same matching rules as the header suggestions.
+/// Match the displayed move numbers as well as a bare SAN line.
+class RepertoireSearch {
+  RepertoireSearch(String search) : _query = _normalize(search);
+
+  static final _number = RegExp(r'(^|\s)\d+\.{1,3}\s*');
+  static final _apostrophe = RegExp(r"[’‘']");
+  static final _separator = RegExp(r'[\s,·›–—\-]+');
+  static String _normalize(String value) =>
+      value
+          .toLowerCase()
+          .replaceAll(_number, ' ')
+          .replaceAll(_apostrophe, '')
+          .replaceAll('defence', 'defense')
+          .replaceAll(_separator, ' ')
+          .trim();
+
+  final String _query;
+  late final _words = _query.split(' ');
+
+  bool matchesText(Iterable<String?> fields) {
+    if (_query.isEmpty) return true;
+    final text = _normalize(fields.whereType<String>().join(' '));
+    return _words.every(text.contains);
+  }
+
+  bool matchesEntry(RepertoireEntry entry) => matchesText([
+    entry.title,
+    entry.caption,
+    entry.ecoLabel,
+    ...entry.match.ecoCodes,
+    ...entry.moves,
+  ]);
+}
