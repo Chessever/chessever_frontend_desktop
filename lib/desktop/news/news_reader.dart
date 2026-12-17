@@ -274,7 +274,9 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                         start,
                         PageGrid.space2,
                         end,
-                        56,
+                        // Leave the last control above the shell's 56px chat
+                        // launcher, its 24px bottom inset and a 16px gap.
+                        96,
                       ),
                       sliver: SliverList.builder(
                         itemCount: items.length,

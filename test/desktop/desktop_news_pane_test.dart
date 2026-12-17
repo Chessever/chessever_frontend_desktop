@@ -230,6 +230,42 @@ void main() {
     },
   );
 
+  testWidgets('the last reader action clears the floating chat button', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final story = FeedNews(
+      id: 12,
+      title: 'Round report',
+      summary: '',
+      content: List.filled(32, 'The next round begins on Friday.').join('\n\n'),
+      publishedAt: day,
+      publisher: NewsPublisher.rookReview,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: DesktopNewsReader(
+            news: story,
+            controller: controller,
+            onOpenArticle: (_) {},
+            onNext: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final next = find.text('Next story');
+    expect(next.hitTestable(), findsOneWidget);
+    expect(tester.getBottomRight(next).dy, lessThan(720 - 24 - 56));
+  });
+
   testWidgets('partner credit and one original link follow the story', (
     tester,
   ) async {
