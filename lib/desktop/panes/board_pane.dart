@@ -1229,6 +1229,12 @@ class _BoardPaneContent extends HookConsumerWidget {
               boardExplorerScopeByTabIdProvider.select((m) => m[activeTabId]),
             );
     final allowGameAnalysis = boardExplorerScope == null;
+    // A signed-out browser visitor opens on the notation (Trello #1537).
+    final explorerDefaultVisible = boardExplorerVisibleByDefault(
+      hasPermanentAccount: ref.watch(
+        desktopEntitlementProvider.select((e) => e.hasPermanentAccount),
+      ),
+    );
 
     // Source of truth for the analysis tree. `chessGame` carries the
     // mainline + sublines parsed from the most recent PGN (or grown by
@@ -7786,6 +7792,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     !boardFocusMode &&
                                     !boardPaneStacked.value &&
                                     MediaQuery.sizeOf(context).width >= 1000,
+                                explorerDefaultVisible: explorerDefaultVisible,
                                 explorerScope: boardExplorerScope,
                                 localOpeningTreeIndex:
                                     boardArgs?.localOpeningTreeIndex,
