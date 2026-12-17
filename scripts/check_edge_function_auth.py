@@ -13,7 +13,7 @@ EXPECTED = {
     'stripe-webhook', 'revenuecat-webhook', 'revenuecat-sync',
     'onesignal-dispatch', 'github-webhook', 'fetch-fide-photo-webp',
     'fetch-lichess-annotations', 'stripe-checkout', 'stripe-portal',
-    'entitlement', 'prep-games-check', 'gamebase-proxy',
+    'entitlement', 'prep-games-check', 'gamebase-proxy', 'rewarded-web',
 }
 
 

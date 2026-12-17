@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/web/web_collection_reward.dart';
+
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -413,6 +415,77 @@ void main() {
       DesktopAccess.premiumRequired,
       DesktopAccessReason.premiumPaidSource,
     );
+
+    testWidgets('a verified pass opens Premium reads until expiry', (tester) async {
+      final container = ProviderContainer(
+        overrides: _accessOverrides(_TestSubscription(_free)),
+      );
+      addTearDown(container.dispose);
+      late BuildContext context;
+      await tester.pumpWidget(host(container, (c) => context = c));
+      container.read(webRewardProvider.notifier).grant();
+      final result = showCollectionMembershipPaywall(
+        context,
+        surface: 'collection_books',
+        isWebApp: true,
+        allowVerifiedReward: true,
+      );
+      await tester.pumpAndSettle();
+      final dialog = tester.widget<DesktopPaywallView>(
+        find.byType(DesktopPaywallView),
+      );
+      expect(dialog.permitsAdOffer, isTrue);
+      expect(dialog.decision.reason, DesktopAccessReason.premiumCollectionRead);
+      container.read(webRewardProvider.notifier).grant(
+        VerifiedWebPass('tab', 'acct-a', const Duration(minutes: 10)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopPaywallView), findsNothing);
+      expect(await result, isTrue);
+      expect(desktopPaywallVerified(
+        container.read,
+        account: 'acct-a',
+        reason: DesktopAccessReason.premiumCollectionMembership,
+      ), isFalse);
+      await tester.pump(const Duration(minutes: 10));
+      expect(container.read(verifiedCollectionPassProvider), isNull);
+    });
+
+    testWidgets('a tab reward cannot satisfy a server collection paywall',
+        (tester) async {
+      final subscription = _TestSubscription(_free);
+      final container = ProviderContainer(overrides: _accessOverrides(subscription));
+      addTearDown(container.dispose);
+      container.read(_entitlement.notifier).state =
+          container.read(_entitlement).copyWith(
+            webRewardUntil: DateTime.now().add(const Duration(minutes: 10)),
+          );
+      late BuildContext context;
+      await tester.pumpWidget(host(container, (c) => context = c));
+      final result = showCollectionMembershipPaywall(
+        context,
+        surface: 'collection_books',
+        isWebApp: true,
+      );
+      await tester.pumpAndSettle();
+
+      final dialog = tester.widget<DesktopPaywallView>(
+        find.byType(DesktopPaywallView),
+      );
+      expect(dialog.permitsAdOffer, isFalse);
+      expect(const DesktopPaywallView(decision: gated).permitsAdOffer, isTrue);
+      expect(dialog.decision.reason, DesktopAccessReason.premiumCollectionMembership);
+      expect(desktopPaywallVerified(
+        container.read,
+        account: 'acct-a',
+        reason: dialog.decision.reason,
+      ), isFalse);
+
+      subscription.set(_premium);
+      await tester.pumpAndSettle();
+      expect(await result, isTrue);
+      expect(find.byType(DesktopPaywallView), findsNothing);
+    });
 
     testWidgets('N simultaneous gate hits open one dialog', (tester) async {
       final container = ProviderContainer(

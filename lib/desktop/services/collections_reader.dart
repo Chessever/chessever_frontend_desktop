@@ -441,11 +441,15 @@ final collectionsReaderProvider = Provider<CollectionsReader>(
 /// The account these reads are made for. What is locked depends on who
 /// asks, so a sign-in, a sign-out or a switch of account reads again instead
 /// of showing the previous account's answer.
-final _collectionViewerProvider = Provider<String?>(
-  (ref) => ref.watch(
-    desktopEntitlementProvider.select((entitlement) => entitlement.accountId),
-  ),
-);
+final _collectionViewerProvider = Provider((ref) {
+  final identity = ref.watch(
+    desktopEntitlementProvider.select((e) => (e.accountId, e.generation)),
+  );
+  return (
+    identity,
+    reward: kIsWeb ? ref.watch(verifiedCollectionPassProvider) : null,
+  );
+});
 
 /// One collection by slug, with its About text and section tree.
 final collectionDetailProvider = FutureProvider.autoDispose
@@ -566,9 +570,13 @@ bool isCollectionLocked(
 /// purchases.
 bool watchCollectionLocked(WidgetRef ref, Collection collection) {
   final subscription = ref.watch(subscriptionProvider);
+  final rewarded =
+      kIsWeb &&
+      collection.isPremium &&
+      ref.watch(verifiedCollectionPassProvider) != null;
   return isCollectionLocked(
     collection,
-    isSubscribed: subscription.isSubscribed,
+    isSubscribed: subscription.isSubscribed || rewarded,
     subscriptionLoading: subscription.isLoading,
     ownedIds: watchOwnedCollectionIds(ref),
   );

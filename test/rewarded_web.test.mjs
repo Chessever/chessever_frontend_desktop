@@ -112,4 +112,49 @@ test('try video first, fall back only on empty and grant once for the visible sl
   assert.equal(grants, 3);
   assert.equal(handlers.size, 0);
   assert.equal(destroyed, 9);
+
+  document.hidden = false;
+  const attempts = [];
+  const verified = watchRewarded(() => true, () => {}, async unit => {
+    attempts.push(unit);
+    return 'opaque';
+  });
+  await tick();
+  noFill();
+  await tick();
+  let options;
+  handlers.get('rewardedSlotReady')({slot, makeRewardedVisible(value) { options = value; }});
+  ready();
+  await tick();
+  assert.deepEqual(attempts, [mixed]);
+  assert.deepEqual(options, {userId: 'opaque', customData: 'opaque'});
+  handlers.get('rewardedSlotGranted')({slot});
+  close();
+  assert.equal(await verified, 'earned');
+
+  const before = displays;
+  const denied = watchRewarded(() => true, () => {}, async () => { throw Error('disabled'); });
+  await tick();
+  ready();
+  assert.equal(await denied, 'unavailable');
+  assert.equal(displays, before);
+  assert.equal(handlers.size, 0);
+
+  const completed = watchRewarded(() => true, () => grants++, async () => 'opaque');
+  await tick();
+  ready();
+  await tick();
+  handlers.get('rewardedSlotVideoCompleted')({slot});
+  close();
+  assert.equal(await completed, 'completed');
+  assert.equal(grants, 3);
+  const local = watchRewarded(() => true, () => grants++, async () => 'local-tool');
+  await tick();
+  handlers.get('rewardedSlotReady')({slot, makeRewardedVisible(value) { options = value; }});
+  await tick();
+  assert.equal(options, undefined);
+  handlers.get('rewardedSlotGranted')({slot});
+  close();
+  assert.equal(await local, 'earned');
+  assert.equal(grants, 4);
 });

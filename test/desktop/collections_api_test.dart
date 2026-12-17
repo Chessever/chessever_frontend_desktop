@@ -48,6 +48,24 @@ Map<String, Object?> _book(String slug) => {
 };
 
 void main() {
+  test('collection requests recheck the tab pass on every read', () async {
+    final adapter = _Adapter()
+      ..answer(200, _ok(_book('sample')))
+      ..answer(200, _ok(_book('sample')));
+    String? token = 'tab-only';
+    final api = GamebaseRepository(
+      Dio()..httpClientAdapter = adapter,
+      baseUrl: 'https://example.org',
+      collectionRewardToken: () => token,
+    );
+    await api.getCollection('sample');
+    token = null;
+    await api.getCollection('sample');
+    expect(adapter.requests.first.headers['x-rewarded-session'], 'tab-only');
+    expect(adapter.requests.first.headers['Cache-Control'], 'no-cache');
+    expect(adapter.requests.last.headers.containsKey('x-rewarded-session'), isFalse);
+  });
+
   test('publication and game-addition dates stay distinct and optional', () {
     final collection = Collection.fromJson({
       ..._book('dated'),

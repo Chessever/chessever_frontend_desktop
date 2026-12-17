@@ -27,26 +27,27 @@ function loadTag() {
   return loading;
 }
 
-export async function watchRewarded(stillEligible, grant) {
+export async function watchRewarded(stillEligible, grant, prepare) {
   if (active) return 'unavailable';
   active = true;
   const deadline = Date.now() + 15000;
   try {
-    const video = await requestSlot(videoUnit, stillEligible, grant, deadline);
+    const video = await requestSlot(videoUnit, stillEligible, grant, deadline, prepare);
     // Never show another ad after a dismissal, presentation error or timeout.
     if (video !== 'empty') return video;
     if (!stillEligible() || document.hidden) return 'closed';
     if (Date.now() >= deadline) return 'unavailable';
-    const result = await requestSlot(mixedUnit, stillEligible, grant, deadline);
+    const result = await requestSlot(mixedUnit, stillEligible, grant, deadline, prepare);
     return result === 'empty' ? 'unavailable' : result;
   } finally {
     active = false;
   }
 }
 
-function requestSlot(unit, stillEligible, grant, deadline) {
+function requestSlot(unit, stillEligible, grant, deadline, prepare) {
   return new Promise(resolve => {
-    let tag, slot, ads, showing = false, granted = false, done = false;
+    let tag, slot, ads, preparing = false, showing = false, granted = false, done = false;
+    let completed = false, verifying = false;
     const handlers = {};
     const finish = result => {
       if (done) return;
@@ -76,12 +77,23 @@ function requestSlot(unit, stillEligible, grant, deadline) {
       listen('slotRenderEnded', event => {
         if (event.isEmpty && !showing) finish('empty');
       });
-      listen('rewardedSlotReady', event => {
-        if (showing) return;
+      listen('rewardedSlotReady', async event => {
+        if (showing || preparing) return;
         if (!stillEligible() || document.hidden) return finish('closed');
-        showing = true;
+        preparing = true;
         try {
-          if (event.makeRewardedVisible() === false) return finish('unavailable');
+          // Prepare only the filled slot. Neither a bearer token nor the
+          // tab's capability may ever be passed to the ad frame.
+          const id = prepare ? await prepare(unit) : null;
+          if (done) return;
+          if (!stillEligible() || document.hidden) return finish('closed');
+          if (prepare && !id) return finish('unavailable');
+          showing = true;
+          verifying = Boolean(id && id !== 'local-tool');
+          const visible = verifying
+            ? event.makeRewardedVisible({userId: id, customData: id})
+            : event.makeRewardedVisible();
+          if (visible === false) return finish('unavailable');
           clearTimeout(timeout);
         } catch {
           finish('unavailable');
@@ -93,7 +105,11 @@ function requestSlot(unit, stillEligible, grant, deadline) {
           grant();
         }
       });
-      listen('rewardedSlotClosed', () => finish(granted ? 'earned' : 'closed'));
+      // Completion can start a server check. It cannot grant any access.
+      listen('rewardedSlotVideoCompleted', () => {
+        if (showing && verifying) completed = true;
+      });
+      listen('rewardedSlotClosed', () => finish(granted ? 'earned' : completed ? 'completed' : 'closed'));
       if (!tag.pubadsReady) tag.enableServices();
       tag.display(slot);
     }).catch(() => finish('unavailable'));
