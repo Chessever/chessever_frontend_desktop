@@ -92,14 +92,17 @@ void main() {
     final row = _row(
       3,
       'Rapid final',
-      'Story.\n\nCover: Ballroom. Archive photo, cropped. '
-          'Credit: [Host](https://example.org/photo).',
+      'Story.\n\nOfficial event artwork: Vugar Gashimov Memorial 2026, via '
+          '[gashimovchess.com](https://gashimovchess.com/). Cover layout by ChessEver.',
       '2026-12-06T10:00:00Z',
     )..['source_url'] = 'https://example.org/result';
     await tester.pumpWidget(_app(rows: [row]));
     await tester.pumpAndSettle();
     final toggle = find.text('Photo credit');
-    final credit = find.textContaining('Ballroom', findRichText: true);
+    final credit = find.textContaining(
+      'Official event artwork',
+      findRichText: true,
+    );
     expect(credit, findsNothing);
     await tester.tap(toggle);
     await tester.pump(const Duration(milliseconds: 250));
