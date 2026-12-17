@@ -257,6 +257,25 @@ bool smartEventGameStatusIsLive(String? status) {
   return value == '*' || value == 'ongoing' || value == 'live';
 }
 
+/// One player pair inside one source round: FIDE ids when both players have
+/// one, else the names as written (the `get_for_you_top_games` pair rule).
+typedef ForYouRoundPair = ({
+  String roundId,
+  int whiteFideId,
+  int blackFideId,
+  String whiteName,
+  String blackName,
+});
+
+/// A lean game row of [GameRepository.getForYouRoundPairGames].
+typedef ForYouPairGameRef = ({
+  String id,
+  String roundId,
+  List<int> fideIds,
+  String whiteName,
+  String blackName,
+});
+
 @visibleForTesting
 bool smartEventGameStatusIsCompleted(String? status) {
   if (status == null || status.trim().isEmpty) return false;
@@ -3319,6 +3338,78 @@ class GameRepository extends BaseRepository {
 
       final games = await _decodeGameRows(response as List);
       return games;
+    });
+  }
+
+  /// Every game the given player pairs have in the given rounds, as lean
+  /// scalar rows (unplayed shells included). The signed-out For You row reads
+  /// it once a minute to learn which live boards sit in a match-play round:
+  /// a pair with 2+ games in one round. Swiss and team rounds get one row per
+  /// pair back, which is the live board itself.
+  Future<List<ForYouPairGameRef>> getForYouRoundPairGames(
+    List<ForYouRoundPair> pairs,
+  ) async {
+    if (pairs.isEmpty) return const <ForYouPairGameRef>[];
+    String quoted(String value) =>
+        '"${value.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+    final clauses = <String>[];
+    for (final pair in pairs) {
+      final round = 'round_id.eq.${quoted(pair.roundId)}';
+      if (pair.whiteFideId > 0 && pair.blackFideId > 0) {
+        clauses.add(
+          'and($round,player_fide_ids.cs.{${pair.whiteFideId},${pair.blackFideId}})',
+        );
+      } else {
+        final white = quoted(pair.whiteName);
+        final black = quoted(pair.blackName);
+        clauses.add(
+          'and($round,or(and(player_white.eq.$white,player_black.eq.$black),'
+          'and(player_white.eq.$black,player_black.eq.$white)))',
+        );
+      }
+    }
+    return handleApiCall(() async {
+      final response = await supabase
+          .from('games')
+          .select('id, round_id, player_fide_ids, player_white, player_black')
+          .eq(kGameIsMirrorColumn, false)
+          .or(clauses.join(','))
+          .limit(500);
+      return <ForYouPairGameRef>[
+        for (final row in response as List)
+          if (row case {'id': final String id, 'round_id': final String round})
+            (
+              id: id,
+              roundId: round,
+              fideIds: [
+                for (final value in (row['player_fide_ids'] as List?) ?? [])
+                  if (value is num) value.toInt(),
+              ],
+              whiteName: (row['player_white'] as String?) ?? '',
+              blackName: (row['player_black'] as String?) ?? '',
+            ),
+      ];
+    });
+  }
+
+  /// The most recently played games of [roundIds], newest first, up to
+  /// [perRound] per round on average. Feeds the signed-out For You row of a
+  /// match-play round with the games `get_for_you_top_games` would show.
+  Future<List<Games>> getForYouRecentRoundGames({
+    required List<String> roundIds,
+    required int perRound,
+  }) async {
+    if (roundIds.isEmpty || perRound <= 0) return const <Games>[];
+    return handleApiCall(() async {
+      final response = await supabase
+          .from('games')
+          .select(_gameSummarySelectColumns)
+          .inFilter('round_id', roundIds)
+          .eq(kGameIsMirrorColumn, false)
+          .not('last_move_time', 'is', null)
+          .order('last_move_time', ascending: false)
+          .limit(perRound * roundIds.length);
+      return _decodeGameRows(response as List);
     });
   }
 
