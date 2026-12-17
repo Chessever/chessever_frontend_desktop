@@ -100,6 +100,7 @@ const List<DesktopMainRoute> desktopMainRoutes = [
   ),
   DesktopMainRoute(
     pane: DesktopPane.inbox,
+    showInSidebar: false,
     label: 'Inbox',
     paletteTitle: 'Open Inbox',
     paletteSubtitle: 'Updates and chess tips from the ChessEver team',
@@ -174,18 +175,13 @@ final desktopSidebarRoutes = <DesktopSidebarEntry>[
     ],
 ];
 
-/// Inbox remains an auxiliary action without a number shortcut.
-final _routesInShortcutOrder = desktopSidebarRoutes
-    .where((route) => route.pane != DesktopPane.inbox)
-    .toList(growable: false);
-
 String desktopPrimaryShortcutLabel(String key, {bool? isMacOS}) {
   final usesMacOS = isMacOS ?? keyboardUsesMacModifiers;
   return usesMacOS ? '⌘$key' : 'Ctrl+$key';
 }
 
 int? desktopMainRouteShortcutNumber(DesktopPane pane) => _shortcutNumber(
-  _routesInShortcutOrder.indexWhere((route) => route.pane == pane),
+  desktopSidebarRoutes.indexWhere((route) => route.pane == pane),
 );
 
 int? _shortcutNumber(int index) {
@@ -203,7 +199,7 @@ String? desktopSidebarShortcutLabel(
   DesktopSidebarEntry entry, {
   bool? isMacOS,
 }) {
-  final number = _shortcutNumber(_routesInShortcutOrder.indexOf(entry));
+  final number = _shortcutNumber(desktopSidebarRoutes.indexOf(entry));
   final key = number?.toString() ?? entry.primaryShortcutKey;
   return key == null
       ? null
@@ -212,7 +208,7 @@ String? desktopSidebarShortcutLabel(
 
 Iterable<({LogicalKeyboardKey key, DesktopPane? pane, SitePage? page})>
 desktopMainRouteShortcutBindings() sync* {
-  final routes = _routesInShortcutOrder;
+  final routes = desktopSidebarRoutes;
   for (var i = 0; i < routes.length; i++) {
     if (i >= desktopMainRouteShortcutKeys.length) break;
     yield (

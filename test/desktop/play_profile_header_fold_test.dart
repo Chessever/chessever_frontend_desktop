@@ -7,6 +7,9 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/play_profile_pane.dart';
+import 'package:chessever/desktop/panes/inbox_pane.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 import 'package:chessever/desktop/services/play/play_achievements.dart';
 import 'package:chessever/desktop/services/play/play_elo.dart';
 import 'package:chessever/desktop/services/play/play_game_analysis.dart';
@@ -17,9 +20,10 @@ import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import '../inbox_fakes.dart';
 import 'support/phone_screenshots.dart';
 
-/// The profile's identity row, Stats | Prep and the Games filters fold away
+/// The profile's identity row, sections and the Games filters fold away
 /// while the games list scrolls (the Home fold), leaving the one-line bar
 /// with the name, the section links and a search button.
 void main() {
@@ -36,6 +40,8 @@ void main() {
   Future<void> pumpProfile(
     WidgetTester tester, {
     Size size = const Size(1400, 900),
+    FakeInboxSource? source,
+    bool offline = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -43,8 +49,18 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          inboxProvider.overrideWith(
+            (ref) => InboxController(
+              ownerId: inboxOwnerA,
+              source: source ?? FakeInboxSource(),
+              cache: FakeInboxCache(),
+            )..start(),
+          ),
           desktopAccountIdentityProvider.overrideWith(() => _Identity()),
-          playUserProfileProvider.overrideWith((ref) async => _profile),
+          playUserProfileProvider.overrideWith((ref) async {
+            if (offline) throw StateError('Ratings unavailable');
+            return _profile;
+          }),
           playRecentGamesProvider.overrideWith(
             (ref) async => [for (var i = 0; i < 60; i++) _game(i)],
           ),
@@ -78,6 +94,41 @@ void main() {
 
   bool hittable(WidgetTester tester, Finder finder) =>
       finder.hitTestable().evaluate().isNotEmpty;
+
+  testWidgets('Inbox stays available if ratings cannot load', (tester) async {
+    await pumpProfile(tester, offline: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Inbox'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inbox-row-$inboxIdA')), findsOneWidget);
+    expect(find.textContaining('Profile could not load'), findsNothing);
+  });
+
+  for (final width in [1280.0, 375.0, 320.0]) {
+    testWidgets('Inbox opens inside My profile at $width', (tester) async {
+      final source = FakeInboxSource();
+      source.rows[inboxOwnerA] = [inboxFixture(inboxIdA)];
+      await pumpProfile(tester, size: Size(width, 800), source: source);
+      await tester.pumpAndSettle();
+      expect(find.byType(InboxPane, skipOffstage: false), findsNothing);
+      expect(find.byType(DesktopInboxDot), findsOneWidget);
+      await tester.tap(find.text('Inbox'));
+      await tester.pumpAndSettle();
+      expect(find.text('Inbox'), findsOneWidget);
+      expect(find.text('Prep'), findsOneWidget);
+      expect(source.marks, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('inbox-row-$inboxIdA')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('inbox-full-text')), findsOneWidget);
+      expect(source.marks, [(inboxOwnerA, inboxIdA)]);
+      expect(find.byType(DesktopInboxDot), findsNothing);
+      await tester.tap(find.text('Stats'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InboxPane, skipOffstage: false), findsNothing);
+      expect(find.text('Record'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
 
   testWidgets('the Games header folds while the list scrolls', (tester) async {
     await pumpProfile(tester);

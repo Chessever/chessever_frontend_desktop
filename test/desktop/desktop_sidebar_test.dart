@@ -48,7 +48,13 @@ void main() {
   });
 
   test('discovery destinations are hidden only from the sidebar', () {
-    for (final name in ['Countrymen', 'Favorites', 'Collections', 'News']) {
+    for (final name in [
+      'Countrymen',
+      'Favorites',
+      'Collections',
+      'News',
+      'Inbox',
+    ]) {
       expect(debugDesktopSidebarLabelsInOrder(), isNot(contains(name)));
       expect(debugDesktopSidebarPaneForLabel(name), isNull);
       expect(desktopMainRoutes.map((route) => route.label), contains(name));
@@ -85,7 +91,6 @@ void main() {
     expect(debugDesktopSidebarLabelsInOrder(), [
       'Search',
       ...labels,
-      'Inbox',
       'Settings',
     ]);
     for (var index = 0; index < labels.length; index++) {

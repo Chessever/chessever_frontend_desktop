@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -561,13 +560,11 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         child: item,
       );
     }
-    return entry.pane == DesktopPane.inbox && !widget.readOnlyPreview
-        ? DesktopInboxUnreadAnchor(child: item)
-        : item;
+    return item;
   }
 }
 
-const _groupStarts = {DesktopPane.library, DesktopPane.inbox};
+const _groupStarts = {DesktopPane.library};
 final _navEntries = [_searchEntry, ...desktopSidebarRoutes];
 
 /// Scroll viewport for the nav rows. While every row fits it is inert; once

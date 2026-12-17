@@ -13,6 +13,8 @@ import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
+import 'package:chessever/desktop/panes/inbox_pane.dart';
+import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
 import 'package:chessever/desktop/panes/play_pane.dart'
     show PlayPaneTab, playPaneTabByTabIdProvider, playPaneTabProvider;
 import 'package:chessever/desktop/panes/player_workspace_pane.dart'
@@ -51,9 +53,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
-/// The profile's two halves: Stats from the games played against the bots
-/// (shown first), and the user's own prep profile.
-enum _ProfileSection { play, prep }
+enum _ProfileSection { play, prep, inbox }
 
 /// Views inside Stats.
 enum _PlayView { overview, games, achievements }
@@ -206,38 +206,51 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
               error: _signInError,
               onSignIn: _signIn,
             );
-    // Before the play profile is in, the page is the sign-in card (for a
-    // guest) over Prep or a spinner, as it always was.
-    Widget withSignIn(Widget child) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [if (signIn != null) signIn, Expanded(child: child)],
+    final tabId = widget.hostTabId ?? widget.playTabId;
+    final sections = _SectionBar(
+      section: _section,
+      onChanged: (s) => setState(() => _section = s),
+      playView: _playView,
+      onPlayViewChanged: _showPlay,
+    );
+    final inbox = InboxPane(tabId: tabId, embedded: true);
+    final prep = _PrepSection(hostTabId: tabId);
+    // Inbox and Prep are usable even when the ratings service is offline.
+    Widget withoutStats(Widget status) => LayoutBuilder(
+      builder:
+          (context, bounds) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (signIn != null) signIn,
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: PageGrid.inset(bounds.maxWidth),
+                  vertical: PageGrid.space3,
+                ),
+                child: sections,
+              ),
+              Expanded(
+                child: switch (_section) {
+                  _ProfileSection.play => status,
+                  _ProfileSection.prep => prep,
+                  _ProfileSection.inbox => inbox,
+                },
+              ),
+            ],
+          ),
     );
     return FTheme(
       data: FThemes.zinc.dark,
       child: ColoredBox(
         color: kBackgroundColor,
         child: profileAsync.when(
-          // My Games (Prep) never waits on the bot-play profile: its
-          // games and downloads show at once (hub import-progress
-          // contract 5.3).
-          loading:
-              () => withSignIn(
-                _section == _ProfileSection.prep
-                    ? _PrepSection(
-                      hostTabId: widget.hostTabId ?? widget.playTabId,
-                    )
-                    : const _Loading(),
-              ),
+          loading: () => withoutStats(const _Loading()),
           error:
-              (e, _) => withSignIn(
-                _section == _ProfileSection.prep
-                    ? _PrepSection(
-                      hostTabId: widget.hostTabId ?? widget.playTabId,
-                    )
-                    : _ErrorState(
-                      message: 'Profile could not load: $e',
-                      onRetry: () => ref.invalidate(playUserProfileProvider),
-                    ),
+              (e, _) => withoutStats(
+                _ErrorState(
+                  message: 'Profile could not load: $e',
+                  onRetry: () => ref.invalidate(playUserProfileProvider),
+                ),
               ),
           data: (profile) {
             final games = gamesAsync.valueOrNull ?? const <PlayGameRecord>[];
@@ -272,12 +285,7 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
                     const SizedBox(height: 12),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: gutter),
-                      child: _SectionBar(
-                        section: _section,
-                        onChanged: (s) => setState(() => _section = s),
-                        playView: _playView,
-                        onPlayViewChanged: _showPlay,
-                      ),
+                      child: sections,
                     ),
                     const SizedBox(height: 12),
                     if (onGames)
@@ -337,9 +345,9 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
                           onChartTc: (tc) => setState(() => _chartTc = tc),
                           onViewChanged: _showPlay,
                         ),
-                        _PrepSection(
-                          hostTabId: widget.hostTabId ?? widget.playTabId,
-                        ),
+                        prep,
+                        // Only a visible reader may acknowledge a message.
+                        if (_section == _ProfileSection.inbox) inbox,
                       ],
                     ),
                   ),
@@ -679,7 +687,7 @@ class _HeaderRating extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Section bar: Stats | Prep, with the current section's own links.
+// Profile sections, with the current section's own links.
 // ---------------------------------------------------------------------------
 
 class _SectionBar extends ConsumerWidget {
@@ -697,24 +705,24 @@ class _SectionBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final linkedId = ref.watch(myPrepPlayerIdIfPresentProvider);
+    final linkedId =
+        section == _ProfileSection.prep
+            ? ref.watch(myPrepPlayerIdIfPresentProvider)
+            : null;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 40),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 6,
         children: [
-          // Wraps onto a second line on a phone instead of overflowing.
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: _SectionLinks(
-                section: section,
-                onChanged: onChanged,
-                playView: playView,
-                onPlayViewChanged: onPlayViewChanged,
-              ),
-            ),
+          _SectionLinks(
+            section: section,
+            onChanged: onChanged,
+            playView: playView,
+            onPlayViewChanged: onPlayViewChanged,
           ),
-          if (section == _ProfileSection.prep && linkedId != null)
+          if (linkedId != null)
             _QuietButton(
               label: 'Use another prep profile',
               icon: Icons.swap_horiz_rounded,
@@ -729,7 +737,7 @@ class _SectionBar extends ConsumerWidget {
   }
 }
 
-/// Stats | Prep and, on Stats, its views. Built once in the full header
+/// Profile sections and, on Stats, its views. Built once in the full header
 /// and again in the bar it folds into.
 class _SectionLinks extends StatelessWidget {
   const _SectionLinks({
@@ -764,9 +772,17 @@ class _SectionLinks extends StatelessWidget {
               label: 'Prep',
               icon: Icons.person_search_outlined,
             ),
+            DesktopSegmentedTab(
+              value: _ProfileSection.inbox,
+              label: 'Inbox',
+              mark: DesktopInboxUnreadAnchor(
+                onIcon: true,
+                child: Icon(Icons.inbox_outlined),
+              ),
+            ),
           ],
         ),
-        const SizedBox(width: 18),
+        if (section == _ProfileSection.play) const SizedBox(width: 18),
         if (section == _ProfileSection.play)
           for (final v in _PlayView.values)
             _ViewLink(
@@ -1640,15 +1656,20 @@ class _RatingPanel extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final tc in _kTimeControls)
-                _FilterChip(
-                  label: tc.displayName,
-                  selected: tc == timeControl,
-                  onTap: () => onTimeControl(tc),
-                ),
-              const Spacer(),
+              Wrap(
+                children: [
+                  for (final tc in _kTimeControls)
+                    _FilterChip(
+                      label: tc.displayName,
+                      selected: tc == timeControl,
+                      onTap: () => onTimeControl(tc),
+                    ),
+                ],
+              ),
               DesktopTooltip(
                 message:
                     'Rated with Glicko-2, like Lichess. The rating is about '
@@ -1685,13 +1706,15 @@ class _RatingPanel extends ConsumerWidget {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              const Spacer(),
-              Text(
-                stats.gamesPlayed == 0
-                    ? 'No games yet'
-                    : 'Peak ${stats.peak} · ${stats.gamesPlayed} '
-                        '${stats.gamesPlayed == 1 ? 'game' : 'games'}',
-                style: _kMuted,
+              Expanded(
+                child: Text(
+                  stats.gamesPlayed == 0
+                      ? 'No games yet'
+                      : 'Peak ${stats.peak} · ${stats.gamesPlayed} '
+                          '${stats.gamesPlayed == 1 ? 'game' : 'games'}',
+                  textAlign: TextAlign.end,
+                  style: _kMuted,
+                ),
               ),
             ],
           ),
