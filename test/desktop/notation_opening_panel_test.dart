@@ -84,6 +84,104 @@ void main() {
     expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
   });
 
+  group('signed-out browser visitors (Trello #1537)', () {
+    test('only a signed-out web visitor loses the Explorer default', () {
+      expect(
+        boardExplorerVisibleByDefault(
+          hasPermanentAccount: false,
+          isWebApp: true,
+        ),
+        isFalse,
+      );
+      expect(
+        boardExplorerVisibleByDefault(
+          hasPermanentAccount: true,
+          isWebApp: true,
+        ),
+        isTrue,
+      );
+      expect(
+        boardExplorerVisibleByDefault(
+          hasPermanentAccount: false,
+          isWebApp: false,
+        ),
+        isTrue,
+      );
+      expect(
+        boardExplorerVisibleByDefault(
+          hasPermanentAccount: true,
+          isWebApp: false,
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('open on Notation and ask the opening tree nothing', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = _FakeExplorerRepository();
+      await tester.pumpWidget(
+        _harness(
+          repository: repository,
+          explorerOpenByDefault: true,
+          explorerDefaultVisible: false,
+          height: 550,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Notation'), findsOneWidget);
+      expect(find.byType(DesktopOpeningExplorer), findsNothing);
+      expect(find.byType(DesktopPositionGamesTable), findsNothing);
+      expect(repository.moveAggregateCalls, 0);
+      expect(repository.positionGameCalls, isEmpty);
+
+      // One click away; opening it is what asks the opening tree.
+      await tester.tap(find.byIcon(Icons.menu_book_outlined).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+      expect(repository.moveAggregateCalls, greaterThan(0));
+    });
+
+    testWidgets('a stored choice to show the Explorer is kept', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'desktop.board.explorer.visible.v1': true,
+      });
+      await tester.pumpWidget(
+        _harness(
+          repository: _FakeExplorerRepository(),
+          explorerOpenByDefault: true,
+          explorerDefaultVisible: false,
+          height: 550,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+    });
+
+    testWidgets('signing in brings the wide Board Explorer default back', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = _FakeExplorerRepository();
+      Widget app({required bool signedIn}) => _harness(
+        repository: repository,
+        explorerOpenByDefault: true,
+        explorerDefaultVisible: boardExplorerVisibleByDefault(
+          hasPermanentAccount: signedIn,
+          isWebApp: true,
+        ),
+        height: 550,
+      );
+      await tester.pumpWidget(app(signedIn: false));
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopOpeningExplorer), findsNothing);
+      await tester.pumpWidget(app(signedIn: true));
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopOpeningExplorer), findsOneWidget);
+    });
+  });
+
   test(
     'right rail primary arrow chords map to macOS and Windows modifiers',
     () {
@@ -270,8 +368,18 @@ void main() {
       find.byKey(const ValueKey('opening-explorer-source-button')),
       findsOneWidget,
     );
-    expect(tester.getSize(find.byKey(const ValueKey('opening-explorer-source-button'))).height, 40);
-    expect(tester.getSize(find.byKey(const ValueKey('board-explorer-filters'))).height, 40);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('opening-explorer-source-button')))
+          .height,
+      40,
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('board-explorer-filters')))
+          .height,
+      40,
+    );
     expect(find.text('Hikaru Chesscom'), findsOneWidget);
     expect(find.text('Both'), findsNothing);
     expect(find.text('W'), findsNothing);
@@ -2126,6 +2234,7 @@ Widget _harness({
   Widget? enginePanel,
   bool showEngine = true,
   bool explorerOpenByDefault = false,
+  bool explorerDefaultVisible = true,
   bool reportSelected = false,
   List<Override>? accessOverrides,
   List<Widget> trailingActions = const [],
@@ -2182,6 +2291,7 @@ Widget _harness({
             enginePanel: enginePanel,
             showEngine: showEngine,
             explorerOpenByDefault: explorerOpenByDefault,
+            explorerDefaultVisible: explorerDefaultVisible,
             reportSelected: reportSelected,
             trailingActions: trailingActions,
             onFullToolbarWidthChanged: onFullToolbarWidthChanged,
@@ -2663,6 +2773,7 @@ class _FakeExplorerRepository extends GamebaseRepository {
   final int moveCount;
 
   final List<_CapturedPositionGamesQuery> positionGameCalls = [];
+  int moveAggregateCalls = 0;
 
   @override
   Future<GamebaseResponse> getMoveAggregates({
@@ -2678,6 +2789,7 @@ class _FakeExplorerRepository extends GamebaseRepository {
     int? yearTo,
     bool? isOnline,
   }) async {
+    moveAggregateCalls++;
     await Future<void>.delayed(const Duration(milliseconds: 40));
     return GamebaseResponse(
       status: 'success',

@@ -8,6 +8,7 @@ import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -53,19 +54,31 @@ final rightRailActivePageProvider = StateProvider.family<int, String>(
   (ref, _) => 0,
 );
 
+/// Whether a wide Board opens with the Explorer when the reader has never
+/// shown or hidden it. A signed-out visitor of the browser app starts on the
+/// notation instead (Trello #1537): the Explorer is one click (or `O`) away,
+/// and nothing asks the opening tree until it opens. Signed-in readers and
+/// the desktop app keep the Explorer default.
+bool boardExplorerVisibleByDefault({
+  required bool hasPermanentAccount,
+  bool isWebApp = kIsWeb,
+}) => !isWebApp || hasPermanentAccount;
+
 // Separate from the keyboard's active page and the persisted splitter sizes.
+// Null until the stored choice is read; then `chosen` is the reader's own
+// show/hide choice, or null when they never made one.
 final _boardExplorerVisibilityProvider =
-    NotifierProvider<_BoardExplorerVisibility, bool?>(
+    NotifierProvider<_BoardExplorerVisibility, ({bool? chosen})?>(
       _BoardExplorerVisibility.new,
     );
 
-class _BoardExplorerVisibility extends Notifier<bool?> {
+class _BoardExplorerVisibility extends Notifier<({bool? chosen})?> {
   static const _key = 'desktop.board.explorer.visible.v1';
   Future<void> _writes = Future<void>.value();
   bool _disposed = false;
 
   @override
-  bool? build() {
+  ({bool? chosen})? build() {
     ref.onDispose(() => _disposed = true);
     unawaited(_restore());
     return null;
@@ -78,11 +91,11 @@ class _BoardExplorerVisibility extends Notifier<bool?> {
     } catch (_) {
       // Preferences are optional; the wide Board default still applies.
     }
-    if (!_disposed && state == null) state = stored ?? true;
+    if (!_disposed && state == null) state = (chosen: stored);
   }
 
   void setVisible(bool visible) {
-    state = visible;
+    state = (chosen: visible);
     _writes = _writes
         .then((_) async {
           await (await SharedPreferences.getInstance()).setBool(_key, visible);
@@ -203,6 +216,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.showEngine = true,
     this.showExplorer = true,
     this.explorerOpenByDefault = false,
+    this.explorerDefaultVisible = true,
     this.onRestoreEngine,
     this.phoneLayout = false,
     this.phoneExplorer,
@@ -301,6 +315,10 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// offered. Play turns it off unless the player chose it as live help.
   final bool showExplorer;
   final bool explorerOpenByDefault;
+
+  /// What [explorerOpenByDefault] opens to while the reader has no stored
+  /// show/hide choice ([boardExplorerVisibleByDefault]).
+  final bool explorerDefaultVisible;
 
   /// Invoked when the collapsed engine rail is restored (turns the engine on).
   final VoidCallback? onRestoreEngine;
@@ -778,6 +796,11 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     _go(next);
   }
 
+  /// The wide Board's Explorer preference: null until the stored choice is
+  /// read, then the reader's choice or [explorerDefaultVisible].
+  bool? _explorerPreference(({bool? chosen})? stored) =>
+      stored == null ? null : (stored.chosen ?? widget.explorerDefaultVisible);
+
   bool _isExplorerVisible(bool? preferred) =>
       widget.showExplorer &&
       (_buildExplorerPage || _page > 0 || preferred == true);
@@ -786,7 +809,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     if (!widget.showExplorer) return;
     final explorerVisible = _isExplorerVisible(
       widget.explorerOpenByDefault
-          ? ref.read(_boardExplorerVisibilityProvider)
+          ? _explorerPreference(ref.read(_boardExplorerVisibilityProvider))
           : null,
     );
     if (widget.explorerOpenByDefault) {
@@ -874,7 +897,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     });
     final explorerVisible = _isExplorerVisible(
       widget.explorerOpenByDefault && widget.showExplorer
-          ? ref.watch(_boardExplorerVisibilityProvider)
+          ? _explorerPreference(ref.watch(_boardExplorerVisibilityProvider))
           : null,
     );
     final buildExplorerPage =
