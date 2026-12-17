@@ -23,9 +23,11 @@ import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_server.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
+import 'package:chessever/desktop/widgets/botvinnik/botvinnik_floating_button.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
@@ -62,6 +64,7 @@ void main() {
     SubscriptionState? membership,
     bool visitor = false,
     bool engineInstalled = true,
+    bool leelaUnsupported = false,
     Size size = const Size(1440, 1000),
   }) async {
     tester.view.physicalSize = size;
@@ -80,7 +83,11 @@ void main() {
           (_) async => DesktopPricing.resolveForCountry('US'),
         ),
         engineInstallProvider.overrideWith(
-          (_, kind) => _Engine(kind, installed: engineInstalled),
+          (_, kind) => _Engine(
+            kind,
+            installed: engineInstalled,
+            unsupported: leelaUnsupported && kind == BotEngineKind.leela,
+          ),
         ),
         playAchievementsProvider.overrideWith((_) => _Achievements()),
         playedTournamentEventsProvider.overrideWith((_) async => []),
@@ -115,6 +122,39 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 300));
     });
+    return container;
+  }
+
+  Future<ProviderContainer> pumpWebSetup(WidgetTester tester, Size size) async {
+    final shots = Platform.environment['PLAY_SHOTS_DIR'];
+    final capture = size.width == 1208 || size.width == 390;
+    if (capture && shots != null) await tester.runAsync(loadPhoneFonts);
+    final container = await pumpPlay(
+      tester,
+      size: size,
+      leelaUnsupported: true,
+      child: RepaintBoundary(
+        key: phoneShotKey,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const CompactWebLayout(
+              enabled: true,
+              child: PlayPane(tabId: 'play'),
+            ),
+            if (!isCompactWebViewport(size))
+              Positioned(
+                right: 24,
+                bottom: 24,
+                child: BotvinnikFloatingButton(onPress: () {}),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (capture && shots != null) {
+      await capturePhoneShot(tester, shots, '${size.width.toInt()}-play-web');
+    }
     return container;
   }
 
@@ -176,6 +216,119 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'web Play keeps the colors visible and clears the chat launcher',
+    (tester) async {
+      const size = Size(1208, 619);
+      final container = await pumpWebSetup(tester, size);
+      final view = Offset.zero & size;
+      final start = find.widgetWithText(FButton, 'Play now');
+      expect(start.hitTestable(), findsOneWidget);
+      final button = tester.getRect(start);
+      final chat = tester.getRect(
+        find.byKey(BotvinnikFloatingButton.buttonKey),
+      );
+      expect(view.intersect(button), button);
+      expect(button.right, lessThanOrEqualTo(chat.left - 12));
+      for (final color in ['White', 'Random', 'Black']) {
+        final tile = find.widgetWithText(FButton, color);
+        expect(tile.hitTestable(), findsOneWidget);
+        final bounds = tester.getRect(tile);
+        expect(view.intersect(bounds), bounds);
+      }
+      await _tap(tester, find.text('Maia'));
+      expect(find.text('Maia 1800').hitTestable(), findsOneWidget);
+      await _tap(tester, find.text('Maia 1800'));
+      expect(container.read(playSetupProvider).elo, 1800);
+      await _tap(tester, find.text('Black'));
+      await _tap(tester, find.text('Rapid'));
+      await _tap(tester, find.text('15+10'));
+      expect(start.hitTestable(), findsOneWidget);
+      expect(tester.getRect(start).right, lessThanOrEqualTo(chat.left - 12));
+      final shots = Platform.environment['PLAY_SHOTS_DIR'];
+      if (shots != null) await capturePhoneShot(tester, shots, '1208-maia-web');
+      await _tap(tester, find.text('Stockfish'));
+      expect(find.byType(FSlider).hitTestable(), findsOneWidget);
+      expect(tester.getRect(start), button);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final size in const [Size(320, 568), Size(375, 760), Size(390, 760)]) {
+    testWidgets('web Play configures a custom game against Maia at $size', (
+      tester,
+    ) async {
+      final container = await pumpWebSetup(tester, size);
+      expect(
+        tester.getCenter(find.text('Profile')).dy,
+        closeTo(tester.getCenter(find.text('Single game')).dy, 1),
+      );
+      if (size.height >= 760) {
+        expect(find.byType(FSlider).hitTestable(), findsOneWidget);
+        expect(
+          tester.getBottomLeft(find.byType(FSlider)).dy,
+          lessThan(tester.getTopLeft(find.byType(PlaySetupStartBar)).dy),
+        );
+      }
+      final leela = find.widgetWithText(FButton, 'Leela (lc0)');
+      expect(tester.widget<FButton>(leela).onPress, isNull);
+      await _tap(tester, find.text('Custom'));
+      await tester.enterText(find.byType(EditableText).at(1), '7');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Black'));
+      await _tap(tester, find.text('Maia'));
+      await _tap(tester, find.text('Maia 1800'));
+      final config = container.read(playSetupProvider);
+      expect(config.category, TimeControlCategory.custom);
+      expect(config.baseSeconds, 420);
+      expect(config.color, PlayColorChoice.black);
+      expect(config.engine, BotEngineKind.maia);
+      expect(config.elo, 1800);
+      expect(find.text('Play now').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Play keeps setup available while a bot needs preparation', (
+    tester,
+  ) async {
+    final container = await pumpPlay(tester, engineInstalled: false);
+    expect(find.text('Prepare'), findsNWidgets(3));
+    expect(
+      tester.widget<FButton>(find.widgetWithText(FButton, 'Play now')).onPress,
+      isNull,
+    );
+    await _tap(tester, find.text('Leela (lc0)'));
+    await _tap(tester, find.text('Master'));
+    expect(container.read(playSetupProvider).elo, 2800);
+    expect(container.read(playSessionArgsByTabIdProvider), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('web Play updates the clock and Elo without starting a game', (
+    tester,
+  ) async {
+    final container = await pumpPlay(tester, size: const Size(1198, 712));
+    await _tap(tester, find.text('3+2'));
+    expect(container.read(playSetupProvider).baseSeconds, 180);
+    expect(container.read(playSetupProvider).incrementSeconds, 2);
+    await tester.tap(find.byType(FSlider));
+    await tester.pumpAndSettle();
+    final elo = container.read(playSetupProvider).elo;
+    expect(elo, greaterThan(2000));
+    final summary = find.byType(PlaySetupStartBar);
+    expect(
+      find.descendant(of: summary, matching: find.text('3+2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: summary, matching: find.text('$elo ELO')),
+      findsOneWidget,
+    );
+    expect(container.read(playSessionArgsByTabIdProvider), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Play now asks for Premium without creating a session', (
     tester,
@@ -458,17 +611,22 @@ void main() {
 
 class _Engine extends StateNotifier<EngineInstallState>
     implements EngineInstallNotifier {
-  _Engine(BotEngineKind kind, {required bool installed})
-    : super(
-        EngineInstallState(
-          kind: kind,
-          status:
-              installed
-                  ? EngineInstallStatus.installed
-                  : EngineInstallStatus.notInstalled,
-          binaryPath: installed ? '/unused-test-engine' : null,
-        ),
-      );
+  _Engine(
+    BotEngineKind kind, {
+    required bool installed,
+    required bool unsupported,
+  }) : super(
+         EngineInstallState(
+           kind: kind,
+           status:
+               unsupported
+                   ? EngineInstallStatus.unsupported
+                   : installed
+                   ? EngineInstallStatus.installed
+                   : EngineInstallStatus.notInstalled,
+           binaryPath: installed && !unsupported ? '/unused-test-engine' : null,
+         ),
+       );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
