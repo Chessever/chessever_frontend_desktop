@@ -47,6 +47,10 @@ DesktopAccessReason? webPrepCapacityExceeded({
       : null;
 }
 
+/// Only a subscription can increase permanent Prep capacity.
+DesktopAccessDecision webPrepCapacityAccess(DesktopProviderRead read) =>
+    readDesktopAccess(read, webPrepContentAccess, allowWebReward: false);
+
 /// Enforced on the proposed workspace mutation, so typing multiple usernames
 /// or entering through a player link cannot bypass phone-sized capacities.
 bool admitWebPrepCapacity(
@@ -67,7 +71,7 @@ bool admitWebPrepCapacity(
           )
           : DesktopAccessReason.usageUnknown;
   if (reason == null) return true;
-  final premium = readDesktopAccess(container.read, webPrepContentAccess);
+  final premium = webPrepCapacityAccess(container.read);
   if (premium.isAllowed) return true;
   final decision =
       reason == DesktopAccessReason.usageUnknown

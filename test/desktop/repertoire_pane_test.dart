@@ -99,6 +99,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required Size size,
   bool premium = false,
+  bool rewarded = false,
   RepertoireFocusRequest? focus,
 }) async {
   await tester.binding.setSurfaceSize(size);
@@ -110,6 +111,7 @@ Future<ProviderContainer> _pump(
         (ref) =>
             FakeSubscription(premium ? premiumSubscription : freeSubscription),
       ),
+      if (rewarded) repertoireOpeningAccessProvider.overrideWithValue(true),
       repertoireFeedProvider.overrideWith(_EmptyFeed.new),
     ],
   );
@@ -213,6 +215,22 @@ void main() {
       expect(find.text('B90 · After 5...a6'), findsWidgets);
     },
   );
+
+  testWidgets('a pass opens games and keeps the free save counter', (
+    tester,
+  ) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp]);
+    await _pump(tester, size: const Size(1400, 900), rewarded: true);
+    expect(
+      find.text('No recent games in your repertoire yet.'),
+      findsOneWidget,
+    );
+    await _showSaved(tester);
+    expect(
+      find.textContaining('2 of $freeRepertoireEntries free'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('Premium opens every feed', (tester) async {
     await _prefs(openings: [_najdorf], positions: [_iqp]);

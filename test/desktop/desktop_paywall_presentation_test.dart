@@ -382,6 +382,28 @@ void main() {
     await capture(tester, 'browser-explorer');
   });
 
+  for (final reason in [
+    DesktopAccessReason.premiumRepertoireEntries,
+    DesktopAccessReason.quotaPrepOwnAccounts,
+    DesktopAccessReason.quotaPrepOpponents,
+  ]) {
+    testWidgets('${reason.name} offers only a subscription', (tester) async {
+      await mount(
+        tester,
+        browser: true,
+        accessContext: null,
+        decision: DesktopAccessDecision(
+          reason == DesktopAccessReason.premiumRepertoireEntries
+              ? DesktopAccess.premiumRequired
+              : DesktopAccess.quotaExceeded,
+          reason,
+        ),
+      );
+      expect(find.byType(WebPremiumAdOffer), findsNothing);
+      expect(find.byType(WebPremiumCheckoutButton), findsOneWidget);
+    });
+  }
+
   testWidgets(
     'a storage limit keeps its count and never offers a temporary pass',
     (tester) async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -7,6 +8,7 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
@@ -17,11 +19,15 @@ import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/widgets/paywall/premium_paywall_sheet.dart';
 
+/// Read access only. Every save and the allowance counter use billing state.
+final repertoireOpeningAccessProvider = Provider<bool>((ref) {
+  if (kIsWeb) return ref.watch(webToolAccessProvider) == DesktopAccess.allowed;
+  return ref.watch(subscriptionProvider.select((s) => s.isSubscribed));
+});
+
 /// The whole repertoire's games are open to a reader with Premium, and to
 /// one who saved positions only: a saved position's games are free and
-/// opening games are Premium. This is the phone's rule
-/// (`_gamesAreOpen = openings.isEmpty || premiumAccess`); the desktop has no
-/// watch-an-ad unlock, so Premium is the subscription.
+/// opening games are Premium, including an active web pass.
 bool repertoireUnionGamesOpen({
   required bool hasOpenings,
   required bool subscribed,

@@ -295,7 +295,7 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
               ? _checked.contains(entry.id)
               : entry.id == widget.selectedId,
       checked: _selecting ? _checked.contains(entry.id) : null,
-      locked: entry.isOpening && !widget.subscribed,
+      locked: entry.isOpening && !widget.unionOpen,
       menuAlwaysShown: _menusAlwaysShown,
       focusNode: _node(entry.id),
       onFocusChange: (focused) {
