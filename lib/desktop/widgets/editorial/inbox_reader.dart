@@ -10,6 +10,7 @@ import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/widgets/editorial/inbox_image.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// The same plain-text / Markdown, image and action contract as mobile,
@@ -19,16 +20,20 @@ class InboxReader extends ConsumerWidget {
     super.key,
     required this.message,
     this.readError,
+    this.framed = false,
     required this.onRetryRead,
   });
   final InboxMessage message;
   final String? readError;
+
+  /// In a split pane, the message has its own surface beside the list.
+  final bool framed;
   final VoidCallback onRetryRead;
 
   static const _bodyStyle = TextStyle(
     color: kWhiteColor,
-    fontSize: 15,
-    height: 1.7,
+    fontSize: 16,
+    height: 1.6,
   );
 
   @override
@@ -40,154 +45,223 @@ class InboxReader extends ConsumerWidget {
       child: InboxImage(uri: uri),
     );
 
-    return SelectionArea(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 704),
-          child: DesktopScrollHost(
-            child: ListView(
-              key: PageStorageKey('inbox-reader-${message.id}'),
-              padding: const EdgeInsets.all(32),
-              children: [
-                Text(
-                  message.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 26,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  DateFormat.yMMMd(
-                    Localizations.localeOf(context).toString(),
-                  ).format(message.publishedAt.toLocal()),
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-                ),
-                const SizedBox(height: 28),
-                if (editorialImage(message.imageUrl) case final uri?) ...[
-                  image(uri),
-                  const SizedBox(height: 24),
-                ],
-                if (message.isMarkdown)
-                  MarkdownBody(
-                    key: const ValueKey('inbox-full-text'),
-                    data: message.body,
-                    softLineBreak: true,
-                    styleSheet: MarkdownStyleSheet.fromTheme(
-                      Theme.of(context),
-                    ).copyWith(
-                      p: _bodyStyle,
-                      h1: _bodyStyle.copyWith(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w600,
-                        height: 1.3,
-                      ),
-                      h2: _bodyStyle.copyWith(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                        height: 1.4,
-                      ),
-                      h3: _bodyStyle.copyWith(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        height: 1.4,
-                      ),
-                      h4: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-                      h5: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-                      h6: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-                      a: _bodyStyle.copyWith(color: kPrimaryColor),
-                      listBullet: _bodyStyle,
-                      blockquote: _bodyStyle.copyWith(color: kWhiteColor70),
-                      blockquoteDecoration: BoxDecoration(
-                        color: kBlack2Color,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      code: _bodyStyle.copyWith(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
-                        backgroundColor: kBlack2Color,
-                      ),
-                      codeblockDecoration: BoxDecoration(
-                        color: kBlack2Color,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      tableBody: _bodyStyle.copyWith(fontSize: 13),
-                      tableHead: _bodyStyle.copyWith(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      tableBorder: TableBorder.all(color: kDividerColor),
-                      horizontalRuleDecoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: kDividerColor),
-                        ),
-                      ),
-                    ),
-                    imageBuilder: (uri, title, alt) {
-                      final allowed = editorialImage(uri.toString());
-                      return allowed == null
-                          ? const SizedBox.shrink()
-                          : image(allowed);
-                    },
-                    onTapLink: (_, href, _) {
-                      final uri = editorialLink(href);
-                      if (uri != null) open(uri);
-                    },
-                  )
-                else
-                  Text(
-                    message.body,
-                    key: const ValueKey('inbox-full-text'),
-                    style: _bodyStyle,
-                  ),
-                if (message.actionLabel != null &&
-                    editorialLink(message.actionUrl) != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 28),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: DesktopDialogButton(
-                        key: const ValueKey('inbox-action'),
-                        fillWidth: true,
-                        tooltip: message.actionLabel!,
-                        label: message.actionLabel!,
-                        icon: Icons.north_east,
-                        tone: DesktopDialogButtonTone.primary,
-                        onPress: () => open(editorialLink(message.actionUrl)!),
-                      ),
-                    ),
-                  ),
-                if (readError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          readError!,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
-                            fontSize: 13,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        DesktopDialogButton(
-                          label: 'Retry read',
-                          icon: Icons.refresh,
-                          onPress: onRetryRead,
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+    final action = editorialLink(message.actionUrl);
+    Widget letter({required bool narrow}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Sender(date: message.publishedAt),
+        const SizedBox(height: PageGrid.space4),
+        const SizedBox(height: 1, child: ColoredBox(color: kDividerColor)),
+        const SizedBox(height: PageGrid.space6),
+        Semantics(
+          header: true,
+          child: Text(
+            message.title,
+            style: TextStyle(
+              color: kWhiteColor,
+              fontSize: narrow ? 21 : 24,
+              letterSpacing: -.3,
+              height: 1.28,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
+        const SizedBox(height: PageGrid.space4),
+        if (editorialImage(message.imageUrl) case final uri?) ...[
+          image(uri),
+          const SizedBox(height: 24),
+        ],
+        if (message.isMarkdown)
+          MarkdownBody(
+            key: const ValueKey('inbox-full-text'),
+            data: message.body,
+            softLineBreak: true,
+            styleSheet: _markdownStyle(context),
+            imageBuilder: (uri, title, alt) {
+              final allowed = editorialImage(uri.toString());
+              return allowed == null ? const SizedBox.shrink() : image(allowed);
+            },
+            onTapLink: (_, href, _) {
+              final uri = editorialLink(href);
+              if (uri != null) open(uri);
+            },
+          )
+        else
+          Text(
+            message.body,
+            key: const ValueKey('inbox-full-text'),
+            style: _bodyStyle,
+          ),
+        if (message.actionLabel case final label? when action != null)
+          Padding(
+            padding: const EdgeInsets.only(top: PageGrid.space6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: IntrinsicWidth(
+                child: DesktopDialogButton(
+                  key: const ValueKey('inbox-action'),
+                  fillWidth: true,
+                  tooltip: label,
+                  label: label,
+                  icon: Icons.north_east_rounded,
+                  tone: DesktopDialogButtonTone.primary,
+                  onPress: () => open(action),
+                ),
+              ),
+            ),
+          ),
+        if (readError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  readError!,
+                  style: const TextStyle(
+                    color: kWhiteColor70,
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DesktopDialogButton(
+                  label: 'Retry read',
+                  icon: Icons.refresh,
+                  onPress: onRetryRead,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+
+    return SelectionArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < PageGrid.compactBelow;
+          final inset =
+              framed
+                  ? narrow
+                      ? PageGrid.space5
+                      : PageGrid.space8
+                  : PageGrid.gutterFor(constraints.maxWidth);
+          return DesktopScrollHost(
+            child: SingleChildScrollView(
+              key: PageStorageKey('inbox-reader-${message.id}'),
+              // Leave the last action clear of the floating chat button.
+              padding: const EdgeInsets.only(bottom: 88),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 816),
+                  padding: EdgeInsets.all(inset),
+                  decoration:
+                      framed
+                          ? BoxDecoration(
+                            color: kBlack2Color,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: kDividerColor),
+                          )
+                          : null,
+                  child: letter(narrow: narrow),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
+
+  MarkdownStyleSheet _markdownStyle(BuildContext context) =>
+      MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+        p: _bodyStyle,
+        h1: _bodyStyle.copyWith(
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+          height: 1.3,
+        ),
+        h2: _bodyStyle.copyWith(
+          fontSize: 21,
+          fontWeight: FontWeight.w600,
+          height: 1.4,
+        ),
+        h3: _bodyStyle.copyWith(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          height: 1.4,
+        ),
+        h4: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
+        h5: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
+        h6: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
+        a: _bodyStyle.copyWith(color: kPrimaryColor),
+        listBullet: _bodyStyle,
+        blockquote: _bodyStyle.copyWith(color: kWhiteColor70),
+        blockquoteDecoration: BoxDecoration(
+          color: kBlack3Color,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        code: _bodyStyle.copyWith(
+          fontFamily: 'monospace',
+          fontSize: 13,
+          backgroundColor: kBlack3Color,
+        ),
+        codeblockDecoration: BoxDecoration(
+          color: kBlack3Color,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        tableBody: _bodyStyle.copyWith(fontSize: 13),
+        tableHead: _bodyStyle.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        tableBorder: TableBorder.all(color: kDividerColor),
+        horizontalRuleDecoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: kDividerColor)),
+        ),
+      );
+}
+
+class _Sender extends StatelessWidget {
+  const _Sender({required this.date});
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Image.asset(
+        'assets/pngs/chessever-logo-mark.png',
+        width: 28,
+        height: 28,
+        cacheWidth: 96,
+        excludeFromSemantics: true,
+      ),
+      const SizedBox(width: PageGrid.space3),
+      Expanded(
+        child: Wrap(
+          spacing: PageGrid.space3,
+          runSpacing: PageGrid.space1,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text(
+              'ChessEver Team',
+              style: TextStyle(
+                color: kWhiteColor,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(
+              DateFormat.yMMMd(
+                Localizations.localeOf(context).toString(),
+              ).format(date.toLocal()),
+              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }

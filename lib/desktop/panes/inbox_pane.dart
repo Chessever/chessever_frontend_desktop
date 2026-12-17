@@ -11,6 +11,7 @@ import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -101,113 +102,113 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
         color: kBackgroundColor,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxWidth < 760;
-            final reading = compact && selected != null;
-            final inset = PageGrid.inset(constraints.maxWidth);
-            // The page's title row on the page grid. Reading on a narrow
-            // pane, the way back takes the title's place; on phone widths
-            // the shell's bar already names the page.
-            final header = Padding(
-              padding: EdgeInsets.fromLTRB(
-                inset,
-                phone ? PageGrid.space4 : PageGrid.headerTop,
-                inset,
-                phone ? PageGrid.space4 : PageGrid.headerBottom,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  PageTitleRow(
-                    title: reading || phone ? null : 'Inbox',
-                    leading:
-                        reading
-                            ? _InboxPill(
-                              label: 'Inbox',
-                              icon: Icons.arrow_back,
-                              onPress:
-                                  () =>
-                                      ref.read(_selection.notifier).state =
-                                          null,
-                            )
-                            : null,
-                    subtitle:
-                        state.loading
-                            ? 'Loading messages…'
-                            : '${state.messages.length} ${state.messages.length == 1 ? 'message' : 'messages'}'
-                                '${state.hasUnread ? ' · $unread unread' : ''}',
-                    actions: [
-                      _InboxPill(
-                        label: state.refreshing ? 'Refreshing…' : 'Refresh',
-                        icon: Icons.refresh,
+            final width = constraints.maxWidth;
+            final split =
+                width >= PageGrid.stackTabsBelow &&
+                (selected != null || state.messages.isNotEmpty);
+            final reading = !split && selected != null;
+            final inset = PageGrid.inset(width);
+            // Keep the count, refresh action and notices with the list. Its
+            // selection fill extends just beyond the text on both sides.
+            final contentWidth = width - 2 * inset;
+            final listWidth =
+                split ? (contentWidth * .34).clamp(288.0, 424.0) : contentWidth;
+            final right = split ? PageGrid.space6 : inset;
+            final refresh =
+                state.refreshing ? null : () => unawaited(controller.refresh());
+            final refreshLabel = state.refreshing ? 'Refreshing…' : 'Refresh';
+            // Leave room for the unread count at larger text sizes.
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final compactRefresh = phone || listWidth < 320 * textScale;
+            final count = state.messages.length;
+            final summary =
+                state.loading
+                    ? 'Loading messages…'
+                    : '$count ${count == 1 ? 'message' : 'messages'}'
+                        '${unread > 0 ? ' · $unread unread' : ''}';
+            final header = PageTitleRow(
+              title: reading || phone ? null : 'Inbox',
+              leading:
+                  reading
+                      ? _InboxPill(
+                        label: 'Inbox',
+                        icon: Icons.arrow_back_rounded,
                         onPress:
-                            state.refreshing
-                                ? null
-                                : () => unawaited(controller.refresh()),
-                      ),
-                    ],
-                    // One short control never squeezes the title.
-                    stackBelow: 0,
+                            () => ref.read(_selection.notifier).state = null,
+                      )
+                      : null,
+              subtitle: reading ? null : summary,
+              actions: [
+                if (compactRefresh)
+                  Semantics(
+                    label: refreshLabel,
+                    child: DesktopHeaderIconButton(
+                      tooltip: refreshLabel,
+                      icon: Icons.refresh_rounded,
+                      onPress: refresh,
+                    ),
+                  )
+                else
+                  _InboxPill(
+                    label: refreshLabel,
+                    icon: Icons.refresh_rounded,
+                    onPress: refresh,
                   ),
-                  if (errors.isNotEmpty) ...[
-                    const SizedBox(height: PageGrid.space3),
-                    _InboxNotice(errors.join('\n')),
-                  ],
-                ],
-              ),
+              ],
+              stackBelow: 0,
             );
-            // Messages start on the title's edge; a row's selection fill
-            // reaches just past them.
-            final listPadding = EdgeInsets.fromLTRB(
-              inset - _kInboxRowPadding,
-              0,
-              compact ? inset - _kInboxRowPadding : PageGrid.space3,
-              PageGrid.space6,
-            );
-            return Column(
+            final column = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                header,
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    phone ? PageGrid.space4 : PageGrid.headerTop,
+                    right,
+                    phone ? PageGrid.space4 : PageGrid.headerBottom,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      header,
+                      if (errors.isNotEmpty) ...[
+                        const SizedBox(height: PageGrid.space3),
+                        _InboxNotice(errors.join('\n')),
+                      ],
+                    ],
+                  ),
+                ),
                 Expanded(
                   child:
-                      compact
-                          ? reading
-                              ? _reader(state, message, selected)
-                              : _list(state, selected, listPadding)
-                          : Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(
-                                width:
-                                    inset -
-                                    _kInboxRowPadding +
-                                    (constraints.maxWidth * .30).clamp(
-                                      260.0,
-                                      340.0,
-                                    ) +
-                                    PageGrid.space3,
-                                child: _list(state, selected, listPadding),
-                              ),
-                              const SizedBox(
-                                width: 1,
-                                child: ColoredBox(color: kDividerColor),
-                              ),
-                              Expanded(
-                                // The reader centres its column inside the
-                                // page's width on the widest panes.
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    right:
-                                        inset -
-                                        PageGrid.gutterFor(
-                                          constraints.maxWidth,
-                                        ),
-                                  ),
-                                  child: _reader(state, message, selected),
-                                ),
-                              ),
-                            ],
+                      reading
+                          ? _reader(state, message, selected)
+                          : _list(
+                            state,
+                            selected,
+                            EdgeInsets.fromLTRB(
+                              inset - _kInboxRowPadding,
+                              0,
+                              right - _kInboxRowPadding,
+                              PageGrid.space6,
+                            ),
                           ),
+                ),
+              ],
+            );
+            if (!split) return column;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: inset + listWidth + right, child: column),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: PageGrid.space2,
+                      top: PageGrid.headerTop,
+                      right: inset,
+                    ),
+                    child: _reader(state, message, selected, framed: true),
+                  ),
                 ),
               ],
             );
@@ -217,7 +218,12 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     );
   }
 
-  Widget _reader(InboxState state, InboxMessage? message, String? selected) {
+  Widget _reader(
+    InboxState state,
+    InboxMessage? message,
+    String? selected, {
+    bool framed = false,
+  }) {
     if (message == null &&
         selected != null &&
         (state.loading || state.refreshing)) {
@@ -225,21 +231,17 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     }
     if (message == null) {
       return _InboxEmpty(
-        title:
-            selected != null
-                ? 'Message unavailable'
-                : state.messages.isEmpty
-                ? 'Your Inbox'
-                : 'Choose a message',
+        title: selected != null ? 'Message unavailable' : 'Choose a message',
         message:
             selected != null
                 ? 'This message has been taken back or removed.'
-                : 'Updates and chess tips from the ChessEver team arrive here.',
+                : 'Read tips and updates from the ChessEver team.',
       );
     }
     return InboxReader(
       key: ValueKey((state.ownerId, message.id)),
       message: message,
+      framed: framed,
       readError: state.markErrors[message.id],
       onRetryRead:
           () => unawaited(
@@ -264,9 +266,24 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
           )
           : DesktopScrollHost(
             child: ListView.separated(
+              key: PageStorageKey(('inbox-list', widget.tabId, state.ownerId)),
               padding: padding,
               itemCount: state.messages.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              separatorBuilder:
+                  (_, index) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _kInboxRowPadding,
+                      vertical: 2,
+                    ),
+                    child: SizedBox(
+                      height: 1,
+                      child:
+                          state.messages[index].id == selected ||
+                                  state.messages[index + 1].id == selected
+                              ? null
+                              : const ColoredBox(color: kDividerColor),
+                    ),
+                  ),
               itemBuilder: (context, index) {
                 final message = state.messages[index];
                 return _InboxRow(
@@ -317,7 +334,7 @@ class _InboxPill extends StatelessWidget {
       child: DesktopToolbarPillButton(
         label: label,
         icon: icon,
-        height: 38,
+        height: PageGrid.controlHeight,
         onPress: onPress,
       ),
     ),
@@ -366,93 +383,113 @@ class _InboxRow extends StatelessWidget {
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    selected: selected,
-    label: message.isUnread ? 'Unread message' : 'Read message',
-    child: FButton.raw(
-      key: ValueKey('inbox-row-${message.id}'),
-      style: FButtonStyle.ghost(),
-      onPress: onOpen,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(_kInboxRowPadding),
-        decoration: BoxDecoration(
-          color: selected ? kBlack3Color : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+  Widget build(BuildContext context) {
+    BoxDecoration surface({bool hover = false}) => BoxDecoration(
+      color:
+          selected
+              ? kPrimaryColor.withValues(alpha: hover ? .16 : .10)
+              : hover
+              ? kBlack3Color
+              : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      border:
+          selected
+              ? Border.all(color: kPrimaryColor.withValues(alpha: .45))
+              : null,
+    );
+
+    return Semantics(
+      selected: selected,
+      label: message.isUnread ? 'Unread message' : 'Read message',
+      child: FButton.raw(
+        key: ValueKey('inbox-row-${message.id}'),
+        style: FButtonStyle.ghost(
+          (style) => style.copyWith(
+            decoration: FWidgetStateMap({
+              WidgetState.hovered | WidgetState.pressed: surface(hover: true),
+              WidgetState.any: surface(),
+            }),
+          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    inboxDate(context, message.publishedAt),
-                    style: const TextStyle(
-                      color: kWhiteColor70,
-                      fontSize: 11,
-                      fontFeatures: [FontFeature.tabularFigures()],
+        onPress: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(_kInboxRowPadding),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      message.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 14,
+                        height: 1.35,
+                        fontWeight:
+                            message.isUnread
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: PageGrid.space1),
+                    Text(
+                      message.previewText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            inboxDate(context, message.publishedAt),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: selected ? kPrimaryColor : kWhiteColor70,
+                              fontSize: 12,
+                              height: 1.25,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (message.isUnread) ...[
+                          const SizedBox(width: PageGrid.space2),
+                          const ExcludeSemantics(child: DesktopInboxDot()),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
-                // The slot stays present after acknowledgement so text never shifts.
-                SizedBox.square(
-                  dimension: 8,
-                  child:
-                      message.isUnread
-                          ? const Center(child: DesktopInboxDot())
-                          : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            Text(
-              message.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: kWhiteColor,
-                fontSize: 14,
-                height: 1.4,
-                fontWeight:
-                    message.isUnread ? FontWeight.w700 : FontWeight.w500,
               ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    message.previewText,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
+              if (editorialImage(message.imageUrl) case final image?) ...[
+                const SizedBox(width: PageGrid.space3),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: InboxImage(
+                    uri: image,
+                    width: 60,
+                    height: 60,
+                    fit: BoxFit.cover,
                   ),
                 ),
-                if (editorialImage(message.imageUrl) case final image?) ...[
-                  const SizedBox(width: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: InboxImage(
-                      uri: image,
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ],
               ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _InboxEmpty extends StatelessWidget {
@@ -468,7 +505,20 @@ class _InboxEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.inbox_outlined, size: 32, color: kWhiteColor70),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: kPrimaryColor.withValues(alpha: .1),
+                shape: BoxShape.circle,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(PageGrid.space4),
+                child: Icon(
+                  Icons.mail_outline_rounded,
+                  size: 28,
+                  color: kPrimaryColor,
+                ),
+              ),
+            ),
             const SizedBox(height: 16),
             Text(
               title,

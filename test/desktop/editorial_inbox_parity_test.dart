@@ -240,8 +240,11 @@ void main() {
     expect(find.text('Oct 14, 2026'), findsOneWidget);
     expect(find.byType(MarkdownBody), findsOneWidget);
     expect(find.byType(InboxImage), findsOneWidget);
-    final decoded =
-        tester.widget<Image>(find.byType(Image)).image as ResizeImage;
+    final attachment = find.descendant(
+      of: find.byType(InboxImage),
+      matching: find.byType(Image),
+    );
+    final decoded = tester.widget<Image>(attachment).image as ResizeImage;
     expect(decoded.policy, ResizeImagePolicy.fit);
     expect(decoded.width, lessThanOrEqualTo(2048));
     expect(decoded.height, lessThanOrEqualTo(4096));
@@ -249,15 +252,95 @@ void main() {
     await tester.ensureVisible(find.text('Open Library'));
     await tester.tap(find.text('Open Library'));
     await tester.pumpAndSettle();
+    final action = find.byKey(const ValueKey('inbox-action'));
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('inbox-action')),
+      action,
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.byKey(const ValueKey('inbox-action')));
+    expect(
+      tester.getSize(action).width,
+      lessThan(tester.getSize(find.byType(MarkdownBody)).width),
+    );
+    await tester.tap(action);
     await tester.pumpAndSettle();
     expect(opened.map((u) => u.path), ['/app/library', '/collections']);
     await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a long action fits the narrow reader at larger text sizes', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final message = InboxMessage(
+      id: inboxIdA,
+      title: 'An update',
+      body: 'Explore the latest games.',
+      publishedAt: DateTime.utc(2026, 10, 14),
+      actionLabel: 'Open the complete collection of annotated tournament games',
+      actionUrl: 'https://chessever.com/collections',
+    );
+    await mount(
+      tester,
+      container,
+      Align(
+        child: SizedBox(
+          width: 320,
+          child: InboxReader(message: message, onRetryRead: () {}),
+        ),
+      ),
+      scale: 1.5,
+    );
+    final action = tester.getRect(find.byKey(const ValueKey('inbox-action')));
+    final text = tester.getRect(find.byKey(const ValueKey('inbox-full-text')));
+    expect(action.left, greaterThanOrEqualTo(text.left));
+    expect(action.right, lessThanOrEqualTo(text.right));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('resizing keeps the selected message and only marks it once', (
+    tester,
+  ) async {
+    final source = FakeInboxSource();
+    final controller = InboxController(
+      ownerId: inboxOwnerA,
+      source: source,
+      cache: FakeInboxCache(),
+    );
+    await controller.start();
+    final container = ProviderContainer(
+      overrides: [inboxProvider.overrideWith((ref) => controller)],
+    );
+    addTearDown(container.dispose);
+    await mount(tester, container, const InboxPane());
+    final row = find.byKey(const ValueKey('inbox-row-$inboxIdB'));
+    final title = find.descendant(
+      of: find.byType(InboxReader),
+      matching: find.text(inboxFixture(inboxIdB).title),
+    );
+    expect(source.marks, isEmpty);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
+    expect(source.marks, [(inboxOwnerA, inboxIdB)]);
+
+    tester.view.physicalSize = const Size(430, 700);
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    expect(find.text('Inbox'), findsOneWidget);
+    expect(title, findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox-full-text')), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1100, 700);
+    await tester.pumpAndSettle();
+    expect(row, findsOneWidget);
+    expect(title, findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox-full-text')), findsOneWidget);
+    expect(source.marks, [(inboxOwnerA, inboxIdB)]);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -265,6 +348,11 @@ void main() {
     tester,
   ) async {
     final source = FakeInboxSource();
+    // Open a message below the fold so Back has a scroll position to restore.
+    source.rows[inboxOwnerA]!.insertAll(0, [
+      for (var i = 10; i < 20; i++)
+        inboxFixture('20000000-0000-4000-8000-0000000000$i'),
+    ]);
     final controller = InboxController(
       ownerId: inboxOwnerA,
       source: source,
@@ -281,7 +369,11 @@ void main() {
       const Align(child: SizedBox(width: 430, child: InboxPane())),
       scale: 1.5,
     );
-    await tester.tap(find.byKey(const ValueKey('inbox-row-$inboxIdA')));
+    final row = find.byKey(const ValueKey('inbox-row-$inboxIdA'));
+    await tester.scrollUntilVisible(row, 300);
+    await tester.pumpAndSettle();
+    final rowTop = tester.getTopLeft(row).dy;
+    await tester.tap(row);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('inbox-full-text')),
@@ -294,6 +386,7 @@ void main() {
     await tester.tap(find.text('Inbox'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('inbox-row-$inboxIdB')), findsOneWidget);
+    expect(tester.getTopLeft(row).dy, closeTo(rowTop, 1));
     expect(tester.takeException(), null);
     await tester.pumpWidget(const SizedBox.shrink());
   });

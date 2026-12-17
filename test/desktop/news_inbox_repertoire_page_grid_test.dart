@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../inbox_fakes.dart';
 import 'support/collections_fakes.dart';
@@ -119,14 +120,17 @@ void main() {
       await shot(tester, 'inbox', size);
       expect(tester.takeException(), isNull);
       if (before) return;
-      expectAppBackground(
-        tester,
-        find.byKey(const ValueKey('inbox-row-$inboxIdA')),
-      );
+      final row = find.byKey(const ValueKey('inbox-row-$inboxIdA'));
+      expectAppBackground(tester, row);
       final edge = phone ? PageGrid.compactGutter : PageGrid.inset(size.width);
       // A message's text starts on the title's edge; its selection fill
       // reaches just past it.
-      final date = tester.getRect(find.text('Sep 30, 2026').first);
+      final localDate = DateFormat.yMMMd(
+        'en_US',
+      ).format(inboxFixture(inboxIdA).publishedAt.toLocal());
+      final date = tester.getRect(
+        find.descendant(of: row, matching: find.text(localDate)),
+      );
       expect(date.left, closeTo(edge, 0.5));
       // The sync error reads inline, on the content edge.
       final error = tester.getRect(
@@ -137,6 +141,9 @@ void main() {
       if (!phone) {
         final title = tester.getRect(find.text('Inbox'));
         expect(title.left, closeTo(edge, 0.5));
+        final refresh = tester.getRect(find.byIcon(Icons.refresh_rounded));
+        expect(refresh.left, greaterThan(title.right));
+        expect(refresh.right, lessThanOrEqualTo(tester.getRect(row).right));
       } else {
         expect(find.text('Inbox'), findsNothing);
       }
