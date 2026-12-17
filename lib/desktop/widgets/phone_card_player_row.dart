@@ -2,6 +2,7 @@ import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
@@ -61,18 +62,35 @@ class PhoneCardPlayerRow extends StatelessWidget {
       color: kWhiteColor,
     );
 
-    final label = _PlayerLabel(
-      grid: grid,
-      federation: federation,
-      fideId: fideId,
-      name: isWhite ? data.whiteName : data.blackName,
-      title: desktopTableDisplayValue(
-        isWhite ? data.whiteTitle : data.blackTitle,
-      ),
-      rating: isWhite ? data.whiteRating : data.blackRating,
-      style: nameStyle,
-      locked: locked,
-    );
+    final pair = data.pairFor(isWhite: isWhite);
+    final Widget label =
+        pair != null
+            // A consultation pair: every member with their own flag and
+            // title, the last member's name the one that gives way.
+            ? DesktopConsultationPairName(
+              pair: pair,
+              style: nameStyle,
+              titleStyle: nameStyle.copyWith(
+                fontWeight: FontWeight.w600,
+                color: locked ? kWhiteColor70 : kLightYellowColor,
+              ),
+              flag: ConsultationPairFlagSize(
+                width: grid ? 16 : 12,
+                height: grid ? 12 : 10,
+              ),
+            )
+            : _PlayerLabel(
+              grid: grid,
+              federation: federation,
+              fideId: fideId,
+              name: isWhite ? data.whiteName : data.blackName,
+              title: desktopTableDisplayValue(
+                isWhite ? data.whiteTitle : data.blackTitle,
+              ),
+              rating: isWhite ? data.whiteRating : data.blackRating,
+              style: nameStyle,
+              locked: locked,
+            );
     return MediaQuery.withNoTextScaling(
       child: SizedBox(
         height: grid ? gridHeight : fullHeight,

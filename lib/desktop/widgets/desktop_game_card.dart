@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
@@ -407,7 +408,8 @@ class _GameDragFeedback extends StatelessWidget {
     final label =
         data.whiteName.isEmpty && data.blackName.isEmpty
             ? data.title
-            : '${_shortName(data.whiteName)} vs ${_shortName(data.blackName)}';
+            : '${data.whitePair?.shortLabel ?? _shortName(data.whiteName)} vs '
+                '${data.blackPair?.shortLabel ?? _shortName(data.blackName)}';
     return Material(
       color: Colors.transparent,
       child: Container(
@@ -1055,6 +1057,11 @@ class _ListPlayerUnit extends StatelessWidget {
     final lost = data.status.isFinished && result == '0';
     final won = data.status.isFinished && result == '1';
     final clock = _listClock(data, isWhite: isWhite, base: _kListText);
+    final pair = data.pairFor(isWhite: isWhite);
+    final nameStyle = _kListText.copyWith(
+      color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
+      fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+    );
 
     // The clock rides on the name's outer side, so it belongs to its
     // player and stays clear of the rating. It never moves a column: the
@@ -1073,7 +1080,7 @@ class _ListPlayerUnit extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         if (mirrored) ...clockParts,
-        if (columns.showTitle && title.isNotEmpty) ...[
+        if (pair == null && columns.showTitle && title.isNotEmpty) ...[
           DesktopPlainPlayerTitle(
             title: title,
             compact: true,
@@ -1086,14 +1093,31 @@ class _ListPlayerUnit extends StatelessWidget {
             context,
             isWhite: isWhite,
             name: name,
-            child: DesktopCompactPlayerNameText(
-              name: name,
-              textAlign: mirrored ? TextAlign.right : TextAlign.left,
-              style: _kListText.copyWith(
-                color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
-                fontWeight: won ? FontWeight.w700 : FontWeight.w600,
-              ),
-            ),
+            // A consultation pair: every member with their own flag and
+            // title, the last member's name the one that gives way.
+            child:
+                pair != null
+                    ? DesktopConsultationPairName(
+                      pair: pair,
+                      style: nameStyle,
+                      titleStyle:
+                          columns.showTitle
+                              ? desktopPlainPlayerTitleStyle(
+                                compact: true,
+                                color: kPrimaryColor,
+                              )
+                              : null,
+                      flag: const ConsultationPairFlagSize(
+                        width: _ListColumns.flagWidth,
+                        height: 14,
+                      ),
+                      alignEnd: mirrored,
+                    )
+                    : DesktopCompactPlayerNameText(
+                      name: name,
+                      textAlign: mirrored ? TextAlign.right : TextAlign.left,
+                      style: nameStyle,
+                    ),
           ),
         ),
         if (!mirrored) ...clockParts,
@@ -1113,14 +1137,17 @@ class _ListPlayerUnit extends StatelessWidget {
         MatchPlayColorMark(isWhite: isWhite),
         const SizedBox(width: _ListColumns.markGap),
       ],
-      BackfilledFederationFlag(
-        federation: isWhite ? data.whiteFederation : data.blackFederation,
-        fideId: isWhite ? data.whiteFideId : data.blackFideId,
-        width: _ListColumns.flagWidth,
-        height: 14,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      const SizedBox(width: _ListColumns.flagGap),
+      // A pair's flags sit with each member's name.
+      if (pair == null) ...[
+        BackfilledFederationFlag(
+          federation: isWhite ? data.whiteFederation : data.blackFederation,
+          fideId: isWhite ? data.whiteFideId : data.blackFideId,
+          width: _ListColumns.flagWidth,
+          height: 14,
+          borderRadius: BorderRadius.circular(2),
+        ),
+        const SizedBox(width: _ListColumns.flagGap),
+      ],
       Expanded(child: identity),
     ];
     return Row(children: mirrored ? outward.reversed.toList() : outward);
@@ -1348,6 +1375,12 @@ class _CardPlayerLine extends StatelessWidget {
     final lost = finished && result == '0';
     final clock = _listClock(data, isWhite: isWhite);
     final nameColor = lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor;
+    final nameStyle = TextStyle(
+      color: nameColor,
+      fontSize: 13,
+      fontWeight: won ? FontWeight.w700 : FontWeight.w600,
+    );
+    final pair = data.pairFor(isWhite: isWhite);
     final resultColor =
         won
             ? kWhiteColor
@@ -1362,21 +1395,24 @@ class _CardPlayerLine extends StatelessWidget {
             MatchPlayColorMark(isWhite: isWhite),
             const SizedBox(width: 6),
           ],
-          BackfilledFederationFlag(
-            federation: isWhite ? data.whiteFederation : data.blackFederation,
-            fideId: isWhite ? data.whiteFideId : data.blackFideId,
-            width: 18,
-            height: 12,
-            borderRadius: BorderRadius.circular(2),
-          ),
-          const SizedBox(width: 8),
-          if (title.isNotEmpty) ...[
-            DesktopPlainPlayerTitle(
-              title: title,
-              compact: true,
-              color: locked ? kWhiteColor70 : kPrimaryColor,
+          // A pair's flags and titles sit with each member's name.
+          if (pair == null) ...[
+            BackfilledFederationFlag(
+              federation: isWhite ? data.whiteFederation : data.blackFederation,
+              fideId: isWhite ? data.whiteFideId : data.blackFideId,
+              width: 18,
+              height: 12,
+              borderRadius: BorderRadius.circular(2),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 8),
+            if (title.isNotEmpty) ...[
+              DesktopPlainPlayerTitle(
+                title: title,
+                compact: true,
+                color: locked ? kWhiteColor70 : kPrimaryColor,
+              ),
+              const SizedBox(width: 5),
+            ],
           ],
           // Name and rating share one Expanded slot, so whatever their
           // length the clock and result after it sit on the card's right
@@ -1390,14 +1426,24 @@ class _CardPlayerLine extends StatelessWidget {
                     context,
                     isWhite: isWhite,
                     name: name,
-                    child: DesktopCompactPlayerNameText(
-                      name: name,
-                      style: TextStyle(
-                        color: nameColor,
-                        fontSize: 13,
-                        fontWeight: won ? FontWeight.w700 : FontWeight.w600,
-                      ),
-                    ),
+                    child:
+                        pair != null
+                            ? DesktopConsultationPairName(
+                              pair: pair,
+                              style: nameStyle,
+                              titleStyle: desktopPlainPlayerTitleStyle(
+                                compact: true,
+                                color: locked ? kWhiteColor70 : kPrimaryColor,
+                              ),
+                              flag: const ConsultationPairFlagSize(
+                                width: 18,
+                                height: 12,
+                              ),
+                            )
+                            : DesktopCompactPlayerNameText(
+                              name: name,
+                              style: nameStyle,
+                            ),
                   ),
                 ),
                 // A running clock needs the room; the rating yields to it.
@@ -1895,6 +1941,13 @@ class _PlayerRow extends StatelessWidget {
         ((isWhite && data.activePlayer == Side.white) ||
             (!isWhite && data.activePlayer == Side.black));
     final isClockRunning = isOngoing && isOnMove && data.lastMoveTime != null;
+    final pair = data.pairFor(isWhite: isWhite);
+    final nameStyle = TextStyle(
+      color: kWhiteColor,
+      fontSize: compact ? 11.5 : 14,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.05,
+    );
 
     return Row(
       children: [
@@ -1902,21 +1955,24 @@ class _PlayerRow extends StatelessWidget {
           MatchPlayColorMark(isWhite: isWhite),
           const SizedBox(width: 6),
         ],
-        BackfilledFederationFlag(
-          federation: fed,
-          fideId: fideId,
-          width: compact ? 16 : 22,
-          height: compact ? 11 : 15,
-          borderRadius: BorderRadius.circular(3),
-        ),
-        const SizedBox(width: 8),
-        if (title.isNotEmpty) ...[
-          DesktopPlainPlayerTitle(
-            title: title,
-            compact: compact,
-            color: locked ? kWhiteColor70 : kPrimaryColor,
+        // A pair's flags and titles sit with each member's name.
+        if (pair == null) ...[
+          BackfilledFederationFlag(
+            federation: fed,
+            fideId: fideId,
+            width: compact ? 16 : 22,
+            height: compact ? 11 : 15,
+            borderRadius: BorderRadius.circular(3),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
+          if (title.isNotEmpty) ...[
+            DesktopPlainPlayerTitle(
+              title: title,
+              compact: compact,
+              color: locked ? kWhiteColor70 : kPrimaryColor,
+            ),
+            const SizedBox(width: 6),
+          ],
         ],
         Expanded(
           child: Row(
@@ -1929,18 +1985,31 @@ class _PlayerRow extends StatelessWidget {
                   context,
                   isWhite: isWhite,
                   name: displayName,
-                  child: Text(
-                    displayName.isEmpty ? 'Unknown' : displayName,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: kWhiteColor,
-                      fontSize: compact ? 11.5 : 14,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.05,
-                    ),
-                  ),
+                  // A consultation pair shows every member, each with their
+                  // own flag and title; the last member's name gives way
+                  // first.
+                  child:
+                      pair != null
+                          ? DesktopConsultationPairName(
+                            pair: pair,
+                            style: nameStyle,
+                            titleStyle: desktopPlainPlayerTitleStyle(
+                              compact: compact,
+                              color: locked ? kWhiteColor70 : kPrimaryColor,
+                            ),
+                            flag: ConsultationPairFlagSize(
+                              width: compact ? 16 : 22,
+                              height: compact ? 11 : 15,
+                              radius: 3,
+                            ),
+                          )
+                          : Text(
+                            displayName.isEmpty ? 'Unknown' : displayName,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: nameStyle,
+                          ),
                 ),
               ),
               if (rating > 0) ...[
