@@ -1,7 +1,9 @@
 // Imported only after an explicit opt-in. Use Google's limited-ads build
 // without changing the site's analytics or advertising consent defaults.
 const source = 'https://pagead2.googlesyndication.com/tag/js/gpt.js';
-const unit = '/23394476328/chessever_rewarded_web_10min';
+const mixedUnit = '/23394476328/chessever_rewarded_web_10min';
+// Ad Manager protection 28804241 blocks display ads only on this child.
+const videoUnit = mixedUnit + '/chessever_rewarded_video_10min';
 let loading;
 let active = false;
 
@@ -25,9 +27,24 @@ function loadTag() {
   return loading;
 }
 
-export function watchRewarded(stillEligible, grant) {
-  if (active) return Promise.resolve('unavailable');
+export async function watchRewarded(stillEligible, grant) {
+  if (active) return 'unavailable';
   active = true;
+  const deadline = Date.now() + 15000;
+  try {
+    const video = await requestSlot(videoUnit, stillEligible, grant, deadline);
+    // Never show another ad after a dismissal, presentation error or timeout.
+    if (video !== 'empty') return video;
+    if (!stillEligible() || document.hidden) return 'closed';
+    if (Date.now() >= deadline) return 'unavailable';
+    const result = await requestSlot(mixedUnit, stillEligible, grant, deadline);
+    return result === 'empty' ? 'unavailable' : result;
+  } finally {
+    active = false;
+  }
+}
+
+function requestSlot(unit, stillEligible, grant, deadline) {
   return new Promise(resolve => {
     let tag, slot, ads, showing = false, granted = false, done = false;
     const handlers = {};
@@ -35,14 +52,13 @@ export function watchRewarded(stillEligible, grant) {
       if (done) return;
       done = true;
       clearTimeout(timeout);
-      active = false;
       resolve(result);
       for (const [name, fn] of Object.entries(handlers)) {
         ads.removeEventListener(name, fn);
       }
       if (slot) tag.destroySlots([slot]);
     };
-    const timeout = setTimeout(() => finish('unavailable'), 15000);
+    const timeout = setTimeout(() => finish('unavailable'), Math.max(0, deadline - Date.now()));
     function listen(name, fn) {
       handlers[name] = event => {
         if (!done && event.slot === slot) fn(event);
@@ -58,7 +74,7 @@ export function watchRewarded(stillEligible, grant) {
       ads.setPrivacySettings({limitedAds: true});
       slot.addService(ads);
       listen('slotRenderEnded', event => {
-        if (event.isEmpty) finish('unavailable');
+        if (event.isEmpty && !showing) finish('empty');
       });
       listen('rewardedSlotReady', event => {
         if (showing) return;
@@ -78,7 +94,7 @@ export function watchRewarded(stillEligible, grant) {
         }
       });
       listen('rewardedSlotClosed', () => finish(granted ? 'earned' : 'closed'));
-      tag.enableServices();
+      if (!tag.pubadsReady) tag.enableServices();
       tag.display(slot);
     }).catch(() => finish('unavailable'));
   });
