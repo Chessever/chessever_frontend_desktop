@@ -53,7 +53,11 @@ class RankingPreviews {
   // A top ten is enough to paint the hub. Never substitute it for the
   // directory, country lookup, search, or the full standings.
   List<RankedFederation>? releaseTopTen() {
-    if (_releaseTime() == null) return null;
+    final saved = _releaseTime();
+    final now = _now().toUtc();
+    if (saved == null || saved.year != now.year || saved.month != now.month) {
+      return null;
+    }
     try {
       final rows = _release!['federations'] as List;
       if (rows.length != 10) return null;

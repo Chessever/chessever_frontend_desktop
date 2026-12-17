@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 
 const fideUrl = 'https://ratings.fide.com/a_top_fed_list.php?list=open';
+const directoryUrl = 'https://chessever.com/api/chess-players/federations';
 const controls = ['classical', 'rapid', 'blitz'];
 const groups = ['rating-leaders', 'women-leaders', 'junior-prospects', 'girls-prospects'];
 const ratings = ['rating', 'rapid_rating', 'blitz_rating'];
@@ -100,7 +101,16 @@ async function playerCard(rest, control, group, cutoff, stamp) {
 }
 
 async function federationLeaders(read) {
-  const data = (await read(fideUrl))?.data;
+  let data = (await read(fideUrl))?.data;
+  if (data == null) {
+    // Hosted builds can lose access to FIDE. The public directory also
+    // serves an older emergency fallback, so require the verified digest.
+    const directory = (await read(directoryUrl))?.federations;
+    if (directory) {
+      data = directory.filter(row => row?.rank != null)
+        .map(row => [row.code, row.topTenAverage, row.rank]);
+    }
+  }
   if (!Array.isArray(data) || data.length < 150) return [];
   // Use the same federation codes as the Flutter directory. FIDE currently
   // returns [code, average, rank, ...] and previously used [rank, name, average, code].
@@ -127,6 +137,24 @@ async function federationLeaders(read) {
   return rows[10].rank > 10 && top.every((row, i) => row.rank === i + 1) ? top : [];
 }
 
+// Last successful FIDE top ten from a trusted build. This is only a preview.
+// A different player import or UTC month makes it ineligible immediately.
+function savedFederations(revision, now) {
+  try {
+    const file = new URL('./federation_preview.json', import.meta.url);
+    const { captured, playerRevision, topTen } = JSON.parse(readFileSync(file, 'utf8'));
+    if (revision !== playerRevision || !sha256.test(revision) || !(Date.parse(captured) <= now) ||
+        captured.slice(0, 7) !== new Date(now).toISOString().slice(0, 7)) return [];
+    const rows = Object.entries(topTen).map(([code, topTenAverage], i) =>
+      ({ code, rank: i + 1, topTenAverage }));
+    return rows.length === 10 && rows.every(({ code, topTenAverage }, i) =>
+      /^[A-Z]{3}$/.test(code) && Number.isSafeInteger(topTenAverage) && topTenAverage > 0 &&
+      (!i || topTenAverage <= rows[i - 1].topTenAverage)) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function generateRankingsSnapshot(config, fetchImpl = globalThis.fetch,
   { now = Date.now(), timeoutMs = 15000 } = {}) {
   const controller = new AbortController();
@@ -138,7 +166,13 @@ export async function generateRankingsSnapshot(config, fetchImpl = globalThis.fe
         headers, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
       });
       if (!response.ok) return null;
-      return JSON.parse((await response.text()).replace(/^\uFEFF/, ''));
+      const body = JSON.parse((await response.text()).replace(/^\uFEFF/, ''));
+      if (url === directoryUrl) {
+        const digest = response.headers.get('X-Ranking-Revision');
+        if (!Array.isArray(body?.federations) || !sha256.test(digest) ||
+            createHash('sha256').update(JSON.stringify(body.federations)).digest('hex') !== digest) return null;
+      }
+      return body;
     } catch {
       return null;
     }
@@ -176,6 +210,7 @@ export async function generateRankingsSnapshot(config, fetchImpl = globalThis.fe
   } finally {
     clearTimeout(timer);
   }
+  if (!federations.length && revision) federations = savedFederations(revision, now);
   if (!revision && !federations.length) return null;
   return { saved: now, revision, cards, federations };
 }

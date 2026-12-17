@@ -192,6 +192,46 @@ test('reject incomplete, duplicated or non-contiguous federation tables independ
   }
 });
 
+test('when FIDE is offline, require a verified digest from the public directory', async () => {
+  const federations = codes.slice(0, 150).map((code, i) => ({ code, rank: i + 1, topTenAverage: 2700 - i }));
+  federations.push({ code: codes[150], rank: null, topTenAverage: null });
+  const hash = createHash('sha256').update(JSON.stringify(federations)).digest('hex');
+  for (const digest of [null, 'a'.repeat(64), hash]) {
+    const data = await generateRankingsSnapshot(config, async (url, init) => {
+      if (new URL(url).hostname === 'ratings.fide.com') return new Response(null, { status: 503 });
+      if (new URL(url).hostname === 'chessever.com') {
+        assert.equal(init.headers, undefined);
+        assert.equal(init.redirect, 'error');
+        return Response.json({ federations }, { headers: digest ? { 'X-Ranking-Revision': digest } : {} });
+      }
+      return mock().fetch(url, init);
+    }, { now });
+    assert.deepEqual(data.federations, digest === hash ? federations.slice(0, 10) : []);
+  }
+});
+
+test('offline backup is scoped to the verified player import and month, and live rows win', async () => {
+  const saved = JSON.parse(readFileSync(new URL('../../scripts/federation_preview.json', import.meta.url), 'utf8'));
+  const captured = Date.parse(saved.captured);
+  const next = new Date(captured);
+  next.setUTCMonth(next.getUTCMonth() + 1, 1);
+  const run = (time, key, offline = true) => {
+    const api = mock({ publication: [{ ...marker, revision: key }] });
+    return generateRankingsSnapshot(config, (url, init) => {
+      if (offline && new URL(url).origin !== config.SUPABASE_URL) throw new Error('offline');
+      return api.fetch(url, init);
+    }, { now: time });
+  };
+  const data = await run(captured, saved.playerRevision);
+  assert.equal(data.federations.length, 10);
+  assert.deepEqual(data.federations, Object.entries(saved.topTen).map(([code, topTenAverage], i) =>
+    ({ code, rank: i + 1, topTenAverage })));
+  assert.deepEqual((await run(next.getTime(), saved.playerRevision)).federations, []);
+  assert.deepEqual((await run(captured - 1, saved.playerRevision)).federations, []);
+  assert.deepEqual((await run(captured, revision)).federations, []);
+  assert.equal((await run(captured, saved.playerRevision, false)).federations[0].code, codes[0]);
+});
+
 test('refuse plaintext REST and tolerate source failures', async () => {
   const api = mock();
   const onlyFide = await generateRankingsSnapshot({ ...config, SUPABASE_URL: 'http://public.example' }, api.fetch, { now });

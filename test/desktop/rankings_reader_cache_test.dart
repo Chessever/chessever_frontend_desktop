@@ -222,6 +222,7 @@ void main() {
         final dec = seed(saved: DateTime.utc(2026, 12, 31));
         now = DateTime.utc(2027);
         final reader = open(release: dec, denied: true);
+          expect(reader.previews.releaseTopTen(), isNull);
         expect(
           reader.previews.players(
             rankingCategory(RankingList.blitz, RankingGroup.girls),
