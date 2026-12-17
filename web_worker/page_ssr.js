@@ -129,6 +129,20 @@ export async function readPublicPage(response, source, summaryOnly, onSchema) {
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
   });
+  if (source.pathname.startsWith('/collections/')) {
+    rewriter.on('meta[property="og:image"]', {
+      element(element) {
+        const image = URL.parse(normalized(element.getAttribute('content') ?? ''));
+        if (image?.origin !== SITE || image.pathname !== '/api/og/collection' ||
+            image.searchParams.get('slug') !== source.pathname.slice('/collections/'.length)) return;
+        const card = new URL(image.pathname, SITE);
+        card.searchParams.set('slug', image.searchParams.get('slug'));
+        const version = image.searchParams.get('v');
+        if (version) card.searchParams.set('v', version);
+        content.collectionImage = card.href;
+      },
+    });
+  }
   // Navigation, footer and dialogs on the website are not page content.
   let excluded = 0;
   rewriter.on('main header, main footer, main [role="dialog"], main dialog, main [hidden], main div[aria-hidden="true"]', {
@@ -350,9 +364,38 @@ export async function loadHomeCards(site, page) {
     '<p><a href="events">Browse chess events</a></p>';
 }
 
+// Build the card from the same public read as the body. Never copy upstream HTML
+// or advertise a card for a missing or temporarily unavailable collection.
+function collectionHead(page, content) {
+  if (!content.collectionImage || !content.heading) return '';
+  const title = escape(content.heading);
+  const description = escape(normalized(content.description) || content.heading);
+  const image = escape(content.collectionImage);
+  return `<title>${title} | ChessEver</title>
+  <meta name="description" content="${description}">
+  <link rel="canonical" href="${escape(page.canonical)}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ChessEver">
+  <meta property="og:url" content="${escape(page.canonical)}">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:image" content="${image}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${title}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@chesseverapp">
+  <meta name="twitter:creator" content="@chesseverapp">
+  <meta name="twitter:title" content="${title}">
+  <meta name="twitter:description" content="${description}">
+  <meta name="twitter:image" content="${image}">
+  <meta name="twitter:image:alt" content="${title}">
+  <meta name="telegram:card" content="summary_large_image">`;
+}
+
 export async function loadPageDocument(site, page) {
-  if (page.period) return homePage(page, site ? await homeCards(site, page).catch(() => '') : '');
-  if (!site || !page.source) return preview(page);
+  if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
+  if (!site || !page.source) return { markup: preview(page) };
   const listing = rankingTable(site, page).catch(() => '');
   try {
     const signal = AbortSignal.timeout(8000);
@@ -363,15 +406,16 @@ export async function loadPageDocument(site, page) {
       const next = location && URL.parse(location, page.source);
       await response.body?.cancel();
       if (next?.origin !== SITE || (!['/broadcast', '/events'].includes(next.pathname) &&
-          !pageDocument(new Request(next), next)?.source)) return preview(page, null, await listing);
+          !pageDocument(new Request(next), next)?.source)) return { markup: preview(page, null, await listing) };
       response = await read(next);
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return preview(page, null, await listing);
+      return { markup: preview(page, null, await listing) };
     }
-    return preview(page, await readPublicPage(response, page.source, page.summaryOnly), await listing);
+    const content = await readPublicPage(response, page.source, page.summaryOnly);
+    return { markup: preview(page, content, await listing), head: collectionHead(page, content) };
   } catch {
-    return preview(page, null, await listing);
+    return { markup: preview(page, null, await listing) };
   }
 }
