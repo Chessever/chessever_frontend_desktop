@@ -105,7 +105,7 @@ void main() {
       await tester.tap(find.text('Analyze Game'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Your free game report is used'), findsOneWidget);
+      expect(find.text('Get unlimited game reports'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 

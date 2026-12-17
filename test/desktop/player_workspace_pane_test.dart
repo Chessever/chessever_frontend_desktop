@@ -1298,10 +1298,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DesktopPaywallView), findsOneWidget);
-      expect(
-        find.text('Adding preparation targets is Premium'),
-        findsOneWidget,
-      );
+      expect(find.text('Add a preparation target'), findsOneWidget);
       expect(find.text('Create manual player'), findsNothing);
       expectNoToast(tester);
       expect(tester.takeException(), isNull);

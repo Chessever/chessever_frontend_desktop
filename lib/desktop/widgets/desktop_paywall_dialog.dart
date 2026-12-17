@@ -21,7 +21,6 @@ import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
-import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
 import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
@@ -182,10 +181,10 @@ Future<bool> _presentPaywall(
   );
   await showDesktopModal<void>(
     context,
-    maxWidth: kIsWeb || !isMacAppStore ? 520 : 480,
+    maxWidth: kIsWeb || !isMacAppStore ? WebPremiumPaywall.maxWidth : 480,
     maxHeight:
         (kIsWeb || !isMacAppStore)
-            ? (MediaQuery.sizeOf(context).height * 0.9).clamp(0.0, 704.0)
+            ? WebPremiumPaywall.maxHeight(MediaQuery.sizeOf(context).height)
             : null,
     shape:
         (kIsWeb || !isMacAppStore)
@@ -548,24 +547,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
   }
 
-  /// Refresh the quote after checkout turned the offer down, and stop quoting
-  /// it to this account when checkout said it will never grant it.
-  void _introOfferRefused(DesktopIntroOfferException error) {
-    if (!mounted) return;
-    if (error.refused) {
-      ref.read(webIntroOfferRefusedProvider.notifier).state =
-          ref.read(desktopEntitlementProvider).accountId;
-    }
-    if (error.refreshOffer) {
-      final tier = ref.read(desktopPricingProvider).valueOrNull?.pricing.tier;
-      if (tier != null) ref.invalidate(webIntroOfferProvider(tier));
-    }
-  }
-
-  Future<void> _purchase(
-    DesktopResolvedPricing? pricing, {
-    WebIntroOffer? introOffer,
-  }) async {
+  Future<void> _purchase(DesktopResolvedPricing? pricing) async {
     // Purchasing is itself a request: it needs a permanent account.
     final purchase = readDesktopAccess(
       ref.read,
@@ -604,18 +586,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       created = await DesktopBillingService.instance.createCheckoutSession(
         tier: pricing.pricing.tier,
         interval: _interval,
-        introOffer: introOffer,
       );
-    } on DesktopIntroOfferException catch (error) {
-      if (!mounted) return;
-      _introOfferRefused(error);
-      if (error.refreshOffer) ref.invalidate(desktopPricingProvider);
-      setState(() {
-        _phase = _PaywallPhase.idle;
-        _error =
-            'Your offer changed. Review the updated price before continuing.';
-      });
-      return;
     } catch (_) {
       DesktopAccessAnalytics.operationalError(
         widget.decision,
@@ -727,47 +698,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if ((kIsWeb || !isMacAppStore) &&
         (shown.outcome == DesktopAccess.premiumRequired ||
             shown.outcome == DesktopAccess.quotaExceeded)) {
-      final countrymen =
-          shown.reason == DesktopAccessReason.premiumPaidSource &&
-          (widget.accessContext?.origin == DesktopDiscoveryOrigin.countrymen ||
-              widget.accessContext?.feature == DesktopFeature.countrymen);
       return WebPremiumPaywall(
-        subtitle:
-            countrymen ? 'Full Countrymen games, with Premium.' : copy.title,
-        contextDetail: countrymen ? null : copy.body,
-        capacityLine: copy.capacityLine,
+        headline: copy.planTitle ?? copy.title,
+        detail: copy.capacityLine ?? copy.planDetail,
         children: [
-          if (kIsWeb &&
-              _phase == _PaywallPhase.idle &&
-              widget.permitsAdOffer) ...[
-            if (widget.decision.reason ==
-                    DesktopAccessReason.premiumCollectionRead &&
-                entitlement.accountId == null)
-              OutlinedButton(
-                onPressed: _signIn,
-                child: const Text('Sign in to watch an ad'),
-              )
-            else ...[
-              OutlinedButton(
-                onPressed: _requestingReward ? null : _watchAd,
-                child: Text(
-                  _requestingReward
-                      ? (_rewardMessage == null
-                          ? 'Loading ad…'
-                          : 'Checking reward…')
-                      : ref.read(collectionRewardFlowProvider)?.pending == true
-                      ? 'Check reward'
-                      : 'Watch an ad for 10 minutes of Premium',
-                ),
-              ),
-              Text(
-                _rewardMessage ??
-                    'Unlock eligible tools in this tab until you reload or 10 minutes pass.',
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
-              ),
-            ],
-            const SizedBox(height: 12),
-          ],
           ..._pricingBody(),
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -779,57 +713,80 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ],
       );
     }
-    return DesktopScrollHost(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 20, 16, 24),
-        child: Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Header(title: copy.title),
-              const SizedBox(height: 8),
-              if (shown.outcome == DesktopAccess.checking)
-                // The progress row carries the body line; the title already
-                // names what is being checked.
-                _Progress(label: copy.body)
-              else
-                Text(
-                  copy.body,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
-                    fontSize: 13,
-                    height: 1.45,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 16, 24),
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Header(title: copy.title),
+                if (copy.body.isNotEmpty) const SizedBox(height: 8),
+                if (shown.outcome == DesktopAccess.checking)
+                  // The progress row carries the body line; the title already
+                  // names what is being checked.
+                  _Progress(label: copy.body)
+                else if (copy.body.isNotEmpty)
+                  Text(
+                    copy.body,
+                    style: const TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 13,
+                      height: 1.45,
+                    ),
                   ),
-                ),
-              if (copy.capacityLine != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                  copy.capacityLine!,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                if (copy.capacityLine != null) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    copy.capacityLine!,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
+                ],
+                if (shown.outcome != DesktopAccess.checking) ...[
+                  const SizedBox(height: 20),
+                  ..._bodyFor(shown),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                  ),
+                ],
               ],
-              if (shown.outcome != DesktopAccess.checking) ...[
-                const SizedBox(height: 20),
-                ..._bodyFor(shown),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _adOffer(DesktopEntitlementSnapshot entitlement) {
+    if (widget.decision.reason == DesktopAccessReason.premiumCollectionRead &&
+        entitlement.accountId == null) {
+      return WebPremiumAdOffer(
+        label: 'Sign in to watch an ad',
+        onPress: _signIn,
+      );
+    }
+    return WebPremiumAdOffer(
+      label:
+          _requestingReward
+              ? (_rewardMessage == null ? 'Loading ad…' : 'Checking reward…')
+              : ref.read(collectionRewardFlowProvider)?.pending == true
+              ? 'Check reward'
+              : 'Watch an ad',
+      message: _rewardMessage,
+      onPress: _requestingReward ? null : _watchAd,
     );
   }
 
@@ -895,37 +852,12 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ];
     }
     final pendingTrial = _pendingTrialCheckout;
-    // The browser buys on the Premium page, whose checkout has no first-month
-    // offer, so the browser never quotes one (docs/web_build_feature_parity.md).
     final browserCheckout = ref.watch(sitePremiumCheckoutProvider) != null;
-    // Checkout already refused the offer to this account; never quote it again.
-    final refused = ref.watch(webIntroOfferRefusedProvider);
-    final introState =
-        pricing == null ||
-                browserCheckout ||
-                (refused != null &&
-                    refused == ref.watch(desktopEntitlementProvider).accountId)
-            ? null
-            : ref.watch(webIntroOfferProvider(pricing.pricing.tier));
-    final intro = introState?.valueOrNull;
-    final showsIntro =
-        pricing != null &&
-        intro?.matches(
-              currency: pricing.currencyCode,
-              monthlyAmount: pricing.pricing.monthlyAmount,
-            ) ==
-            true;
-    final checkingOffer = introState?.isLoading == true;
     final canCheckout =
-        _phase == _PaywallPhase.idle &&
-        pendingTrial == null &&
-        pricing != null &&
-        !checkingOffer;
-    final monthlyIntro = showsIntro && _interval == 'month';
+        _phase == _PaywallPhase.idle && pendingTrial == null && pricing != null;
     return [
       WebPremiumPlans(
         pricing: pricing,
-        introOffer: intro,
         interval: _interval,
         showsTrial: showsTrial,
         onChanged:
@@ -936,10 +868,11 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 }
                 : null,
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 16),
       if (pricing == null && pricingState.hasError) ...[
         DesktopDialogButton(
           label: 'Could not load prices. Retry',
+          fillWidth: true,
           onPress: () => ref.invalidate(desktopPricingProvider),
         ),
         const SizedBox(height: 10),
@@ -950,40 +883,29 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? 'Opening checkout'
                 : pricing == null
                 ? 'Loading prices'
-                : checkingOffer
-                ? 'Checking your offer'
-                : monthlyIntro
-                ? intro!.requiresSignIn
-                    ? 'Check my first-month offer'
-                    : r'Start first month for $0.99'
                 : browserCheckout
-                ? 'Continue'
+                ? _interval == 'month'
+                    ? 'Continue with Monthly'
+                    : 'Continue with Annual'
                 : 'Continue to checkout',
+        isPlanAction: true,
         onPress:
             !canCheckout
                 ? null
                 : browserCheckout
                 ? _openPlansInApp
-                : () =>
-                    _purchase(pricing, introOffer: monthlyIntro ? intro : null),
+                : () => _purchase(pricing),
       ),
-      const SizedBox(height: 10),
-      Text(
-        _interval == 'month'
-            ? 'Cancel anytime in your account.'
-            : DesktopPricing.premiumAssuranceLabel(showsTrial: showsTrial),
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
-      ),
-      const SizedBox(height: 4),
-      DesktopDialogButton(
-        label:
-            _phase == _PaywallPhase.refreshing
-                ? 'Refreshing'
-                : 'Already Premium? Refresh',
-        tone: DesktopDialogButtonTone.ghost,
+      const SizedBox(height: 5),
+      WebPremiumRefresh(
+        showsTrial: showsTrial,
+        refreshing: _phase == _PaywallPhase.refreshing,
         onPress: _phase == _PaywallPhase.idle ? _refresh : null,
       ),
+      if (browserCheckout &&
+          _phase == _PaywallPhase.idle &&
+          widget.permitsAdOffer)
+        _adOffer(ref.watch(desktopEntitlementProvider)),
       if (pendingTrial != null) ...[
         const SizedBox(height: 16),
         _PendingTrialConfirm(
@@ -1200,12 +1122,12 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
                     height: 1.3,
                   ),
                 ),
-                const SizedBox(height: 8),
+                if (copy.body.isNotEmpty) const SizedBox(height: 8),
                 if (decision.outcome == DesktopAccess.checking)
                   // The progress row carries the body line; the title already
                   // names what is being checked.
                   _Progress(label: copy.body)
-                else
+                else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
                     style: const TextStyle(

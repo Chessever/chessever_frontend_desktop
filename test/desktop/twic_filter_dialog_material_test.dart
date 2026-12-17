@@ -39,16 +39,17 @@ void main() {
                     ),
                   );
                 },
-                child: const Text('Open TWIC filters'),
+                child: const Text('Open game filters'),
               );
             },
           ),
         ),
       );
 
-      await tester.tap(find.text('Open TWIC filters'));
+      await tester.tap(find.text('Open game filters'));
       await tester.pumpAndSettle();
 
+      expect(find.text('Filter ChessEver games'), findsOneWidget);
       expect(find.text('A49'), findsOneWidget);
       expect(find.text("King's Indian: Fianchetto"), findsOneWidget);
 

@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
-import 'package:chessever/desktop/services/billing/web_intro_offer.dart';
 import 'package:chessever/desktop/services/billing/web_premium_navigation.dart';
 import 'package:flutter/foundation.dart'
     show debugPrint, immutable, kDebugMode, kIsWeb, visibleForTesting;
@@ -113,13 +112,8 @@ class DesktopBillingService {
   Stream<EntitlementSnapshot> startCheckout({
     required int tier,
     required String interval, // 'month' | 'year'
-    WebIntroOffer? introOffer,
   }) async* {
-    final authToken = await openCheckout(
-      tier: tier,
-      interval: interval,
-      introOffer: introOffer,
-    );
+    final authToken = await openCheckout(tier: tier, interval: interval);
     yield* _pollEntitlement(authToken: authToken);
   }
 
@@ -133,25 +127,21 @@ class DesktopBillingService {
   Future<String> openCheckout({
     required int tier,
     required String interval,
-    WebIntroOffer? introOffer,
   }) async {
     final checkout = await createCheckoutSession(
       tier: tier,
       interval: interval,
-      introOffer: introOffer,
     );
     await launchCheckoutUrl(checkout.url);
     return checkout.authToken;
   }
 
-  /// Creates checkout without opening the browser. A requested [introOffer]
-  /// must be confirmed in full before a session URL can leave this method.
-  /// Legacy trial callers compare [DesktopCheckoutSession.trialDays] before
+  /// Creates checkout without opening the browser. Callers that advertised
+  /// a trial compare [DesktopCheckoutSession.trialDays] before
   /// calling [launchCheckoutUrl] and [pollAfterCheckout].
   Future<DesktopCheckoutSession> createCheckoutSession({
     required int tier,
     required String interval,
-    WebIntroOffer? introOffer,
   }) async {
     if (_usesAppStore) {
       throw StateError('Use Apple in-app purchases in this edition.');
@@ -161,28 +151,15 @@ class DesktopBillingService {
         !(_web && interval == 'lifetime')) {
       throw ArgumentError.value(interval, 'interval');
     }
-    if (introOffer != null &&
-        (interval != 'month' || introOffer.requiresSignIn)) {
-      throw const DesktopIntroOfferException(
-        'Review the Monthly offer after signing in before continuing.',
-        refreshOffer: true,
-      );
-    }
     final session = await _activeSession(forceRefresh: true);
     if (session == null || session.user.isAnonymous) {
       throw StateError('Sign in before purchasing.');
     }
 
-    final created = await _createCheckoutSession(
+    return _createCheckoutSession(
       authToken: session.accessToken,
       tier: tier,
       interval: interval,
-      introOffer: introOffer,
-    );
-    return DesktopCheckoutSession(
-      url: created.url,
-      trialDays: created.trialDays,
-      authToken: session.accessToken,
     );
   }
 
@@ -202,11 +179,8 @@ class DesktopBillingService {
 
   /// Whether the signed-in user may still be offered the free trial.
   ///
-  /// Null when the answer is not known: signed out, or any probe failure.
-  /// Unknown reads as eligible for copy purposes (see
-  /// `DesktopPricing.offersTrial`), exactly as on chessever.com — checkout
-  /// re-checks before anyone is charged, so the optimistic guess can never
-  /// become a surprise charge.
+  /// Returns null if signed out or the probe fails. Checkout determines
+  /// the actual trial duration for each subscription.
   Future<bool?> fetchTrialEligibility() async {
     final session = await _activeSession(forceRefresh: false);
     if (session == null) return null;
@@ -222,38 +196,6 @@ class DesktopBillingService {
       final body = jsonDecode(resp.body) as Map<String, dynamic>?;
       final eligible = body?['trial_eligible'];
       return eligible is bool ? eligible : null;
-    } on Object {
-      // Display concern only — leave the optimistic copy in place.
-      return null;
-    }
-  }
-
-  /// Read-only quote for the browser and direct-download editions. Checkout
-  /// rechecks eligibility; a missing/older backend cannot advertise $0.99.
-  Future<WebIntroOffer?> fetchWebIntroOffer(int tier) async {
-    if (_usesAppStore || tier < 1 || tier > 3) return null;
-    try {
-      final session = await _activeSession(forceRefresh: false);
-      if (session == null) return null;
-      final response = await _http
-          .get(
-            Uri.parse(
-              '$_baseUrl/stripe-checkout',
-            ).replace(queryParameters: {'tier': '$tier'}),
-            headers: {
-              'authorization': 'Bearer ${session.accessToken}',
-              'accept': 'application/json',
-            },
-          )
-          .timeout(const Duration(seconds: 10));
-      if (response.statusCode != 200) return null;
-      final body = jsonDecode(response.body);
-      return body is Map
-          ? WebIntroOffer.fromJson(
-            body['intro_offer'],
-            allowSignInOffer: session.user.isAnonymous,
-          )
-          : null;
     } on Object {
       return null;
     }
@@ -314,7 +256,6 @@ class DesktopBillingService {
     required String authToken,
     required int tier,
     required String interval,
-    WebIntroOffer? introOffer,
   }) async {
     // Same-origin website proxy checks the signed pricing cookie and Lifetime
     // inventory. Never send browser users to a desktop callback.
@@ -330,10 +271,6 @@ class DesktopBillingService {
         if (!_web) 'tier': tier,
         'interval': interval,
         'return_to': _web ? 'web' : 'desktop',
-        if (introOffer != null) ...{
-          'intro_offer': WebIntroOffer.id,
-          'expected_renewal_amount_cents': introOffer.renewalAmountCents,
-        },
       }),
     );
     if (resp.statusCode != 200) {
@@ -350,20 +287,6 @@ class DesktopBillingService {
           'Lifetime is currently unavailable. Please choose another plan or try again later.',
         );
       }
-      if (introOffer != null && failure is Map) {
-        final code = failure['error'];
-        if (code == 'intro_offer_unavailable' ||
-            code == 'pricing_changed' ||
-            code == 'invalid_intro_offer') {
-          throw DesktopIntroOfferException(
-            failure['message'] is String
-                ? failure['message'] as String
-                : 'The introductory offer changed. Review the updated price before continuing.',
-            refreshOffer: true,
-            refused: code == 'intro_offer_unavailable',
-          );
-        }
-      }
       if (failure is Map && failure['message'] is String) {
         throw DesktopCheckoutException(failure['message'] as String);
       }
@@ -372,16 +295,6 @@ class DesktopBillingService {
       );
     }
     final body = jsonDecode(resp.body) as Map<String, dynamic>;
-    if (introOffer != null) {
-      final granted = WebIntroOffer.fromJson(body['intro_offer']);
-      if (granted == null ||
-          granted.renewalAmountCents != introOffer.renewalAmountCents) {
-        throw const DesktopIntroOfferException(
-          'Checkout could not confirm the \$0.99 first month and renewal price. Review the offer and try again. No payment has been taken.',
-          refreshOffer: true,
-        );
-      }
-    }
     final url = body['url'] as String?;
     if (url == null) throw StateError('checkout response missing a Stripe url');
     premiumCheckoutUri(url);
@@ -468,23 +381,6 @@ class DesktopCheckoutException implements Exception {
   final String message;
   @override
   String toString() => message;
-}
-
-/// An advertised first-month offer was refused or no longer matches checkout.
-/// The caller must show refreshed terms and wait for another explicit click.
-class DesktopIntroOfferException extends DesktopCheckoutException {
-  const DesktopIntroOfferException(
-    super.message, {
-    required this.refreshOffer,
-    this.refused = false,
-  });
-
-  final bool refreshOffer;
-
-  /// Checkout will not grant the offer to this account (`intro_offer_unavailable`).
-  /// The quote can still call the account eligible, so the paywall stops
-  /// showing the offer instead of quoting it again.
-  final bool refused;
 }
 
 @immutable
