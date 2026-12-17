@@ -20,11 +20,11 @@ async function key(id: string) {
   }
   return find()?.pem ?? "";
 }
-Deno.serve((req) => {
+Deno.serve(async (req) => {
   if (
     project !== "https://oelbsuggrzyqwzmvidju.supabase.co" || !service || !anon
   ) return new Response(null, { status: 503 });
-  return handle(req, {
+  const response = await handle(req, {
     enabled: Deno.env.get("REWARDED_WEB_ENABLED") === "true",
     canary: Deno.env.get("REWARDED_WEB_CANARY_USER"),
     key,
@@ -52,4 +52,27 @@ Deno.serve((req) => {
       return res.json();
     },
   });
+  // Only count GET callback outcomes. Rejected query fields are untrusted.
+  // Metrics run outside verification and never delay or change a reward.
+  if (req.method === "GET") {
+    const task = fetch(project + "/rest/v1/rpc/chessever_count_web_callback", {
+      method: "POST",
+      headers: {
+        apikey: service,
+        authorization: "Bearer " + service,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ code: response.status }),
+      signal: AbortSignal.timeout(3000),
+      redirect: "error",
+    }).then((res) => {
+      if (!res.ok) console.warn("Reward callback counter unavailable");
+      return res.body?.cancel();
+    }).catch(() => console.warn("Reward callback counter unavailable"));
+    const runtime =
+      (globalThis as { EdgeRuntime?: { waitUntil(t: Promise<unknown>): void } })
+        .EdgeRuntime;
+    runtime?.waitUntil(task);
+  }
+  return response;
 });
