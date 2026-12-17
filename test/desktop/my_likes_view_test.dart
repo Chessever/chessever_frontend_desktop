@@ -122,6 +122,7 @@ Future<ProviderContainer> _pump(
   VoidCallback? onBack,
   MyLikesOpenCallback? onOpen,
   bool premium = true,
+  bool responsiveWeb = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -166,7 +167,7 @@ Future<ProviderContainer> _pump(
           builder: (context) {
             ResponsiveHelper.init(context);
             return CompactWebLayout(
-              enabled: true,
+              enabled: responsiveWeb,
               child: Scaffold(
                 body: MyLikesView(
                   onPhoneBack: onBack,
@@ -368,6 +369,49 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'desktop shows dates inline and can fold days without hiding flat rows',
+    (tester) async {
+      await _pump(tester, size: const Size(1200, 800));
+      expect(find.text('Today'), findsNWidgets(2));
+      await _tap(tester, find.text('Group by day'));
+      expect(find.text('Today'), findsOneWidget);
+      await _tap(tester, find.text('Today'));
+      expect(find.text('D37'), findsNothing);
+      await _tap(tester, find.text('Group by day'));
+      expect(find.text('D37'), findsOneWidget);
+      expect(find.text('Today'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets('a narrow library keeps selected tags visible when folded', (
+    tester,
+  ) async {
+    final c = await _pump(tester, size: const Size(760, 760));
+    expect(find.text('White / Black'), findsOneWidget);
+    await _tap(tester, find.text('More tags'));
+    await _tap(tester, find.text('Sacrifice').first);
+    expect(c.read(myLikesQueryProvider).tags, {'Sacrifice'});
+    await _tap(tester, find.text('Fewer tags'));
+    expect(find.text('Sacrifice'), findsNWidgets(2));
+    expect(find.text('1 of 4'), findsOneWidget);
+    await _tap(tester, find.text('Clear all'));
+    expect(c.read(myLikesQueryProvider).isNarrowed, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'desktop table adapts when the library sidebars leave 480 pixels',
+    (tester) async {
+      await _pump(tester, size: const Size(480, 720), responsiveWeb: false);
+      expect(find.text('White / Black'), findsOneWidget);
+      expect(find.text('C67'), findsOneWidget);
+      await _tap(tester, find.text('More tags'));
+      expect(find.text('Norway Chess'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('wide view keeps its table and toolbar', (tester) async {
     await _pump(tester, size: const Size(1440, 900));
