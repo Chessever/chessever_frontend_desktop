@@ -1,14 +1,15 @@
 import 'dart:math' as math;
-import 'package:chessever/web/web_analytics.dart';
-import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
-import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
+import 'package:chessground/chessground.dart' show PieceSet;
+import 'package:dartchess/dartchess.dart' show PieceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/desktop_play_access.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart';
 import 'package:chessever/desktop/panes/play_events_pane.dart';
 import 'package:chessever/desktop/panes/play_profile_pane.dart';
@@ -19,6 +20,7 @@ import 'package:chessever/desktop/services/play/engine_installer.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/services/play/play_strength.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -34,6 +36,7 @@ import 'package:chessever/desktop/widgets/play_strength_control.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
+import 'package:chessever/web/web_analytics.dart';
 
 /// Which face of the Play pane is showing — single-game flow vs the
 /// engine-tournament browser.
@@ -110,13 +113,17 @@ class PlayPane extends ConsumerWidget {
         collapsible: true,
         foldEnabled: tab != PlayPaneTab.profile,
         resetKey: tab,
-        subtitle: switch (tab) {
-          PlayPaneTab.single => 'Choose a clock, a bot and its strength.',
-          PlayPaneTab.tournaments =>
-            'Run a local event against bots, with or without you.',
-          PlayPaneTab.events => 'The events you have run and their results.',
-          PlayPaneTab.profile => 'Your ratings, games and badges.',
-        },
+        subtitle:
+            isCompactWebLayout(context)
+                ? null
+                : switch (tab) {
+                  PlayPaneTab.single => 'Set up a game against a bot.',
+                  PlayPaneTab.tournaments =>
+                    'Run a local event against bots, with or without you.',
+                  PlayPaneTab.events =>
+                    'The events you have run and their results.',
+                  PlayPaneTab.profile => 'Your ratings, games and badges.',
+                },
         tabs:
             (context) => _PlayTopTabs(
               selected: tab,
@@ -167,6 +174,43 @@ class _PlayTopTabs extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (isCompactWebLayout(context) && constraints.maxWidth < 590) {
+          // Give the longer titles more of the row without orphaning a tab.
+          return DesktopSegmentFrame(
+            height: 46,
+            child: Row(
+              children: [
+                for (final tab in tabs)
+                  Expanded(
+                    flex: tab.label.length + 4,
+                    child: FButton.raw(
+                      style: desktopSegmentButtonStyle(
+                        selected: tab.value == selected,
+                      ),
+                      selected: tab.value == selected,
+                      onPress: () => onChanged(tab.value),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            tab.label,
+                            style: TextStyle(
+                              color:
+                                  tab.value == selected
+                                      ? kWhiteColor
+                                      : kWhiteColor70,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
         final compact = constraints.maxWidth < 590;
         return DesktopSegmentedTabs<PlayPaneTab>(
           selected: selected,
@@ -600,26 +644,43 @@ class _PlaySetupScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(playSetupProvider);
     final notifier = ref.read(playSetupProvider.notifier);
-    return PlaySetupPage(
-      left: [
-        PlaySetupCard(
-          title: 'Time control',
-          child: _TimeControlSection(config: config, notifier: notifier),
-        ),
-        PlaySetupCard(
-          title: 'Color',
-          child: _ColorSection(config: config, notifier: notifier),
-        ),
-      ],
-      // The bot card is the tallest, so it gets the column the start bar
-      // docks under; the clock, color and help balance it on the left.
-      right: [
-        PlaySetupCard(
-          title: 'Bot',
-          child: _EngineSection(config: config, notifier: notifier),
-        ),
-      ],
-      startBar: _StartBar(config: config, notifier: notifier, tabId: tabId),
+    final hasPreset = config.category != TimeControlCategory.custom;
+    return FTheme(
+      data: FThemes.zinc.dark,
+      child: PlaySetupPage(
+        // Each column still fits three color choices or a bot row at 338px.
+        stackBelow: 700,
+        left: [
+          PlaySetupCard(
+            title: 'Time control',
+            trailing:
+                hasPreset
+                    ? Text(
+                      '${config.baseSeconds ~/ 60} min'
+                      '${config.incrementSeconds == 0 ? ' per side' : ' + ${config.incrementSeconds}s per move'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kWhiteColor70,
+                        fontSize: 12,
+                      ),
+                    )
+                    : null,
+            child: _TimeControlSection(config: config, notifier: notifier),
+          ),
+          PlaySetupCard(
+            title: 'Color',
+            child: _ColorSection(config: config, notifier: notifier),
+          ),
+        ],
+        right: [
+          PlaySetupCard(
+            title: 'Bot',
+            child: _EngineSection(config: config, notifier: notifier),
+          ),
+        ],
+        startBar: _StartBar(config: config, tabId: tabId),
+      ),
     );
   }
 }
@@ -630,96 +691,117 @@ class _TimeControlSection extends StatelessWidget {
   final PlayConfig config;
   final PlaySetupNotifier notifier;
 
+  void _select(TimeControlCategory category) {
+    if (category == config.category) return;
+    if (category == TimeControlCategory.custom) {
+      notifier.setCustomTime(
+        baseSeconds: config.baseSeconds,
+        incrementSeconds: config.incrementSeconds,
+      );
+    } else {
+      notifier.applyPreset(kTimeControlPresets[category]!.first);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final presets = kTimeControlPresets[config.category];
+    final phone = isCompactWebLayout(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DesktopSegmentedTabs<TimeControlCategory>(
-          tabs: const [
-            DesktopSegmentedTab(
-              value: TimeControlCategory.bullet,
-              label: 'Bullet',
-              icon: Icons.bolt_outlined,
-            ),
-            DesktopSegmentedTab(
-              value: TimeControlCategory.blitz,
-              label: 'Blitz',
-              icon: Icons.flash_on_outlined,
-            ),
-            DesktopSegmentedTab(
-              value: TimeControlCategory.rapid,
-              label: 'Rapid',
-              icon: Icons.timer_outlined,
-            ),
-            DesktopSegmentedTab(
-              value: TimeControlCategory.classical,
-              label: 'Classical',
-              icon: Icons.hourglass_bottom_outlined,
-            ),
-            DesktopSegmentedTab(
-              value: TimeControlCategory.custom,
-              label: 'Custom',
-              icon: Icons.tune_outlined,
-            ),
+        Row(
+          children: [
+            for (final category in TimeControlCategory.values)
+              Expanded(
+                child: _ClockTab(
+                  category: category,
+                  selected: config.category == category,
+                  onTap: () => _select(category),
+                ),
+              ),
           ],
-          selected: config.category,
-          onChanged: (cat) {
-            if (cat == TimeControlCategory.custom) {
-              notifier.setCustomTime(
-                baseSeconds: config.baseSeconds,
-                incrementSeconds: config.incrementSeconds,
-              );
-            } else {
-              final presets = kTimeControlPresets[cat]!;
-              notifier.applyPreset(presets.first);
-            }
-          },
-          expand: true,
-          wrap: true,
         ),
-        const SizedBox(height: 16),
-        if (config.category == TimeControlCategory.custom)
+        SizedBox(height: phone ? 8 : 14),
+        if (presets == null)
           _CustomTimeEditor(config: config, notifier: notifier)
         else
-          _PresetGrid(
-            category: config.category,
-            config: config,
-            notifier: notifier,
+          Row(
+            spacing: 8,
+            children: [
+              for (final preset in presets)
+                Expanded(
+                  child: _PresetChip(
+                    preset: preset,
+                    selected:
+                        config.baseSeconds == preset.baseSeconds &&
+                        config.incrementSeconds == preset.incrementSeconds,
+                    onTap: () => notifier.applyPreset(preset),
+                  ),
+                ),
+            ],
           ),
       ],
     );
   }
 }
 
-class _PresetGrid extends StatelessWidget {
-  const _PresetGrid({
+class _ClockTab extends StatelessWidget {
+  const _ClockTab({
     required this.category,
-    required this.config,
-    required this.notifier,
+    required this.selected,
+    required this.onTap,
   });
 
   final TimeControlCategory category;
-  final PlayConfig config;
-  final PlaySetupNotifier notifier;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final presets = kTimeControlPresets[category] ?? const [];
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        for (final p in presets)
-          _PresetChip(
-            preset: p,
-            selected:
-                config.category == p.category &&
-                config.baseSeconds == p.baseSeconds &&
-                config.incrementSeconds == p.incrementSeconds,
-            onTap: () => notifier.applyPreset(p),
+    final icon = switch (category) {
+      TimeControlCategory.bullet => FIcons.rocket,
+      TimeControlCategory.blitz => FIcons.zap,
+      TimeControlCategory.rapid => FIcons.timer,
+      TimeControlCategory.classical => FIcons.hourglass,
+      TimeControlCategory.custom => FIcons.slidersHorizontal,
+    };
+    final color = selected ? kPrimaryColor : kWhiteColor70;
+    return FButton.raw(
+      selected: selected,
+      onPress: onTap,
+      style: FButtonStyle.ghost(),
+      child: Container(
+        padding:
+            isCompactWebLayout(context)
+                ? const EdgeInsets.fromLTRB(1, 3, 1, 5)
+                : const EdgeInsets.fromLTRB(1, 6, 1, 9),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              width: 2,
+              color: selected ? kPrimaryColor : kDividerColor,
+            ),
           ),
-      ],
+        ),
+        child: Column(
+          spacing: 5,
+          children: [
+            Icon(icon, size: 18, color: color),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                category.displayName,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -737,19 +819,23 @@ class _PresetChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: FButton(
-        style: _playChoiceButtonStyle(
-          selected: selected,
-          radius: 8,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          fontSize: 14,
-          tabularFigures: true,
+    return FButton.raw(
+      style: _choiceStyle(selected),
+      selected: selected,
+      onPress: onTap,
+      child: SizedBox(
+        height: isCompactWebLayout(context) ? 44 : 48,
+        child: Center(
+          child: Text(
+            preset.shorthand,
+            style: TextStyle(
+              color: selected ? kPrimaryColor : kWhiteColor,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
-        mainAxisSize: MainAxisSize.min,
-        onPress: onTap,
-        child: Text(preset.shorthand),
       ),
     );
   }
@@ -766,64 +852,67 @@ class _CustomTimeEditor extends StatelessWidget {
     final h = config.baseSeconds ~/ 3600;
     final m = (config.baseSeconds % 3600) ~/ 60;
     final s = config.baseSeconds % 60;
-    return Row(
-      children: [
-        Expanded(
-          child: _NumberField(
-            label: 'Hours',
-            value: h,
-            min: 0,
-            max: 6,
-            onChanged:
-                (v) => notifier.setCustomTime(
-                  baseSeconds: v * 3600 + m * 60 + s,
-                  incrementSeconds: config.incrementSeconds,
-                ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _NumberField(
-            label: 'Minutes',
-            value: m,
-            min: 0,
-            max: 59,
-            onChanged:
-                (v) => notifier.setCustomTime(
-                  baseSeconds: h * 3600 + v * 60 + s,
-                  incrementSeconds: config.incrementSeconds,
-                ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _NumberField(
-            label: 'Seconds',
-            value: s,
-            min: 0,
-            max: 59,
-            onChanged:
-                (v) => notifier.setCustomTime(
-                  baseSeconds: h * 3600 + m * 60 + v,
-                  incrementSeconds: config.incrementSeconds,
-                ),
-          ),
-        ),
-        const SizedBox(width: 18),
-        Expanded(
-          child: _NumberField(
-            label: 'Increment (s)',
-            value: config.incrementSeconds,
-            min: 0,
-            max: 180,
-            onChanged:
-                (v) => notifier.setCustomTime(
-                  baseSeconds: config.baseSeconds,
-                  incrementSeconds: v,
-                ),
-          ),
-        ),
-      ],
+    final fields = <Widget>[
+      _NumberField(
+        label: 'Hours',
+        value: h,
+        min: 0,
+        max: 6,
+        onChanged:
+            (v) => notifier.setCustomTime(
+              baseSeconds: v * 3600 + m * 60 + s,
+              incrementSeconds: config.incrementSeconds,
+            ),
+      ),
+      _NumberField(
+        label: 'Minutes',
+        value: m,
+        min: 0,
+        max: 59,
+        onChanged:
+            (v) => notifier.setCustomTime(
+              baseSeconds: h * 3600 + v * 60 + s,
+              incrementSeconds: config.incrementSeconds,
+            ),
+      ),
+      _NumberField(
+        label: 'Seconds',
+        value: s,
+        min: 0,
+        max: 59,
+        onChanged:
+            (v) => notifier.setCustomTime(
+              baseSeconds: h * 3600 + m * 60 + v,
+              incrementSeconds: config.incrementSeconds,
+            ),
+      ),
+      _NumberField(
+        label: 'Increment (s)',
+        value: config.incrementSeconds,
+        min: 0,
+        max: 180,
+        onChanged:
+            (v) => notifier.setCustomTime(
+              baseSeconds: config.baseSeconds,
+              incrementSeconds: v,
+            ),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth < 364 ? 2 : 4;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final field in fields)
+              SizedBox(
+                width: (constraints.maxWidth - 10 * (columns - 1)) / columns,
+                child: field,
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -935,15 +1024,21 @@ class _EngineSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final engine in BotEngineKind.values) ...[
+        // Keep the two browser engines together, in a stable order as
+        // installation state changes on desktop.
+        for (final engine in const [
+          BotEngineKind.stockfish,
+          BotEngineKind.maia,
+          BotEngineKind.leela,
+        ]) ...[
           _EngineRow(
             engine: engine,
             selected: config.engine == engine,
             onTap: () => notifier.setEngine(engine),
           ),
-          if (engine != BotEngineKind.values.last) const SizedBox(height: 8),
+          if (engine != BotEngineKind.leela) const SizedBox(height: 8),
         ],
-        const SizedBox(height: 18),
+        SizedBox(height: isCompactWebLayout(context) ? 12 : 20),
         PlayStrengthControl(
           engine: config.engine,
           value: config.elo,
@@ -967,68 +1062,112 @@ class _EngineRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final phone = isCompactWebLayout(context);
     final install = ref.watch(engineInstallProvider(engine));
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: FButton.raw(
-        style: _playChoiceButtonStyle(
-          selected: selected,
-          radius: 8,
-          padding: EdgeInsets.zero,
-        ),
-        onPress: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                size: 18,
-                color: selected ? kPrimaryColor : kSubtleIconColor,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      engine.displayName,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      engine.tagline,
-                      style: const TextStyle(
-                        color: kSecondaryTextColor,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+    final unavailable = install.status == EngineInstallStatus.unsupported;
+    final ready = engineReady(install);
+    final (icon, accent, description) = switch (engine) {
+      BotEngineKind.stockfish => (
+        FIcons.cpu,
+        kActiveCalendarColor,
+        'Precise play at your chosen Elo',
+      ),
+      BotEngineKind.maia => (
+        FIcons.userRound,
+        kWoodBoardMoveDark,
+        'Human-like moves and mistakes',
+      ),
+      BotEngineKind.leela => (
+        FIcons.brainCircuit,
+        kLightPink,
+        'Five distinct playing styles',
+      ),
+    };
+    final tint = unavailable ? kSecondaryTextColor : accent;
+    final badge = _EngineInstallBadge(
+      install: install,
+      onInstall:
+          () => ref.read(engineInstallProvider(engine).notifier).install(),
+    );
+    return FButton.raw(
+      style: _choiceStyle(selected),
+      selected: selected,
+      onPress: unavailable ? null : onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: phone ? 8 : 10),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 340;
+            final stackBadge = narrow && !ready && !unavailable;
+            return Row(
+              spacing: 12,
+              children: [
+                Container(
+                  width: phone && narrow ? 28 : 36,
+                  height: phone && narrow ? 28 : 36,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: tint,
+                    size: phone && narrow ? 16 : 20,
+                  ),
                 ),
-              ),
-              _EngineInstallBadge(
-                install: install,
-                onInstall:
-                    () =>
-                        ref
-                            .read(engineInstallProvider(engine).notifier)
-                            .install(),
-              ),
-            ],
-          ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 3,
+                    children: [
+                      Text(
+                        engine.displayName,
+                        style: TextStyle(
+                          color: unavailable ? kWhiteColor70 : kWhiteColor,
+                          fontSize: 14,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (!narrow)
+                        Text(
+                          description,
+                          style: TextStyle(
+                            color:
+                                unavailable
+                                    ? kSecondaryTextColor
+                                    : kWhiteColor70,
+                            fontSize: 12,
+                            height: 1.3,
+                          ),
+                        )
+                      else if (stackBadge)
+                        badge,
+                    ],
+                  ),
+                ),
+                if (!stackBadge) badge,
+                if (selected)
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: kPrimaryColor,
+                    size: 18,
+                  )
+                else if (!unavailable)
+                  const Icon(
+                    Icons.circle_outlined,
+                    color: kSubtleIconColor,
+                    size: 18,
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-/// Live bot readiness badge for the Play setup screen.
 class _EngineInstallBadge extends StatelessWidget {
   const _EngineInstallBadge({required this.install, required this.onInstall});
 
@@ -1037,53 +1176,41 @@ class _EngineInstallBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, label, color, tappable) = switch (install.status) {
-      EngineInstallStatus.installed => (
-        Icons.check_circle_outline,
-        'Ready',
-        kGreenColor,
-        false,
-      ),
-      EngineInstallStatus.downloading => (
-        Icons.downloading_outlined,
-        describeEngineState(install),
-        kPrimaryColor,
-        false,
-      ),
-      EngineInstallStatus.verifying => (
-        Icons.verified_outlined,
-        'Checking…',
-        kPrimaryColor,
-        false,
-      ),
-      EngineInstallStatus.failed => (
-        Icons.error_outline,
-        'Try again',
-        kRedColor,
-        true,
-      ),
-      EngineInstallStatus.notInstalled => (
-        Icons.download_outlined,
-        'Prepare',
-        kWhiteColor,
-        true,
-      ),
-      EngineInstallStatus.unsupported => (
-        Icons.block_outlined,
-        'Unavailable',
-        kLightGreyColor,
-        false,
-      ),
-    };
-    return FTheme(
-      data: FThemes.zinc.dark,
-      child: FButton(
-        style: _playBadgeButtonStyle(color: color),
-        onPress: tappable ? onInstall : null,
+    final status = install.status;
+    if (status == EngineInstallStatus.notInstalled ||
+        status == EngineInstallStatus.failed) {
+      final retry = status == EngineInstallStatus.failed;
+      return FButton(
+        style: playSecondaryActionButtonStyle(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        ),
+        onPress: onInstall,
         mainAxisSize: MainAxisSize.min,
-        prefix: Icon(icon),
-        child: Text(label),
-      ),
+        prefix: Icon(retry ? FIcons.rotateCw : FIcons.download),
+        child: Text(retry ? 'Try again' : 'Prepare'),
+      );
+    }
+    final ready = status == EngineInstallStatus.installed;
+    final unavailable = status == EngineInstallStatus.unsupported;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        if (ready) const Icon(Icons.circle, size: 6, color: kPositiveColor),
+        Text(
+          unavailable ? 'Unavailable' : describeEngineState(install),
+          style: TextStyle(
+            color:
+                unavailable
+                    ? kSecondaryTextColor
+                    : ready
+                    ? kWhiteColor70
+                    : kPrimaryColor,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1096,207 +1223,262 @@ class _ColorSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopSegmentedTabs<PlayColorChoice>(
-      tabs: const [
-        DesktopSegmentedTab(
-          value: PlayColorChoice.white,
-          label: 'White',
-          icon: Icons.brightness_high_outlined,
-        ),
-        DesktopSegmentedTab(
-          value: PlayColorChoice.random,
-          label: 'Random',
-          icon: Icons.shuffle_outlined,
-        ),
-        DesktopSegmentedTab(
-          value: PlayColorChoice.black,
-          label: 'Black',
-          icon: Icons.brightness_2_outlined,
-        ),
+    final phone = isCompactWebLayout(context);
+    return Row(
+      spacing: 8,
+      children: [
+        for (final choice in const [
+          PlayColorChoice.white,
+          PlayColorChoice.random,
+          PlayColorChoice.black,
+        ])
+          Expanded(
+            child: FButton.raw(
+              selected: config.color == choice,
+              style: _choiceStyle(config.color == choice),
+              onPress: () => notifier.setColor(choice),
+              child: Padding(
+                padding: const EdgeInsets.all(1.5),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: CustomPaint(
+                    painter: const _ColorPattern(),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: phone ? 6 : 9),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: phone ? 2 : 6,
+                        children: [
+                          _ColorPieces(choice: choice, size: phone ? 32 : 42),
+                          Text(
+                            choice.displayName,
+                            style: TextStyle(
+                              color:
+                                  config.color == choice
+                                      ? kPrimaryColor
+                                      : kWhiteColor,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
-      selected: config.color,
-      onChanged: notifier.setColor,
-      expand: true,
     );
   }
 }
 
+class _ColorPieces extends StatelessWidget {
+  const _ColorPieces({required this.choice, required this.size});
+
+  final PlayColorChoice choice;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget knight(PieceKind piece) => Image(
+      image: PieceSet.cburnettAssets[piece]!,
+      width: size,
+      height: size,
+      excludeFromSemantics: true,
+    );
+    final white = knight(PieceKind.whiteKnight);
+    final black = Transform.flip(
+      flipX: true,
+      child: knight(PieceKind.blackKnight),
+    );
+    return switch (choice) {
+      PlayColorChoice.white => white,
+      PlayColorChoice.black => black,
+      PlayColorChoice.random => SizedBox(
+        width: size * 1.6,
+        height: size,
+        child: Stack(
+          children: [
+            Align(alignment: Alignment.centerRight, child: black),
+            Align(alignment: Alignment.centerLeft, child: white),
+          ],
+        ),
+      ),
+    };
+  }
+}
+
+/// The checker pattern fades out behind the label, keeping both knights
+/// legible on the same dark surface.
+class _ColorPattern extends CustomPainter {
+  const _ColorPattern();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tile = size.height / 4;
+    final area = Rect.fromLTWH(0, 0, size.width, 3 * tile);
+    final paint =
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              kBoardLightDefault.withValues(alpha: 0.15),
+              kBoardLightDefault.withValues(alpha: 0),
+            ],
+          ).createShader(area);
+    canvas.drawRect(area, paint);
+    for (var y = 0; y < 3; y++) {
+      for (var x = y % 2; x * tile < size.width; x += 2) {
+        canvas.drawRect(Rect.fromLTWH(x * tile, y * tile, tile, tile), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ColorPattern oldDelegate) => false;
+}
+
 class _StartBar extends ConsumerWidget {
-  const _StartBar({
-    required this.config,
-    required this.notifier,
-    required this.tabId,
-  });
+  const _StartBar({required this.config, required this.tabId});
 
   final PlayConfig config;
-  final PlaySetupNotifier notifier;
   final String tabId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final install = ref.watch(engineInstallProvider(config.engine));
     final canStart = engineReady(install);
+    final status = install.status;
+    final message = switch (status) {
+      EngineInstallStatus.unsupported => 'Choose an available bot to play.',
+      EngineInstallStatus.downloading ||
+      EngineInstallStatus.verifying => describeEngineState(install),
+      EngineInstallStatus.failed =>
+        'Could not prepare ${config.engine.displayName}. Try again above.',
+      _ => 'Prepare ${config.engine.displayName} above to play.',
+    };
+    final opponent =
+        config.engine == BotEngineKind.maia
+            ? playStrengthLabel(config.engine, config.elo)
+            : '${config.engine.displayName} ${playStrengthLabel(config.engine, config.elo)}';
     return PlaySetupStartBar(
+      compactSummary:
+          '${config.timeControlShorthand}   ·   $opponent   ·   ${config.color.displayName}',
       facts: [
         PlaySetupFact(
           value: config.timeControlShorthand,
           label: config.category.displayName,
+          icon: FIcons.clock3,
         ),
         PlaySetupFact(
-          value: playStrengthStartSummary(config.engine, config.elo),
-          label: config.engine.displayName,
+          value: config.engine.displayName,
+          label:
+              config.engine == BotEngineKind.maia
+                  ? 'Level ${config.elo}'
+                  : playStrengthStartSummary(config.engine, config.elo),
+          icon: FIcons.bot,
         ),
-        PlaySetupFact(value: config.color.displayName, label: 'Your color'),
+        PlaySetupFact(
+          value: config.color.displayName,
+          label: 'Your color',
+          icon:
+              config.color == PlayColorChoice.random
+                  ? FIcons.shuffle
+                  : FIcons.userRound,
+        ),
       ],
       detail:
           !canStart
-              ? 'Prepare ${config.engine.displayName} above to play it.'
+              ? message
               : config.hasStartingPositionSeed
               ? 'Starts from the position you chose.'
               : null,
-      primaryAction: FButton(
-        style: playPrimaryActionButtonStyle(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+      primaryAction: FButton.raw(
+        style: FButtonStyle.primary(
+          (style) => style.copyWith(
+            decoration: FWidgetStateMap({
+              WidgetState.disabled: BoxDecoration(
+                color: kBlack3Color,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              WidgetState.hovered | WidgetState.pressed: BoxDecoration(
+                color: kActiveCalendarColor,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              WidgetState.any: BoxDecoration(
+                color: kPrimaryColor,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            }),
+          ),
         ),
-        mainAxisSize: MainAxisSize.min,
-        prefix: const Icon(Icons.play_arrow_rounded),
         onPress:
             canStart
                 ? () => _startGame(ref, config, install.binaryPath!, tabId)
                 : null,
-        child: Text(canStart ? 'Play now' : 'Prepare bot first'),
+        child: SizedBox(
+          height: 46,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 6,
+            children: [
+              Icon(
+                Icons.play_arrow_rounded,
+                color: canStart ? kBackgroundColor : kSecondaryTextColor,
+                size: 22,
+              ),
+              Text(
+                'Play now',
+                style: TextStyle(
+                  color: canStart ? kBackgroundColor : kSecondaryTextColor,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _playChoiceButtonStyle({
-  required bool selected,
-  required double radius,
-  required EdgeInsetsGeometry padding,
-  double fontSize = 12,
-  bool tabularFigures = false,
-}) {
-  return FButtonStyle.ghost(
-    (style) => style.copyWith(
-      decoration: _playChoiceDecoration(selected: selected, radius: radius),
-      contentStyle:
-          (content) => content.copyWith(
-            padding: padding,
-            spacing: 7,
-            textStyle: _playChoiceTextStyle(
-              selected: selected,
-              fontSize: fontSize,
-              tabularFigures: tabularFigures,
-            ),
-            iconStyle: _playChoiceIconStyle(selected: selected),
-          ),
+FBaseButtonStyle Function(FButtonStyle) _choiceStyle(bool selected) {
+  BoxDecoration decoration({bool hover = false}) => BoxDecoration(
+    color:
+        selected
+            ? kPrimaryColor.withValues(alpha: hover ? 0.18 : 0.11)
+            : hover
+            ? kDividerColor
+            : kBlack3Color,
+    border: Border.all(
+      color:
+          selected
+              ? kPrimaryColor
+              : hover
+              ? kSubtleIconColor
+              : kDividerColor,
+      width: selected ? 1.5 : 1,
     ),
+    borderRadius: BorderRadius.circular(8),
   );
-}
-
-FBaseButtonStyle Function(FButtonStyle style) _playBadgeButtonStyle({
-  required Color color,
-}) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
-        WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          border: Border.all(color: color.withValues(alpha: 0.72)),
-          borderRadius: BorderRadius.circular(999),
-        ),
         WidgetState.disabled: BoxDecoration(
           color: kBlack2Color,
-          border: Border.all(color: color.withValues(alpha: 0.55)),
-          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: kDividerColor),
+          borderRadius: BorderRadius.circular(8),
         ),
-        WidgetState.any: BoxDecoration(
-          color: kBlack2Color,
-          border: Border.all(color: color.withValues(alpha: 0.55)),
-          borderRadius: BorderRadius.circular(999),
-        ),
+        WidgetState.hovered | WidgetState.pressed: decoration(hover: true),
+        WidgetState.any: decoration(),
       }),
-      contentStyle:
-          (content) => content.copyWith(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            spacing: 5,
-            textStyle: FWidgetStateMap({
-              WidgetState.any: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0,
-              ),
-            }),
-            iconStyle: FWidgetStateMap({
-              WidgetState.any: IconThemeData(color: color, size: 13),
-            }),
-          ),
     ),
   );
-}
-
-FWidgetStateMap<BoxDecoration> _playChoiceDecoration({
-  required bool selected,
-  required double radius,
-}) {
-  return FWidgetStateMap({
-    WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-      color: selected ? kPrimaryColor.withValues(alpha: 0.18) : kBlack3Color,
-      border: Border.all(
-        color: selected ? kPrimaryColor : kWhiteColor.withValues(alpha: 0.16),
-        width: selected ? 1.5 : 1,
-      ),
-      borderRadius: BorderRadius.circular(radius),
-    ),
-    WidgetState.any: BoxDecoration(
-      color: selected ? kPrimaryColor.withValues(alpha: 0.12) : kBlack3Color,
-      border: Border.all(
-        color: selected ? kPrimaryColor : kDividerColor,
-        width: selected ? 1.5 : 1,
-      ),
-      borderRadius: BorderRadius.circular(radius),
-    ),
-  });
-}
-
-FWidgetStateMap<TextStyle> _playChoiceTextStyle({
-  required bool selected,
-  required double fontSize,
-  required bool tabularFigures,
-}) {
-  return FWidgetStateMap({
-    WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: selected ? kPrimaryColor : kWhiteColor,
-      fontSize: fontSize,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 0,
-      fontFeatures:
-          tabularFigures ? const [FontFeature.tabularFigures()] : null,
-    ),
-    WidgetState.any: TextStyle(
-      color: selected ? kPrimaryColor : kWhiteColor,
-      fontSize: fontSize,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 0,
-      fontFeatures:
-          tabularFigures ? const [FontFeature.tabularFigures()] : null,
-    ),
-  });
-}
-
-FWidgetStateMap<IconThemeData> _playChoiceIconStyle({required bool selected}) {
-  return FWidgetStateMap({
-    WidgetState.hovered | WidgetState.pressed: IconThemeData(
-      color: selected ? kPrimaryColor : kWhiteColor,
-      size: 15,
-    ),
-    WidgetState.any: IconThemeData(
-      color: selected ? kPrimaryColor : kLightGreyColor,
-      size: 15,
-    ),
-  });
 }
 
 void _startGame(

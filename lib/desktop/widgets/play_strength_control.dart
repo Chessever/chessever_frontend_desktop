@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_strength.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_value_slider.dart';
+import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 class PlayStrengthControl extends StatelessWidget {
@@ -28,39 +31,51 @@ class PlayStrengthControl extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(
-              playStrengthControlTitle(engine),
-              style: const TextStyle(
-                color: kSecondaryTextColor,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0,
+            if (!compact)
+              const PlaySetupCardTitle('Strength')
+            else
+              Text(
+                playStrengthControlTitle(engine),
+                style: const TextStyle(
+                  color: kSecondaryTextColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
+                ),
               ),
-            ),
             const Spacer(),
             Text(
               playStrengthLabel(engine, normalized),
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: compact ? kWhiteColor : kPrimaryColor,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0,
-                fontFeatures: [FontFeature.tabularFigures()],
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          playStrengthControlCaption(engine),
-          style: const TextStyle(
-            color: kTertiaryTextColor,
-            fontSize: 11,
-            height: 1.35,
-            letterSpacing: 0,
+        if (compact) ...[
+          const SizedBox(height: 4),
+          Text(
+            playStrengthControlCaption(engine),
+            style: const TextStyle(
+              color: kTertiaryTextColor,
+              fontSize: 11,
+              height: 1.35,
+              letterSpacing: 0,
+            ),
           ),
+        ],
+        SizedBox(
+          height:
+              compact || !usesExactEloSlider(engine)
+                  ? 10
+                  : isCompactWebLayout(context)
+                  ? 0
+                  : 4,
         ),
-        const SizedBox(height: 10),
         if (usesExactEloSlider(engine))
           _EloSlider(engine: engine, value: normalized, onChanged: onChanged)
         else
@@ -89,23 +104,41 @@ class _EloSlider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final range = playStrengthRangeFor(engine);
+    final slider = DesktopValueSlider(
+      min: range.$1.toDouble(),
+      max: range.$2.toDouble(),
+      value: value.clamp(range.$1, range.$2).toDouble(),
+      onChanged: (v) => onChanged(v.round()),
+      tooltipFormatter: (v) => v.round().toString(),
+      style:
+          (style) => style.copyWith(
+            activeColor: FWidgetStateMap.all(kPrimaryColor),
+            inactiveColor: FWidgetStateMap.all(kDividerColor),
+            borderRadius: BorderRadius.circular(999),
+            childPadding: const EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: 10,
+            ),
+            crossAxisExtent: 5,
+            thumbSize: 17,
+            thumbStyle:
+                (thumb) => thumb.copyWith(
+                  borderWidth: 2,
+                  borderColor: FWidgetStateMap.all(kPrimaryColor),
+                  color: FWidgetStateMap.all(kWhiteColor),
+                ),
+          ),
+    );
+    final min = Text('${range.$1}', style: _axisStyle);
+    final max = Text('${range.$2}', style: _axisStyle);
+    if (isCompactWebLayout(context)) {
+      return Row(spacing: 8, children: [min, Expanded(child: slider), max]);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DesktopValueSlider(
-          min: range.$1.toDouble(),
-          max: range.$2.toDouble(),
-          value: value.clamp(range.$1, range.$2).toDouble(),
-          onChanged: (v) => onChanged(v.round()),
-          tooltipFormatter: (v) => v.round().toString(),
-        ),
-        Row(
-          children: [
-            Text('${range.$1}', style: _axisStyle),
-            const Spacer(),
-            Text('${range.$2}', style: _axisStyle),
-          ],
-        ),
+        slider,
+        Row(children: [min, const Spacer(), max]),
       ],
     );
   }
@@ -127,11 +160,14 @@ class _ModeGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final options = playStrengthOptionsFor(engine);
-    Widget chip(PlayStrengthOption option) => _ModeChip(
-      option: option,
-      selected: option.value == selectedValue,
-      onPress: () => onChanged(option.value),
-      compact: compact,
+    Widget chip(PlayStrengthOption option) => DesktopTooltip(
+      message: compact ? '' : option.description,
+      child: _ModeChip(
+        option: option,
+        selected: option.value == selectedValue,
+        onPress: () => onChanged(option.value),
+        compact: compact,
+      ),
     );
     const spacing = 8.0;
     return LayoutBuilder(
@@ -145,9 +181,9 @@ class _ModeGrid extends StatelessWidget {
         }
         // Equal columns, so every row lines up with the one above instead of
         // each chip taking its own content width.
-        final minCell = compact ? 126.0 : 156.0;
-        final fit = ((constraints.maxWidth + spacing) / (minCell + spacing))
-            .floor();
+        final minCell = compact ? 126.0 : 96.0;
+        final fit =
+            ((constraints.maxWidth + spacing) / (minCell + spacing)).floor();
         final columns = fit.clamp(1, options.length.clamp(1, 3)).toInt();
         final rows = (options.length / columns).ceil();
         return Column(
@@ -197,57 +233,73 @@ class _ModeChip extends StatelessWidget {
     return FTheme(
       data: FThemes.zinc.dark,
       child: FButton.raw(
+        selected: selected,
         style: _modeButtonStyle(selected: selected),
         onPress: onPress,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minWidth: compact ? 126 : 156,
-            maxWidth: compact ? 154 : 218,
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 12,
-              vertical: compact ? 9 : 10,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  option.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: selected ? kPrimaryColor : kWhiteColor,
-                    fontSize: compact ? 12 : 13,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0,
+        child:
+            !compact
+                ? SizedBox(
+                  height: 40,
+                  child: Center(
+                    child: Text(
+                      option.label,
+                      style: TextStyle(
+                        color: selected ? kPrimaryColor : kWhiteColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                )
+                : ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 126,
+                    maxWidth: 154,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          option.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: selected ? kPrimaryColor : kWhiteColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          option.description,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kSecondaryTextColor,
+                            fontSize: 11,
+                            height: 1.25,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  option.description,
-                  maxLines: compact ? 1 : 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
-                    fontSize: 11,
-                    height: 1.25,
-                    letterSpacing: 0,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
 }
 
 const TextStyle _axisStyle = TextStyle(
-  color: kTertiaryTextColor,
-  fontSize: 11,
+  color: kSecondaryTextColor,
+  fontSize: 12,
   letterSpacing: 0,
   fontFeatures: [FontFeature.tabularFigures()],
 );

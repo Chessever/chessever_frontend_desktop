@@ -30,7 +30,7 @@ class _ProbeState extends State<_Probe> {
 Finder get _down => find.byIcon(Icons.keyboard_arrow_down_rounded);
 
 void main() {
-  testWidgets('the fade mask turning on keeps the scrolled state', (
+  testWidgets('the edge fades keep child state while scrolling', (
     tester,
   ) async {
     final inits = <int>[];
@@ -52,7 +52,24 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(_down, findsOneWidget);
-    expect(find.byType(ShaderMask), findsOneWidget);
+    // Check the fade painted over the viewport, independent of how the
+    // scrolled subtree is composited. Only the bottom edge fades at first.
+    final viewport = tester.renderObject(find.byType(ScrollEdgeArrows));
+    const bottom = Rect.fromLTWH(0, 372, 300, 28);
+    const top = Rect.fromLTWH(0, 0, 300, 28);
+    expect(viewport, paints..rect(rect: bottom));
+    expect(viewport, isNot(paints..rect(rect: top)));
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -160),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      viewport,
+      paints
+        ..rect(rect: top)
+        ..rect(rect: bottom),
+    );
     expect(inits, hasLength(1));
   });
 

@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -40,25 +41,26 @@ class PlaySetupPage extends StatelessWidget {
     required this.left,
     required this.right,
     required this.startBar,
+    this.stackBelow = stackedBreakpoint,
   });
 
   final List<Widget> left;
   final List<Widget> right;
   final Widget startBar;
+  final double stackBelow;
 
   static const double _cardGap = 18;
   static const double _columnGap = 24;
-  static const double _bottomInset = 24;
 
   /// Below this content width the two columns stack.
   static const double stackedBreakpoint = 980;
 
-  static Widget _cards(List<Widget> cards) => Column(
+  static Widget _cards(List<Widget> cards, double gap) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
       for (var i = 0; i < cards.length; i++) ...[
-        if (i > 0) const SizedBox(height: _cardGap),
+        if (i > 0) SizedBox(height: gap),
         cards[i],
       ],
     ],
@@ -70,22 +72,13 @@ class PlaySetupPage extends StatelessWidget {
       builder: (context, constraints) {
         final inset = playPaneHorizontalInset(constraints.maxWidth);
         final contentWidth = constraints.maxWidth - 2 * inset;
-        final stacked = contentWidth < stackedBreakpoint;
-        final startInScroll = stacked && constraints.maxHeight < 260;
+        final stacked = contentWidth < stackBelow;
+        final phone = isCompactWebLayout(context);
+        final gap = phone ? 10.0 : _cardGap;
+        final startInScroll = constraints.maxHeight < 260;
         final cards =
             stacked
-                ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _cards(left),
-                    const SizedBox(height: _cardGap),
-                    _cards(right),
-                    if (startInScroll) ...[
-                      const SizedBox(height: _cardGap),
-                      startBar,
-                    ],
-                  ],
-                )
+                ? _cards([...left, ...right], gap)
                 : PlaySetupColumns(
                   left: left,
                   right: right,
@@ -106,15 +99,15 @@ class PlaySetupPage extends StatelessWidget {
                     inset,
                     kPlayPaneTopInset,
                     inset,
-                    _cardGap,
+                    gap,
                   ),
-                  child: cards,
+                  child: startInScroll ? _cards([cards, startBar], gap) : cards,
                 ),
               ),
             ),
             if (!startInScroll)
               Padding(
-                padding: EdgeInsets.fromLTRB(inset, 0, inset, _bottomInset),
+                padding: EdgeInsets.fromLTRB(inset, 0, inset, phone ? 8 : 24),
                 child: startBar,
               ),
           ],
@@ -243,10 +236,14 @@ class _RenderPlayColumns extends RenderBox
     for (final (cards, natural) in [(left, leftHeight), (right, rightHeight)]) {
       if (cards.isEmpty || natural >= height) continue;
       final last = cards.last;
+      // A tight height would make this card a relayout boundary. When
+      // switching from a slider to several rows of levels, the columns
+      // must measure again before those extra rows can be hit-tested.
       last.layout(
-        BoxConstraints.tightFor(
-          width: columnWidth,
-          height: last.size.height + height - natural,
+        BoxConstraints(
+          minWidth: columnWidth,
+          maxWidth: columnWidth,
+          minHeight: last.size.height + height - natural,
         ),
         parentUsesSize: true,
       );
@@ -304,13 +301,17 @@ class PlaySetupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = isCompactWebLayout(context);
     return Container(
       decoration: BoxDecoration(
         color: kBlack2Color,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: kDividerColor),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding:
+          phone
+              ? const EdgeInsets.all(12)
+              : const EdgeInsets.fromLTRB(20, 18, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -320,7 +321,7 @@ class PlaySetupCard extends StatelessWidget {
               if (trailing != null) trailing!,
             ],
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: phone ? 8 : 14),
           child,
         ],
       ),
@@ -351,14 +352,15 @@ class PlaySetupCardTitle extends StatelessWidget {
 
 /// One line of the start bar's summary: the chosen value, and what it is.
 class PlaySetupFact {
-  const PlaySetupFact({required this.value, required this.label});
+  const PlaySetupFact({required this.value, required this.label, this.icon});
+
+  final IconData? icon;
 
   final String value;
   final String label;
 }
 
-/// What will start, and the button that starts it. Docked under the right
-/// column of [PlaySetupPage], so it is on screen however long the setup is.
+/// What will start, and the button that starts it below both columns.
 class PlaySetupStartBar extends StatelessWidget {
   const PlaySetupStartBar({
     super.key,
@@ -368,6 +370,7 @@ class PlaySetupStartBar extends StatelessWidget {
     this.detail,
     this.secondaryAction,
     this.detailIsError = false,
+    this.compactSummary,
   });
 
   /// The choices that matter most, read at a glance.
@@ -389,18 +392,34 @@ class PlaySetupStartBar extends StatelessWidget {
   /// Shows [detail] as a problem to fix, such as a failed start.
   final bool detailIsError;
 
+  /// One-line alternative to the facts when space above the action is tight.
+  final String? compactSummary;
+
   @override
   Widget build(BuildContext context) {
     final detail = this.detail;
+    // The floating chat launcher is 56px across, 24px from the pane edge.
+    // Keep the action another 16px away while the bar stays on the page grid.
+    final phone = isCompactWebLayout(context);
+    final trailing = phone ? 20.0 : math.max(20.0, 96 - PageInset.of(context));
+    final inline = phone && compactSummary != null;
     return FTheme(
       data: FThemes.zinc.dark,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.28)),
-        ),
+        padding:
+            inline
+                ? EdgeInsets.zero
+                : EdgeInsets.fromLTRB(20, 14, trailing, 14),
+        decoration:
+            inline
+                ? null
+                : BoxDecoration(
+                  color: kBlack2Color,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: kPrimaryColor.withValues(alpha: 0.28),
+                  ),
+                ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -430,12 +449,36 @@ class PlaySetupStartBar extends StatelessWidget {
             ],
             LayoutBuilder(
               builder: (context, constraints) {
-                final stacked = constraints.maxWidth < 390;
+                final stacked = constraints.maxWidth < 500;
+                if ((stacked || phone) && compactSummary != null) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [
+                      Text(
+                        compactSummary!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      primaryAction,
+                    ],
+                  );
+                }
                 final factsAndAction = Row(
-                  spacing: 14,
+                  spacing: stacked ? 8 : 14,
                   children: [
                     for (final fact in facts)
-                      Expanded(child: _FactView(fact: fact)),
+                      Expanded(
+                        child: _FactView(
+                          fact: fact,
+                          small: stacked,
+                          showIcon: constraints.maxWidth >= 660,
+                        ),
+                      ),
                     if (!stacked)
                       ConstrainedBox(
                         constraints: const BoxConstraints(minWidth: 168),
@@ -472,25 +515,32 @@ class PlaySetupStartBar extends StatelessWidget {
 }
 
 class _FactView extends StatelessWidget {
-  const _FactView({required this.fact});
+  const _FactView({
+    required this.fact,
+    required this.small,
+    required this.showIcon,
+  });
+
+  final bool small;
+  final bool showIcon;
 
   final PlaySetupFact fact;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           fact.value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             color: kWhiteColor,
-            fontSize: 17,
+            fontSize: small ? 13 : 16,
             fontWeight: FontWeight.w700,
             height: 1.2,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(height: 3),
@@ -504,6 +554,14 @@ class _FactView extends StatelessWidget {
             height: 1.3,
           ),
         ),
+      ],
+    );
+    if (!showIcon || fact.icon == null) return text;
+    return Row(
+      spacing: 12,
+      children: [
+        Icon(fact.icon, color: kWhiteColor70, size: 21),
+        Expanded(child: text),
       ],
     );
   }
