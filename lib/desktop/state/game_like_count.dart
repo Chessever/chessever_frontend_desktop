@@ -6,36 +6,36 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-final _likeSessionProvider =
-    Provider<({SupabaseClient client, String userId})?>((ref) {
-      final user = ref.watch(currentUserProvider);
-      if (!DesktopSupabaseInit.isInitialized ||
-          user == null ||
-          user.isAnonymous) {
-        return null;
-      }
-      final client = Supabase.instance.client;
-      final userId = client.auth.currentSession?.user.id;
-      return userId == null ? null : (client: client, userId: userId);
-    });
+/// The client that reads a game's like count. A game's count is public
+/// (`game_like_summary` answers signed-out callers too), so a guest reads it
+/// like everyone else; only liking needs an account. Watching the user
+/// re-reads the count, and this account's heart, when the account changes.
+final _likeClientProvider = Provider<SupabaseClient?>((ref) {
+  ref.watch(currentUserProvider.select((user) => user?.id));
+  if (!DesktopSupabaseInit.isInitialized) return null;
+  return Supabase.instance.client;
+});
 
 final _likeChangesProvider = StreamProvider.autoDispose.family<int, String>((
   ref,
   likeId,
 ) {
-  final client = ref.watch(_likeSessionProvider)?.client;
+  final client = ref.watch(_likeClientProvider);
   if (client == null || likeId.isEmpty) return const Stream.empty();
   return gameLikeChanges(client, likeId);
 });
 
-typedef _LikeSummary = ({int count, bool? liked});
+/// The server's like count for a game and whether this account is one of
+/// them (`liked` is null when the server did not say, and false for a guest).
+typedef DesktopGameLikeSummary = ({int count, bool? liked});
 
-final _likeSummaryProvider = FutureProvider.autoDispose.family<
-  _LikeSummary?,
+/// The server's answer for one game, re-read on every like change.
+final desktopGameLikeSummaryProvider = FutureProvider.autoDispose.family<
+  DesktopGameLikeSummary?,
   String
 >((ref, likeId) async {
   ref.watch(_likeChangesProvider(likeId).select((value) => value.valueOrNull));
-  final client = ref.watch(_likeSessionProvider)?.client;
+  final client = ref.watch(_likeClientProvider);
   if (client == null || likeId.isEmpty) return null;
   try {
     Object? raw;
@@ -65,23 +65,23 @@ final _likeSummaryProvider = FutureProvider.autoDispose.family<
 });
 
 /// The server's count of other accounts plus this account's local heart.
+/// Shown to guests too: they see how many people liked a game, and are asked
+/// to sign in only when they press the heart.
 final desktopGameLikeCountProvider = FutureProvider.autoDispose
     .family<int?, String>((ref, likeId) async {
       final id = likeId.trim();
-      if (ref.watch(_likeSessionProvider) == null || id.isEmpty) {
-        return null;
-      }
+      if (id.isEmpty) return null;
       final pending = ref.watch(isGameLikePendingProvider(id));
       final local = ref.watch(
         likedGamesProvider.select(
           (value) => value.valueOrNull?.any((row) => row.sourceGameId == id),
         ),
       );
-      final summary = ref.watch(_likeSummaryProvider(id));
+      final summary = ref.watch(desktopGameLikeSummaryProvider(id));
       final snapshot =
           summary.hasValue
               ? summary.valueOrNull
-              : await ref.watch(_likeSummaryProvider(id).future);
+              : await ref.watch(desktopGameLikeSummaryProvider(id).future);
       if (snapshot == null) return null;
       final serverLiked = snapshot.liked;
       if (serverLiked == null || (local == null && !pending)) {
