@@ -29,7 +29,7 @@ function fixture() {
   };
   return { api, calls };
 }
-function signed(change: Record<string, string> = {}) {
+function signed(change: Record<string, string> = {}, literalPath = false) {
   const query = new URLSearchParams({
     ad_unit: "23411604155",
     custom_data: id,
@@ -42,7 +42,7 @@ function signed(change: Record<string, string> = {}) {
   }).toString();
   const signature = sign(
     "sha256",
-    new TextEncoder().encode(query),
+    new TextEncoder().encode(literalPath ? query.replace(/%2F/g, "/") : query),
     keys.privateKey,
   ).toString("base64url");
   return url + "?" + query + "&signature=" + signature + "&key_id=1";
@@ -123,4 +123,55 @@ Deno.test("preparation uses Auth identity and hashed session, activation cannot 
   assert.equal(calls[1].name, "rewarded_activate");
   assert.equal(calls[1].args.p_hash, calls[0].args.p_hash);
   assert.ok(!JSON.stringify(calls).includes(token));
+});
+
+Deno.test("Google console signs literal reward spaces and never grants access", async () => {
+  const { api, calls } = fixture();
+  const content =
+    "ad_unit=1234567890&reward_amount=10&reward_item=Premium minutes&timestamp=123&transaction_id=123456789";
+  const signature = sign(
+    "sha256",
+    new TextEncoder().encode(content),
+    keys.privateKey,
+  ).toString("base64url");
+  for (const space of ["%20", "+"]) {
+    const sample = url + "?" + content.replace(" ", space) + "&signature=" +
+      signature + "&key_id=1";
+    assert.equal((await handle(new Request(sample), api)).status, 200);
+    assert.equal(
+      (await handle(new Request(sample.replace("10&", "20&")), api)).status,
+      403,
+    );
+  }
+  assert.equal(calls.length, 0);
+});
+
+Deno.test("web SSV signs literal unit paths but transports encoded slashes", async () => {
+  const { api, calls } = fixture();
+  for (const ad_unit of [video, parent]) {
+    const sample = signed({ ad_unit }, true);
+    assert.ok(sample.includes("%2F"));
+    assert.equal((await handle(new Request(sample), api)).status, 200);
+    assert.equal(
+      (await handle(new Request(sample.replaceAll("%2F", "%2f")), api)).status,
+      200,
+    );
+    for (
+      const altered of [
+        // Slashes in other fields must remain byte-for-byte signed.
+        signed({ ad_unit, extra: "a/b" }, true),
+        sample.replace("amount=10", "amount=11"),
+        sample.replace("web_10min", "web%2610min"),
+        sample.replace("%2F", "%252F"),
+        sample.replace("transaction_id=test-1", "transaction_id=test-2"),
+        sample.replaceAll(id, user),
+      ]
+    ) assert.equal((await handle(new Request(altered), api)).status, 403);
+  }
+  assert.deepEqual(calls.map((c) => c.args.p_unit), [
+    "23411604155",
+    "23411604155",
+    "23411162831",
+    "23411162831",
+  ]);
 });
