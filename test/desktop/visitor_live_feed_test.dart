@@ -96,13 +96,206 @@ void main() {
       );
     },
   );
+
+  group('match-play round', () {
+    Player player(String name, int fideId) => Player(
+      name: name,
+      title: 'GM',
+      rating: 2800,
+      fideId: fideId,
+      fed: '',
+      clock: 0,
+      team: '',
+    );
+    final carlsen = player('Carlsen, Magnus', 1503014);
+    final movahed = player('Movahed, Sina', 42520835);
+    final caruana = player('Caruana, Fabiano', 2020009);
+    final sindarov = player('Sindarov, Javokhir', 14205483);
+
+    Games game(
+      String id,
+      List<Player> players, {
+      required Duration ago,
+      String status = '1-0',
+      int? board,
+    }) => live.copyWith(
+      id: id,
+      status: status,
+      players: players,
+      boardNr: board,
+      lastMoveTime: now.subtract(ago),
+    );
+
+    ForYouPairGameRef ref(String id, List<Player> players) => (
+      id: id,
+      roundId: 'round',
+      fideIds: [for (final p in players) p.fideId],
+      whiteName: players[0].name,
+      blackName: players[1].name,
+    );
+
+    test('fills the row with the live match, then the newest other match, '
+        'newest game first, as the signed-in RPC does', () async {
+      final liveGame = game(
+        'm3',
+        [carlsen, movahed],
+        ago: const Duration(minutes: 1),
+        status: '*',
+      );
+      final fake = _Games(
+        [liveGame],
+        pairRows: [
+          ref('m3', [carlsen, movahed]),
+          ref('m2', [movahed, carlsen]),
+          ref('m1', [carlsen, movahed]),
+          ref('shell', [movahed, carlsen]),
+        ],
+        recentRows: [
+          liveGame,
+          game('m2', [movahed, carlsen], ago: const Duration(minutes: 4)),
+          // Another match played in between (an arena round): it still
+          // comes after every game of the live match.
+          game('o3', [sindarov, caruana], ago: const Duration(minutes: 9)),
+          game('m1', [carlsen, movahed], ago: const Duration(minutes: 16)),
+          game('o2', [caruana, sindarov], ago: const Duration(hours: 18)),
+          game('o1', [sindarov, caruana], ago: const Duration(hours: 19)),
+        ],
+      );
+      final container = containerFor(fake, _Broadcasts());
+
+      final result = await container.read(visitorLiveFeedProvider.future);
+
+      expect(fake.pairReads.single.single.whiteFideId, 1503014);
+      expect(fake.recentReads.single, ['round']);
+      expect(result.snapshots['event']!.visibleGames.map((g) => g.gameId), [
+        'm3',
+        'm2',
+        'm1',
+        'o3',
+        'o2',
+        'o1',
+      ]);
+    });
+
+    test(
+      'keeps a row whose pairs meet once (single-game rows) as it was',
+      () async {
+        final first = game(
+          'b1',
+          [carlsen, movahed],
+          ago: const Duration(minutes: 1),
+          status: '*',
+        );
+        final second = game(
+          'b2',
+          [caruana, sindarov],
+          ago: const Duration(minutes: 2),
+          status: '*',
+        );
+        final fake = _Games(
+          [first, second],
+          pairRows: [
+            ref('b1', [carlsen, movahed]),
+            ref('b2', [caruana, sindarov]),
+          ],
+          recentRows: [
+            game('old', [carlsen, sindarov], ago: Duration.zero),
+          ],
+        );
+        final container = containerFor(fake, _Broadcasts());
+
+        final result = await container.read(visitorLiveFeedProvider.future);
+
+        expect(fake.pairReads.single, hasLength(2));
+        expect(fake.recentReads, isEmpty);
+        expect(result.snapshots['event']!.visibleGames.map((g) => g.gameId), [
+          'b1',
+          'b2',
+        ]);
+      },
+    );
+
+    test('recognises a match by names when players have no FIDE id', () {
+      final rounds = matchPlayRoundIdsOf([
+        (
+          id: 'a',
+          roundId: 'arena',
+          fideIds: const [],
+          whiteName: 'Alpha',
+          blackName: 'Beta',
+        ),
+        (
+          id: 'b',
+          roundId: 'arena',
+          fideIds: const [],
+          whiteName: 'beta ',
+          blackName: 'Alpha',
+        ),
+        (
+          id: 'c',
+          roundId: 'swiss',
+          fideIds: const [1, 2],
+          whiteName: 'One',
+          blackName: 'Two',
+        ),
+      ]);
+
+      expect(rounds, {'arena'});
+    });
+
+    test('a failed fill read keeps the live boards', () async {
+      final fake = _FailingGames([
+        game('m3', [carlsen, movahed], ago: Duration.zero, status: '*'),
+      ]);
+      final container = containerFor(fake, _Broadcasts());
+
+      final result = await container.read(visitorLiveFeedProvider.future);
+
+      expect(result.snapshots['event']!.visibleGames.single.gameId, 'm3');
+    });
+  });
+}
+
+class _FailingGames extends _Games {
+  _FailingGames(super.rows);
+
+  @override
+  Future<List<ForYouPairGameRef>> getForYouRoundPairGames(
+    List<ForYouRoundPair> pairs,
+  ) async => throw Exception('offline');
 }
 
 class _Games implements GameRepository {
-  _Games(this.rows, {this.currentRows = const []});
+  _Games(
+    this.rows, {
+    this.currentRows = const [],
+    this.pairRows = const [],
+    this.recentRows = const [],
+  });
 
   final List<Games> rows;
   final List<Games> currentRows;
+  final List<ForYouPairGameRef> pairRows;
+  final List<Games> recentRows;
+  final List<List<ForYouRoundPair>> pairReads = [];
+  final List<List<String>> recentReads = [];
+
+  @override
+  Future<List<ForYouPairGameRef>> getForYouRoundPairGames(
+    List<ForYouRoundPair> pairs,
+  ) async {
+    pairReads.add(pairs);
+    return pairRows;
+  }
+
+  @override
+  Future<List<Games>> getForYouRecentRoundGames({
+    required List<String> roundIds,
+    required int perRound,
+  }) async {
+    recentReads.add(roundIds);
+    return recentRows;
+  }
 
   @override
   Future<List<Games>> getTopLiveGames({
