@@ -6,6 +6,9 @@ import 'package:chessever/desktop/combined/combined_group_header.dart';
 import 'package:chessever/desktop/combined/combined_hall_provider.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/knockout/match_play.dart';
+import 'package:chessever/desktop/knockout/match_time_controls.dart';
+import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart';
+import 'package:chessever/utils/match_time_control_segments.dart';
 import 'dart:async';
 import '../state/event_player_board_games.dart';
 
@@ -353,6 +356,7 @@ class DesktopKnockoutMatchSection {
     required this.key,
     required this.header,
     this.anchorIsWhiteById,
+    this.matchPlayChronology,
     this.totalChessGroups = const [],
   });
 
@@ -366,6 +370,10 @@ class DesktopKnockoutMatchSection {
   /// Match play only: per game id, whether side A ([MatchHeaderModel.player1])
   /// has White. Null for every other knockout round.
   final Map<String, bool>? anchorIsWhiteById;
+
+  /// Match play only: the match's games, game 1 first, for its time-control
+  /// segments (`lib/utils/match_time_control_segments.dart`).
+  final List<MatchPlayGameFacts>? matchPlayChronology;
 
   bool get isMatchPlay => anchorIsWhiteById != null;
 }
@@ -408,6 +416,7 @@ List<DesktopKnockoutMatchSection> desktopKnockoutMatchSections(
           isComplete: match.chronologicalFacts.every((game) => game.isFinished),
         ),
         anchorIsWhiteById: match.anchorIsWhiteById,
+        matchPlayChronology: match.chronologicalFacts,
       ),
   ];
 }
@@ -2006,6 +2015,7 @@ class _RoundSliverSection extends ConsumerWidget {
               header: section.header,
               totalChessGroups: section.totalChessGroups,
               matchPlayAnchors: section.anchorIsWhiteById,
+              matchPlayChronology: section.matchPlayChronology,
               eventGames: eventGames,
               tournamentTitle: tournamentTitle,
               layout: layout,
@@ -2556,6 +2566,7 @@ class _MatchSliverSection extends ConsumerWidget {
     required this.header,
     required this.totalChessGroups,
     this.matchPlayAnchors,
+    this.matchPlayChronology,
     required this.eventGames,
     required this.tournamentTitle,
     required this.layout,
@@ -2577,6 +2588,9 @@ class _MatchSliverSection extends ConsumerWidget {
   /// Match play: per game id, whether side A has White (cards keep A first).
   /// Null for every other knockout round.
   final Map<String, bool>? matchPlayAnchors;
+
+  /// Match play: the match, game 1 first. Null for every other round.
+  final List<MatchPlayGameFacts>? matchPlayChronology;
   final List<GamesTourModel> eventGames;
   final String tournamentTitle;
   final DesktopCardLayout layout;
@@ -2588,6 +2602,16 @@ class _MatchSliverSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expanded = ref.watch(_tournamentMatchExpandedProvider(expansionKey));
+    final anchors = matchPlayAnchors;
+    final chronology = matchPlayChronology;
+    final timeControlSegments =
+        anchors == null || chronology == null
+            ? const <MatchTimeControlSegment>[]
+            : watchMatchPlayTimeControlSegments(
+              ref,
+              chronology: chronology,
+              anchorIsWhiteById: anchors,
+            );
     final dayExpansion = ref.watch(_tournamentDayExpansionProvider(scopeId));
     _TournamentDayExpansionKey dayKey(String day) => (
       roundId: expansionKey.roundId,
@@ -2613,6 +2637,7 @@ class _MatchSliverSection extends ConsumerWidget {
             // when the match is played: no schedule in that header.
             showSchedule: matchPlayAnchors == null,
             showScore: totalChessGroups.isEmpty,
+            timeControlSegments: timeControlSegments,
             expanded: expanded,
             onToggle:
                 () =>
@@ -2768,9 +2793,12 @@ class _TotalChessDayHeader extends StatelessWidget {
 Widget buildKnockoutMatchSectionHeaderForTesting(
   MatchHeaderModel header, {
   bool showSchedule = true,
+  List<MatchTimeControlSegment> timeControlSegments =
+      const <MatchTimeControlSegment>[],
 }) => _MatchSectionHeader(
   header: header,
   showSchedule: showSchedule,
+  timeControlSegments: timeControlSegments,
   expanded: true,
   onToggle: () {},
 );
@@ -2782,6 +2810,7 @@ class _MatchSectionHeader extends StatefulWidget {
     required this.onToggle,
     this.showSchedule = true,
     this.showScore = true,
+    this.timeControlSegments = const <MatchTimeControlSegment>[],
   });
 
   final MatchHeaderModel header;
@@ -2789,6 +2818,10 @@ class _MatchSectionHeader extends StatefulWidget {
   final VoidCallback onToggle;
   final bool showSchedule;
   final bool showScore;
+
+  /// A match that changes clocks (5+1, 3+1, 1+1): one quiet line of its
+  /// segments under the caption. Empty everywhere else: no extra line.
+  final List<MatchTimeControlSegment> timeControlSegments;
 
   @override
   State<_MatchSectionHeader> createState() => _MatchSectionHeaderState();
@@ -2878,6 +2911,13 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
                         startsAt: startsAt,
                         gameCount: h.games.length,
                       ),
+                      if (widget.timeControlSegments.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        MatchSegmentStrip(
+                          segments: widget.timeControlSegments,
+                          decimalPoints: true,
+                        ),
+                      ],
                     ],
                   ),
                 ),
