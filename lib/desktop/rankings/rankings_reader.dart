@@ -14,6 +14,12 @@ import 'rankings_location.dart';
 
 part 'ranking_previews.dart';
 
+const rankingPreviewSize = 5;
+typedef _Publication = ({String? players, String? federations});
+
+String? _revision(Object? text) =>
+    text is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(text) ? text : null;
+
 Uri rankingsApiBase({required bool inBrowser, Uri? page, String? mount}) {
   const api = '/api/chess-players';
   if (!inBrowser) return Uri.https('chessever.com', api);
@@ -282,7 +288,7 @@ class RankingsReader {
       final age = now.difference(cached.started);
       if (!age.isNegative &&
           age < const Duration(seconds: 30) &&
-          cached.started.toUtc().month == now.toUtc().month) {
+          cached.started.toUtc().year == now.toUtc().year) {
         return cached.result as Future<T>;
       }
       _recent.remove(key);
@@ -306,7 +312,7 @@ class RankingsReader {
     Map<String, String>? query,
   ]) async => (await _read(segments, query)).data;
 
-  Future<({Map<String, dynamic> data, bool canSave})> _read(
+  Future<({Map<String, dynamic> data, bool canSave, String? revision})> _read(
     List<String> segments, [
     Map<String, String>? query,
   ]) async {
@@ -328,14 +334,46 @@ class RankingsReader {
     return (
       data: jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
       canSave:
-          started.month == now.month &&
           started.year == now.year &&
           !response.headers.entries.any(
             (header) =>
                 header.key.toLowerCase() == 'cache-control' &&
                 _restricted.hasMatch(header.value),
           ),
+      revision: _revision(
+        response.headers.entries
+            .where((e) => e.key.toLowerCase() == 'x-ranking-revision')
+            .firstOrNull
+            ?.value,
+      ),
     );
+  }
+
+  // One tiny check is shared by all twelve groups, the directory and any
+  // country views. A failed check cannot erase a previously verified list.
+  Future<_Publication> _publication() => _firstPage('publication', () async {
+    try {
+      final json = await _get(['publication']);
+      return (
+        players: _revision(json['players']),
+        federations: _revision(json['federations']),
+      );
+    } catch (_) {
+      return (players: null, federations: null);
+    }
+  }, complete: (_) => true);
+
+  Future<bool> _current(String key) async {
+    final entry = previews._memory[key];
+    if (entry == null) return false;
+    if (!entry.fromDisk &&
+        _now().toUtc().difference(entry.saved) < const Duration(seconds: 30)) {
+      return true;
+    }
+    final version = await _publication();
+    final current =
+        key == 'federations' ? version.federations : version.players;
+    return current == null || current == entry.revision;
   }
 
   Future<List<RankedFederation>> federations() => _firstPage(
@@ -345,14 +383,16 @@ class RankingsReader {
   );
 
   Future<List<RankedFederation>> _loadFederations() async {
+    final saved = previews.federations();
+    if (saved != null && await _current('federations')) return saved;
     final result = await _read(['federations']);
     final entries = List<RankedFederation>.unmodifiable(
       (result.data['federations'] as List).cast<Map<String, dynamic>>().map(
         RankedFederation.fromJson,
       ),
     );
-    if (result.canSave) previews._rememberFederations(entries);
-    return entries;
+    if (result.canSave) previews._rememberFederations(entries, result.revision);
+    return previews.federations() ?? entries;
   }
 
   Future<List<RankedPlayer>> search(String query) async {
@@ -534,15 +574,15 @@ class RankingsReader {
   }
 
   Future<List<RankedPlayer>> preview(RankingCategory category) async {
-    final saved = previews.players(category, freshOnly: true);
-    if (saved != null) return saved;
+    final saved = previews.players(category);
+    if (saved != null && await _current(category.slug)) return saved;
     final page = await players((
       category: category.slug,
       country: null,
       list: category.list,
       all: false,
-    ), limit: 3);
-    return page.players;
+    ), limit: rankingPreviewSize);
+    return previews.players(category) ?? page.players;
   }
 
   Future<RankingPlayers> _loadPlayers(
@@ -551,6 +591,13 @@ class RankingsReader {
     int? limit,
     String search = '',
   }) async {
+    final firstPage = cursor == null && search.isEmpty && limit == null;
+    if (firstPage) {
+      final saved = previews.page(query);
+      if (saved != null && await _current(RankingPreviews.pageKey(query))) {
+        return saved;
+      }
+    }
     final result = await _read(
       query.country == null
           ? ['category', query.category!]
@@ -566,15 +613,19 @@ class RankingsReader {
     );
     final players = _players(result.data['players']);
     final nextCursor = result.data['nextCursor'] as String?;
+    final page = (players: players, nextCursor: nextCursor);
+    if (firstPage && result.canSave && result.revision != null) {
+      previews._rememberPage(query, page, result.revision!);
+    }
     if (result.canSave &&
-        limit == 3 &&
+        limit == rankingPreviewSize &&
         cursor == null &&
         search.isEmpty &&
         !query.all &&
         query.country == null) {
       final category = rankingCategories[query.category];
       if (category != null && category.group != null) {
-        previews._rememberPlayers(category, players);
+        previews._rememberPlayers(category, players, result.revision);
       }
     }
     // Older relays drop q and return an ordinary page. Never present that as
@@ -582,7 +633,7 @@ class RankingsReader {
     if (search.isNotEmpty && players.any((p) => (p.listRank ?? 0) < 1)) {
       throw const FormatException('Missing ranking search positions');
     }
-    return (players: players, nextCursor: nextCursor);
+    return page;
   }
 
   List<RankedPlayer> _players(Object? value) => List<RankedPlayer>.unmodifiable(
@@ -602,8 +653,6 @@ final rankedFederationsProvider = FutureProvider.autoDispose(
 
 final federationPreviewProvider = Provider.autoDispose((ref) {
   final previews = ref.watch(rankingsReaderProvider).previews;
-  final fresh = previews.federations(freshOnly: true);
-  if (fresh != null) return AsyncData(fresh);
   final live = ref.watch(rankedFederationsProvider);
   final saved = live.hasValue ? null : previews.federations();
   return saved == null ? live : AsyncData(saved);

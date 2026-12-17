@@ -600,36 +600,57 @@
             // Consume the body before the timeout can abort its stream on
             // slow boots. The reader gets fresh, independent bytes.
             var headers = { "Content-Type": "application/json" };
-            var policy = response.headers.get("Cache-Control");
-            if (policy) headers["Cache-Control"] = policy;
+            for (var name of ["Cache-Control", "X-Ranking-Revision"]) {
+              var value = response.headers.get(name);
+              if (value) headers[name] = value;
+            }
             return { bytes: await response.arrayBuffer(), headers: headers };
           }).catch(function () { return null; });
           reads.set(url, pending);
           return pending;
         }
-        // Skip speculative reads when Flutter can paint a fresh preview
-        // immediately. RankingPreviews validates the rows before using them.
-        function freshCard(key) {
+        // Flutter validates the rows and checks the publication revision.
+        // Only age-based groups can change at the start of a new UTC year
+        // independently of the published ratings.
+        function hasSnapshot(key) {
           try {
-            var raw = localStorage.getItem("chessever.rankings.preview.v1." + key);
-            if (!raw || raw.length > 8192) return false;
-            var saved = JSON.parse(raw).saved;
+            var full = key === "federations" || key.startsWith("page.");
+            var raw = localStorage.getItem("chessever.rankings.v2." + key);
+            if (!raw || raw.length > (full ? 131072 : 8192)) return false;
+            var { saved, revision, rows } = JSON.parse(raw);
             var now = Date.now();
-            return Number.isSafeInteger(saved) && saved <= now && now - saved < 1800000 &&
-              new Date(saved).getUTCMonth() === new Date(now).getUTCMonth();
+            if (!Number.isSafeInteger(saved) || saved < 0 || saved > now ||
+                typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision) ||
+                !Array.isArray(rows) || (full ? !rows.length : rows.length !== 5)) return false;
+            return !/-(?:junior|girls)-prospects(?:\?|$)/.test(key) ||
+              new Date(saved).getUTCFullYear() === new Date(now).getUTCFullYear();
           } catch (_) { return false; }
+        }
+        function startDirectory() {
+          if (!hasSnapshot("federations")) start("federations");
+        }
+        function startPage(resource) {
+          if (!hasSnapshot("page." + resource)) start(resource);
         }
         async function startCard(list) {
           var open = list + "-rating-leaders";
-          if (freshCard(open)) return;
-          var resource = "category/" + open + "?limit=3";
-          if (!await start(resource)) return;
+          var first;
+          if (!hasSnapshot(open)) {
+            first = "category/" + open + "?limit=5";
+            if (!await start(first)) return;
+          } else {
+            // Give other visible cards and the directory first priority.
+            await Promise.resolve();
+          }
           // While Flutter boots, warm one hidden group per card at a time.
-          // Once it claims Open, Dart owns the same queue for in-app visits.
+          // Once Flutter claims the first missing group, it owns this queue.
           for (var suffix of ["women-leaders", "junior-prospects", "girls-prospects"]) {
-            if (!reads.has(base.href + resource) || Date.now() >= expires) return;
+            if ((first && !reads.has(base.href + first)) || Date.now() >= expires) return;
             var key = list + "-" + suffix;
-            if (!freshCard(key)) await start("category/" + key + "?limit=3", "low");
+            if (hasSnapshot(key)) continue;
+            var resource = "category/" + key + "?limit=5";
+            first ??= resource;
+            await start(resource, "low");
           }
         }
 
@@ -641,17 +662,17 @@
           for (var list of ["classical", "rapid", "blitz"]) {
             startCard(list);
           }
-          if (!freshCard("federations")) start("federations");
+          startDirectory();
         } else if (path === "/chess-players/countries") {
-          start("federations");
+          startDirectory();
         } else if (path === "/memorial") {
           start("memorial");
         } else if (category) {
-          start("category/" + category[1] + (all ? "?scope=all" : ""));
+          startPage("category/" + category[1] + (all ? "?scope=all" : ""));
         } else if (country) {
           // Inlined at build time. New slugs still resolve in Flutter through
           // the directory. Only matching URLs can claim speculative reads.
-          start("federations");
+          startDirectory();
           var codes = {/* ranking-federation-codes */};
           var code = codes[country[1]];
           if (/^[A-Z]{3}$/.test(code)) {
@@ -666,7 +687,7 @@
               if (list === "rapid" || list === "blitz") filters.push("list=" + list);
               if (all) filters.push("scope=all");
               var query = filters.length ? "?" + filters.join("&") : "";
-              start(resource + query);
+              startPage(resource + query);
               start(resource + "/overview" + query);
             }
           }

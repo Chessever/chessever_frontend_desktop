@@ -579,6 +579,95 @@ void main() {
   );
 
   testWidgets(
+    'Poland paints a saved page before checking the publication and replaces its cursor',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final disk = <String, String>{};
+      final marker = Completer<void>();
+      final cursors = <String?>[];
+      var published = 'a' * 64;
+      final client = MockClient((request) async {
+        final endpoint = request.url.pathSegments.last;
+        if (endpoint == 'publication') {
+          await marker.future;
+          return http.Response(jsonEncode({'players': published}), 200);
+        }
+        if (endpoint == 'federations') {
+          return http.Response(
+            '{"federations":[{"code":"POL","name":"Poland","slug":"poland"}]}',
+            200,
+          );
+        }
+        if (endpoint == 'overview') return http.Response('{"events":[]}', 200);
+        final cursor = request.url.queryParameters['cursor'];
+        cursors.add(cursor);
+        final name = published.startsWith('a') ? 'Old' : 'New';
+        return http.Response(
+          jsonEncode({
+            'players': [
+              {
+                'fideid': cursor == null ? 1 : 2,
+                'name': '$name Player',
+                'rating': 2700,
+              },
+            ],
+            if (cursor == null) 'nextCursor': name,
+          }),
+          200,
+          headers: {'X-Ranking-Revision': published},
+        );
+      });
+      RankingsReader reader() => RankingsReader(
+        client,
+        rankingsApiBase(inBrowser: false),
+        previews: RankingPreviews(
+          read: (key) => disk[key],
+          write: (key, value) => disk[key] = value,
+        ),
+      );
+      await reader().players((
+        category: null,
+        country: 'POL',
+        list: RankingList.classical,
+        all: false,
+      ));
+      published = 'b' * 64;
+      final container = ProviderContainer(
+        overrides: [rankingsReaderProvider.overrideWithValue(reader())],
+      );
+      addTearDown(container.dispose);
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/country/poland'),
+        container,
+      );
+      final tabId = container.read(desktopTabsProvider).active!.id;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: RankingsPane(tabId: tabId),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Old Player'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+      expect(cursors, [null]);
+      marker.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('New Player'), findsOneWidget);
+      expect(find.text('Old Player'), findsNothing);
+      await tester.tap(find.text('Load more'));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(cursors, [null, null, 'New']);
+    },
+  );
+
+  testWidgets(
     'pagination retains rows on failure, resets on filter change, and opens a profile',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
@@ -853,10 +942,17 @@ void main() {
       var now = DateTime.utc(2026, 12, 10);
 
       Future<void> openHub(String version, {Future<void>? wait}) async {
+        final revision = (version == 'Fresh' ? 'b' : 'a') * 64;
         final client = MockClient((request) async {
           final slug = request.url.pathSegments.last;
           calls.add(slug);
           if (wait != null) await wait;
+          if (slug == 'publication') {
+            return http.Response(
+              jsonEncode({'players': revision, 'federations': revision}),
+              200,
+            );
+          }
           return http.Response(
             jsonEncode({
               if (slug == 'federations')
@@ -875,7 +971,7 @@ void main() {
                 ]
               else
                 'players': [
-                  for (var i = 1; i <= 3; i++)
+                  for (var i = 1; i <= 5; i++)
                     {
                       'fideid': i,
                       'name': '$version $slug $i',
@@ -886,6 +982,7 @@ void main() {
                 ],
             }),
             200,
+            headers: {'X-Ranking-Revision': revision},
           );
         });
         final reader = RankingsReader(
@@ -920,7 +1017,7 @@ void main() {
 
       void expectCard(String version, RankingList list, RankingGroup group) {
         final slug = rankingCategory(list, group).slug;
-        expect(find.textContaining('$version $slug '), findsNWidgets(3));
+        expect(find.textContaining('$version $slug '), findsNWidgets(5));
       }
 
       await openHub('Saved');
@@ -944,7 +1041,7 @@ void main() {
         expectCard('Saved', list, RankingGroup.open);
       }
       expect(find.text('Saved POL'), findsOneWidget);
-      expect(calls, isEmpty);
+      expect(calls, ['publication']);
 
       // A new reader has no in-memory pages. Block every HTTP response until
       // the first frame and a switch to Rapid Women have both been checked.
@@ -1114,7 +1211,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final previews = calls
-          .where((uri) => uri.queryParameters['limit'] == '3')
+          .where((uri) => uri.queryParameters['limit'] == '5')
           .map((uri) => uri.pathSegments.last);
       expect(previews.take(3), [
         for (final list in RankingList.values)

@@ -14,6 +14,11 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
 const api = '_rankings/api/chess-players/';
 const get = { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } };
 const directory = { federations: [{ code: 'POL', slug: 'poland' }] };
+const prefix = 'chessever.rankings.v2.';
+const revision = '0123456789abcdef'.repeat(4);
+const snapshot = (saved, extra = {}) => JSON.stringify({
+  saved, revision, rows: Array.from({ length: 5 }, (_, i) => ({ fideid: i + 1 })), ...extra,
+});
 
 function boot(path, { base = 'https://chessever.com/', respond, localStorage, start = 0 } = {}) {
   const calls = [];
@@ -47,7 +52,7 @@ function boot(path, { base = 'https://chessever.com/', respond, localStorage, st
 
 test('hub starts four reads before Flutter, each delivered exactly once', async () => {
   const { calls, read } = boot('rankings#players');
-  const previews = ['classical', 'rapid', 'blitz'].map(list => 'category/' + list + '-rating-leaders?limit=3');
+  const previews = ['classical', 'rapid', 'blitz'].map(list => 'category/' + list + '-rating-leaders?limit=5');
   assert.deepEqual(calls, [...previews, 'federations'].map(p => 'https://chessever.com/' + api + p));
   // Flutter has started its three Open reads, so it owns the hidden groups.
   const data = await Promise.all(previews.map(async path => (await read(path)).json()));
@@ -72,43 +77,92 @@ test('slow Flutter boot warms all groups at low priority without blocking Open o
   assert.equal(calls.length, 11); // Two complete cards, Rapid Open/Women, federations.
   assert.deepEqual(priorities.slice(0, 4), Array(4).fill('auto'));
   assert.deepEqual(priorities.slice(4), Array(7).fill('low'));
-  const open = await (await read('category/rapid-rating-leaders?limit=3')).json();
+  const open = await (await read('category/rapid-rating-leaders?limit=5')).json();
   assert.match(open.url, /rapid-rating-leaders/);
-  const women = read('category/rapid-women-leaders?limit=3');
+  const women = read('category/rapid-women-leaders?limit=5');
   pending.resolve(Response.json({ loaded: true }));
   assert.deepEqual(await (await women).json(), { loaded: true });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 11); // Flutter claimed Rapid, so no duplicate warmup.
-  await read('category/rapid-junior-prospects?limit=3');
-  await read('category/rapid-girls-prospects?limit=3');
+  await read('category/rapid-junior-prospects?limit=5');
+  await read('category/rapid-girls-prospects?limit=5');
   assert.equal(new Set(calls).size, 13);
   assert.equal(calls.length, 13);
 });
 
-test('a fresh return starts zero hub reads, only missing or expired groups need network', async () => {
-  const start = Date.UTC(2026, 11, 1, 0, 10);
-  const localStorage = { getItem(key) {
-    assert.ok(key.startsWith('chessever.rankings.preview.v1.'));
-    return JSON.stringify({ saved: start - 2000 });
-  } };
-  const fresh = boot('rankings', { start, localStorage });
-  assert.equal(fresh.calls.length, 0);
-  assert.equal(boot('chess-players/countries', { start, localStorage }).calls.length, 1);
+test('stored revisions survive month changes and leave publication checks to Flutter', async () => {
+  const start = Date.UTC(2026, 11, 1);
+  const saved = snapshot(Date.UTC(2026, 6, 1));
+  const localStorage = { getItem: key => key.startsWith(prefix) ? saved : null };
+  const hub = boot('rankings', { start, localStorage });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(hub.calls, []);
+  assert.deepEqual(boot('chess-players/countries', { start, localStorage }).calls, []);
   const partial = boot('rankings', { start, localStorage: {
-    getItem: key => key.includes('rapid-') ? null : localStorage.getItem(key),
+    getItem: key => key === prefix + 'rapid-women-leaders' ? null : localStorage.getItem(key),
   } });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(partial.calls.length, 4);
-  assert.ok(partial.calls.every(url => url.includes('/rapid-')));
+  const women = 'category/rapid-women-leaders?limit=5';
+  assert.deepEqual(partial.calls, ['https://chessever.com/' + api + women]);
+  assert.deepEqual(await (await partial.read(women)).json(), { call: 1 });
+  assert.deepEqual(await (await partial.read(women)).json(), { call: 2 });
+});
+
+test('only Juniors and Girls need new rows when the UTC year changes', async () => {
+  const start = Date.UTC(2027, 0, 1);
+  const localStorage = { getItem: () => snapshot(start - 1) };
+  const hub = boot('rankings', { start, localStorage });
+  await new Promise(resolve => setImmediate(resolve));
+  const youth = ['classical', 'rapid', 'blitz'].flatMap(list =>
+    ['junior', 'girls'].map(group => list + '-' + group + '-prospects'));
+  assert.deepEqual(hub.calls.sort(), youth.map(slug =>
+    'https://chessever.com/' + api + 'category/' + slug + '?limit=5').sort());
+  for (const slug of ['rapid-junior-prospects', 'blitz-girls-prospects', 'rapid-women-leaders']) {
+    const { calls } = boot('chess-players/' + slug + '?scope=all', { start, localStorage });
+    assert.equal(calls.length, youth.includes(slug) ? 1 : 0);
+  }
+});
+
+test('invalid, inaccessible and oversized stored values do not suppress preloads', () => {
+  const start = Date.UTC(2026, 11, 1);
   for (const getItem of [
-    () => JSON.stringify({ saved: start - 11 * 60_000 }), // last UTC month
-    () => JSON.stringify({ saved: start + 1 }),
+    () => snapshot(start + 1),
+    () => snapshot(start, { revision: revision.toUpperCase() }),
+    () => snapshot(start, { revision: revision.slice(1) }),
+    () => snapshot(start, { revision: undefined }),
+    () => snapshot(start, { rows: [] }),
+    () => snapshot(start, { rows: null }),
+    () => snapshot(start, { padding: 'x'.repeat(131072) }),
     () => '{',
     () => { throw new Error('storage disabled'); },
   ]) {
     assert.equal(boot('rankings', { start, localStorage: { getItem } }).calls.length, 4);
   }
-  assert.equal(boot('rankings', { start: start + 30 * 60_000, localStorage }).calls.length, 4);
+  const localStorage = { getItem: () => snapshot(start, { padding: 'x'.repeat(8192) }) };
+  assert.equal(boot('rankings', { start, localStorage }).calls.length, 3);
+  assert.equal(boot('chess-players/rapid-rating-leaders', { start, localStorage }).calls.length, 0);
+});
+
+test('only exact stored list pages suppress reads, while country overview and news stay live', async () => {
+  const start = Date.UTC(2027, 0, 1);
+  const keys = new Set(['federations', 'page.country/POL?list=rapid&scope=all',
+    'page.category/rapid-rating-leaders?scope=all', 'page.country/NOR'].map(key => prefix + key));
+  const localStorage = { getItem: key => keys.has(key) ? snapshot(start - 1) : null };
+  for (const [path, expected] of [
+    ['country/poland?scope=all&list=rapid', ['country/POL/overview?list=rapid&scope=all']],
+    ['country/norway', ['country/NOR/overview']],
+    ['country/poland/news?page=2', ['country/POL/news?page=2', 'country/POL/overview']],
+    ['country/poland', ['country/POL', 'country/POL/overview']],
+    ['rapid-rating-leaders?scope=all', []],
+    ['rapid-rating-leaders', ['category/rapid-rating-leaders']],
+  ]) {
+    const { calls, read } = boot('chess-players/' + path, { start, localStorage });
+    assert.deepEqual(calls, expected.map(p => 'https://chessever.com/' + api + p));
+    for (const [index, resource] of expected.entries()) {
+      assert.deepEqual(await (await read(resource)).json(), { call: index + 1 });
+    }
+    assert.equal(calls.length, expected.length);
+  }
 });
 
 test('country opens start the correct filtered rows and overview in parallel with the directory', async () => {
@@ -189,11 +243,18 @@ test('expired, failed and interrupted preloads fall back to the regular fetch', 
   assert.deepEqual(await (await read('memorial')).json(), { call: 2 });
 });
 
-test('the reader receives the original storage restrictions on preloads', async () => {
-  const { read } = boot('chess-players/countries', {
-    respond: () => Response.json(directory, { headers: { 'Cache-Control': 'no-store' } }),
+test('each claimed preload carries its original revision and storage policy', async () => {
+  const { read, calls } = boot('chess-players/country/poland', {
+    respond: () => Response.json({}, { headers: {
+      'Cache-Control': 'no-store', 'X-Ranking-Revision': revision,
+    } }),
   });
-  assert.equal((await read('federations')).headers.get('Cache-Control'), 'no-store');
+  for (const resource of ['federations', 'country/POL', 'country/POL/overview']) {
+    const response = await read(resource);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.equal(response.headers.get('X-Ranking-Revision'), revision);
+  }
+  assert.equal(calls.length, 3);
 });
 
 test('a completed preload remains readable if its original fetch times out before Flutter starts', async () => {

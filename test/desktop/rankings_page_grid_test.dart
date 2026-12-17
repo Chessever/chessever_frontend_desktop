@@ -253,6 +253,13 @@ void main() {
           ),
           findsNothing,
         );
+        if (name == 'hub') {
+          // The fixture returns a longer list. Each card stops at fifth place.
+          expect(find.text('GM Erigaisi Arjun'), findsNWidgets(3));
+          expect(find.textContaining('Abdusattorov'), findsNothing);
+          expect(find.textContaining('FIDE player ratings'), findsNothing);
+          expect(find.textContaining('Official FIDE ranking'), findsNothing);
+        }
         if (phone) return;
         final scaffold = find.byType(PageScaffold);
         expect(scaffold, findsOneWidget);
@@ -268,6 +275,14 @@ void main() {
         );
         expect(heading, findsOneWidget);
         expect(tester.widget<Text>(heading).style, PageTitleRow.titleStyle);
+        if (name == 'hub') {
+          // A blank subtitle would still add a line and its spacing.
+          expect(tester.widget<PageScaffold>(scaffold).subtitle, isNull);
+          expect(
+            tester.getSize(find.byType(PageTitleRow)).height,
+            closeTo(tester.getSize(heading).height, 0.5),
+          );
+        }
         // The title row (its artwork first, where it has one) and the first
         // content block share the grid's edge.
         final inset = PageGrid.inset(size.width);
@@ -291,17 +306,57 @@ void main() {
     }
   }
 
-  testWidgets('the hub switches sections with the app tabs', (tester) async {
+  testWidgets('hub tabs open full pages even when the previews fit', (
+    tester,
+  ) async {
     if (before) return;
-    final container = await _mount(tester, const Size(1280, 860), '/rankings');
+    final container = await _mount(tester, const Size(1440, 1400), '/rankings');
     final tabs = find.byType(DesktopSegmentedTabs<String>);
     expect(tabs, findsOneWidget);
+    expect(find.text('Browse every federation').hitTestable(), findsOneWidget);
+    expect(find.text('Spain'), findsNothing);
+    await tester.tap(
+      find.descendant(of: tabs, matching: find.text('Federation rankings')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/chess-players/countries',
+    );
+    expect(find.text('12 federations'), findsOneWidget);
+    expect(find.text('Spain').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Rankings'));
+    await tester.pumpAndSettle();
+    expect(container.read(desktopWebLocationProvider), '/rankings');
     await tester.tap(
       find.descendant(of: tabs, matching: find.text('Memorial')),
     );
     await tester.pumpAndSettle();
     expect(find.text('ChessEver Memorial'), findsWidgets);
     expect(container.read(desktopWebLocationProvider), '/memorial');
+  });
+
+  testWidgets('phone Countries still jumps to the federation preview', (
+    tester,
+  ) async {
+    if (before) return;
+    final container = await _mount(tester, const Size(375, 760), '/rankings');
+    final countries = find.text('All countries').hitTestable();
+    expect(countries, findsNothing);
+    await tester.tap(find.text('Countries'));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(container.read(desktopWebLocationProvider), '/rankings#federations');
+    expect(countries, findsOneWidget);
+  });
+
+  testWidgets('a desktop federation anchor still opens the hub preview', (
+    tester,
+  ) async {
+    if (before) return;
+    await _mount(tester, const Size(768, 640), '/rankings#federations');
+    expect(find.text('All countries').hitTestable(), findsOneWidget);
+    expect(find.text('12 federations'), findsNothing);
   });
 
   for (final (path, size) in const [

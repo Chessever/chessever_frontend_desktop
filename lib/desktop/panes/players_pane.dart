@@ -131,7 +131,16 @@ class _RankingsHub extends HookWidget {
 
     final phone = isCompactWebLayout(context);
     final section = anchor ?? 'players';
+    void showFederations() =>
+        navigate(rankingsLocation(RankingsPage.federations));
+
     void choose(String next) {
+      // The preview can already fit on screen. Open the full standings from
+      // the desktop tab and keep section jumps for phone links and anchors.
+      if (next == 'federations') {
+        showFederations();
+        return;
+      }
       if (next == 'memorial') {
         navigate(rankingsLocation(RankingsPage.memorial));
         return;
@@ -143,7 +152,7 @@ class _RankingsHub extends HookWidget {
     return _RankingPageFrame(
       header: (
         title: 'Rankings',
-        subtitle: 'FIDE player ratings and federation standings.',
+        subtitle: null,
         leading: null,
         trail: const [],
         // The hub's sections and the Memorial, as the app's tabs.
@@ -235,16 +244,9 @@ class _RankingsHub extends HookWidget {
                       title: 'Federation rankings',
                       action: _Action(
                         'All countries',
-                        () => navigate(
-                          rankingsLocation(RankingsPage.federations),
-                        ),
+                        showFederations,
                         link: true,
                       ),
-                    ),
-                    const SizedBox(height: PageGrid.space2),
-                    const _BodyCopy(
-                      'Official FIDE ranking by the average classical rating of each '
-                      'federation’s top 10 active players.',
                     ),
                     const SizedBox(height: PageGrid.space4),
                     _FederationPreview(navigate: navigate),
@@ -253,12 +255,7 @@ class _RankingsHub extends HookWidget {
                       spacing: PageGrid.space2,
                       runSpacing: PageGrid.space2,
                       children: [
-                        _Action(
-                          'Browse every federation',
-                          () => navigate(
-                            rankingsLocation(RankingsPage.federations),
-                          ),
-                        ),
+                        _Action('Browse every federation', showFederations),
                         _Action(
                           'Browse player rankings',
                           () =>
@@ -564,8 +561,10 @@ class _RankingPreview extends HookConsumerWidget {
             ),
           ),
           const _RankingDivider(),
-          SizedBox(
-            height: 144,
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: 48.0 * rankingPreviewSize,
+            ),
             child: results.when(
               data:
                   (players) =>
@@ -574,7 +573,7 @@ class _RankingPreview extends HookConsumerWidget {
                           : Column(
                             children: [
                               for (final (index, player)
-                                  in players.take(3).indexed)
+                                  in players.take(rankingPreviewSize).indexed)
                                 _PlayerRow(
                                   player,
                                   list,
@@ -802,7 +801,7 @@ class _FederationDirectory extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final search = useTextEditingController();
     final query = useListenable(search).text.trim().toLowerCase();
-    final state = ref.watch(rankedFederationsProvider);
+    final state = ref.watch(federationPreviewProvider);
 
     final phone = isCompactWebLayout(context);
     final rows =
@@ -1234,6 +1233,14 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
   @override
   void initState() {
     super.initState();
+    _openList();
+  }
+
+  // Paint the saved first page while checking its publication. Never use
+  // its cursor for a different publication or combine two sets of ranks.
+  void _openList() {
+    final saved = ref.read(rankingsReaderProvider).previews.page(widget.query);
+    if (saved != null) _all.players.addAll(saved.players);
     unawaited(_load(_all));
   }
 
@@ -1242,7 +1249,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
     super.didUpdateWidget(oldWidget);
     if (widget.query != oldWidget.query) {
       _all = _RankingRows();
-      unawaited(_load(_all));
+      _openList();
       _search(_controller.text);
     }
   }
@@ -1298,6 +1305,11 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
           .players(widget.query, cursor: cursor, search: rows.term);
       if (!mounted || (rows != _all && rows != _matches)) return;
       setState(() {
+        if (cursor == null) {
+          rows.players.clear();
+          rows.seenPlayers.clear();
+          rows.usedCursors.clear();
+        }
         rows.players.addAll(
           result.players.where((p) => rows.seenPlayers.add(p.id)),
         );
@@ -1325,6 +1337,9 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
     if (filtered) {
       final hint = _prompt(rows.term);
       if (hint != null) return _Message(hint);
+    }
+    if (rows.loading && rows.players.isNotEmpty && rows.nextCursor == null) {
+      return null;
     }
     if (rows.loading || (filtered && (_debounce?.isActive ?? false))) {
       return const _Loading();

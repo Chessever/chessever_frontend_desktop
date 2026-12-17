@@ -225,7 +225,7 @@ test('the Creators JSON keeps the website 404 and rejects unknown filters', asyn
 
 const ranking = '/_rankings/api/chess-players/';
 const rankingPolicy = 'public, s-maxage=3600, stale-while-revalidate=86400';
-const previewPlayers = [1, 2, 3].map(fideid => ({
+const previewPlayers = [1, 2, 3, 4, 5].map(fideid => ({
   fideid, name: 'Player ' + fideid, rating: 2700 - fideid,
   rapid_rating: 2600 - fideid, blitz_rating: 2500 - fideid,
 }));
@@ -242,7 +242,7 @@ function rankingsSite(policy = rankingPolicy) {
         path.endsWith('/news') ? { items: [], totalCount: 0, pageSize: 10 } :
         path.endsWith('/memorial') ? { launchCount: 1, contributionUrl: '/memorial',
           players: [{ rank: 1, name: 'Player', title: 'GM', lastFederationCode: 'POL' }] } :
-        request.url.endsWith('?limit=3') ? { players: previewPlayers } :
+        request.url.endsWith('?limit=5') ? { players: previewPlayers } :
         { players: [{ fideid: 1, name: 'Player' }] };
       return Response.json({ ...data, revision: calls.length }, {
         headers: { 'Cache-Control': policy, 'X-Site': 'private' },
@@ -256,7 +256,7 @@ test('first-page rankings keep the public headers and separate hosts, lists, sco
   const site = rankingsSite();
   const ctx = waiter();
   const paths = [
-    'category/classical-rating-leaders?limit=3', 'category/classical-rating-leaders',
+    'category/classical-rating-leaders?limit=5', 'category/classical-rating-leaders',
     'federations', 'memorial', 'country/POL', 'country/POL?list=blitz',
     'country/POL?scope=all&list=blitz', 'country/POL/overview', 'country/POL/news',
   ];
@@ -279,11 +279,169 @@ test('first-page rankings keep the public headers and separate hosts, lists, sco
   assert.equal(site.calls.length, paths.length + 1);
 });
 
-test('all twelve public hub previews and federations refresh after five minutes and expire within a day', async () => {
+const revision = 'X-Ranking-Revision';
+const playerRevision = 'a'.repeat(64);
+const federationRevision = 'b'.repeat(64);
+const marker = 'https://chessever.com/api/chess-players/publication';
+
+function publicationSite() {
+  const lists = rankingsSite();
+  return {
+    lists: lists.calls,
+    checks: 0,
+    current: { players: playerRevision, federations: federationRevision },
+    async fetch(request) {
+      if (request.url === marker) {
+        this.checks++;
+        return Response.json(this.current, { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=60' } });
+      }
+      const reply = await lists.fetch(request);
+      const id = request.url.endsWith('/federations') ? this.current.federations : this.current.players;
+      if (id) reply.headers.set(revision, id);
+      return reply;
+    },
+  };
+}
+
+test('a single short-lived publication verifies category, country and federation data independently', async () => {
+  const cache = fakeCache();
+  const site = publicationSite();
+  const ctx = waiter();
+  const paths = ['category/rapid-women-leaders?limit=5', 'category/classical-rating-leaders',
+    'country/POL?list=rapid&scope=all', 'federations'];
+  const read = async time => {
+    const revisions = [];
+    for (const path of paths) {
+      const response = await relay(ranking + path, site, ctx, cache, time);
+      await Promise.all(ctx.pending);
+      assert.equal(response.headers.get('Cache-Control'), rankingPolicy);
+      assert.equal(response.headers.get('X-Site'), null);
+      assert.equal(response.headers.get(revision), path === 'federations' ? site.current.federations : site.current.players);
+      revisions.push((await response.json()).revision);
+    }
+    return revisions;
+  };
+  const start = Date.UTC(2026, 10, 25);
+  const later = Date.UTC(2026, 11, 12);
+  assert.deepEqual(await read(start), [1, 2, 3, 4]);
+  assert.equal(site.checks, 0, 'no extra read on a cold start');
+  assert.deepEqual(await read(later), [1, 2, 3, 4]);
+  assert.equal(site.checks, 1);
+  const browser = await relay(ranking + 'publication?force=1', site, ctx, cache, later + 59_999);
+  assert.deepEqual(await browser.json(), site.current);
+  assert.equal(site.checks, 1);
+  site.current.players = 'c'.repeat(64);
+  assert.deepEqual(await read(later + 60_000), [5, 6, 7, 4]);
+  site.current.federations = 'd'.repeat(64);
+  assert.deepEqual(await read(later + 120_000), [5, 6, 7, 8]);
+  assert.equal(site.checks, 3);
+  assert.deepEqual(await read(later + 46 * 86_400_000), [9, 10, 11, 12]);
+});
+
+test('public marker requests and verified edge hits coalesce and never serve a known old revision on error', async () => {
+  const site = publicationSite();
+  const cache = fakeCache();
+  const ctx = waiter();
+  const path = ranking + 'country/POL';
+  await relay(path, site, ctx, cache, 1_000);
+  await Promise.all(ctx.pending);
+  const gate = Promise.withResolvers();
+  const upstream = site.fetch.bind(site);
+  site.current.players = 'c'.repeat(64);
+  site.fetch = async request => {
+    if (request.url !== marker) return Response.json({ error: 'unavailable' }, { status: 503 });
+    await gate.promise;
+    return upstream(request);
+  };
+  const first = relay(path, site, ctx, cache, 2_000);
+  const second = relay(ranking + 'publication', site, ctx, cache, 2_000);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  gate.resolve();
+  const [list, check] = await Promise.all([first, second]);
+  await Promise.all(ctx.pending);
+  assert.equal(list.status, 503);
+  assert.deepEqual(await check.json(), site.current);
+  assert.equal(site.checks, 1);
+});
+
+test('a delayed marker can finish after a usable ranking has answered', { timeout: 3000 }, async () => {
+  const site = publicationSite();
+  const cache = fakeCache();
+  const ctx = waiter();
+  const path = ranking + 'country/POL';
+  await relay(path, site, ctx, cache, 1_000);
+  await Promise.all(ctx.pending);
+  const gate = Promise.withResolvers();
+  const upstream = site.fetch.bind(site);
+  site.fetch = async request => {
+    if (request.url === marker) await gate.promise;
+    return upstream(request);
+  };
+  const hit = await relay(path, site, ctx, cache, 2_000);
+  assert.equal((await hit.json()).revision, 1);
+  assert.equal(site.lists.length, 1);
+  gate.resolve();
+  await Promise.all(ctx.pending);
+  const check = await relay(ranking + 'publication', site, ctx, cache, 3_000);
+  assert.deepEqual(await check.json(), site.current);
+  assert.equal(site.checks, 1);
+});
+
+test('revisions require public shareable responses on both lists and publications', async () => {
+  for (const extra of [{ 'Cache-Control': 'private, s-maxage=60' }, { 'Set-Cookie': 'hidden' }, { Vary: '*' }]) {
+    const cache = fakeCache();
+    const ctx = waiter();
+    const headers = { [revision]: playerRevision, 'Cache-Control': rankingPolicy, ...extra };
+    const site = { fetch: async () => Response.json({ players: previewPlayers }, { headers }) };
+    const list = await relay(ranking + 'country/POL', site, ctx, cache, 1_000);
+    assert.equal(list.headers.get(revision), null);
+    assert.equal(list.headers.get('Cache-Control'), headers['Cache-Control']);
+    site.fetch = async () => Response.json({ players: playerRevision, federations: null }, { headers });
+    assert.equal((await relay(ranking + 'publication', site, ctx, cache, 1_000)).status, 502);
+    await Promise.all(ctx.pending);
+    assert.equal(cache.entries.size, 0);
+  }
+});
+
+test('unavailable or malformed publications do not extend the normal country lifetime', async () => {
+  for (const players of [null, 'A'.repeat(64), 'bad']) {
+    const site = publicationSite();
+    const cache = fakeCache();
+    const ctx = waiter();
+    const read = time => relay(ranking + 'country/POL', site, ctx, cache, time);
+    await read(1_000);
+    await Promise.all(ctx.pending);
+    site.current.players = players;
+    assert.equal((await (await read(2_000)).json()).revision, 1);
+    const expired = await read(601_000);
+    assert.equal((await expired.json()).revision, 2);
+    assert.equal(expired.headers.get(revision), null);
+    await Promise.all(ctx.pending);
+  }
+});
+
+test('search, news, and overview do not inherit list revisions and cursors bypass the cache', async () => {
+  const site = publicationSite();
+  const cache = fakeCache();
+  const ctx = waiter();
+  for (const path of ['country/POL?q=abc', 'country/POL/news', 'country/POL/overview', 'search?q=abc']) {
+    const response = await relay(ranking + path, site, ctx, cache, 1_000);
+    assert.equal(response.headers.get(revision), null);
+  }
+  for (let i = 0; i < 2; i++) {
+    const next = await relay(ranking + 'country/POL?cursor=abc', site, ctx, cache, 2_000);
+    assert.equal(next.headers.get(revision), playerRevision);
+  }
+  await Promise.all(ctx.pending);
+  assert.equal(site.checks, 0);
+  assert.equal(site.lists.length, 6);
+});
+
+test('without a revision, all twelve hub previews and federations refresh after five minutes and expire within a day', async () => {
   const paths = ['federations'];
   for (const list of ['classical', 'rapid', 'blitz']) {
     for (const group of ['rating-leaders', 'women-leaders', 'junior-prospects', 'girls-prospects']) {
-      paths.push(`category/${list}-${group}?limit=3`);
+      paths.push(`category/${list}-${group}?limit=5`);
     }
   }
   for (const path of paths) {
@@ -310,7 +468,7 @@ test('all twelve public hub previews and federations refresh after five minutes 
 });
 
 test('hub reuse respects upstream freshness, explicit stale allowance and the one-hour fresh cap', async () => {
-  const path = ranking + 'category/rapid-women-leaders?limit=3';
+  const path = ranking + 'category/rapid-women-leaders?limit=5';
   for (const [directives, keep] of [
     ['s-maxage=7200', 3600],
     ['s-maxage=3600', 3600],
@@ -342,9 +500,23 @@ test('hub reuse respects upstream freshness, explicit stale allowance and the on
   }
 });
 
-test('hub reads never reuse a prior UTC month, even during a pending cache write', async () => {
+test('hub previews without a verified publication expire at the next UTC month', async () => {
+  const midnight = Date.UTC(2026, 11, 1);
+  for (const path of ['category/blitz-rating-leaders?limit=5', 'federations']) {
+    const site = rankingsSite();
+    const cache = fakeCache();
+    const ctx = waiter();
+    await relay(ranking + path, site, ctx, cache, midnight - 1);
+    await Promise.all(ctx.pending);
+    const next = await relay(ranking + path, site, ctx, cache, midnight);
+    assert.equal((await next.json()).revision, 2);
+    await Promise.all(ctx.pending);
+  }
+});
+
+test('junior and girls lists separate in-flight reads at the UTC year cutoff', async () => {
   const midnight = Date.UTC(2027, 0, 1);
-  for (const path of ['category/blitz-junior-prospects?limit=3', 'federations']) {
+  for (const path of ['category/blitz-junior-prospects?limit=5', 'category/classical-girls-prospects']) {
     const site = rankingsSite();
     const cache = fakeCache();
     const ctx = waiter();
@@ -363,8 +535,8 @@ test('hub reads never reuse a prior UTC month, even during a pending cache write
 
 test('full lists, all-player scope, other categories and country reads keep the ten-minute cap', async () => {
   for (const resource of [
-    'category/classical-rating-leaders', 'category/classical-women-leaders?scope=all&limit=3',
-    'category/rapid-grandmaster-leaders?limit=3', 'category/grandmaster-leaders?limit=3', 'country/POL',
+    'category/classical-rating-leaders', 'category/classical-women-leaders?scope=all&limit=5',
+    'category/rapid-grandmaster-leaders?limit=5', 'category/grandmaster-leaders?limit=5', 'country/POL',
   ]) {
     const site = rankingsSite();
     const cache = fakeCache();
@@ -378,17 +550,17 @@ test('full lists, all-player scope, other categories and country reads keep the 
 });
 
 test('incomplete, invalid or private previews never replace a previously valid hub copy', async () => {
-  const path = ranking + 'category/blitz-girls-prospects?limit=3';
+  const path = ranking + 'category/blitz-girls-prospects?limit=5';
   const cache = fakeCache();
   const ctx = waiter();
   await relay(path, rankingsSite(), ctx, cache, 1_000);
   await Promise.all(ctx.pending);
-  const [a, b, c] = previewPlayers;
+  const [a, b, c, d, e] = previewPlayers;
   const invalid = [
-    [a, b], [a, b, c, a], [a, b, null], [a, b, a],
-    [a, b, { ...c, fideid: 0 }], [a, b, { ...c, name: '  ' }],
-    [a, b, { ...c, blitz_rating: null }], [a, b, { ...c, blitz_rating: 0 }],
-    [a, b, { ...c, blitz_rating: '2700' }],
+    [a, b, c], [a, b, c, d], [...previewPlayers, a], [a, b, c, d, null], [a, b, c, d, a],
+    [a, b, c, d, { ...e, fideid: 0 }], [a, b, c, d, { ...e, name: '  ' }],
+    [a, b, c, d, { ...e, blitz_rating: null }], [a, b, c, d, { ...e, blitz_rating: 0 }],
+    [a, b, c, d, { ...e, blitz_rating: '2700' }],
   ];
   const headers = { 'Cache-Control': rankingPolicy };
   for (const reply of [
@@ -451,6 +623,7 @@ test('search, later pages, arbitrary filters, editorial and HEAD bypass the rank
   for (const path of [
     'search?q=test', 'country/POL?q=test', 'category/rapid-rating-leaders?cursor=abc',
     'country/POL/news?page=2', 'category/rapid-rating-leaders?limit=17',
+    'category/rapid-rating-leaders?limit=3', 'category/unknown-list?limit=5',
     'country/POL?list=unknown', 'player/123/editorial',
   ]) await relay(ranking + path, site, ctx, cache, 1_000);
   await relay(ranking + 'federations', site, ctx, cache, 1_000, { method: 'HEAD' });

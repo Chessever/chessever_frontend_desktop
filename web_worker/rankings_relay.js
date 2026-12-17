@@ -1,4 +1,7 @@
-const PATH = /^\/_rankings(\/api\/chess-players\/(?:federations|search|memorial|player\/[1-9][0-9]{0,15}\/editorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
+const PATH = /^\/_rankings(\/api\/chess-players\/(?:publication|federations|search|memorial|player\/[1-9][0-9]{0,15}\/editorial|category\/[a-z0-9-]{1,64}|country\/[A-Z]{3}(?:\/(?:overview|news))?))$/;
+const PUBLICATION_PATH = '/api/chess-players/publication';
+const REVISION = 'X-Ranking-Revision';
+const isRevision = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const ARTICLE_EVENTS = /^\/_rankings(\/api\/news\/[1-9][0-9]{0,15}\/events)$/;
 const POSITION_SEARCH = /^\/_rankings(\/api\/games\/search)$/;
 const WATCH_PATH = '/_rankings/watch';
@@ -201,6 +204,7 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
     if (pages.length) destination.searchParams.set('page', pages[0]);
   }
   const allowed = articleEvents || positionSearch ? [] : {
+    publication: [],
     federations: [],
     memorial: [],
     player: [],
@@ -240,39 +244,67 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
   return new Response(result.body, result);
 }
 
+const PLAYER_CATEGORY = /^\/api\/chess-players\/category\/(classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)$/;
+const FEATURED_CATEGORY = /^\/api\/chess-players\/category\/(?:(?:women-)?grandmaster-leaders|federation-leaders)$/;
+
 // Only the small set of first-page filters the app sends. Never retain
 // search terms, arbitrary cursors or other public APIs that use this relay.
-function firstRankingPage(route, { searchParams: params }) {
-  return ['federations', 'category', 'country', 'memorial'].includes(route) &&
+function firstRankingPage(route, { pathname, searchParams: params }) {
+  if (route === 'category' && !PLAYER_CATEGORY.test(pathname) && !FEATURED_CATEGORY.test(pathname)) return false;
+  return ['publication', 'federations', 'category', 'country', 'memorial'].includes(route) &&
     !params.has('q') && !params.has('cursor') && !params.has('page') &&
-    [null, '3'].includes(params.get('limit')) &&
+    [null, '5'].includes(params.get('limit')) &&
     [null, 'rapid', 'blitz'].includes(params.get('list')) &&
     [null, 'all'].includes(params.get('scope'));
 }
 
-function jsonHeaders(type, policy) {
+function publicationField({ pathname, searchParams }) {
+  if (pathname === '/api/chess-players/federations') return 'federations';
+  if (!searchParams.has('q') && /^\/api\/chess-players\/(?:category\/[^/]+|country\/[A-Z]{3})$/.test(pathname)) return 'players';
+}
+
+function publication(body) {
+  try {
+    const data = JSON.parse(body);
+    if (data && !data.error && ['players', 'federations'].every(k => data[k] === null || isRevision(data[k]))) return data;
+  } catch {
+    // An invalid marker cannot extend the lifetime of a cached list.
+  }
+}
+
+function jsonHeaders(type, policy, revision) {
   const headers = { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' };
   if (policy) headers['Cache-Control'] = policy;
+  if (isRevision(revision)) headers[REVISION] = revision;
   return headers;
 }
 
 async function readJson(destination, site, method, buffer = false) {
   try {
+    const marker = destination.pathname === PUBLICATION_PATH;
     const upstream = await site.fetch(new Request(destination, {
       method,
       redirect: 'manual',
       headers: { Accept: 'application/json' },
       // Shared reads must settle even if the first visitor leaves. Keep
       // them inside RankingsReader's 12s request timeout.
-      signal: buffer ? AbortSignal.timeout(11000) : undefined,
+      signal: marker ? AbortSignal.timeout(6000) : buffer ? AbortSignal.timeout(11000) : undefined,
     }));
     const type = upstream.headers.get('Content-Type');
     if (type?.startsWith('application/json') && (upstream.status < 300 || upstream.status >= 400)) {
+      const body = (buffer || marker) && upstream.body ? await upstream.text() : upstream.body;
+      const policy = upstream.headers.get('Cache-Control');
+      const shareable = !upstream.headers.has('Set-Cookie') && upstream.headers.get('Vary') !== '*' &&
+        !!rankingTimes(policy, false, marker);
+      if (marker && method === 'GET' && upstream.status === 200 && (!shareable || !publication(body))) {
+        return { body: null, status: 502 };
+      }
+      const revision = upstream.status === 200 && shareable && publicationField(destination) && upstream.headers.get(REVISION);
       return {
-        body: buffer && upstream.body ? await upstream.text() : upstream.body,
+        body,
         status: upstream.status,
-        headers: jsonHeaders(type, upstream.headers.get('Cache-Control')),
-        shareable: !upstream.headers.has('Set-Cookie') && upstream.headers.get('Vary') !== '*',
+        headers: jsonHeaders(type, policy, revision),
+        shareable,
       };
     }
     await upstream.body?.cancel();
@@ -285,18 +317,21 @@ async function readJson(destination, site, method, buffer = false) {
 const pendingRankings = new Map();
 const RANKING_POLICY = 'X-Ranking-Cache-Control';
 
-// Only the twelve hub previews and the federation directory can be reused
-// for longer than the ordinary ten-minute first-page window.
+// Fallback policy for lists without a verified current publication.
 function hubList({ pathname, search }) {
   if (pathname === '/api/chess-players/federations') return 'federations';
-  if (search !== '?limit=3') return;
-  return /^\/api\/chess-players\/category\/(classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)$/.exec(pathname)?.[1];
+  if (search !== '?limit=5') return;
+  return PLAYER_CATEGORY.exec(pathname)?.[1];
 }
 
-function rankingTimes(policy, hub) {
+function rankingTimes(policy, hub, marker) {
   if (!policy || !/(?:^|,)\s*public\s*(?:,|$)/i.test(policy) || /\b(private|no-store|no-cache)\b/i.test(policy)) return;
   const seconds = policy.match(/(?:^|,)\s*s-maxage=(\d+)\s*(?:,|$)/i)?.[1];
   if (!Number(seconds)) return;
+  if (marker) {
+    const keep = Math.min(60, Number(seconds));
+    return { refresh: keep, keep };
+  }
   const fresh = Math.min(hub ? 3600 : 600, Number(seconds));
   const stale = hub && !/\b(?:must|proxy)-revalidate\b/i.test(policy)
     ? Number(policy.match(/(?:^|,)\s*stale-while-revalidate=(\d+)\s*(?:,|$)/i)?.[1]) || 0
@@ -306,6 +341,7 @@ function rankingTimes(policy, hub) {
 
 function completeRanking(path, data, hub) {
   if (!data || data.error) return false;
+  if (path.endsWith('/publication')) return true; // Validated by readJson.
   if (path.endsWith('/overview')) {
     // A failed individual count is reported as null, even on HTTP 200.
     return Array.isArray(data.events) && data.events.every(event =>
@@ -329,10 +365,10 @@ function completeRanking(path, data, hub) {
         typeof row.title === 'string' && typeof row.lastFederationCode === 'string');
   }
   if (hub) {
-    if (data.players.length !== 3) return false;
+    if (data.players.length !== 5) return false;
     const rating = hub === 'classical' ? 'rating' : hub + '_rating';
     const ids = data.players.map(row => row?.fideid ?? row?.fideId);
-    return new Set(ids).size === 3 && ids.every(id => Number.isSafeInteger(id) && id > 0) &&
+    return new Set(ids).size === 5 && ids.every(id => Number.isSafeInteger(id) && id > 0) &&
       data.players.every(row => typeof row.name === 'string' && row.name.trim() &&
         Number.isSafeInteger(row[rating]) && row[rating] > 0);
   }
@@ -340,17 +376,23 @@ function completeRanking(path, data, hub) {
     typeof row?.name === 'string' && Number.isInteger(row.fideid ?? row.fideId));
 }
 
-async function storeRanking(cache, key, { status, headers, body, shareable }, now, hub) {
+// Retain the bytes across a normal publication cycle. They can only be
+// served beyond their ordinary lifetime after checking the current revision.
+const VERIFIED_KEEP = 45 * 86400;
+
+async function storeRanking(cache, key, { status, headers, body, shareable }, now, hub, marker) {
   if (status !== 200 || !shareable) return;
   const policy = headers['Cache-Control'];
-  const times = rankingTimes(policy, hub);
+  const times = rankingTimes(policy, hub, marker);
   if (!times) return;
+  const revision = headers[REVISION];
   try {
     // Keep a truncated reply or an error envelope from replacing a good copy.
     if (!completeRanking(new URL(key.url).pathname, JSON.parse(body), hub)) return;
     await cache.put(key, new Response(body, { headers: {
       'Content-Type': headers['Content-Type'],
-      'Cache-Control': 'public, max-age=' + times.keep,
+      'Cache-Control': 'public, max-age=' + (revision ? VERIFIED_KEEP : times.keep),
+      ...(revision ? { [REVISION]: revision } : {}),
       [RANKING_POLICY]: policy,
       [STORED_AT]: String(now()),
     } }));
@@ -359,36 +401,71 @@ async function storeRanking(cache, key, { status, headers, body, shareable }, no
   }
 }
 
+// The browser may wait for a cold publication. A list gives it 800ms of
+// its 12s budget, leaving the shared read to finish via ctx.waitUntil.
+async function checkPublication(destination, site, ctx, cache, host, now) {
+  let timer;
+  try {
+    const check = await Promise.race([
+      cachedRanking(new URL(PUBLICATION_PATH, destination), site, ctx, cache, host, now),
+      new Promise(resolve => { timer = setTimeout(resolve, 800); }),
+    ]);
+    if (check?.status === 200) return publication(check.body);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function cachedRanking(destination, site, ctx, cache, host, now = Date.now) {
   const hub = hubList(destination);
-  // Separate even in-flight reads across a UTC month boundary. The previous
-  // month's ratings must never warm the next month's cache.
-  const version = hub ? 'hub-' + new Date(now()).toISOString().slice(0, 7) : 'v1';
+  const marker = destination.pathname === PUBLICATION_PATH;
+  // A player's age group can change on January 1 even with the same list.
+  const year = /-(?:junior|girls)-prospects$/.test(destination.pathname) ? new Date(now()).getUTCFullYear() : '';
+  const version = 'v2' + year;
   const key = new Request(`https://${host}/_rankings/list-cache/${version}${destination.pathname}${destination.search}`);
-  let cached;
+  let cached, markerBody;
   try {
     cached = await cache.match(key);
+    if (marker && cached) markerBody = await cached.text();
   } catch {
     // A failed cache read is a miss.
+    cached = undefined;
   }
   const policy = cached?.headers.get(RANKING_POLICY);
-  const times = rankingTimes(policy, hub);
-  const age = now() - Number(cached?.headers.get(STORED_AT));
-  const usable = times && age >= 0 && age < times.keep * 1000;
+  const times = rankingTimes(policy, hub, marker);
+  const storedAt = Number(cached?.headers.get(STORED_AT));
+  const age = now() - storedAt;
+  const month = new Date(now()).toISOString().slice(0, 7);
+  const revision = cached?.headers.get(REVISION);
+  let usable = times && age >= 0 && age < times.keep * 1000 &&
+    (!hub || new Date(storedAt).toISOString().startsWith(month));
+  let current;
+  // Cold reads take just one trip. On hits, all lists and the app share a
+  // single short-lived marker. Never extend a list from an unverified reply.
+  const field = publicationField(destination);
+  if (field && isRevision(revision) && times && age >= 0 && age < VERIFIED_KEEP * 1000) {
+    current = (await checkPublication(destination, site, ctx, cache, host, now))?.[field];
+    if (current) usable = current === revision;
+  }
   let pending;
-  if (!usable || age >= times.refresh * 1000) {
+  if (!usable || (!current && age >= times.refresh * 1000)) {
     // Share only buffered results between requests. Keep the read registered
     // until the write completes, without making the first visitor wait for it.
-    pending = pendingRankings.get(key.url);
+    const id = key.url + '#' + (current || (hub ? month : ''));
+    pending = pendingRankings.get(id);
     if (!pending) {
       const read = readJson(destination, site, 'GET', true);
-      const stored = read.then(result => storeRanking(cache, key, result, now, hub))
-        .finally(() => pendingRankings.delete(key.url));
+      const stored = read.then(result => storeRanking(cache, key, result, now, hub, marker))
+        .finally(() => pendingRankings.delete(id));
       pending = { read, stored };
-      pendingRankings.set(key.url, pending);
+      pendingRankings.set(id, pending);
     }
     ctx.waitUntil(pending.stored);
   }
   if (!usable) return pending.read;
-  return { body: cached.body, headers: jsonHeaders(cached.headers.get('Content-Type'), policy) };
+  return {
+    body: marker ? markerBody : cached.body,
+    status: 200, shareable: true,
+    headers: jsonHeaders(cached.headers.get('Content-Type'), policy, revision),
+  };
 }
