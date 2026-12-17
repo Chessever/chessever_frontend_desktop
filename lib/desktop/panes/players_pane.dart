@@ -81,21 +81,20 @@ class RankingsPane extends ConsumerWidget {
     };
     return ColoredBox(
       color: kBackgroundColor,
-      child:
-          isCompactWebLayout(context)
-              ? Column(
-                children: [
-                  _PhoneRankingBar(
-                    page: location.page,
-                    navigate: navigate,
-                    onBack:
-                        PhoneWebActions.maybeOf(context)?.onBack ??
-                        () => ref.read(desktopTabsProvider.notifier).showHome(),
-                  ),
-                  Expanded(child: content),
-                ],
-              )
-              : content,
+      child: Column(
+        children: [
+          if (isCompactWebLayout(context))
+            _PhoneRankingBar(
+              page: location.page,
+              navigate: navigate,
+              onBack:
+                  PhoneWebActions.maybeOf(context)?.onBack ??
+                  () => ref.read(desktopTabsProvider.notifier).showHome(),
+            ),
+          // Keep the loaded rows and search when the phone bar comes and goes.
+          Expanded(key: const ValueKey('rankings-content'), child: content),
+        ],
+      ),
     );
   }
 }
@@ -974,7 +973,7 @@ class _CountryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(rankedFederationsProvider)
+      .watch(rankedCountryProvider(location.slug!))
       .when(
         loading: () => const _Loading(),
         error:
@@ -985,11 +984,7 @@ class _CountryPage extends ConsumerWidget {
                 () => ref.invalidate(rankedFederationsProvider),
               ),
             ),
-        data: (federations) {
-          final country =
-              federations
-                  .where((entry) => entry.slug == location.slug)
-                  .firstOrNull;
+        data: (country) {
           if (country == null) {
             return _MissingRanking(
               message: 'This federation could not be found.',

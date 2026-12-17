@@ -493,6 +493,92 @@ void main() {
   }
 
   testWidgets(
+    'country rows open before the directory and survive layout changes',
+    (tester) async {
+      const phone = Size(390, 844);
+      const wide = Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = phone;
+      addTearDown(tester.view.reset);
+      final cursors = <String?>[];
+      final directory = Completer<void>();
+      final client = MockClient((request) async {
+        final endpoint = request.url.pathSegments.last;
+        if (endpoint == 'federations') {
+          await directory.future;
+          return http.Response(
+            jsonEncode({
+              'federations': [
+                {'code': 'POL', 'name': 'Poland', 'slug': 'poland'},
+              ],
+            }),
+            200,
+          );
+        }
+        if (endpoint == 'overview') return http.Response('{"events":[]}', 200);
+        final cursor = request.url.queryParameters['cursor'];
+        cursors.add(cursor);
+        final id = cursor == null ? 1 : 2;
+        return http.Response(
+          jsonEncode({
+            'players': [
+              {'fideid': id, 'name': 'Player $id', 'rating': 2700 - id},
+            ],
+            if (cursor == null) 'nextCursor': 'next',
+          }),
+          200,
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          rankingsReaderProvider.overrideWithValue(
+            RankingsReader(client, rankingsApiBase(inBrowser: false)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/country/poland'),
+        container,
+      );
+      final tabId = container.read(desktopTabsProvider).active!.id;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: CompactWebLayout(
+                enabled: true,
+                child: RankingsPane(tabId: tabId),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Player 1'), findsOneWidget);
+      expect(cursors, [null]);
+      directory.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Player 2'), findsOneWidget);
+      final toggle = find.byKey(const ValueKey('ranking-list-search-toggle'));
+      for (final size in [wide, phone]) {
+        tester.view.physicalSize = size;
+        await tester.pump();
+        expect(toggle, size == phone ? findsOneWidget : findsNothing);
+        // The second page must still be there on the first frame after resize.
+        expect(find.text('Player 2'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('Player 2'), findsOneWidget);
+      }
+      expect(cursors, [null, 'next']);
+    },
+  );
+
+  testWidgets(
     'pagination retains rows on failure, resets on filter change, and opens a profile',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));

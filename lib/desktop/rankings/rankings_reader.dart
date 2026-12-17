@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'federation_identities.dart';
 import 'rankings_location.dart';
 
 Uri rankingsApiBase({required bool inBrowser, Uri? page, String? mount}) {
@@ -25,9 +26,10 @@ typedef RankingPeak = ({int? rating, DateTime? period});
 
 RankingPeak _readPeak(Map<String, dynamic> json, String prefix) => (
   rating: json['${prefix}peak_rating'] as int?,
-  period: DateTime.tryParse(
-    json['${prefix}peak_rating_period'] as String? ?? '',
-  ),
+  period: switch (json['${prefix}peak_rating_period']) {
+    final String value when value.isNotEmpty => DateTime.tryParse(value),
+    _ => null,
+  },
 );
 
 class RankedPlayer {
@@ -79,6 +81,10 @@ class RankedPlayer {
 }
 
 class RankedFederation {
+  RankedFederation._identity(this.slug, this.code, this.name)
+    : rank = null,
+      average = null;
+
   RankedFederation.fromJson(Map<String, dynamic> json)
     : code = json['code'] as String,
       name = json['name'] as String,
@@ -532,6 +538,21 @@ final rankingsReaderProvider = Provider<RankingsReader>((ref) {
 final rankedFederationsProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(rankingsReaderProvider).federations(),
 );
+
+// Start the table and the overview without waiting for the entire directory.
+// Only the live response can supply a rank, an average or a definitive miss.
+final rankedCountryProvider = Provider.autoDispose.family((ref, String slug) {
+  final directory = ref.watch(rankedFederationsProvider);
+  final identity = federationIdentities[slug];
+  if (!directory.hasValue && identity != null) {
+    return AsyncData<RankedFederation?>(
+      RankedFederation._identity(slug, identity.$1, identity.$2),
+    );
+  }
+  return directory.whenData(
+    (entries) => entries.where((entry) => entry.slug == slug).firstOrNull,
+  );
+});
 
 final playerEditorialProvider = FutureProvider.autoDispose.family(
   (ref, int fideId) =>

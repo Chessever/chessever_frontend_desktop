@@ -586,22 +586,19 @@
         var reads = new Map();
         var expires = Date.now() + 15000;
         setTimeout(function () { reads.clear(); }, 15000);
-        function start(resource, onDirectory) {
+        function start(resource) {
           var url = base.href + resource;
           var pending = nativeFetch(url, {
             headers: { Accept: "application/json" },
-            signal: AbortSignal.timeout?.(10000)
-          }).then(async function (response) {
+            // Allow for the Worker's 11s upstream cap plus network transit.
+            signal: AbortSignal.timeout?.(12000)
+          }).then(function (response) {
             if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
               return null;
             }
             // Consume the body before the timeout can abort its stream on
             // slow boots. The reader gets fresh, independent bytes.
-            var bytes = await response.arrayBuffer();
-            if (onDirectory && Date.now() < expires) {
-              onDirectory(JSON.parse(new TextDecoder().decode(bytes)).federations);
-            }
-            return bytes;
+            return response.arrayBuffer();
           }).catch(function () { return null; });
           reads.set(url, pending);
         }
@@ -622,25 +619,27 @@
         } else if (category) {
           start("category/" + category[1] + (all ? "?scope=all" : ""));
         } else if (country) {
-          // Resolve the slug from the same directory Flutter will use.
-          start("federations", function (entries) {
-            var code = entries.find(entry => entry.slug === country[1])?.code;
-            if (!/^[A-Z]{3}$/.test(code)) return;
+          // Inlined at build time. New slugs still resolve in Flutter through
+          // the directory. Only matching URLs can claim speculative reads.
+          start("federations");
+          var codes = {/* ranking-federation-codes */};
+          var code = codes[country[1]];
+          if (/^[A-Z]{3}$/.test(code)) {
             var resource = "country/" + code;
             if (country[2]) {
               var page = params.get("page");
               start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
               start(resource + "/overview");
-              return;
+            } else {
+              var list = params.get("list");
+              var filters = [];
+              if (list === "rapid" || list === "blitz") filters.push("list=" + list);
+              if (all) filters.push("scope=all");
+              var query = filters.length ? "?" + filters.join("&") : "";
+              start(resource + query);
+              start(resource + "/overview" + query);
             }
-            var list = params.get("list");
-            var filters = [];
-            if (list === "rapid" || list === "blitz") filters.push("list=" + list);
-            if (all) filters.push("scope=all");
-            var query = filters.length ? "?" + filters.join("&") : "";
-            start(resource + query);
-            start(resource + "/overview" + query);
-          });
+          }
         }
         // BrowserClient uses absolute URLs. Only one matching GET can
         // claim a read, even if it is still in flight.

@@ -297,12 +297,28 @@ function completeRanking(path, data) {
   if (!data || data.error) return false;
   if (path.endsWith('/overview')) {
     // A failed individual count is reported as null, even on HTTP 200.
-    return Array.isArray(data.events) &&
+    return Array.isArray(data.events) && data.events.every(event =>
+      typeof event?.title === 'string' && typeof event.href === 'string' && typeof event.dateStart === 'string') &&
       ['ratedPlayers', 'grandmasters', 'women', 'juniors'].every(k => Number.isInteger(data[k]));
   }
-  if (path.endsWith('/news')) return Array.isArray(data.items);
-  const rows = path.endsWith('/federations') ? data.federations : data.players;
-  return Array.isArray(rows) && rows.length > 0;
+  if (path.endsWith('/news')) {
+    return Number.isInteger(data.totalCount) && Number.isInteger(data.pageSize) &&
+      Array.isArray(data.items) && data.items.every(item =>
+        typeof item?.title === 'string' && typeof item.path === 'string' && Array.isArray(item.roles));
+  }
+  if (path.endsWith('/federations')) {
+    return Array.isArray(data.federations) && data.federations.length > 0 &&
+      data.federations.every(row => typeof row?.name === 'string' && typeof row.slug === 'string' &&
+        /^[A-Z]{3}$/.test(row.code));
+  }
+  if (!Array.isArray(data.players) || !data.players.length) return false;
+  if (path.endsWith('/memorial')) {
+    return Number.isInteger(data.launchCount) && typeof data.contributionUrl === 'string' &&
+      data.players.every(row => typeof row?.name === 'string' && Number.isInteger(row.rank) &&
+        typeof row.title === 'string' && typeof row.lastFederationCode === 'string');
+  }
+  return data.players.every(row =>
+    typeof row?.name === 'string' && Number.isInteger(row.fideid ?? row.fideId));
 }
 
 async function storeRanking(cache, key, { status, headers, body, shareable }, now) {

@@ -36,7 +36,7 @@ import 'package:chessever/theme/app_theme.dart';
 const double kNewsSplitBreakpoint = 900;
 
 /// Every story row is this tall, so the list lays out without measuring.
-const double kNewsRowExtent = 108;
+const double kNewsRowExtent = 96;
 
 /// A story row's width beside the reader, its hover fill included.
 const double _listWidth = 424;
@@ -1338,7 +1338,7 @@ class _StoryRowState extends State<_StoryRow> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: kWhiteColor,
-                                fontSize: 15,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w600,
                                 height: 1.3,
                               ),

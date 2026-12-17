@@ -244,6 +244,14 @@ index = web / 'index.html'
 html = index.read_text()
 if html.count(entry_marker) != 1:
     raise SystemExit(f'{index} must contain {entry_marker} exactly once')
+# The landing page can request the right country's data before Flutter
+# starts, without a round trip or a second hand-maintained country table.
+identities = Path('lib/desktop/rankings/federation_identities.dart').read_text(encoding='utf-8')
+codes = dict(re.findall(r"'([a-z0-9-]+)':\s*\(\s*'([A-Z]{3})',", identities))
+codes_marker = '{/* ranking-federation-codes */}'
+if html.count(codes_marker) != 1 or codes.get('poland') != 'POL':
+    raise SystemExit('Could not inline the ranking federation codes')
+html = html.replace(codes_marker, json.dumps(codes, separators=(',', ':')))
 index.write_text(html.replace(entry_marker, entry_script))
 
 # 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match

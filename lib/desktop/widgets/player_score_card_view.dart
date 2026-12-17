@@ -28,6 +28,8 @@ import 'package:chessever/desktop/shell/phone_web_home.dart'
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/panes/player_score_card_pane.dart'
     show synthesizePlayerStandingModel;
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -72,6 +74,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/png_asset.dart';
@@ -541,10 +544,12 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         game.source == GameSource.supabase &&
         game.tourId.trim().isNotEmpty) {
       final player =
-          ref
-              .read(backfilledStandingPlayerProvider(widget.player))
-              .valueOrNull ??
-          widget.player;
+          _sideIsPairOrPending
+              ? widget.player
+              : ref
+                      .read(backfilledStandingPlayerProvider(widget.player))
+                      .valueOrNull ??
+                  widget.player;
       final scope = EventPlayerBoardScope(
         tourIds: [game.tourId],
         playerName: player.name,
@@ -693,6 +698,27 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     );
   }
 
+  /// One member of a consultation pair, by that member's own FIDE id. The
+  /// pair's side string is never looked up as a player.
+  void _openMemberProfile(ConsultationPairMember member) {
+    final fideId = member.fideId;
+    if (fideId == null) return;
+    openPlayerProfile(
+      ref,
+      PlayerProfileArgs(
+        playerName: member.name,
+        fideId: fideId,
+        title: member.title,
+        federation: member.fed,
+        dataSource: PlayerProfileDataSource.supabase,
+      ),
+    );
+  }
+
+  /// True while the card's side is a consultation pair, or may still be one
+  /// because the event's pairs are loading. Nothing is read by its name then.
+  bool _sideIsPairOrPending = false;
+
   void _openProfile(PlayerStandingModel player) {
     final PlayerProfileDataSource source =
         widget.tabContext?.profileDataSource ??
@@ -832,15 +858,6 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   @override
   Widget build(BuildContext context) {
     final selected = widget.player;
-    final hydratedAsync = ref.watch(backfilledStandingPlayerProvider(selected));
-    final player = hydratedAsync.valueOrNull ?? selected;
-
-    final ratingsAsync = ref.watch(
-      allRatingsProvider(
-        AllRatingsRequest(fideId: player.fideId, playerName: player.name),
-      ),
-    );
-
     final tabContext = widget.tabContext;
     // A Favorites score card intentionally has no event context. Ignore a
     // stale broadcast snapshot in that case rather than loading one unrelated
@@ -864,6 +881,41 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         tabContext == null
             ? ref.watch(scoreCardPlayerProfileDataSourceProvider)
             : tabContext.profileDataSource;
+
+    // A consultation pair's card, decided before anything is read by name:
+    // the side keeps its name as the card's identity and the members are
+    // shown, each with their own profile. The pair string is never searched
+    // as a player (no backfill, no ratings by name), so no member's FIDE id
+    // or rating can attach itself to the side.
+    final (:pair, :pending) =
+        hasEventContext
+            ? _watchConsultationPair(
+              selected.name,
+              gamesContext: gamesContext,
+              selectedBroadcastId: selectedBroadcast?.id,
+            )
+            : (pair: null, pending: false);
+    _sideIsPairOrPending = pair != null || pending;
+    final PlayerStandingModel player;
+    final AsyncValue<AllRatingsResult> ratingsAsync;
+    if (pair != null) {
+      player = selected;
+      ratingsAsync = const AsyncValue.data(AllRatingsResult());
+    } else if (pending) {
+      // Until the event's pairs are known, nothing is read by this name.
+      player = selected;
+      ratingsAsync = const AsyncValue.loading();
+    } else {
+      final hydratedAsync = ref.watch(
+        backfilledStandingPlayerProvider(selected),
+      );
+      player = hydratedAsync.valueOrNull ?? selected;
+      ratingsAsync = ref.watch(
+        allRatingsProvider(
+          AllRatingsRequest(fideId: player.fideId, playerName: player.name),
+        ),
+      );
+    }
 
     final games = _resolveGames(
       ref: ref,
@@ -955,6 +1007,8 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       ratingPoolsInUse: ratingPoolsInUse,
       onOpenProfile: () => _openProfile(player),
       eventTitle: boardContextTitle,
+      consultationPair: pair,
+      onOpenMemberProfile: _openMemberProfile,
     );
     return Container(
       color: kBackgroundColor,
@@ -975,6 +1029,7 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
             switcherController: _switcherController,
             onSelectPlayer: _openAnotherPlayer,
             onToggleFavorite: () => _toggleFavorite(player),
+            consultationPair: pair,
           ),
           const Divider(height: 1, thickness: 1, color: kDividerColor),
           Expanded(
@@ -1043,6 +1098,48 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
         ],
       ),
     );
+  }
+
+  /// The consultation pair named [sideName] in any ChessEver tour this card
+  /// reads its games from: every tour of [gamesContext] (a combined event
+  /// carries several) and, for a card opened inside an event, every tour of
+  /// that event. [pair] is null when the side is a single player; [pending]
+  /// is true while a tour's pairs are still being read for the first time.
+  ({ConsultationPair? pair, bool pending}) _watchConsultationPair(
+    String sideName, {
+    required List<GamesTourModel>? gamesContext,
+    required String? selectedBroadcastId,
+  }) {
+    final tourIds = <String>{};
+    for (final game in gamesContext ?? const <GamesTourModel>[]) {
+      final id = consultationPairsTourIdFor(game);
+      if (id != null) tourIds.add(id);
+    }
+    if (selectedBroadcastId != null) {
+      // [_resolveGames] watches the same event for this card's games.
+      final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
+      final detailBroadcastId =
+          detail?.aboutTourModel.groupBroadcastId?.trim() ?? '';
+      if (detail != null &&
+          (detailBroadcastId.isEmpty ||
+              detailBroadcastId == selectedBroadcastId)) {
+        for (final model in detail.tours) {
+          final id = model.tour.id.trim();
+          if (id.isNotEmpty) tourIds.add(id);
+        }
+      }
+    }
+    var pending = false;
+    for (final id in tourIds) {
+      final pairs = watchConsultationPairsOrNull(ref, id);
+      if (pairs == null) {
+        pending = true;
+        continue;
+      }
+      final pair = pairs.lookup(sideName);
+      if (pair != null) return (pair: pair, pending: false);
+    }
+    return (pair: null, pending: pending);
   }
 
   // ---------------------------------------------------------------------
@@ -1350,6 +1447,7 @@ class _Header extends ConsumerWidget {
     required this.switcherController,
     required this.onSelectPlayer,
     required this.onToggleFavorite,
+    this.consultationPair,
   });
 
   final PlayerStandingModel player;
@@ -1357,6 +1455,10 @@ class _Header extends ConsumerWidget {
   final FPopoverController switcherController;
   final ValueChanged<PlayerStandingModel> onSelectPlayer;
   final VoidCallback onToggleFavorite;
+
+  /// The card's side is a consultation pair: the header names every member,
+  /// each with their own flag and title.
+  final ConsultationPair? consultationPair;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1395,14 +1497,43 @@ class _Header extends ConsumerWidget {
             )
             : const SizedBox(width: 22, height: 16);
 
+    final pair = consultationPair;
     final nameRow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!compact || player.countryCode.trim().isNotEmpty) ...[
+        if (pair != null)
+          // Shrinks with the header; the last member's name gives way first.
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: DesktopConsultationPairName(
+                key: const ValueKey<String>('score-card-header-pair'),
+                pair: pair,
+                full: true,
+                style: const TextStyle(
+                  color: kWhiteColor,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.1,
+                ),
+                titleStyle: const TextStyle(
+                  color: kLightYellowColor,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+                flag: ConsultationPairFlagSize(
+                  width: compact ? 18 : 22,
+                  height: compact ? 13 : 16,
+                ),
+              ),
+            ),
+          ),
+        if (pair == null &&
+            (!compact || player.countryCode.trim().isNotEmpty)) ...[
           flag,
           SizedBox(width: compact ? 6 : 10),
         ],
-        if ((player.title ?? '').isNotEmpty) ...[
+        if (pair == null && (player.title ?? '').isNotEmpty) ...[
           Text(
             player.title!,
             style: const TextStyle(
@@ -1413,22 +1544,23 @@ class _Header extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
         ],
-        Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Text(
-              player.name,
-              maxLines: compact ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.1,
+        if (pair == null)
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Text(
+                player.name,
+                maxLines: compact ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kWhiteColor,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.1,
+                ),
               ),
             ),
           ),
-        ),
         if (hasTournamentContext) ...[
           const SizedBox(width: 4),
           const Icon(Icons.expand_more_rounded, size: 18, color: kWhiteColor70),
@@ -1673,7 +1805,15 @@ class _ScoreCardSummary extends StatelessWidget {
     required this.ratings,
     required this.ratingPoolsInUse,
     required this.onOpenProfile,
+    this.consultationPair,
+    this.onOpenMemberProfile,
   });
+
+  /// The card's side is a consultation pair: the photo is the first
+  /// member's, with the second beside it, and each member with a FIDE id
+  /// gets their own profile button. The side itself has no profile.
+  final ConsultationPair? consultationPair;
+  final ValueChanged<ConsultationPairMember>? onOpenMemberProfile;
 
   final PlayerStandingModel player;
   final AsyncValue<AllRatingsResult> ratingsAsync;
@@ -1696,11 +1836,22 @@ class _ScoreCardSummary extends StatelessWidget {
     loading: ratingsAsync.isLoading,
     inUse: ratingPoolsInUse.contains(pool),
     sharesEvent: ratingPoolsInUse.length > 1,
-    onTap: onOpenProfile,
+    onTap: _openSideProfile,
   );
+
+  /// A pair's ratings are its members': a tile opens the first member who
+  /// has a FIDE id, never a profile looked up by the pair's name.
+  void _openSideProfile() {
+    final pair = consultationPair;
+    if (pair == null) return onOpenProfile();
+    for (final member in pair.members) {
+      if (member.fideId != null) return onOpenMemberProfile?.call(member);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final pair = consultationPair;
     final initials = _initialsFor(player.name);
     final compact = isCompactWebLayout(context);
     final perf = hasEventContext ? _computePerformance() : null;
@@ -1723,24 +1874,27 @@ class _ScoreCardSummary extends StatelessWidget {
         ],
         if (!compact) ...[
           Center(
-            child: SizedBox(
-              width: 200,
-              height: 200,
-              child: FutureBuilder<String?>(
-                future: FidePhotoService.getPhotoUrlOrNull(
-                  player.fideId?.toString(),
-                ),
-                builder: (context, snap) {
-                  return PlayerInitialsAvatar(
-                    photoUrl: snap.data,
-                    initials: initials,
-                    size: 200,
-                    borderRadius: 14,
-                    title: player.title,
-                  );
-                },
-              ),
-            ),
+            child:
+                pair != null
+                    ? _ConsultationPairAvatar(pair: pair)
+                    : SizedBox(
+                      width: 200,
+                      height: 200,
+                      child: FutureBuilder<String?>(
+                        future: FidePhotoService.getPhotoUrlOrNull(
+                          player.fideId?.toString(),
+                        ),
+                        builder: (context, snap) {
+                          return PlayerInitialsAvatar(
+                            photoUrl: snap.data,
+                            initials: initials,
+                            size: 200,
+                            borderRadius: 14,
+                            title: player.title,
+                          );
+                        },
+                      ),
+                    ),
           ),
           const SizedBox(height: 20),
         ],
@@ -1755,13 +1909,30 @@ class _ScoreCardSummary extends StatelessWidget {
         ),
         SizedBox(height: compact ? 8 : 14),
         _PerformanceCard(perf: perf, hasEventContext: hasEventContext),
-        const SizedBox(height: 10),
-        DesktopHeaderActionButton(
-          label: 'Open player profile',
-          icon: Icons.person_outline_rounded,
-          onPress: onOpenProfile,
-          fillWidth: true,
-        ),
+        if (pair == null) ...[
+          const SizedBox(height: 10),
+          DesktopHeaderActionButton(
+            label: 'Open player profile',
+            icon: Icons.person_outline_rounded,
+            onPress: onOpenProfile,
+            fillWidth: true,
+          ),
+        ] else
+          // One profile per member who has a FIDE id.
+          for (final member in pair.members)
+            if (member.fideId != null) ...[
+              const SizedBox(height: 10),
+              DesktopHeaderActionButton(
+                key: ValueKey<String>(
+                  'score-card-member-profile-${member.fideId}',
+                ),
+                label: member.fullLabel,
+                icon: Icons.person_outline_rounded,
+                onPress: () => onOpenMemberProfile?.call(member),
+                tooltip: "Open ${member.fullLabel}'s profile",
+                fillWidth: true,
+              ),
+            ],
       ],
     );
     if (compact) {
@@ -1809,6 +1980,68 @@ class _ScoreCardSummary extends StatelessWidget {
 }
 
 typedef _ListEstimate = ({String label, int? performance, int? ratingDiff});
+
+/// A consultation pair's photo slot: the first member large, the second
+/// smaller over its lower corner, each from their own FIDE id with their
+/// own initials. The titles sit with the names in the header, so no badge
+/// strip runs under the smaller photo.
+class _ConsultationPairAvatar extends StatelessWidget {
+  const _ConsultationPairAvatar({required this.pair});
+
+  final ConsultationPair pair;
+
+  static const double _size = 200;
+  static const double _inset = 72;
+  static const double _ring = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = pair.members.first;
+    final second = pair.members[1];
+    Widget photo(ConsultationPairMember member, double size, double radius) {
+      return FutureBuilder<String?>(
+        future: FidePhotoService.getPhotoUrlOrNull(member.fideId?.toString()),
+        builder:
+            (context, snap) => PlayerInitialsAvatar(
+              photoUrl: snap.data,
+              initials: member.initials,
+              size: size,
+              borderRadius: radius,
+            ),
+      );
+    }
+
+    return Semantics(
+      label: pair.fullLabel,
+      image: true,
+      child: SizedBox(
+        width: _size,
+        height: _size,
+        child: Stack(
+          children: [
+            Positioned.fill(child: photo(first, _size, 14)),
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                key: const ValueKey<String>('score-card-pair-second-avatar'),
+                padding: const EdgeInsets.all(_ring),
+                decoration: BoxDecoration(
+                  color: kBackgroundColor,
+                  borderRadius: BorderRadius.circular(10 + _ring),
+                ),
+                child: SizedBox.square(
+                  dimension: _inset,
+                  child: photo(second, _inset, 10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _PerformanceData {
   const _PerformanceData({

@@ -233,9 +233,12 @@ function rankingsSite(policy = rankingPolicy) {
     async fetch(request) {
       calls.push(request.url);
       const path = new URL(request.url).pathname;
-      const data = path.endsWith('/federations') ? { federations: [{ code: 'POL' }] } :
+      const data = path.endsWith('/federations') ? { federations: [{ code: 'POL', slug: 'poland', name: 'Poland' }] } :
         path.endsWith('/overview') ? { events: [], ratedPlayers: 1, grandmasters: 0, women: 1, juniors: 0 } :
-        path.endsWith('/news') ? { items: [] } : { players: [{ fideid: 1 }] };
+        path.endsWith('/news') ? { items: [], totalCount: 0, pageSize: 10 } :
+        path.endsWith('/memorial') ? { launchCount: 1, contributionUrl: '/memorial',
+          players: [{ rank: 1, name: 'Player', title: 'GM', lastFederationCode: 'POL' }] } :
+        { players: [{ fideid: 1, name: 'Player' }] };
       return Response.json({ ...data, revision: calls.length }, {
         headers: { 'Cache-Control': policy, 'X-Site': 'private' },
       });
@@ -266,7 +269,7 @@ test('first-page rankings keep the public headers and separate hosts, lists, sco
   const same = await relay(ranking + 'country/POL?list=blitz&scope=all', site, ctx, cache, 2_000);
   assert.equal((await same.json()).revision, 7);
   assert.equal(site.calls.length, paths.length);
-  await relay(ranking + 'country/POL', site, ctx, cache, 2_000, { host: 'app.chessever.com' });
+  await relay(ranking + 'country/POL', site, ctx, cache, 2_000, { host: 'preview.example' });
   await Promise.all(ctx.pending);
   assert.equal(site.calls.length, paths.length + 1);
 });
@@ -339,11 +342,22 @@ test('the ranking cache ignores private, malformed and failed replies and tolera
     new Response('{"players":', { headers }),
     Response.json({ error: 'no data' }, { headers }),
     Response.json({ players: [] }, { headers }),
-    Response.json({ players: [{ fideid: 1 }] }, { headers: { ...headers, 'Set-Cookie': 'test=1' } }),
+    Response.json({ players: [null] }, { headers }),
+    Response.json({ players: [{ fideid: 1 }] }, { headers }),
+    Response.json({ players: [{ name: 'Player' }] }, { headers }),
+    Response.json({ players: [{ fideid: 1, name: 'Player' }] }, { headers: { ...headers, 'Set-Cookie': 'test=1' } }),
     Response.json({ error: 'unavailable' }, { status: 503, headers }),
   ]) {
     const result = await relay(path, { fetch: async () => reply }, ctx, cache, 1_000);
     assert.equal(result.status, reply.status);
+    await Promise.all(ctx.pending);
+  }
+  for (const [endpoint, data] of [
+    ['federations', { federations: [{ code: 'POL' }] }],
+    ['memorial', { players: [null] }],
+    ['country/POL/news', { items: [null], pageSize: 10, totalCount: 1 }],
+  ]) {
+    await relay(ranking + endpoint, { fetch: async () => Response.json(data, { headers }) }, ctx, cache, 1_000);
     await Promise.all(ctx.pending);
   }
   const partial = { events: [], ratedPlayers: 1, grandmasters: 0, women: null, juniors: 0 };
@@ -355,6 +369,6 @@ test('the ranking cache ignores private, malformed and failed replies and tolera
   assert.equal(cache.entries.size, 0);
   cache.match = cache.put = async () => { throw new Error('cache down'); };
   const response = await relay(path, rankingsSite(), ctx, cache, 1_000);
-  assert.deepEqual(await response.json(), { players: [{ fideid: 1 }], revision: 1 });
+  assert.deepEqual(await response.json(), { players: [{ fideid: 1, name: 'Player' }], revision: 1 });
   await Promise.all(ctx.pending);
 });

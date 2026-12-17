@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
+import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
+import 'package:chessever/utils/consultation_pairs.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/phone_game_peek.dart';
@@ -5231,6 +5234,7 @@ TournamentGameSummary _mergeFreshEventGameSummary(
     whiteTeam: fresh.whiteTeam.isNotEmpty ? fresh.whiteTeam : current.whiteTeam,
     blackTeam: fresh.blackTeam.isNotEmpty ? fresh.blackTeam : current.blackTeam,
     localPgnSource: fresh.localPgnSource ?? current.localPgnSource,
+    gameSource: fresh.gameSource ?? current.gameSource,
   );
 }
 
@@ -6425,6 +6429,11 @@ class _EventGameMatchupCell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final displayed = _watchArbitratedEventSummary(ref, game, liveBatchKey);
+    // Consultation pairs (`tours.info.consultationPairs`) of the game's tour.
+    final pairs = watchConsultationPairs(
+      ref,
+      consultationPairsTourIdForSummary(displayed),
+    );
     final isLive = _isActualLiveGame(
       status: displayed.status,
       hasStarted: displayed.hasStarted,
@@ -6455,6 +6464,9 @@ class _EventGameMatchupCell extends ConsumerWidget {
                 selected: selected,
                 clockActive: isLive && whiteToMove == topIsWhite,
                 showColorMark: showColorMarks,
+                pair: pairs.lookup(
+                  topIsWhite ? displayed.whitePlayer : displayed.blackPlayer,
+                ),
               ),
               const SizedBox(height: 5),
               _EventGamePlayerLine(
@@ -6463,6 +6475,9 @@ class _EventGameMatchupCell extends ConsumerWidget {
                 selected: selected,
                 clockActive: isLive && whiteToMove == !topIsWhite,
                 showColorMark: showColorMarks,
+                pair: pairs.lookup(
+                  topIsWhite ? displayed.blackPlayer : displayed.whitePlayer,
+                ),
               ),
             ],
           ),
@@ -6479,12 +6494,16 @@ class _EventGamePlayerLine extends StatelessWidget {
     required this.selected,
     required this.clockActive,
     this.showColorMark = false,
+    this.pair,
   });
 
   final TournamentGameSummary game;
   final bool isWhite;
   final bool selected;
   final bool clockActive;
+
+  /// This line's side is a consultation pair; null for a plain player.
+  final ConsultationPair? pair;
 
   /// Match-play rows keep each player on one line, so the line names its
   /// colour with a small White / Black square instead.
@@ -6524,6 +6543,7 @@ class _EventGamePlayerLine extends StatelessWidget {
             title: isWhite ? game.whiteTitle : game.blackTitle,
             rating: isWhite ? game.whiteRating : game.blackRating,
             selected: selected,
+            pair: pair,
           ),
         ),
         const SizedBox(width: 8),
@@ -8215,6 +8235,21 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
   }
 }
 
+/// The drag chip label of an event row; a consultation pair side shows its
+/// members' short names when the row has already loaded them.
+String _eventGameDragLabel(BuildContext context, TournamentGameSummary game) {
+  final pairs = loadedConsultationPairs(
+    context,
+    consultationPairsTourIdForSummary(game),
+  );
+  return gameDragLabel(
+    game.whitePlayer,
+    game.blackPlayer,
+    whitePair: pairs.lookup(game.whitePlayer),
+    blackPair: pairs.lookup(game.blackPlayer),
+  );
+}
+
 /// Per-round compact matchup block. Each game is one stacked White/Black row;
 /// the outer ListView in [EventGamesTable] owns vertical scrolling.
 class _EventRoundTable extends StatelessWidget {
@@ -8335,7 +8370,7 @@ class _EventRoundTable extends StatelessWidget {
                     ? null
                     : (game) => GameTabDragPayload(
                       id: game.id,
-                      label: gameDragLabel(game.whitePlayer, game.blackPlayer),
+                      label: _eventGameDragLabel(context, game),
                       spawn:
                           (_, {required focus}) =>
                               onOpenGame(game, inNewTab: true, focus: focus),
@@ -9487,6 +9522,7 @@ class _PlayerCell extends StatelessWidget {
     required this.title,
     required this.rating,
     required this.selected,
+    this.pair,
   });
 
   final String? databaseSide;
@@ -9497,6 +9533,10 @@ class _PlayerCell extends StatelessWidget {
   final int rating;
   final bool selected;
 
+  /// A consultation pair: its members, each with their own flag and title,
+  /// replace the one name. Null renders the cell as always.
+  final ConsultationPair? pair;
+
   @override
   Widget build(BuildContext context) {
     final playerName =
@@ -9506,6 +9546,17 @@ class _PlayerCell extends StatelessWidget {
     if (playerName.isEmpty) return const SizedBox.shrink();
     final titleText = title.trim();
     final ratingText = rating > 0 ? rating.toString() : '';
+    final pair = this.pair;
+    final nameStyle = TextStyle(
+      color: selected ? kWhiteColor : kWhiteColor.withValues(alpha: 0.94),
+      fontSize: 13,
+      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+    );
+    const titleStyle = TextStyle(
+      color: kPrimaryColor,
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -9518,68 +9569,67 @@ class _PlayerCell extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BackfilledFederationFlag(
-              federation: federation,
-              fideId: fideId,
-              width: 17,
-              height: 12,
-              borderRadius: BorderRadius.circular(2),
-            ),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  if (titleText.isNotEmpty && constraints.maxWidth >= 68) ...[
-                    Text(
-                      titleText,
-                      maxLines: 1,
-                      overflow: TextOverflow.fade,
-                      softWrap: false,
-                      style: const TextStyle(
-                        color: kPrimaryColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  Flexible(
-                    child: Text(
-                      playerName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color:
-                            selected
-                                ? kWhiteColor
-                                : kWhiteColor.withValues(alpha: 0.94),
-                        fontSize: 13,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (showRating) ...[
-                    const SizedBox(width: 5),
-                    Text(
-                      ratingText,
-                      maxLines: 1,
-                      overflow: TextOverflow.fade,
-                      softWrap: false,
-                      style: TextStyle(
-                        color: kWhiteColor.withValues(alpha: 0.60),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ],
+            if (pair != null)
+              Flexible(
+                child: DesktopConsultationPairName(
+                  pair: pair,
+                  style: nameStyle,
+                  titleStyle: constraints.maxWidth >= 68 ? titleStyle : null,
+                  flag: const ConsultationPairFlagSize(width: 17, height: 12),
+                ),
+              )
+            else ...[
+              BackfilledFederationFlag(
+                federation: federation,
+                fideId: fideId,
+                width: 17,
+                height: 12,
+                borderRadius: BorderRadius.circular(2),
               ),
-            ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    if (titleText.isNotEmpty && constraints.maxWidth >= 68) ...[
+                      Text(
+                        titleText,
+                        maxLines: 1,
+                        overflow: TextOverflow.fade,
+                        softWrap: false,
+                        style: titleStyle,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Flexible(
+                      child: Text(
+                        playerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: nameStyle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (showRating) ...[
+              const SizedBox(width: 5),
+              Text(
+                ratingText,
+                maxLines: 1,
+                overflow: TextOverflow.fade,
+                softWrap: false,
+                style: TextStyle(
+                  color: kWhiteColor.withValues(alpha: 0.60),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ],
         );
       },

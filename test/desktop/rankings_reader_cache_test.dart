@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -35,6 +37,68 @@ const _overview = {
 
 void main() {
   final base = rankingsApiBase(inBrowser: false);
+
+  test('the live directory can correct, remove or add a federation', () async {
+    final response = Completer<List<RankedFederation>>();
+    final container = ProviderContainer(
+      overrides: [
+        rankedFederationsProvider.overrideWith((ref) => response.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    final known = rankedCountryProvider('poland');
+    final added = rankedCountryProvider('new-country');
+    final removed = rankedCountryProvider('norway');
+    for (final provider in [known, added, removed]) {
+      container.listen(provider, (_, _) {});
+    }
+    final poland = container.read(known).requireValue!;
+    expect(poland.code, 'POL');
+    expect(poland.rank, isNull);
+    expect(poland.average, isNull);
+    expect(container.read(added).isLoading, isTrue);
+    expect(container.read(removed).requireValue!.code, 'NOR');
+    response.complete([
+      RankedFederation.fromJson({
+        'code': 'POL',
+        'slug': 'poland',
+        'name': 'Updated name',
+        'rank': 8,
+        'topTenAverage': 2645,
+      }),
+      RankedFederation.fromJson({
+        'code': 'NEW',
+        'slug': 'new-country',
+        'name': 'New country',
+      }),
+    ]);
+    await container.read(rankedFederationsProvider.future);
+    final updated = container.read(known).requireValue!;
+    expect(updated.name, 'Updated name');
+    expect(updated.rank, 8);
+    expect(updated.average, 2645);
+    expect(container.read(added).requireValue!.code, 'NEW');
+    expect(container.read(removed).requireValue, isNull);
+  });
+
+  test('a failed directory leaves known rows available for display', () async {
+    final container = ProviderContainer(
+      overrides: [
+        rankedFederationsProvider.overrideWith(
+          (ref) async => throw Exception('offline'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final known = rankedCountryProvider('poland');
+    container.listen(known, (_, _) {});
+    await expectLater(
+      container.read(rankedFederationsProvider.future),
+      throwsException,
+    );
+    expect(container.read(known).requireValue!.code, 'POL');
+    expect(container.read(rankedCountryProvider('unknown')).hasError, isTrue);
+  });
 
   test(
     'concurrent reads and quick returns share parsed public pages',

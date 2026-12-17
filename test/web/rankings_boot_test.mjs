@@ -4,8 +4,13 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+// Mirror the release substitution in scripts/build_web.sh.
+const identities = readFileSync(new URL('../../lib/desktop/rankings/federation_identities.dart', import.meta.url), 'utf8');
+const codes = Object.fromEntries(Array.from(identities.matchAll(/'([a-z0-9-]+)':\s*\(\s*'([A-Z]{3})',/g),
+  ([, slug, code]) => [slug, code]));
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-  .find(([, source]) => source.includes('var relayHosts'))[1];
+  .find(([, source]) => source.includes('var relayHosts'))[1]
+  .replace('{/* ranking-federation-codes */}', JSON.stringify(codes));
 const api = '_rankings/api/chess-players/';
 const get = { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } };
 const directory = { federations: [{ code: 'POL', slug: 'poland' }] };
@@ -51,10 +56,9 @@ test('hub starts four reads before Flutter, each delivered exactly once', async 
   assert.deepEqual(await (await read(previews[0])).json(), { call: 5 });
 });
 
-test('country opens start rows and overview from the directory while the app loads', async () => {
-  for (const base of ['https://chessever.com/', 'https://app.chessever.com/', 'https://chessever.com/webapp/']) {
+test('country opens start the correct filtered rows and overview in parallel with the directory', async () => {
+  for (const base of ['https://chessever.com/', 'https://chessever.com/webapp/']) {
     const { calls, read } = boot('chess-players/country/poland/?list=rapid&scope=all&q=ignore&cursor=ignore', { base });
-    await new Promise(resolve => setImmediate(resolve));
     const rows = 'country/POL?list=rapid&scope=all';
     const overview = 'country/POL/overview?list=rapid&scope=all';
     assert.deepEqual(calls, ['federations', rows, overview].map(path => base + api + path));
@@ -64,21 +68,34 @@ test('country opens start rows and overview from the directory while the app loa
   }
 });
 
-test('a slow directory can be claimed in flight and starts just the requested country data', async () => {
+test('a slow directory does not block rows or news and unknown slugs make no guesses', async () => {
   for (const [path, expected] of [
     ['poland', ['country/POL', 'country/POL/overview']],
     ['poland/news?page=2', ['country/POL/news?page=2', 'country/POL/overview']],
+    ['united-states', ['country/USA', 'country/USA/overview']],
     ['unknown', []],
+    ['constructor', []],
   ]) {
     const gate = Promise.withResolvers();
     const { calls, read } = boot('chess-players/country/' + path, {
       respond: url => url.endsWith('/federations') ? gate.promise : Response.json({}),
     });
     const pending = read('federations');
-    assert.equal(calls.length, 1);
+    assert.deepEqual(calls, ['federations', ...expected].map(p => 'https://chessever.com/' + api + p));
+    for (const resource of expected) await (await read(resource)).json();
     gate.resolve(Response.json(directory));
     assert.deepEqual(await (await pending).json(), directory);
     assert.deepEqual(calls, ['federations', ...expected].map(p => 'https://chessever.com/' + api + p));
+  }
+});
+
+test('each federation identity yields one safe prefetch, with no duplicate codes', () => {
+  assert.equal(Object.keys(codes).length, 205);
+  assert.equal(new Set(Object.values(codes)).size, Object.keys(codes).length);
+  for (const [slug, code] of Object.entries(codes)) {
+    const { calls } = boot('chess-players/country/' + slug);
+    assert.deepEqual(calls, ['federations', 'country/' + code, 'country/' + code + '/overview']
+      .map(p => 'https://chessever.com/' + api + p));
   }
 });
 

@@ -411,6 +411,51 @@ void main() {
       );
     }
 
+    testWidgets('web reward shows one toast only when the pass activates', (
+      tester,
+    ) async {
+      final container = ProviderContainer(
+        overrides: _accessOverrides(_TestSubscription(_free)),
+      );
+      addTearDown(container.dispose);
+      final key = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            navigatorKey: key,
+            builder: (_, child) => FTheme(
+              data: FThemes.zinc.dark,
+              child: FToaster(
+                child: DesktopPaywallHost(
+                  navigatorKey: key,
+                  isWebApp: true,
+                  child: child!,
+                ),
+              ),
+            ),
+            home: const Scaffold(),
+          ),
+        ),
+      );
+      final reward = container.read(webRewardProvider.notifier);
+      final toast = find.text('Reward granted');
+      reward.grant(VerifiedWebPass('expired', 'acct-a', Duration.zero));
+      await tester.pump();
+      expect(toast, findsNothing);
+      reward.grant(
+        VerifiedWebPass('tab', 'acct-a', const Duration(minutes: 10)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(toast, findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(toast, findsNothing);
+      await tester.pump(const Duration(minutes: 10));
+      expect(toast, findsNothing);
+    });
+
     const gated = DesktopAccessDecision(
       DesktopAccess.premiumRequired,
       DesktopAccessReason.premiumPaidSource,

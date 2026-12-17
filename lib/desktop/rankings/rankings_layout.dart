@@ -290,7 +290,7 @@ class _RankingHero extends HookWidget {
     final average =
         federationOverview?.topTenAverage ??
         (officialAverage ? federation?.average : null) ??
-        (ratings.isEmpty
+        (officialAverage || ratings.isEmpty
             ? null
             : (ratings.reduce((a, b) => a + b) / ratings.length).round());
     final facts = <(String, int?)>[

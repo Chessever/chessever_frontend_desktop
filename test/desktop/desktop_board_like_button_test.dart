@@ -361,6 +361,43 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  for (final guest in <AppUser?>[
+    null,
+    AppUser(id: 'anon-1', createdAt: DateTime(2026), isAnonymous: true),
+  ]) {
+    testWidgets(
+      'a ${guest == null ? 'signed-out' : 'anonymous'} visitor sees the '
+      'public like count',
+      (tester) async {
+        final likes = _FakeLikes();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserProvider.overrideWithValue(guest),
+              likedGamesProvider.overrideWith(() => likes),
+              // The server answers a guest with the count and liked: false.
+              desktopGameLikeSummaryProvider.overrideWith(
+                (ref, id) async => (count: 23, liked: false),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(child: DesktopBoardLikeButton(game: _game())),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('23'), findsOneWidget);
+        expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
+  }
+
   test('like count parses numbers and numeric strings', () {
     expect(parseDesktopGameLikeCount(12), 12);
     expect(parseDesktopGameLikeCount('7'), 7);
