@@ -288,7 +288,11 @@ class RankingPreviews {
     return (players: rows, nextCursor: cursor, summary: summary);
   });
 
-  void _rememberPage(RankingQuery query, RankingPlayers page, String revision) {
+  void _rememberPage(
+    RankingQuery query,
+    RankingPlayers page,
+    String? revision,
+  ) {
     if (!_validPlayers(query.list, page.players)) return;
     _save(
       pageKey(query),

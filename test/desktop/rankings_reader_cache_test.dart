@@ -418,6 +418,28 @@ void main() {
       },
     );
 
+    test(
+      'unversioned country pages paint briefly without being persisted',
+      () async {
+        verified = false;
+        final reader = open();
+        final blitz = _country(list: RankingList.blitz);
+        final page = await reader.players(blitz);
+        expect(reader.previews.page(blitz)?.players, same(page.players));
+        expect(disk, isEmpty);
+        now = now.add(const Duration(seconds: 30));
+        expect(reader.previews.page(blitz), isNull);
+        expect(await reader.players(blitz), isNotNull);
+        expect(calls, hasLength(2));
+        for (final value in ['private', 'no-store', 'no-cache']) {
+          policy = value;
+          final restricted = open();
+          await restricted.players(blitz);
+          expect(restricted.previews.page(blitz), isNull);
+        }
+      },
+    );
+
     test('only verified public first pages can persist', () async {
       final reader = open();
       await reader.players(query, limit: 5, cursor: 'next');
