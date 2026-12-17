@@ -124,3 +124,24 @@ Deno.test("preparation uses Auth identity and hashed session, activation cannot 
   assert.equal(calls[1].args.p_hash, calls[0].args.p_hash);
   assert.ok(!JSON.stringify(calls).includes(token));
 });
+
+Deno.test("Google console signs literal reward spaces and never grants access", async () => {
+  const { api, calls } = fixture();
+  const content =
+    "ad_unit=1234567890&reward_amount=10&reward_item=Premium minutes&timestamp=123&transaction_id=123456789";
+  const signature = sign(
+    "sha256",
+    new TextEncoder().encode(content),
+    keys.privateKey,
+  ).toString("base64url");
+  for (const space of ["%20", "+"]) {
+    const sample = url + "?" + content.replace(" ", space) + "&signature=" +
+      signature + "&key_id=1";
+    assert.equal((await handle(new Request(sample), api)).status, 200);
+    assert.equal(
+      (await handle(new Request(sample.replace("10&", "20&")), api)).status,
+      403,
+    );
+  }
+  assert.equal(calls.length, 0);
+});

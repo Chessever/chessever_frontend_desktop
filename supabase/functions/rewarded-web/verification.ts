@@ -27,7 +27,7 @@ export function parseCallback(url: string) {
     throw new Error("invalid_parameter");
   }
   const content = query.slice(0, marker);
-  return { params, signed: new TextEncoder().encode(content) };
+  return { params, content };
 }
 
 function decode64(value: string) {
@@ -74,12 +74,23 @@ export async function verifyCallback(url: string, pem: string) {
     false,
     ["verify"],
   );
-  const valid = await crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
-    key,
-    derToRaw(decode64(callback.params.get("signature")!)),
-    callback.signed,
+  const signature = derToRaw(decode64(callback.params.get("signature")!));
+  const verify = (content: string) =>
+    crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signature,
+      new TextEncoder().encode(content),
+    );
+  if (await verify(callback.content)) return callback.params;
+  // Google's console signs literal spaces in the reward name. The gateway
+  // can represent these as %20 or +. Never decode query delimiters.
+  const spaced = callback.content.replace(
+    /(^|&)reward_item=[^&]*/,
+    (field) => field.replace(/%20|[+]/g, " "),
   );
-  if (!valid) throw new Error("invalid_signature");
+  if (spaced === callback.content || !await verify(spaced)) {
+    throw new Error("invalid_signature");
+  }
   return callback.params;
 }
