@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
@@ -52,7 +53,7 @@ class DesktopSidebarDownloadButton extends StatefulWidget {
 
   static const String label = 'Download app';
   static const String collapsedTooltip = 'Download the desktop app';
-  static const IconData icon = Icons.install_desktop_rounded;
+  static const IconData icon = DesktopNavIcons.download;
 
   static const double _expandedIconSize = 16;
   static const double _collapsedIconSize = 18;

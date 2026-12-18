@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/auth/web_account.dart'
     show needsWebAccount, requestWebAccount;
 import 'package:chessever/desktop/auth/web_visitor.dart';
@@ -417,45 +418,41 @@ class TournamentsPane extends HookConsumerWidget {
               actions: [
                 (
                   'Favorites',
-                  Icons.star_border_rounded,
+                  DesktopNavIcons.favorites,
                   discoveryActions.onFavoritesTap,
                 ),
                 (
                   'Countrymen',
-                  Icons.flag_outlined,
+                  DesktopNavIcons.countrymen,
                   discoveryActions.onCountrymenTap,
                 ),
-                (
-                  'Likes',
-                  Icons.favorite_border_rounded,
-                  discoveryActions.onLikesTap,
-                ),
+                ('Likes', DesktopNavIcons.likes, discoveryActions.onLikesTap),
                 (
                   'Collections',
-                  Icons.auto_stories_outlined,
+                  DesktopNavIcons.collections,
                   discoveryActions.onCollectionsTap,
                 ),
                 (
                   'My Games',
-                  Icons.person_outline_rounded,
+                  DesktopNavIcons.myProfile,
                   discoveryActions.onMyGamesTap,
                 ),
                 (
                   'Repertoire',
-                  Icons.account_tree_outlined,
+                  DesktopNavIcons.repertoire,
                   discoveryActions.onRepertoireTap,
                 ),
                 (
                   'Reports',
-                  Icons.insights_outlined,
+                  DesktopNavIcons.reports,
                   discoveryActions.onReportsTap,
                 ),
-                ('News', Icons.newspaper_outlined, discoveryActions.onNewsTap),
+                ('News', DesktopNavIcons.news, discoveryActions.onNewsTap),
                 // Miniatures is native-only; the web app never offers it.
                 if (!kIsWeb)
                   (
                     'Miniatures',
-                    Icons.local_fire_department_outlined,
+                    DesktopNavIcons.miniatures,
                     () => discoveryActions.onSmartCollectionTap(
                       PremiumGamesType.miniatures,
                     ),

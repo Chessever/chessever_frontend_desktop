@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
@@ -272,7 +273,7 @@ class _CompactWebMenu extends ConsumerWidget {
                                   () => select(() => onOpenPane(route.pane!)),
                             ),
                         _MenuButton(
-                          icon: Icons.ondemand_video_outlined,
+                          icon: DesktopNavIcons.creators,
                           label: SitePage.watch.label,
                           onPress: () => openPage(SitePage.watch),
                         ),
@@ -292,7 +293,7 @@ class _CompactWebMenu extends ConsumerWidget {
                             onPress: () => select(onProfile),
                           ),
                         _MenuButton(
-                          icon: Icons.settings_outlined,
+                          icon: DesktopNavIcons.settings,
                           label: 'Settings',
                           selected: currentPane == DesktopPane.settings,
                           onPress:
@@ -308,7 +309,7 @@ class _CompactWebMenu extends ConsumerWidget {
                           )
                         else
                           _MenuButton(
-                            icon: Icons.workspace_premium_outlined,
+                            icon: DesktopNavIcons.premium,
                             label: 'Premium',
                             onPress: () {
                               WebEvent.premiumClick.track(WebPlacement.dock);
