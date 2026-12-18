@@ -788,7 +788,9 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(requests, [
-            Uri.https('app.chessever.com', '/_rankings/api/watch/creators'),
+            Uri.https('app.chessever.com', '/_rankings/api/watch/creators', {
+              'activity': 'all',
+            }),
           ]);
           expect(find.text('Chess Creator'), findsOneWidget);
           // Average, total and YouTube.
@@ -1127,12 +1129,9 @@ void main() {
           await tester.pumpAndSettle();
           // Search runs over the loaded list; it never asks the website.
           expect(requests, hasLength(before));
-          expect(requests.last.path, '/_rankings/api/watch/creators');
-          expect(requests.last.queryParameters, {
-            'language': 'english',
-            'gender': 'women',
-            'activity': 'all',
-          });
+          // Filters run over the one list too: one read for the whole page.
+          expect(requests.single.path, '/_rankings/api/watch/creators');
+          expect(requests.single.queryParameters, {'activity': 'all'});
           expect(tester.takeException(), isNull);
         },
         () => MockClient((request) async {
@@ -1164,12 +1163,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('French-speaking Chess Creators'), findsOneWidget);
         expect(find.text('Botez'), findsOneWidget);
+        // The cohort is filtered in the app, from the one list.
         expect(requests.single.path, '/_rankings/api/watch/creators');
-        expect(requests.single.queryParameters, {
-          'language': 'french',
-          'gender': 'women',
-          'activity': 'all',
-        });
+        expect(requests.single.queryParameters, {'activity': 'all'});
 
         await tester.tap(find.text('About'));
         await tester.pumpAndSettle();
