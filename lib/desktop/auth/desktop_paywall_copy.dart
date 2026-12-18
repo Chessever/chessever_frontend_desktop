@@ -217,10 +217,12 @@ DesktopPaywallCopy _premiumCopy(
       );
     case DesktopAccessReason.premiumPgnCopy:
       return const DesktopPaywallCopy(
-        planTitle: 'Copy games as PGN',
-        title: 'Copying PGN is Premium',
+        // Copy PGN and Save PGN to file share one access decision.
+        planTitle: 'Export games as PGN',
+        title: 'Exporting PGN is Premium',
         body:
-            'Upgrade to copy games as PGN. Copying a position as FEN stays free.',
+            'Upgrade to copy or save games as PGN. Copying a position as FEN '
+            'stays free.',
       );
     case DesktopAccessReason.premiumBoardSplit:
       return const DesktopPaywallCopy(
@@ -276,10 +278,14 @@ DesktopPaywallCopy _premiumCopy(
     case DesktopAccessReason.premiumEventDiscovery:
       return const DesktopPaywallCopy(
         planTitle: 'Open archived games',
+        planDetail:
+            'Games from live and current events stay free, and so does '
+            'browsing past events, rounds and standings.',
         title: 'Opening archived games is Premium',
         body:
-            'Get Premium to open older games from past events. '
-            'Browsing events, rounds and standings stays free.',
+            'Get Premium to open games from past events. Games from live and '
+            'current events stay free, and so does browsing past events, '
+            'rounds and standings.',
       );
     case DesktopAccessReason.premiumPaidSource:
       if (context == null || context.feature == DesktopFeature.purchase) {

@@ -8,8 +8,12 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_access_decision.dart';
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart';
 import 'package:chessever/desktop/panes/play_events_pane.dart';
 import 'package:chessever/desktop/panes/play_profile_pane.dart';
@@ -1360,6 +1364,14 @@ class _StartBar extends ConsumerWidget {
         'Could not prepare ${config.engine.displayName}. Try again above.',
       _ => 'Prepare ${config.engine.displayName} above to play.',
     };
+    // Tell a browser visitor before the tap that starting a game is Premium.
+    // Reads the same decision admitDesktopPlay does; who may play is
+    // unchanged, and signed-in viewers and native builds see no marker.
+    final premiumStart =
+        ref.watch(webVisitorProvider) &&
+        desktopPlayStartNeedsPremium(
+          readDesktopAccess(ref.watch, desktopPlayAccessContext),
+        );
     final opponent =
         config.engine == BotEngineKind.maia
             ? playStrengthLabel(config.engine, config.elo)
@@ -1395,6 +1407,8 @@ class _StartBar extends ConsumerWidget {
               ? message
               : config.hasStartingPositionSeed
               ? 'Starts from the position you chose.'
+              : premiumStart
+              ? kPlayStartPremiumNote
               : null,
       primaryAction: FButton.raw(
         style: FButtonStyle.primary(
@@ -1439,12 +1453,60 @@ class _StartBar extends ConsumerWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (premiumStart)
+                PlayPremiumMark(
+                  color: canStart ? kBackgroundColor : kSecondaryTextColor,
+                ),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The one-line note under the start bar when starting is Premium.
+const String kPlayStartPremiumNote =
+    'Playing bots is part of Premium. Setting up a game stays free.';
+
+/// Whether [decision] for [desktopPlayAccessContext] would open the Premium
+/// paywall on Play now.
+bool desktopPlayStartNeedsPremium(DesktopAccessDecision decision) =>
+    decision.outcome == DesktopAccess.premiumRequired ||
+    decision.outcome == DesktopAccess.quotaExceeded;
+
+/// A small "Premium" pill inside the Play now button.
+class PlayPremiumMark extends StatelessWidget {
+  const PlayPremiumMark({super.key, required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(left: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: color.withValues(alpha: 0.35)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: [
+        Icon(Icons.workspace_premium_rounded, size: 13, color: color),
+        Text(
+          'Premium',
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            height: 1,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 FBaseButtonStyle Function(FButtonStyle) _choiceStyle(bool selected) {
