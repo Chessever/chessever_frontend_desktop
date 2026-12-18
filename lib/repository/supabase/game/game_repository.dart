@@ -2608,17 +2608,21 @@ class GameRepository extends BaseRepository {
     });
   }
 
-  /// Both For You RPCs are granted to `authenticated` only (guests are
-  /// anonymous users, so they qualify). Without a session the call reaches
-  /// PostgREST as anon and fails with "permission denied", once per live
-  /// refresh (CHESSEVER-1PR/1WM/1WN). There is nothing to fetch without one.
+  /// `get_for_you_favorite_player_counts` is granted to `authenticated` only
+  /// (guests are anonymous users, so they qualify). Without a session the
+  /// call reaches PostgREST as anon and fails with "permission denied", once
+  /// per live refresh (CHESSEVER-1PR/1WM/1WN); a reader without a session
+  /// has no favourites to count anyway.
   bool get _hasSignedInSession => supabase.auth.currentSession != null;
 
+  /// `get_for_you_top_games` is granted to anon as well (migration
+  /// `20261218150000_for_you_rpcs_anon_grant`), so chessever.com's signed-out
+  /// visitor reads the same rows as a signed-in reader.
   Future<Map<String, List<Games>>> getForYouTopGamesByEventIds({
     required List<String> eventIds,
     int boardsPerEvent = 4,
   }) async {
-    if (eventIds.isEmpty || !_hasSignedInSession) {
+    if (eventIds.isEmpty) {
       return <String, List<Games>>{};
     }
 

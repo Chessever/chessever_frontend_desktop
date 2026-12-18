@@ -14,8 +14,19 @@ import 'package:chessever/repository/supabase/group_broadcast/group_tour_reposit
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 
-/// Public broadcast reads for Home before the visitor has an account.
-/// Current event boards fill the feed when no live boards are available.
+/// Whether a signed-out visitor's Home shows [visitorLiveFeedProvider]
+/// instead of the shared For You feed: only when that feed failed and has
+/// nothing to show.
+///
+/// A visitor reads the same For You feed as a signed-in reader (the For You
+/// RPCs are granted to anon), with no favourites. This feed is the fallback
+/// for a failed read, for example a server that has not got the grant yet.
+bool visitorNeedsForYouFallback(ForYouState state) =>
+    state.error != null && state.events.isEmpty && !state.isLoading;
+
+/// Public broadcast reads for Home when the For You feed fails for a
+/// signed-out visitor ([visitorNeedsForYouFallback]). Current event boards
+/// fill it when no live boards are available.
 final visitorLiveFeedProvider =
     FutureProvider.autoDispose<SignedOutEventsPresentationData>((ref) async {
       final games = ref.watch(gameRepositoryProvider);
@@ -124,8 +135,7 @@ const int _kVisitorMatchPlayPairLimit = 60;
 const int _kVisitorMatchPlayRoundRows = kDesktopForYouGamesPerEvent * 4;
 
 /// A live board's row also holds the earlier games of its match-play round,
-/// as `get_for_you_top_games` returns them to signed-in readers (that RPC is
-/// granted to `authenticated` only). Two public reads, inside the existing
+/// as `get_for_you_top_games` returns them. Two public reads, inside the existing
 /// one-minute refresh: one lean read of the live pairs' games (the gate), then
 /// the recent games of the rounds where a pair repeats. A row whose live
 /// boards already fill it, or whose round is not match-play, is untouched.
