@@ -1,5 +1,8 @@
 /* Mirrors the website header in src/components/header-grid.css. */
-:host { display: block; position: relative; font-family: Geist, system-ui, sans-serif; }
+/* The strip is a platform view under Flutter's own layers. Its own stacking
+   context keeps the close button's z-index inside the strip, so a dialog,
+   menu or search palette Flutter draws over it also covers the X. */
+:host { display: block; position: relative; isolation: isolate; font-family: Geist, system-ui, sans-serif; }
 a { text-decoration: none; }
 .site-season {
  position: relative;

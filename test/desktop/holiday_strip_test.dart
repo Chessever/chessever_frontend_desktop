@@ -38,6 +38,15 @@ void main() {
     expect(sale, contains('<b>${HolidayPhase.saleCode}</b>'));
   });
 
+  test('the strip keeps its close button below Flutter dialogs and menus', () {
+    // The strip is a platform view. Without its own stacking context the
+    // close button's z-index lifts it over the layers Flutter draws on top
+    // (the phone menu, the search palette), leaving two X buttons.
+    final css = File('web/holiday/strip.css').readAsStringSync();
+    final host = RegExp(r':host\s*\{([^}]*)\}').firstMatch(css)![1]!;
+    expect(host, contains('isolation: isolate'));
+  });
+
   test('holiday and discount boundaries match the website', () {
     expect(
       HolidayPhase.at(DateTime.utc(2026, 11, 30, 23, 59)),

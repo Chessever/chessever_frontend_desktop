@@ -448,18 +448,27 @@ class PhoneDock extends StatelessWidget {
   }
 }
 
-enum _Page {
+/// Phone Home's three pages, in their swipe order.
+enum PhoneHomePage {
   space('My Space'),
   today('Today'),
   discovery('Discovery');
 
-  const _Page(this.title);
+  const PhoneHomePage(this.title);
   final String title;
 }
 
+/// The page phone Home shows. The browser address follows it (Discovery is
+/// `/discovery`, see `desktopWebLocationProvider`), and an arrival at a
+/// Home page's address selects it, so a shared Discovery link opens
+/// Discovery rather than the Today feed.
+final phoneHomePageProvider = StateProvider<PhoneHomePage>(
+  (ref) => PhoneHomePage.today,
+);
+
 /// Horizontal navigation stays inside the page viewport. A child carousel
 /// wins its own drag arena, and vertical drags belong to the current list.
-class PhoneWebHome extends StatefulWidget {
+class PhoneWebHome extends ConsumerStatefulWidget {
   const PhoneWebHome({
     super.key,
     required this.today,
@@ -485,17 +494,14 @@ class PhoneWebHome extends StatefulWidget {
   final Widget Function(VoidCallback onHome) dockBuilder;
 
   @override
-  State<PhoneWebHome> createState() => _PhoneWebHomeState();
+  ConsumerState<PhoneWebHome> createState() => _PhoneWebHomeState();
 }
 
-class _PhoneWebHomeState extends State<PhoneWebHome> {
-  final _pages = PageController(
-    initialPage: _Page.today.index,
-    keepPage: false,
-  );
+class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
+  late PhoneHomePage _page = ref.read(phoneHomePageProvider);
+  late final _pages = PageController(initialPage: _page.index, keepPage: false);
   final _space = ScrollController();
   final _discovery = ScrollController();
-  _Page _page = _Page.today;
   bool _hidden = false;
   bool _hasOffer = false;
 
@@ -517,14 +523,14 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
     super.dispose();
   }
 
-  void _select(_Page page) {
+  void _select(PhoneHomePage page) {
     WebEvent.navigationClick.track(WebPlacement.dock);
     if (_page != page) {
       _pages.jumpToPage(page.index);
-    } else if (page == _Page.today) {
+    } else if (page == PhoneHomePage.today) {
       widget.onTodayTop();
     } else {
-      final controller = page == _Page.space ? _space : _discovery;
+      final controller = page == PhoneHomePage.space ? _space : _discovery;
       if (controller.hasClients) {
         controller.animateTo(
           0,
@@ -549,13 +555,16 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
     return false;
   }
 
-  Widget _shortcuts(_Page page, ScrollController controller, Widget content) =>
-      SingleChildScrollView(
-        key: PageStorageKey(page),
-        controller: controller,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 154),
-        child: content,
-      );
+  Widget _shortcuts(
+    PhoneHomePage page,
+    ScrollController controller,
+    Widget content,
+  ) => SingleChildScrollView(
+    key: PageStorageKey(page),
+    controller: controller,
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 154),
+    child: content,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -563,11 +572,15 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 210);
+    // History (Back to a Home page) and arrivals select a page from outside.
+    ref.listen(phoneHomePageProvider, (_, next) {
+      if (next != _page && _pages.hasClients) _pages.jumpToPage(next.index);
+    });
     final tabs = PhoneSectionTitles(
       controller: _pages,
-      labels: [for (final page in _Page.values) page.title],
+      labels: [for (final page in PhoneHomePage.values) page.title],
       selected: _page.index,
-      onTap: (index) => _select(_Page.values[index]),
+      onTap: (index) => _select(PhoneHomePage.values[index]),
       position:
           () =>
               _pages.hasClients && _pages.position.hasContentDimensions
@@ -608,19 +621,21 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
                       onPageChanged: (index) {
                         WebEvent.sectionSelect.track(WebPlacement.dock);
                         FocusScope.of(context).unfocus();
+                        final page = PhoneHomePage.values[index];
                         setState(() {
-                          _page = _Page.values[index];
+                          _page = page;
                           _hidden = false;
                         });
+                        ref.read(phoneHomePageProvider.notifier).state = page;
                       },
                       children: [
-                        _shortcuts(_Page.space, _space, widget.space),
+                        _shortcuts(PhoneHomePage.space, _space, widget.space),
                         _RetainedToday(
-                          active: _page == _Page.today,
+                          active: _page == PhoneHomePage.today,
                           child: widget.today,
                         ),
                         _shortcuts(
-                          _Page.discovery,
+                          PhoneHomePage.discovery,
                           _discovery,
                           widget.discovery,
                         ),
@@ -644,9 +659,13 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
                         child: _HomeActions(
                           onSearch: widget.onSearch,
                           onLiveFirst:
-                              _page == _Page.today ? widget.onLiveFirst : null,
+                              _page == PhoneHomePage.today
+                                  ? widget.onLiveFirst
+                                  : null,
                           liveFirst: widget.liveFirst,
-                          dock: widget.dockBuilder(() => _select(_Page.today)),
+                          dock: widget.dockBuilder(
+                            () => _select(PhoneHomePage.today),
+                          ),
                         ),
                       ),
                     ),

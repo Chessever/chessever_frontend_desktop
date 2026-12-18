@@ -13,6 +13,8 @@ import 'package:chessever/desktop/reports/reports_providers.dart'
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneHomePage, phoneHomePageProvider;
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -126,6 +128,38 @@ TabKind? desktopWebListKind(Uri uri) {
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
+}
+
+/// The phone Home page an arrival at [uri] selects: `/discovery` (and the
+/// phone's `/app/home/discovery` share form) opens Discovery, Home's other
+/// addresses open Today. Null for every other address, which leaves the
+/// page Home last showed.
+PhoneHomePage? desktopWebHomePage(Uri uri) {
+  final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
+  return switch (path) {
+    '/discovery' ||
+    '/home/discovery' ||
+    '/app/home/discovery' => PhoneHomePage.discovery,
+    '/' ||
+    '/home' ||
+    '/home/today' ||
+    '/app/home' ||
+    '/app/home/today' => PhoneHomePage.today,
+    _ => null,
+  };
+}
+
+/// Whether [uri] is an address the web app no longer has a page for: it
+/// lands on Home (Miniatures, `/app/miniatures[/...]` and
+/// `/miniatures/<section>`), so the address bar takes the page actually
+/// shown instead of keeping the retired address.
+bool isRetiredWebLocation(Uri uri) {
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  final root =
+      segments.firstOrNull == 'app'
+          ? segments.elementAtOrNull(1)
+          : segments.firstOrNull;
+  return root == 'miniatures';
 }
 
 /// Settings sections the phone opens from `/app/settings/<section>` that
@@ -414,9 +448,14 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           ).toString();
     case TabKind.tournaments:
       final category = ref.watch(selectedGroupCategoryProvider);
-      return category == GroupEventCategory.forYou
-          ? '/'
-          : '/?tab=${category.name}';
+      if (category != GroupEventCategory.forYou) {
+        return '/?tab=${category.name}';
+      }
+      // Phone Home's Discovery page has its own address; My Space and
+      // Today are Home itself.
+      return ref.watch(phoneHomePageProvider) == PhoneHomePage.discovery
+          ? '/discovery'
+          : '/';
     case TabKind.calendar:
       final detail = ref.watch(desktopCalendarDetailByTabIdProvider)[tab.id];
       if (detail != null) return desktopCalendarEventPath(detail.event);
@@ -488,6 +527,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final reportType = container.read(reportsGameTypeProvider);
   final reportDate = container.read(reportsDateProvider);
   final category = container.read(selectedGroupCategoryProvider);
+  final homePage = container.read(phoneHomePageProvider);
   final calendarMode = container.read(desktopCalendarModeProvider);
   final year = container.read(selectedYearProvider);
   final month = container.read(selectedMonthProvider);
@@ -625,6 +665,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     }
     if (tab.kind == TabKind.tournaments) {
       container.read(selectedGroupCategoryProvider.notifier).state = category;
+      container.read(phoneHomePageProvider.notifier).state = homePage;
     }
     if (tab.kind == TabKind.calendar) {
       container.read(desktopCalendarModeProvider.notifier).state = calendarMode;
