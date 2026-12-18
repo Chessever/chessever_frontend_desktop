@@ -8,6 +8,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
@@ -683,7 +684,11 @@ class _EmptyConversation extends StatelessWidget {
   Widget build(BuildContext context) {
     final subject = botvinnikContextSubject(screenContext);
     final suggestions = chatSuggestionsForScreen(screenContext?.screen);
-    return DesktopScrollHost(
+    // On a short screen the page runs under the composer: it fades out at
+    // that edge, so the last line reads as more below rather than as cut by
+    // the Premium notice.
+    return ScrollEdgeArrows(
+      background: kBlack2Color,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
         child: Column(

@@ -881,6 +881,14 @@ void main() {
         expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
         await tester.tap(action('Search events'));
         await tester.pumpAndSettle();
+        // The field opens ready to type: one tap, not two.
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
         await tester.enterText(find.byType(EditableText), 'London');
         await tester.pump(const Duration(milliseconds: 340));
         await tester.pumpAndSettle();

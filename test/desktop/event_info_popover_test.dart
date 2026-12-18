@@ -53,6 +53,77 @@ void main() {
     },
   );
 
+  testWidgets('a long card fits a phone screen, scrolls and takes its taps', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 659);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var underneathTaps = 0;
+    final headers = <String, String>{
+      'Event': 'Freestyle Friday',
+      'White': 'Duda, Jan-Krzysztof',
+      'Black': 'Terry, Renato',
+      for (var i = 0; i < 40; i++) 'Extra$i': 'Value $i',
+    };
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => underneathTaps++,
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.topRight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 40, right: 8),
+                    child: SizedBox.square(
+                      dimension: 40,
+                      child: EventInfoPopover(headers: headers),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(EventInfoPopover));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final frame = tester.getRect(find.byType(EventInfoPopoverFrame));
+    expect(frame.top, greaterThanOrEqualTo(0));
+    expect(frame.bottom, lessThanOrEqualTo(659));
+    expect(frame.left, greaterThanOrEqualTo(0));
+    expect(frame.right, lessThanOrEqualTo(393));
+    final scroll = find.byKey(const ValueKey('event-info-scroll'));
+    final position =
+        tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: scroll, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+    expect(position.maxScrollExtent, greaterThan(0));
+
+    // A tap on the card's padding stays on the card.
+    await tester.tapAt(frame.topLeft + const Offset(4, 40));
+    await tester.pump();
+    expect(underneathTaps, 0);
+    expect(find.text('Freestyle Friday'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   group('eventInfoDisplayEvent', () {
     test('returns broadcast name when available', () {
       expect(

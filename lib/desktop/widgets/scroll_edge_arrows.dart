@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -79,6 +80,10 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
   bool _before = false;
   bool _after = false;
   bool _layoutCheckScheduled = false;
+
+  /// The last press in this scroller was a finger. Touch readers swipe, so
+  /// the arrows would only cover text; the fade still says there is more.
+  bool _touch = false;
 
   @override
   void initState() {
@@ -176,6 +181,13 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
               automaticallyInheritForPlatforms: TargetPlatform.values.toSet(),
               child: widget.child!,
             );
+    view = Listener(
+      onPointerDown: (event) {
+        final touch = event.kind == ui.PointerDeviceKind.touch;
+        if (touch != _touch) setState(() => _touch = touch);
+      },
+      child: view,
+    );
     view = ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: NotificationListener<ScrollMetricsNotification>(
@@ -188,6 +200,8 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
     );
 
     final inset = widget.inset;
+    // A phone-width browser is a touch layout: no arrows there either.
+    final arrows = !_touch && !isCompactWebLayout(context);
     return Stack(
       fit: widget.shrinkWrap ? StackFit.passthrough : StackFit.expand,
       children: [
@@ -218,7 +232,7 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
             ),
           ),
         ),
-        if (_before)
+        if (arrows && _before)
           horizontal
               ? Positioned(
                 left: inset,
@@ -244,7 +258,7 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
                   ),
                 ),
               ),
-        if (_after)
+        if (arrows && _after)
           horizontal
               ? Positioned(
                 right: inset,

@@ -1,5 +1,8 @@
 /* Mirrors the website header in src/components/header-grid.css. */
-:host { display: block; position: relative; font-family: Geist, system-ui, sans-serif; }
+/* The strip is a platform view under Flutter's own layers. `isolation` keeps
+   the z-indexes below (the close button's 1) inside the strip, so a sheet or
+   dialog Flutter draws over it also covers the close button. */
+:host { display: block; position: relative; isolation: isolate; font-family: Geist, system-ui, sans-serif; }
 a { text-decoration: none; }
 .site-season {
  position: relative;
@@ -8,7 +11,10 @@ a { text-decoration: none; }
  display: flex;
  align-items: center;
  justify-content: center;
- height: 36px;
+ /* The app sizes the strip: 36px, or 44px in its touch layout. */
+ height: 100%;
+ min-height: 36px;
+ box-sizing: border-box;
  padding-inline: 44px;
  /* The winter square's sky (public/gift/winter-poster.png, row 0). */
  background: #0e171d;
@@ -72,6 +78,22 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
 }
 .site-season__close:hover { background: rgb(255 255 255 / .12); }
 .site-season__close:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -3px; }
+/* A finger gets a 44px target while the tiles stay 24px: each link's hit
+   area runs the strip's height (44px in the app's touch layout) and halfway
+   into the gap beside it, and the close button is 44px wide. */
+@media (pointer: coarse) {
+ .site-season__cta, .site-season__deal { position: relative; }
+ .site-season__cta::after, .site-season__deal::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  right: -4px;
+  height: 44px;
+  transform: translateY(-50%);
+ }
+ .site-season__close { width: 44px; inset-inline-end: 0; }
+}
 @media (max-width: 759px) {
  .site-season__news,
  .site-season__deal-what { display: none; }

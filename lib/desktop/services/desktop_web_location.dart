@@ -701,6 +701,15 @@ String? _collectionPathSlug(Uri uri) {
   return null;
 }
 
+/// Gives the next in-tab address change its own browser Back entry, even
+/// where [shouldReplaceWebHistoryEntry] would refine the page in place. The
+/// URL sync clears it on its next pass.
+///
+/// Phone Home's Discovery › Tournaments sets it: on a phone the category
+/// list replaces Home, so Back must return to Discovery, as it does from
+/// every other Discovery tile. Desktop category tabs still replace.
+final desktopWebPushNextLocationProvider = StateProvider<bool>((_) => false);
+
 /// Whether an in-tab URL change refines the current page in place
 /// (`history.replaceState`) rather than pushing a new browser Back entry.
 ///

@@ -469,6 +469,7 @@ class PhoneWebHome extends StatefulWidget {
     required this.onSearch,
     this.liveFirst = false,
     this.onLiveFirst,
+    this.openOnDiscovery = false,
     required this.dockBuilder,
   });
 
@@ -484,18 +485,25 @@ class PhoneWebHome extends StatefulWidget {
   final VoidCallback onSearch;
   final Widget Function(VoidCallback onHome) dockBuilder;
 
+  /// Opens on Discovery instead of Today. Home comes back here after a
+  /// Discovery tile that replaced it (Tournaments) is left with Back.
+  /// Read once, when Home mounts.
+  final bool openOnDiscovery;
+
   @override
   State<PhoneWebHome> createState() => _PhoneWebHomeState();
 }
 
 class _PhoneWebHomeState extends State<PhoneWebHome> {
-  final _pages = PageController(
-    initialPage: _Page.today.index,
+  late final _Page _initial =
+      widget.openOnDiscovery ? _Page.discovery : _Page.today;
+  late final _pages = PageController(
+    initialPage: _initial.index,
     keepPage: false,
   );
   final _space = ScrollController();
   final _discovery = ScrollController();
-  _Page _page = _Page.today;
+  late _Page _page = _initial;
   bool _hidden = false;
   bool _hasOffer = false;
 

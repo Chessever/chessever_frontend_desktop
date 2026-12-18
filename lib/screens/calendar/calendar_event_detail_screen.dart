@@ -1,4 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:chessever/e2e/e2e_ids.dart';
 import 'package:chessever/repository/supabase/calendar_event/calendar_event.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -308,6 +310,7 @@ class _HeroHeader extends StatelessWidget {
         alignment: Alignment.topCenter,
         placeholder: (_, __) => _buildPlaceholder(context),
         errorWidget: (_, __, ___) => _buildPlaceholder(context),
+        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
       );
     }
     return _buildPlaceholder(context);

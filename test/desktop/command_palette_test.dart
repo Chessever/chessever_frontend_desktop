@@ -214,6 +214,137 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'phone palette lists the named player above events and clears the dock',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
+
+      GroupEventCardModel event(String id, String title) => GroupEventCardModel(
+        id: id,
+        title: title,
+        dates: 'Dec 15',
+        maxAvgElo: 2700,
+        timeUntilStart: '',
+        tourEventCategory: TourEventCategory.completed,
+        timeControl: 'Blitz',
+        endDate: null,
+        startDate: null,
+      );
+      final titled = event('titled', 'Titled Tuesday December 15 2026');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            supabaseCombinedSearchProvider.overrideWith(
+              (_, _) async => EnhancedSearchResult(
+                tournamentResults: [
+                  for (var i = 0; i < 10; i++)
+                    SearchResult(
+                      tournament: event('e$i', 'Titled Tuesday $i'),
+                      score: 100,
+                      matchedText: 'Titled Tuesday $i',
+                      type: SearchResultType.tournament,
+                    ),
+                ],
+                playerResults: [
+                  SearchResult(
+                    tournament: titled,
+                    score: 80,
+                    matchedText: 'Carlsen, Magnus',
+                    type: SearchResultType.player,
+                    player: const SearchPlayer(
+                      id: 'carlsen',
+                      name: 'Carlsen, Magnus',
+                      tournamentId: 'titled',
+                      tournamentName: 'Titled Tuesday',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: CommandPalette(
+              onSelectPane: (_) {},
+              onAction: (_) {},
+              onDismiss: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'Carlsen');
+      await tester.pump(const Duration(milliseconds: 280));
+      await tester.pumpAndSettle();
+
+      final player = find.text('Carlsen, Magnus');
+      expect(player.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(player).dy,
+        lessThan(tester.getTopLeft(find.text('Titled Tuesday 0')).dy),
+      );
+      // Progress is the field's spinner alone: nothing covers a row.
+      expect(find.text('Searching…'), findsNothing);
+      // The panel ends above the floating dock.
+      expect(
+        tester.getRect(find.byType(ListView)).bottom,
+        lessThanOrEqualTo(852 - commandPaletteCompactDockClearance - 12),
+      );
+      for (final label in ['Clear search', 'Close search']) {
+        expect(
+          tester.getSize(find.byKey(ValueKey('command-palette-$label'))),
+          const Size.square(44),
+        );
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 350));
+    },
+  );
+
+  test('a player name leads the phone palette, an event name does not', () {
+    expect(
+      commandPalettePlayersLead(
+        query: 'Carlsen',
+        playerNames: ['Carlsen, Magnus'],
+        eventNames: ['Titled Tuesday December 15 2026'],
+      ),
+      isTrue,
+    );
+    expect(
+      commandPalettePlayersLead(
+        query: 'magnus carl',
+        playerNames: ['Nepomniachtchi, Ian', 'Carlsen, Magnus'],
+        eventNames: const [],
+      ),
+      isTrue,
+    );
+    expect(
+      commandPalettePlayersLead(
+        query: 'Norway',
+        playerNames: ['Carlsen, Magnus'],
+        eventNames: ['Norway Chess 2026'],
+      ),
+      isFalse,
+    );
+    expect(
+      commandPalettePlayersLead(
+        query: 'Tata Steel',
+        playerNames: ['Steel, Tata'],
+        eventNames: ['Tata Steel Chess 2027'],
+      ),
+      isFalse,
+    );
+    expect(
+      commandPalettePlayersLead(
+        query: 'Carlsen',
+        playerNames: const [],
+        eventNames: ['Titled Tuesday'],
+      ),
+      isFalse,
+    );
+  });
+
   test('command palette routes local intake through PGN import only', () {
     expect(
       debugCommandPaletteEntryTitles(),

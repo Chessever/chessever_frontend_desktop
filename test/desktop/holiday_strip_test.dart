@@ -137,4 +137,103 @@ void main() {
     expect(find.text('gift'), findsNothing);
     expect(tester.getTopLeft(workspace).dy, 0);
   });
+
+  test('only plain chessever.com Premium and gift links open in the app', () {
+    for (final href in [
+      'https://chessever.com/premium',
+      'https://chessever.com/gift',
+      'https://www.chessever.com/gift/',
+    ]) {
+      expect(isInAppHolidayStripLink(Uri.parse(href)), isTrue, reason: href);
+    }
+    for (final href in [
+      'https://chessever.com/premium?promo_code=X',
+      'https://chessever.com/pricing',
+      'https://example.com/premium',
+      'mailto:info@chessever.com',
+    ]) {
+      expect(isInAppHolidayStripLink(Uri.parse(href)), isFalse, reason: href);
+    }
+  });
+
+  testWidgets('the strip gives the shell its safe-area top', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 47);
+    addTearDown(tester.view.reset);
+    EdgeInsets? shellPadding;
+    var dismissed = false;
+    Widget app() => MediaQuery.fromView(
+      view: tester.view,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: HolidayStripLayout(
+          now: () => HolidayPhase.start,
+          isDismissed: () => dismissed,
+          saveDismissal: () => dismissed = true,
+          buildStrip:
+              (phase, dismiss) =>
+                  GestureDetector(onTap: dismiss, child: Text(phase.name)),
+          child: Builder(
+            builder: (context) {
+              shellPadding = MediaQuery.paddingOf(context);
+              return const ColoredBox(color: Color(0xff000000));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(app());
+    // The strip sits below the notch; the shell starts under the strip.
+    expect(tester.getTopLeft(find.text('sale')).dy, 47);
+    expect(tester.getTopLeft(find.byType(ColoredBox)).dy, 47 + 36);
+    expect(shellPadding!.top, 0);
+
+    await tester.tap(find.text('sale'));
+    await tester.pump();
+    expect(shellPadding!.top, 47);
+  });
+
+  testWidgets('a modal route above the strip is reported as covering it', (
+    tester,
+  ) async {
+    final depth = _CountingNotifier();
+    addTearDown(depth.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: HolidayStripLayout(
+          now: () => HolidayPhase.start,
+          modalDepth: depth,
+          buildStrip: (phase, _) => Text(phase.name),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+    depth.value = 1;
+    await tester.pump();
+    depth.value = 0;
+    await tester.pump();
+    // Unmounting must not leave a listener on the navigator's count.
+    await tester.pumpWidget(const SizedBox());
+    expect(depth.listeners, 0);
+  });
+}
+
+class _CountingNotifier extends ValueNotifier<int> {
+  _CountingNotifier() : super(0);
+
+  int listeners = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    listeners++;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    listeners--;
+    super.removeListener(listener);
+  }
 }

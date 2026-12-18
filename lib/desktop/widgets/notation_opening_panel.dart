@@ -949,6 +949,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                 hideLocalOpeningTreePicker: widget.hideLocalOpeningTreePicker,
                 sourceController: _explorerSourceController,
                 exactFenSearch: !_isInitialPositionFen(widget.startingFen),
+                phoneLayout: widget.phoneLayout,
               )
               : const ColoredBox(color: kBlack2Color),
     );
@@ -1034,22 +1035,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                     excluding: explorerVisible,
                     child: ScrollDragHandoff(child: notationPane),
                   ),
-                  // The Explorer's tables need more height than a short
-                  // phone leaves; there it scrolls as a whole.
-                  LayoutBuilder(
-                    builder:
-                        (context, constraints) =>
-                            constraints.maxHeight >= kPhoneExplorerMinHeight
-                                ? RepaintBoundary(child: explorerPane)
-                                : SingleChildScrollView(
-                                  key: const ValueKey('phone-explorer-scroll'),
-                                  primary: false,
-                                  child: SizedBox(
-                                    height: kPhoneExplorerMinHeight,
-                                    child: RepaintBoundary(child: explorerPane),
-                                  ),
-                                ),
-                  ),
+                  // The Explorer scrolls its moves and their games as one
+                  // list, so a short phone reaches every row.
+                  RepaintBoundary(child: explorerPane),
                 ],
               ),
             )
@@ -1370,10 +1358,6 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     );
   }
 }
-
-/// The least height the Explorer is drawn at on a phone; a shorter panel
-/// scrolls it.
-const double kPhoneExplorerMinHeight = 480;
 
 /// The engine strip's height over the phone game's notation: the rail's
 /// usual three-row start, never more than [maxShare] of the panel, so the
@@ -2375,6 +2359,7 @@ class _OpeningExplorerPage extends ConsumerStatefulWidget {
     required this.hideLocalOpeningTreePicker,
     required this.sourceController,
     this.exactFenSearch = false,
+    this.phoneLayout = false,
   });
 
   final String? tabId;
@@ -2404,6 +2389,10 @@ class _OpeningExplorerPage extends ConsumerStatefulWidget {
   final _ExplorerSourceController sourceController;
   final bool exactFenSearch;
 
+  /// A phone's Explorer: the moves and their games scroll as one list, with
+  /// a row narrow enough for the screen.
+  final bool phoneLayout;
+
   @override
   ConsumerState<_OpeningExplorerPage> createState() =>
       _OpeningExplorerPageState();
@@ -2413,6 +2402,10 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
     with AutomaticKeepAliveClientMixin<_OpeningExplorerPage> {
   String _lastSyncedKey = '';
   final FocusNode _focusNode = FocusNode(debugLabel: 'opening-explorer-page');
+
+  /// The phone Explorer's one scroll over moves and games; the games table
+  /// pages on it.
+  final ScrollController _phoneScroll = ScrollController();
   late final DesktopPositionGamesTableController _gamesController =
       DesktopPositionGamesTableController()
         ..addListener(_onGamesControllerChanged);
@@ -2646,6 +2639,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
       ..removeListener(_onGamesControllerChanged)
       ..dispose();
     _focusNode.dispose();
+    _phoneScroll.dispose();
     super.dispose();
   }
 
@@ -3267,11 +3261,43 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
     final gamesPanelActive = debugShouldActivateExplorerGamesPanel(
       pageActive: widget.active,
     );
+    final phone = widget.phoneLayout;
+    final gamesPanel = DesktopPositionGamesTable(
+      key: ValueKey('board-explorer-games:$phone'),
+      fen: widget.currentFen,
+      moves: widget.lineUcis,
+      exactFenSearch: widget.exactFenSearch,
+      active: gamesPanelActive,
+      waitForPlayerOpeningTree:
+          widget.explorerScope != null && effectiveLocalTree == null,
+      playerOpeningTreePlayerId: widget.explorerScope?.player.id,
+      localOpeningTreeIndex: effectiveLocalTree,
+      localOpeningTreeTitle: widget.localOpeningTreeTitle,
+      positionAutoplaying: widget.positionAutoplaying,
+      controller: _gamesController,
+      referenceLayout: true,
+      compactRows: true,
+      phoneColumns: phone,
+      useFixedRowAlignment: phone,
+      externalScrollController: phone ? _phoneScroll : null,
+      activeContinuationStep: activeContinuationStep,
+      activeContinuationAutoplay:
+          activeContinuationStep != null &&
+          _focusedGameAutoplaying &&
+          widget.previewLineAutoplay,
+      onFocusRowIndex: (i) {
+        _setFocusedGameIndexFromMouse(i);
+        _keepExplorerFocus();
+      },
+      onActivateContinuationStep: _activateFocusedGameMoveFromPointer,
+      onPreviewContinuation: _previewGameLine,
+    );
     final movesPanel = DesktopOpeningExplorer(
       compactColumns: true,
       showHeader: false,
       enableRowHover: false,
-      shrinkWrap: false,
+      shrinkWrap: phone,
+      bottomSlot: phone ? gamesPanel : null,
       focusedMoveIndex:
           widget.activeSection == 1 &&
                   _activeTable == _ExplorerTableFocus.moves &&
@@ -3301,32 +3327,38 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
           widget.explorerScope == null &&
           effectiveLocalTree == null,
     );
-    final gamesPanel = DesktopPositionGamesTable(
-      fen: widget.currentFen,
-      moves: widget.lineUcis,
-      exactFenSearch: widget.exactFenSearch,
-      active: gamesPanelActive,
-      waitForPlayerOpeningTree:
-          widget.explorerScope != null && effectiveLocalTree == null,
-      playerOpeningTreePlayerId: widget.explorerScope?.player.id,
-      localOpeningTreeIndex: effectiveLocalTree,
-      localOpeningTreeTitle: widget.localOpeningTreeTitle,
-      positionAutoplaying: widget.positionAutoplaying,
-      controller: _gamesController,
-      referenceLayout: true,
-      compactRows: true,
-      activeContinuationStep: activeContinuationStep,
-      activeContinuationAutoplay:
-          activeContinuationStep != null &&
-          _focusedGameAutoplaying &&
-          widget.previewLineAutoplay,
-      onFocusRowIndex: (i) {
-        _setFocusedGameIndexFromMouse(i);
-        _keepExplorerFocus();
-      },
-      onActivateContinuationStep: _activateFocusedGameMoveFromPointer,
-      onPreviewContinuation: _previewGameLine,
-    );
+    if (phone) {
+      // A phone has a few rows of height under its board: the moves and
+      // their games scroll as one list, and a drag past either end goes on
+      // to the page.
+      return Focus(
+        focusNode: _focusNode,
+        onKeyEvent: _handleKey,
+        child: ColoredBox(
+          color: kBlack2Color,
+          child: LayoutBuilder(
+            builder:
+                (context, constraints) => ScrollDragHandoff(
+                  child: SingleChildScrollView(
+                    key: const ValueKey('phone-explorer-scroll'),
+                    controller: _phoneScroll,
+                    physics: const ClampingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    // At least the panel's height, so a sign-in prompt or
+                    // a spinner sits in its middle.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: movesPanel,
+                    ),
+                  ),
+                ),
+          ),
+        ),
+      );
+    }
     return Focus(
       focusNode: _focusNode,
       autofocus: widget.active && widget.activeSection > 0,

@@ -10,7 +10,10 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- viewport-fit=cover: the page reaches under a notch and the home
+       indicator, and env(safe-area-inset-*) reaches MediaQuery.viewPadding
+       (flutter/flutter#84833, #191647); the app keeps its content inside it. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="ChessEver in your browser: live broadcasts, games, players and the opening explorer.">
   <meta name="theme-color" content="#141416">
   <meta name="color-scheme" content="dark">
@@ -76,6 +79,9 @@
   -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://oelbsuggrzyqwzmvidju.supabase.co" crossorigin>
+  <!-- The engine fetches Noto fallback fonts (symbols, emoji, non-Latin
+       names) from fonts.gstatic.com the first time a glyph needs one. -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
   <!--
     scripts/build_web.sh replaces the marker below with a script that starts
@@ -923,20 +929,28 @@
           document.documentElement.classList.remove('holiday-preview');
         });
       }
+      var observer = null;
+      // Flutter's first frame draws its own strip: take the preview out of
+      // the page (not only out of sight), so its close button and links can
+      // never sit over the app or take its taps.
+      window.addEventListener('flutter-first-frame', function () {
+        mounted = true;
+        if (observer) observer.disconnect();
+        var host = document.getElementById('holiday-preview');
+        if (host) host.remove();
+        document.documentElement.classList.remove('holiday-preview');
+      }, { once: true });
       if (document.querySelector('#public-page-preview main')) {
         mount();
         return;
       }
-      var observer = new MutationObserver(function () {
+      observer = new MutationObserver(function () {
         if (document.querySelector('#public-page-preview main')) {
           observer.disconnect();
           mount();
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
-      window.addEventListener('flutter-first-frame', function () {
-        observer.disconnect();
-      }, { once: true });
     })();
   </script>
   <!-- Inlined at build time: saves the round trip for flutter_bootstrap.js. -->

@@ -180,12 +180,43 @@ void main() {
       reason: 'An inactive field must not open a dialog',
     );
   });
+
+  testWidgets('on the phone a miss waits for the keyboard Search key', (
+    tester,
+  ) async {
+    final forwarded = <String>[];
+    final catalog = ValueNotifier((ready: true, hasMatches: false));
+    addTearDown(catalog.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Actions(
+          actions: {
+            DesktopGlobalSearchIntent:
+                CallbackAction<DesktopGlobalSearchIntent>(
+                  onInvoke: (intent) => forwarded.add(intent.initialQuery),
+                ),
+          },
+          child: _Catalog(catalog, forwardWhileTyping: false),
+        ),
+      ),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'Din');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(forwarded, isEmpty, reason: 'A pause while typing stays here');
+    await tester.enterText(field, 'Ding');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(forwarded, ['Ding']);
+  });
 }
 
 class _Catalog extends HookWidget {
-  const _Catalog(this.catalog);
+  const _Catalog(this.catalog, {this.forwardWhileTyping = true});
 
   final ValueNotifier<({bool ready, bool hasMatches})> catalog;
+  final bool forwardWhileTyping;
 
   @override
   Widget build(BuildContext context) {
@@ -201,6 +232,7 @@ class _Catalog extends HookWidget {
       catalogReady: state.ready,
       hasMatches: state.hasMatches,
       submit: submit,
+      forwardWhileTyping: forwardWhileTyping,
     );
     return Scaffold(
       body: DesktopSearchField(

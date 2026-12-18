@@ -75,6 +75,74 @@ class WebUrlSync {
   static String? _pinnedGeneratedPath;
   static String _mount = '/';
 
+  /// Closes the open overlay (the global search) that owns a Back entry.
+  static void Function()? _overlayClose;
+
+  /// The browser sits on the overlay's own entry, pushed over the page's.
+  static bool _overlayEntry = false;
+
+  /// This class went Back to drop a closed overlay's entry.
+  static bool _overlayBackPending = false;
+
+  /// Gives an overlay its own Back entry, at the page's address, so browser
+  /// and Android Back close it before leaving the page beneath. A route
+  /// change while it is open closes it too. [closeOverlay] with the same
+  /// [close] releases it.
+  static void openOverlay(void Function() close) {
+    _overlayClose = close;
+    _pushOverlayEntry();
+  }
+
+  /// The overlay closed itself. Its entry is dropped unless the choice that
+  /// closed it navigates, which takes the entry over as the next page.
+  static void closeOverlay(void Function() close) {
+    if (!identical(_overlayClose, close)) return;
+    _overlayClose = null;
+    if (!_overlayEntry) return;
+    final generation = _generation;
+    // After the navigation's own microtask has replaced the entry.
+    Timer.run(() {
+      if (generation != _generation ||
+          !_overlayEntry ||
+          _overlayClose != null) {
+        return;
+      }
+      _overlayEntry = false;
+      _overlayBackPending = true;
+      web.window.history.back();
+    });
+  }
+
+  static void _pushOverlayEntry() {
+    if (_overlayClose == null ||
+        _overlayEntry ||
+        _onPopState == null ||
+        _restoring) {
+      return;
+    }
+    _overlayEntry = true;
+    web.window.history.pushState(
+      _entryState(overlay: true),
+      '',
+      web.window.location.href,
+    );
+  }
+
+  static void _dismissOverlay() {
+    final close = _overlayClose;
+    _overlayClose = null;
+    close?.call();
+  }
+
+  static int? _stateIndex(JSAny? state) {
+    final decoded = state?.dartify();
+    final index =
+        decoded is Map && decoded['chessever'] == true
+            ? decoded['index']
+            : null;
+    return index is num ? index.toInt() : null;
+  }
+
   /// Return from the current workspace using the browser entries we own.
   /// Browser Back and Forward keep sections, filters and game changes.
   /// Wide layouts also keep individual positions.
@@ -228,13 +296,20 @@ class WebUrlSync {
     );
   }
 
-  static void _stamp(String path, {required bool replace}) {
-    final state =
-        {
-          'chessever': true,
-          'index': _index,
-          'workspaceStart': _pages[_index]?.workspaceStart ?? _index,
-        }.jsify();
+  static JSAny? _entryState({bool overlay = false}) =>
+      {
+        'chessever': true,
+        'index': _index,
+        'workspaceStart': _pages[_index]?.workspaceStart ?? _index,
+        if (overlay) 'overlay': true,
+      }.jsify();
+
+  static void _stamp(
+    String path, {
+    required bool replace,
+    bool overlay = false,
+  }) {
+    final state = _entryState(overlay: overlay);
     final url = webBrowserPath(path, _mount);
     if (replace) {
       web.window.history.replaceState(state, '', url);
@@ -290,6 +365,11 @@ class WebUrlSync {
         if (generation != _generation || _restoring) return;
         final path = _target(container);
         final previous = _pages[_index];
+        final forcePush = container.read(desktopWebPushNextLocationProvider);
+        if (forcePush) {
+          container.read(desktopWebPushNextLocationProvider.notifier).state =
+              false;
+        }
         if (_browserPath() == path) {
           // An event that fell back to its broadcast workspace keeps the
           // provisional address; the entry now describes that workspace.
@@ -302,13 +382,44 @@ class WebUrlSync {
           _trackNavigation(container);
           return;
         }
+        // A result picked in the overlay, or a page that moved while it was
+        // open: the overlay's entry becomes the next page, and the overlay
+        // closes. A page refining its own address keeps an open overlay.
+        final overlayEntry = _overlayEntry;
+        if (overlayEntry &&
+            (_overlayClose == null ||
+                previous == null ||
+                previous.tabId !=
+                    container.read(desktopTabsProvider).activeId ||
+                !shouldReplaceWebHistoryEntry(
+                  previousKind: previous.kind,
+                  nextKind: container.read(desktopTabsProvider).active?.kind,
+                  previousPath: previous.path,
+                  nextPath: path,
+                  previousBoard: previous.board,
+                  nextBoard: _boardIdentity(container),
+                ))) {
+          _overlayEntry = false;
+          _dismissOverlay();
+          _pages.removeWhere((index, _) => index > _index);
+          _index++;
+          _pages[_index] = _capture(
+            container,
+            path,
+            _index,
+            previous: previous,
+          );
+          _stamp(path, replace: true);
+          _trackNavigation(container);
+          return;
+        }
         if (previous != null &&
             previous.tabId == container.read(desktopTabsProvider).activeId) {
           if (previous.provisional && _waitingForEvent(container)) {
             // A section or round picked while the event is still resolving
             // refines the same provisional entry.
             _pages[_index] = _capture(container, path, previous.workspaceStart);
-            _stamp(path, replace: true);
+            _stamp(path, replace: true, overlay: overlayEntry);
             _trackNavigation(container, silent: true);
             return;
           }
@@ -319,20 +430,21 @@ class WebUrlSync {
               redirect.to == path) {
             container.read(eventCanonicalizationProvider.notifier).state = null;
             _pages[_index] = _capture(container, path, previous.workspaceStart);
-            _stamp(path, replace: true);
+            _stamp(path, replace: true, overlay: overlayEntry);
             _trackNavigation(container, silent: true);
             return;
           }
-          if (shouldReplaceWebHistoryEntry(
-            previousKind: previous.kind,
-            nextKind: container.read(desktopTabsProvider).active?.kind,
-            previousPath: previous.path,
-            nextPath: path,
-            previousBoard: previous.board,
-            nextBoard: _boardIdentity(container),
-          )) {
+          if (!forcePush &&
+              shouldReplaceWebHistoryEntry(
+                previousKind: previous.kind,
+                nextKind: container.read(desktopTabsProvider).active?.kind,
+                previousPath: previous.path,
+                nextPath: path,
+                previousBoard: previous.board,
+                nextBoard: _boardIdentity(container),
+              )) {
             _pages[_index] = _capture(container, path, previous.workspaceStart);
-            _stamp(path, replace: true);
+            _stamp(path, replace: true, overlay: overlayEntry);
             _trackNavigation(container, silent: true);
             return;
           }
@@ -387,6 +499,22 @@ class WebUrlSync {
           // reopens it and removes the ad marker before playback finishes.
           // Back to the original entry still follows normal navigation.
           if (web.window.location.hash == '#goog_rewarded') return;
+          final fromOverlay = _overlayEntry;
+          final ownBack = _overlayBackPending;
+          _overlayEntry = _overlayBackPending = false;
+          final open = _overlayClose != null;
+          if (open) _dismissOverlay();
+          // Back from an overlay (or the drop of a closed overlay's entry)
+          // lands on the page it covered: nothing to restore.
+          final samePage = _stateIndex(event.state) == _index;
+          if (samePage && (ownBack || (open && fromOverlay))) {
+            final page = _pages[_index];
+            if (page != null && _browserPath() != page.path) {
+              // The page refined its address while covered.
+              _stamp(page.path, replace: true);
+            }
+            return;
+          }
           _workspaceBackPending?.cancel();
           _workspaceBackPending = null;
           final uri = _currentUri();
@@ -399,6 +527,8 @@ class WebUrlSync {
           unawaited(_restores);
         }).toJS;
     web.window.addEventListener('popstate', _onPopState);
+    // An overlay opened while the arrival was still routing (`/search`).
+    _pushOverlayEntry();
   }
 
   static Future<void> _restore(
@@ -500,6 +630,7 @@ class WebUrlSync {
     _onPopState = null;
     _workspaceBackPending?.cancel();
     _workspaceBackPending = null;
+    _overlayEntry = _overlayBackPending = false;
     _scheduled = false;
     _pinnedTab = _pinnedPath = _pinnedGeneratedPath = null;
   }

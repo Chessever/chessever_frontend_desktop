@@ -44,6 +44,7 @@ import 'package:chessever/web/shims/local_sqlite_web.dart'
 import 'package:chessever/web/chessconnect_adapter_web.dart';
 import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_image_cache_manager.dart';
+import 'package:chessever/web/phone_image_cache.dart';
 import 'package:chessever/web/web_storage_notice.dart';
 import 'package:chessever/web/web_frame_stats.dart';
 import 'package:chessever/web/web_path_provider.dart';
@@ -140,6 +141,27 @@ void _sendEarlyPageErrors() {
   }
 }
 
+/// Lowers the decoded-image cache on phones and tablets, where WebKit
+/// reloads a tab that holds too much memory (see `phone_image_cache.dart`).
+void _capImageCacheOnPhones() {
+  try {
+    final navigator = web.window.navigator;
+    final touchFirst = isTouchFirstBrowser(
+      coarsePrimaryPointer: web.window.matchMedia('(pointer: coarse)').matches,
+      userAgent: navigator.userAgent,
+      maxTouchPoints: navigator.maxTouchPoints,
+    );
+    final cache = PaintingBinding.instance.imageCache;
+    final limit = phoneImageCacheLimit(
+      touchFirst: touchFirst,
+      current: cache.maximumSizeBytes,
+    );
+    if (limit != null) cache.maximumSizeBytes = limit;
+  } catch (_) {
+    // Keep Flutter's default budget if the browser refuses the query.
+  }
+}
+
 void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
@@ -148,6 +170,7 @@ Future<void> _boot() async {
   // with no timeout, no cache hits, and unbounded MemoryFileSystem copies) so
   // slow or stalled hosts cannot wedge image loading across the app.
   CachedNetworkImageProvider.defaultCacheManager = WebImageCacheManager();
+  _capImageCacheOnPhones();
   // Sentry starts after the first frame (below). Until then reports and
   // framework errors are kept, then sent; Sentry's own handler takes
   // framework errors over when it starts and still calls this one, which by

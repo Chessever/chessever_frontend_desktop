@@ -2,6 +2,7 @@ import 'support/current_broadcast_games.dart';
 
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -68,6 +69,50 @@ void main() {
       tester,
       headerControl: find.byKey(const ValueKey('countrymen-live-first')),
     );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('Countrymen hero wraps its actions and stats on a phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final notifier = _FakeCountrymen(
+      CountrymenCombinedGamesState(
+        countryCode: 'AZ',
+        countryName: 'Azerbaijan',
+        hasMore: false,
+        games: games,
+      ),
+    );
+    await tester.pumpWidget(
+      _app(
+        const CompactWebLayout(enabled: true, child: CountrymenPane()),
+        overrides: [
+          ..._liveCardOverrides(),
+          effectiveCountryProvider.overrideWithValue(
+            AsyncValue.data(CountryService().findByCode('AZ')!),
+          ),
+          countrymenCombinedGamesProvider.overrideWith((ref) => notifier),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    // The subtitle keeps its room and both stat pills sit inside the screen.
+    final subtitle = find.textContaining('Live games from your countrymen');
+    expect(subtitle, findsOneWidget);
+    expect(tester.getSize(subtitle).width, greaterThan(150));
+    for (final label in ['Live', 'Today', 'Change country']) {
+      final rect = tester.getRect(find.text(label).first);
+      expect(rect.right, lessThanOrEqualTo(393), reason: label);
+    }
+    // The test font draws every glyph a full em wide, which overflows the
+    // toggle and tab rows below the hero; the hero is checked above.
+    tester.takeException();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 3));

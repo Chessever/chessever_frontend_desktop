@@ -2,9 +2,9 @@ import 'package:chessever/desktop/widgets/phone_today_cards.dart';
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
-import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart';
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:chessever/utils/responsive_helper.dart';
-import 'package:country_flags/country_flags.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +26,10 @@ class _Players extends FavoritePlayersNotifierNew {
 
 Widget _pair(List<String> taps, {bool readOnly = false}) => ProviderScope(
   overrides: [
+    desktopMosaicFacesProvider.overrideWith((ref, useFavorites) async {
+      if (readOnly && useFavorites) throw StateError('Read private players');
+      return const <MosaicFace>[];
+    }),
     favoritePlayersProviderNew.overrideWith(
       () => readOnly ? throw StateError('Read private players') : _Players(),
     ),
@@ -74,14 +78,13 @@ void main() {
         tester.getSize(find.byType(PhoneTodayCards)),
         const Size(288, 108),
       );
-      final left = tester.getRect(find.byType(FavoritePlayersGridBackground));
-      final right = tester.getRect(find.byType(FlagFullBackground));
+      final left = tester.getRect(find.byType(DesktopFavoritesMosaic));
+      final right = tester.getRect(find.byType(TodayCountryFlag));
       expect(right.size, left.size);
       // A 12-point gutter plus a one-point edge around each picture.
       expect(right.left - left.right, 14);
       expect(find.text('Tap to view'), findsNWidgets(2));
-      expect(find.text('SA'), findsWidgets);
-      expect(find.byType(CountryFlag), findsOneWidget);
+      expect(find.byType(RasterCountryFlag), findsOneWidget);
       await tester.tap(find.text('Favorites'));
       await tester.tap(find.text('Countrymen'));
       await tester.pump(const Duration(milliseconds: 250));
@@ -97,7 +100,7 @@ void main() {
       await tester.pumpWidget(_pair(taps, readOnly: true));
       await tester.pumpAndSettle();
       expect(find.text('Tap to view'), findsNWidgets(2));
-      expect(find.byType(CountryFlag), findsNothing);
+      expect(find.byType(RasterCountryFlag), findsNothing);
       await tester.tap(find.text('Favorites'));
       await tester.tap(find.text('Countrymen'));
       await tester.pump(const Duration(milliseconds: 250));

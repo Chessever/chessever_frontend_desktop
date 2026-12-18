@@ -70,6 +70,36 @@ void main() {
     },
   );
 
+  testWidgets('phone Home reopens on Discovery after its Tournaments tile', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 690);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PhoneWebHome(
+            openOnDiscovery: true,
+            space: const Text('Personal'),
+            discovery: const Text('Catalog'),
+            today: const Center(child: Text('Broadcasts')),
+            onTodayTop: () {},
+            onSearch: () {},
+            dockBuilder: (_) => const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Catalog').hitTestable(), findsOneWidget);
+    expect(find.text('Broadcasts').hitTestable(), findsNothing);
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcasts').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+  });
+
   test('uses the touch layout on portrait and landscape phones', () {
     expect(isCompactWebViewport(const Size(320, 568)), isTrue);
     expect(isCompactWebViewport(const Size(430, 932)), isTrue);
