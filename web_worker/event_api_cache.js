@@ -28,7 +28,9 @@ const PATHS = new Set(['/api/events/directory', '/api/events/detail']);
 // Bump when the stored form changes.
 const KEY_PREFIX = `${EVENT_API_ORIGIN}/.chessever-apex-cache/events/v1`;
 const MAX_BODY = 4_000_000;
-const UPSTREAM_TIMEOUT_MS = 12_000;
+// Longer than the app's own 18 s read, so this cache never ends a read the
+// website would still have answered. A live event's detail can take 10 s.
+const UPSTREAM_TIMEOUT_MS = 25_000;
 // After the stale window, a failed read may still use the last entry.
 // Short, so a long outage does not keep showing old live badges.
 const ERROR_GRACE_SECONDS = 300;
