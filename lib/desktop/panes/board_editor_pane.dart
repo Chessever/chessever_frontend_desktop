@@ -300,9 +300,11 @@ class _BoardPositionSetupDialogState
     );
   }
 
-  /// Phone layout: the board fills the width on top, the pieces scroll
-  /// sideways under it, and the position fields scroll below. The board
-  /// stays put so dragging a piece on it never scrolls the dialog.
+  /// Phone layout. Portrait: the board fills the width on top, the pieces
+  /// scroll sideways under it, and the position fields scroll below.
+  /// Landscape: the board fills the height on the left and the pieces,
+  /// fields and buttons sit beside it. The board stays put so dragging a
+  /// piece on it never scrolls the dialog.
   Widget _buildCompact({
     required Widget board,
     required Widget pieceRail,
@@ -323,94 +325,123 @@ class _BoardPositionSetupDialogState
             constraints.hasBoundedHeight
                 ? constraints.maxHeight
                 : MediaQuery.sizeOf(context).height;
-        // Keep room for the pieces, a slice of the fields and the buttons
-        // on a short (landscape) phone.
+        final landscape = width > height;
+        // Portrait keeps room under the board for the pieces, a slice of the
+        // fields and the buttons; landscape gives the board the full height
+        // and at most half the width.
         final boardSize =
-            (width - padding * 2)
-                .clamp(0.0, (height - 230).clamp(160.0, double.infinity))
-                .toDouble();
-        return SizedBox(
-          width: width,
-          height: height,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ColoredBox(
-                color: kBlack3Color,
-                child: Padding(
-                  padding: const EdgeInsets.all(padding),
-                  child: Center(
-                    child: SizedBox.square(
-                      key: const ValueKey('position-setup-compact-board'),
-                      dimension: boardSize,
-                      child: board,
+            landscape
+                ? (height - padding * 2).clamp(0.0, width / 2).toDouble()
+                : (width - padding * 2)
+                    .clamp(0.0, (height - 230).clamp(160.0, double.infinity))
+                    .toDouble();
+
+        final boardPanel = ColoredBox(
+          color: kBlack3Color,
+          child: Padding(
+            padding: const EdgeInsets.all(padding),
+            child: Center(
+              child: SizedBox.square(
+                key: const ValueKey('position-setup-compact-board'),
+                dimension: boardSize,
+                child: board,
+              ),
+            ),
+          ),
+        );
+        final controls = <Widget>[
+          SizedBox(height: 62, child: pieceRail),
+          const Divider(height: 1, thickness: 1, color: kDividerColor),
+          Expanded(
+            child: DesktopScrollHost(
+              child: SingleChildScrollView(
+                key: const ValueKey('position-setup-compact-fields'),
+                physics: const ClampingScrollPhysics(),
+                child: inspector,
+              ),
+            ),
+          ),
+          const FDivider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (validationError != null) ...[
+                  Text(
+                    validationError,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: kRedColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-              ),
-              const Divider(height: 1, thickness: 1, color: kDividerColor),
-              SizedBox(height: 62, child: pieceRail),
-              const Divider(height: 1, thickness: 1, color: kDividerColor),
-              Expanded(
-                child: DesktopScrollHost(
-                  child: SingleChildScrollView(
-                    key: const ValueKey('position-setup-compact-fields'),
-                    physics: const ClampingScrollPhysics(),
-                    child: inspector,
-                  ),
-                ),
-              ),
-              const FDivider(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  const SizedBox(height: 8),
+                ],
+                Row(
                   children: [
-                    if (validationError != null) ...[
-                      Text(
-                        validationError,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kRedColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    Row(
-                      children: [
-                        DesktopDialogButton(
-                          label: 'Reset',
-                          onPress: () => notifier.loadFen(widget.initialFen),
-                        ),
-                        const SizedBox(width: 6),
-                        DesktopDialogButton(
-                          label: 'Clear',
-                          onPress: notifier.clear,
-                        ),
-                        const Spacer(),
-                        DesktopDialogButton(
-                          label: 'Cancel',
-                          onPress: widget.onCancel,
-                        ),
-                        const SizedBox(width: 6),
-                        DesktopDialogButton(
-                          label: 'OK',
-                          tone: DesktopDialogButtonTone.primary,
-                          onPress:
-                              validationError == null
-                                  ? () => _apply(editorState)
-                                  : null,
-                        ),
-                      ],
+                    DesktopDialogButton(
+                      label: 'Reset',
+                      onPress: () => notifier.loadFen(widget.initialFen),
+                    ),
+                    const SizedBox(width: 6),
+                    DesktopDialogButton(
+                      label: 'Clear',
+                      onPress: notifier.clear,
+                    ),
+                    const Spacer(),
+                    DesktopDialogButton(
+                      label: 'Cancel',
+                      onPress: widget.onCancel,
+                    ),
+                    const SizedBox(width: 6),
+                    DesktopDialogButton(
+                      label: 'OK',
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress:
+                          validationError == null
+                              ? () => _apply(editorState)
+                              : null,
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        ];
+
+        return SizedBox(
+          width: width,
+          height: height,
+          child:
+              landscape
+                  ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      boardPanel,
+                      const VerticalDivider(width: 1, color: kDividerColor),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: controls,
+                        ),
+                      ),
+                    ],
+                  )
+                  : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      boardPanel,
+                      const Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: kDividerColor,
+                      ),
+                      ...controls,
+                    ],
+                  ),
         );
       },
     );

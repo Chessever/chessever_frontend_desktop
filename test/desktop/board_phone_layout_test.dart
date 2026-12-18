@@ -122,21 +122,57 @@ void main() {
       expect(find.text('OK'), findsOne);
     });
 
-    testWidgets('keeps the pieces usable on a short landscape phone', (
-      tester,
-    ) async {
-      await _pump(
-        tester,
-        size: const Size(844, 390),
-        compact: true,
-        child: (ref) => _setupDialog(ref, height: 390 - 32),
-      );
-      expect(tester.takeException(), isNull);
-      expect(
-        find.byKey(const ValueKey('position-setup-piece-strip')),
-        findsOne,
-      );
-    });
+    for (final size in const [Size(844, 390), Size(667, 375)]) {
+      testWidgets('puts the board beside the pieces on a landscape phone '
+          '$size', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [boardSettingsProviderNew.overrideWith(_Settings.new)],
+            child: MaterialApp(
+              theme: ThemeData(
+                fontFamily: FThemes.zinc.dark.typography.defaultFontFamily,
+              ),
+              builder:
+                  (context, child) => FTheme(
+                    data: FThemes.zinc.dark,
+                    child: CompactWebLayout(enabled: true, child: child!),
+                  ),
+              home: Scaffold(
+                body: Consumer(
+                  builder:
+                      (context, ref, _) => GestureDetector(
+                        onTap:
+                            () => showBoardPositionSetupDialog(
+                              context,
+                              ref: ref,
+                              initialFen: _startFen,
+                            ),
+                        child: const Text('open'),
+                      ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        // Through the real modal (title bar, page-bar clearance): no overflow.
+        expect(tester.takeException(), isNull);
+        final board = tester.getRect(
+          find.byKey(const ValueKey('position-setup-compact-board')),
+        );
+        final strip = tester.getRect(
+          find.byKey(const ValueKey('position-setup-piece-strip')),
+        );
+        expect(board.width, greaterThan(200));
+        expect(strip.left, greaterThanOrEqualTo(board.right));
+        expect(find.text('OK'), findsOne);
+      });
+    }
 
     testWidgets('desktop keeps the board beside the rail and inspector', (
       tester,
