@@ -15,6 +15,7 @@ import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/widgets/library/game_video_submission.dart';
 import 'dart:async';
+import 'package:chessever/desktop/auth/visitor_nudge.dart';
 import 'package:chessever/desktop/auth/web_game_view.dart';
 import 'dart:convert';
 import '../state/event_player_board_games.dart';
@@ -934,9 +935,12 @@ class BoardPane extends ConsumerWidget {
         tabId: activeTabId,
         child:
             kIsWeb
-                ? WebGameView(
+                ? VisitorNudgeHost(
                   tabId: activeTabId,
-                  child: _BoardPaneContent(tabId: activeTabId),
+                  child: WebGameView(
+                    tabId: activeTabId,
+                    child: _BoardPaneContent(tabId: activeTabId),
+                  ),
                 )
                 : _BoardPaneContent(tabId: activeTabId),
       ),
