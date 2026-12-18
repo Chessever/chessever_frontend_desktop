@@ -16,12 +16,16 @@ class PlayStrengthControl extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.compact = false,
+    this.caption,
   });
 
   final BotEngineKind engine;
   final int value;
   final ValueChanged<int> onChanged;
   final bool compact;
+
+  /// Replaces the compact caption, e.g. plain words on a phone.
+  final String? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +63,7 @@ class PlayStrengthControl extends StatelessWidget {
         if (compact) ...[
           const SizedBox(height: 4),
           Text(
-            playStrengthControlCaption(engine),
+            caption ?? playStrengthControlCaption(engine),
             style: const TextStyle(
               color: kTertiaryTextColor,
               fontSize: 11,

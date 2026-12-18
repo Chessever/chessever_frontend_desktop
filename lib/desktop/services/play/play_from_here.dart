@@ -9,6 +9,7 @@ import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/engine_installer.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_strength.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
@@ -303,6 +304,13 @@ initialPlayFromHereClockDraft(PlayFromHereSeed seed) {
   );
 }
 
+/// The dialog body alone, for widget tests of its layout.
+@visibleForTesting
+Widget debugPlayFromHereDialog({
+  required PlayFromHereSeed seed,
+  required Animation<double> animation,
+}) => _PlayFromHereDialog(seed: seed, animation: animation);
+
 class _PlayFromHereDialog extends ConsumerStatefulWidget {
   const _PlayFromHereDialog({required this.seed, required this.animation});
 
@@ -384,6 +392,7 @@ class _PlayFromHereDialogState extends ConsumerState<_PlayFromHereDialog> {
   @override
   Widget build(BuildContext context) {
     final install = ref.watch(engineInstallProvider(_engine));
+    final compact = isCompactWebLayout(context);
     return FDialog.raw(
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
@@ -405,6 +414,7 @@ class _PlayFromHereDialogState extends ConsumerState<_PlayFromHereDialog> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _EngineDropdown(
+                          labelled: compact,
                           value: _engine,
                           onChanged:
                               (v) => setState(() {
@@ -421,14 +431,20 @@ class _PlayFromHereDialogState extends ConsumerState<_PlayFromHereDialog> {
                                 () => _elo = normalizePlayStrength(_engine, v),
                               ),
                           compact: true,
+                          caption:
+                              compact
+                                  ? playStrengthPlainCaption(_engine, _elo)
+                                  : null,
                         ),
                         const SizedBox(height: 14),
                         _ColorField(
+                          labelled: compact,
                           value: _color,
                           onChanged: (v) => setState(() => _color = v),
                         ),
                         const SizedBox(height: 16),
                         _ClockSection(
+                          stacked: compact,
                           whiteBase: _whiteBase,
                           whiteInc: _whiteInc,
                           blackBase: _blackBase,
@@ -523,10 +539,18 @@ class _DialogHeader extends StatelessWidget {
 }
 
 class _EngineDropdown extends StatelessWidget {
-  const _EngineDropdown({required this.value, required this.onChanged});
+  const _EngineDropdown({
+    required this.value,
+    required this.onChanged,
+    this.labelled = false,
+  });
 
   final BotEngineKind value;
   final ValueChanged<BotEngineKind> onChanged;
+
+  /// Phone width: text segments, since the icon-only fallback of a narrow
+  /// segmented row leaves the choices unnamed.
+  final bool labelled;
 
   @override
   Widget build(BuildContext context) {
@@ -536,21 +560,21 @@ class _EngineDropdown extends StatelessWidget {
         const _FieldLabel('Bot'),
         const SizedBox(height: 6),
         DesktopSegmentedTabs<BotEngineKind>(
-          tabs: const [
+          tabs: [
             DesktopSegmentedTab(
               value: BotEngineKind.stockfish,
               label: 'Stockfish',
-              icon: Icons.memory_outlined,
+              icon: labelled ? null : Icons.memory_outlined,
             ),
             DesktopSegmentedTab(
               value: BotEngineKind.leela,
               label: 'Leela',
-              icon: Icons.psychology_alt_outlined,
+              icon: labelled ? null : Icons.psychology_alt_outlined,
             ),
             DesktopSegmentedTab(
               value: BotEngineKind.maia,
               label: 'Maia',
-              icon: Icons.auto_awesome_outlined,
+              icon: labelled ? null : Icons.auto_awesome_outlined,
             ),
           ],
           selected: value,
@@ -563,9 +587,16 @@ class _EngineDropdown extends StatelessWidget {
 }
 
 class _ColorField extends StatelessWidget {
-  const _ColorField({required this.value, required this.onChanged});
+  const _ColorField({
+    required this.value,
+    required this.onChanged,
+    this.labelled = false,
+  });
   final PlayColorChoice value;
   final ValueChanged<PlayColorChoice> onChanged;
+
+  /// Phone width: text segments instead of unnamed icons.
+  final bool labelled;
 
   @override
   Widget build(BuildContext context) {
@@ -575,21 +606,21 @@ class _ColorField extends StatelessWidget {
         const _FieldLabel('Color'),
         const SizedBox(height: 6),
         DesktopSegmentedTabs<PlayColorChoice>(
-          tabs: const [
+          tabs: [
             DesktopSegmentedTab(
               value: PlayColorChoice.white,
               label: 'White',
-              icon: Icons.brightness_high_outlined,
+              icon: labelled ? null : Icons.brightness_high_outlined,
             ),
             DesktopSegmentedTab(
               value: PlayColorChoice.random,
               label: 'Random',
-              icon: Icons.shuffle_outlined,
+              icon: labelled ? null : Icons.shuffle_outlined,
             ),
             DesktopSegmentedTab(
               value: PlayColorChoice.black,
               label: 'Black',
-              icon: Icons.brightness_2_outlined,
+              icon: labelled ? null : Icons.brightness_2_outlined,
             ),
           ],
           selected: value,
@@ -634,8 +665,12 @@ class _ClockSection extends StatelessWidget {
     required this.onBlackIncChanged,
     required this.onMirrorChanged,
     required this.onPreset,
+    this.stacked = false,
   });
 
+  /// Phone width: the mirror toggle under the label and one side's clock
+  /// above the other, so the H/M/S fields have room for their digits.
+  final bool stacked;
   final int whiteBase;
   final int whiteInc;
   final int blackBase;
@@ -651,51 +686,77 @@ class _ClockSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final white = _SideClockCard(
+      title: 'White',
+      icon: Icons.brightness_high_outlined,
+      baseSeconds: whiteBase,
+      incrementSeconds: whiteInc,
+      onBaseChanged: onWhiteBaseChanged,
+      onIncChanged: onWhiteIncChanged,
+    );
+    final black = _SideClockCard(
+      title: 'Black',
+      icon: Icons.brightness_2_outlined,
+      baseSeconds: blackBase,
+      incrementSeconds: blackInc,
+      onBaseChanged: onBlackBaseChanged,
+      onIncChanged: onBlackIncChanged,
+    );
+    final mirrorToggle = _MirrorToggle(
+      value: mirror,
+      onChanged: onMirrorChanged,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const _FieldLabel('Clock'),
-            const SizedBox(width: 8),
-            if (inherited)
-              const Text(
-                'inherited from live game',
-                style: TextStyle(color: kSecondaryTextColor, fontSize: 11),
-              ),
-            const Spacer(),
-            _MirrorToggle(value: mirror, onChanged: onMirrorChanged),
-          ],
-        ),
+        if (stacked) ...[
+          Row(
+            children: [
+              const _FieldLabel('Clock'),
+              const SizedBox(width: 8),
+              if (inherited)
+                const Flexible(
+                  child: Text(
+                    'from the live game',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: kSecondaryTextColor, fontSize: 11),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          mirrorToggle,
+        ] else
+          Row(
+            children: [
+              const _FieldLabel('Clock'),
+              const SizedBox(width: 8),
+              if (inherited)
+                const Text(
+                  'inherited from live game',
+                  style: TextStyle(color: kSecondaryTextColor, fontSize: 11),
+                ),
+              const Spacer(),
+              mirrorToggle,
+            ],
+          ),
         const SizedBox(height: 8),
         _ClockPresetsRow(onPick: onPreset),
         const SizedBox(height: 10),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _SideClockCard(
-                title: 'White',
-                icon: Icons.brightness_high_outlined,
-                baseSeconds: whiteBase,
-                incrementSeconds: whiteInc,
-                onBaseChanged: onWhiteBaseChanged,
-                onIncChanged: onWhiteIncChanged,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _SideClockCard(
-                title: 'Black',
-                icon: Icons.brightness_2_outlined,
-                baseSeconds: blackBase,
-                incrementSeconds: blackInc,
-                onBaseChanged: onBlackBaseChanged,
-                onIncChanged: onBlackIncChanged,
-              ),
-            ),
-          ],
-        ),
+        if (stacked) ...[
+          white,
+          const SizedBox(height: 10),
+          black,
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: white),
+              const SizedBox(width: 10),
+              Expanded(child: black),
+            ],
+          ),
       ],
     );
   }
