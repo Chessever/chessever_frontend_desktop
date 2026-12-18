@@ -65,7 +65,9 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Events'), findsNothing);
-      expect(find.text('Home'), findsNothing);
+      // The strip is never empty: Home shows as its one chip, as for a
+      // signed-in reader.
+      expect(find.text('Home'), findsOneWidget);
       expect(find.byType(DesktopTabBar), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
