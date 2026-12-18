@@ -193,6 +193,9 @@ Future<Uri> createGiftCheckout(GiftDraft draft, {String? accessToken}) async {
         'Check the recipient and delivery details and try again.',
       'price_not_found' =>
         'Gift checkout is unavailable right now. Try again in a minute.',
+      // The app sends no browser Origin, so the website asks for a session.
+      'sign_in_required' =>
+        'Sign in to send a gift from the app, or send it from chessever.com/gift.',
       _ => 'Could not open gift checkout. Try again in a moment.',
     });
   } finally {
