@@ -1,3 +1,4 @@
+import { eventSource } from './event_seo.js';
 import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
@@ -237,11 +238,12 @@ async function serveAppDocument(request, url, env) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // Interactive human browsers boot Flutter directly without waiting on
-  // upstream SSR reads, render-blocking ssr.css, or flashing the intermediary
-  // HTML preview shell. Keep canonical/robots headers and Home's synchronous
-  // <head> metadata intact.
-  if (!crawler) {
+  // Events share their HTML head with crawlers. Browsers still skip the
+  // catalog preview and bootstrap Flutter directly.
+  const eventPage = event
+    ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
+    : page?.source?.pathname.startsWith('/events/chesscom') ? page : null;
+  if (!crawler && !eventPage) {
     let assetRequest = request;
     if (page?.period) {
       const cleanHeaders = new Headers(request.headers);
@@ -291,15 +293,24 @@ async function serveAppDocument(request, url, env) {
   asset.headers.append('Vary', 'User-Agent');
   if (head) return previewHeaders(new Response(null, asset));
 
-  // Only a public collection needs the upstream card before sending </head>.
-  // Other previews can keep streaming the shell immediately.
-  const document = page && !page.period ? loadPageDocument(env.RANKINGS_SITE, page) : null;
-  if (page?.source?.pathname.startsWith('/collections/')) {
-    const { head: card } = await document;
+  // Start the catalog read alongside the Next.js metadata read. The latter
+  // is shared with the archive preview and never forwards browser cookies.
+  const document = eventPage || (page && !page.period)
+    ? loadPageDocument(env.RANKINGS_SITE, eventPage ?? page) : null;
+  const eventMarkup = crawler && event ? loadEventDocument(env.RANKINGS_SITE, event, document) : null;
+  if (eventPage || page?.source?.pathname.startsWith('/collections/')) {
+    const { head: card, schema, canonical: target, missing } = await document;
+    if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
+    if (missing) asset.headers.set('X-Robots-Tag', 'noindex, nofollow');
     if (card) {
       shell = shell.replace(/<meta name="description"[^>]*>/, '')
         .replace('<title>ChessEver</title>', () => card);
     }
+    if (schema?.length) {
+      const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }).replaceAll('<', '\\u003c');
+      shell = shell.replace('</head>', () => `<script type="application/ld+json">${json}</script></head>`);
+    }
+    if (!crawler) return previewHeaders(new Response(shell, asset));
   }
   const slot = shell.indexOf(marker) + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
@@ -309,7 +320,7 @@ async function serveAppDocument(request, url, env) {
   // Home sends its heading and description with the loader; only the event
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
-  const markup = event ? loadEventDocument(env.RANKINGS_SITE, event)
+  const markup = event ? eventMarkup
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
       : home ? loadHomeCards(env.RANKINGS_SITE, page)
         : document.then(result => result.markup);

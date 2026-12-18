@@ -31,7 +31,7 @@ globalThis.HTMLRewriter = class {
   }
 };
 
-function fixture(upstream, apex = false) {
+function fixture(upstream, apex = false, website = () => new Response(null, { status: 503 })) {
   const calls = { assets: [], api: [] };
   return { calls, env: {
     WEB_APEX_CUTOVER: apex ? '1' : '0',
@@ -40,6 +40,7 @@ function fixture(upstream, apex = false) {
       return new Response(shell, { headers: { 'Content-Type': 'text/html', ETag: '"shell"' } });
     } },
     RANKINGS_SITE: { fetch: (request) => {
+      if (request.headers.get('Accept') === 'text/html') return website(request);
       calls.api.push(request);
       return upstream(request);
     } },
@@ -440,5 +441,116 @@ test('World Rapid & Blitz HEAD matches the rendered canonical without loading th
     assert.equal(head.headers.get('Link'), get.headers.get('Link'));
     assert.equal(head.headers.get('ETag'), null);
     assert.equal(head.body, null);
+  }
+});
+
+// Exercise the same selector callbacks as the Cloudflare HTML parser without
+// requiring a Workers runtime in the Node test suite.
+function modelMetadata(t, canonical, graph, robots = 'index, follow') {
+  const original = globalThis.HTMLRewriter;
+  t.after(() => { globalThis.HTMLRewriter = original; });
+  globalThis.HTMLRewriter = class {
+    on(selector, handler) {
+      function element(attrs, text) {
+        let end;
+        handler.element({ tagName: selector.split('[')[0], getAttribute: key => attrs[key] ?? null,
+          onEndTag: fn => { end = fn; } });
+        if (text) {
+          handler.text({ text: text.slice(0, 3) });
+          handler.text({ text: text.slice(3), lastInTextNode: true });
+        }
+        end?.();
+      }
+      if (selector === 'title') element({}, 'Rapid &amp; Blitz | ChessEver');
+      if (selector === 'link[rel="canonical"]' && canonical) element({ href: canonical });
+      if (selector === 'meta[content]') {
+        element({ name: 'description', content: 'Istanbul &quot;2026&quot; $&amp; &lt;script&gt;' });
+        element({ name: 'robots', content: robots });
+        element({ name: 'googlebot', content: 'index, follow, max-image-preview:large' });
+        element({ property: 'og:title', content: 'Rapid &amp; Blitz' });
+        element({ property: 'og:image', content: 'https://chessever.com/api/og/card?x=1&amp;y=2' });
+        element({ name: 'twitter:card', content: 'summary_large_image' });
+        element({ name: 'twitter:site', content: '@chesseverapp' });
+        element({ name: 'twitter:image', content: 'cover.jpg' });
+        element({ name: 'unrelated', content: 'discard-me' });
+      }
+      if (selector === 'script[type="application/ld+json"]') {
+        element({}, JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }));
+      }
+      return this;
+    }
+    transform(response) { return response; }
+  };
+}
+
+const publicHtml = () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
+
+test('event pages use Next metadata for browsers and crawlers with one escaped schema graph', async t => {
+  for (const tab of ['', 'about', 'schedule', 'players', 'news', 'games', 'results']) {
+    const root = 'https://chessever.com/events/world-championship';
+    const canonical = root + (tab && tab !== 'about' ? '/' + tab : '');
+    const graph = [{ '@type': 'BreadcrumbList' }, { '@type': tab ? 'SportsEvent' : 'EventSeries',
+      name: '</script><script>alert(1)</script>', location: { name: 'Istanbul' } }];
+    modelMetadata(t, canonical, graph);
+    for (const ua of ['Mozilla/5.0', 'Googlebot']) {
+      const reads = [];
+      const { calls, env } = fixture(() => Response.json(detail), true, input => {
+        reads.push(input);
+        return publicHtml();
+      });
+      const response = await worker.fetch(new Request(root + (tab ? '/' + tab : '') + '?edition=2026&token=private', {
+        headers: { 'User-Agent': ua, Cookie: 'session=private' },
+      }), env, ctx);
+      const html = await response.text();
+      const head = html.split('</head>')[0];
+      assert.equal(reads.length, 1);
+      assert.equal(reads[0].url, root + '/' + (tab || 'about') + '?edition=2026');
+      assert.equal(reads[0].headers.get('Cookie'), null);
+      assert.equal(calls.api.length, ua === 'Googlebot' ? 1 : 0);
+      assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
+      assert.ok(head.includes('<link rel="canonical" href="' + canonical + '">'));
+      assert.equal(head.match(/<title>/g).length, 1);
+      assert.ok(head.includes('<title>Rapid &amp; Blitz | ChessEver</title>'));
+      assert.ok(head.includes('Istanbul &quot;2026&quot; $&amp; &lt;script&gt;'));
+      assert.ok(head.includes('property="og:title" content="Rapid &amp; Blitz"'));
+      assert.ok(head.includes('property="og:image" content="https://chessever.com/api/og/card?x=1&amp;y=2"'));
+      assert.ok(head.includes('name="twitter:card" content="summary_large_image"'));
+      assert.ok(head.includes('name="twitter:site" content="@chesseverapp"'));
+      assert.ok(head.includes('name="twitter:image" content="cover.jpg"'));
+      assert.ok(head.includes('name="googlebot" content="index, follow, max-image-preview:large"'));
+      assert.doesNotMatch(html, /discard-me|<script>alert|ChessEver in your browser/);
+      assert.equal(html.match(/"@type":"BreadcrumbList"/g).length, 1);
+      assert.deepEqual(breadcrumbs(head)['@graph'], graph);
+    }
+  }
+});
+
+test('directory and Chess.com archive share the website head and CollectionPage', async t => {
+  for (const path of ['/events', '/events/chesscom/results']) {
+    const canonical = 'https://chessever.com' + path;
+    const graph = [{ '@type': 'CollectionPage', mainEntity: { '@type': 'ItemList' } }];
+    modelMetadata(t, canonical, graph);
+    const reads = [];
+    const { env } = fixture(() => Response.json({ groups: [] }), true, input => {
+      reads.push(input.url);
+      return publicHtml();
+    });
+    const html = await (await worker.fetch(new Request(canonical), env, ctx)).text();
+    assert.deepEqual(reads, [canonical]);
+    assert.deepEqual(breadcrumbs(html)['@graph'], graph);
+    assert.ok(html.includes('<link rel="canonical" href="' + canonical + '">'));
+  }
+});
+
+test('missing event pages are noindex, transient website failures leave Flutter available', async t => {
+  modelMetadata(t, null, [], 'noindex');
+  for (const status of [404, 200, 503]) {
+    const { env } = fixture(() => new Response(null, { status: 404 }), true,
+      () => status === 200 ? publicHtml() : new Response(null, { status }));
+    const response = await worker.fetch(new Request('https://chessever.com/events/missing'), env, ctx);
+    const html = await response.text();
+    assert.equal(response.headers.get('X-Robots-Tag'), status === 503 ? null : 'noindex, nofollow');
+    assert.equal(html.includes('<meta name="robots" content="noindex, nofollow">'), status !== 503);
+    assert.ok(html.includes('{{flutter_bootstrap_js}}'));
   }
 });

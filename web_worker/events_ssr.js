@@ -292,7 +292,7 @@ async function detail(data, event, site) {
     (records.length ? `<p>${records.join(' · ')}</p>` : '');
 }
 
-export async function loadEventDocument(site, event) {
+export async function loadEventDocument(site, event, document) {
   try {
     const response = await site.fetch(new Request(event.endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000),
@@ -306,8 +306,11 @@ export async function loadEventDocument(site, event) {
       ? directory(data, event.endpoint.searchParams) : await detail(data, event, site);
     if (!markup) return '';
 
-    // JSON is public API data. Prevent it from closing the inert script tag.
-    return appShell('/events', data.card?.title ?? 'Events', markup) + eventBreadcrumbs(data, event) +
+    // Filtered directories intentionally omit JSON-LD. Only synthesize
+    // breadcrumbs when the website preview itself was unavailable.
+    const seo = await document;
+    const breadcrumbs = seo?.head || seo?.schema?.length ? '' : eventBreadcrumbs(data, event);
+    return appShell('/events', data.card?.title ?? 'Events', markup) + breadcrumbs +
       `<script type="application/json" id="events-bootstrap" data-api="${escape(event.endpoint.href)}"` +
       ` data-rendered-at="${Date.now()}">${scriptJson(data)}</script>`;
   } catch {

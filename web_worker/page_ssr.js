@@ -1,3 +1,4 @@
+import { collectEventHead, missingEvent } from './event_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -104,11 +105,12 @@ export function pageDocument(request, url) {
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
   ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…' };
-const normalized = (text) => text.replace(/&(?:#(x[\da-f]+|\d+)|([a-z]+));/gi, (entity, numeric, name) => {
+const decodeEntities = (text) => text.replace(/&(?:#(x[\da-f]+|\d+)|([a-z]+));/gi, (entity, numeric, name) => {
   if (!numeric) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : entity;
   const code = numeric[0].toLowerCase() === 'x' ? Number.parseInt(numeric.slice(1), 16) : Number(numeric);
   return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
-}).replace(/\s+/g, ' ').trim();
+});
+const normalized = (text) => decodeEntities(text).replace(/\s+/g, ' ').trim();
 
 function addSchema(raw, schema, summaryOnly) {
   try {
@@ -124,7 +126,7 @@ function addSchema(raw, schema, summaryOnly) {
   }
 }
 
-export async function readPublicPage(response, source, summaryOnly, onSchema) {
+export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false) {
   const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
@@ -176,12 +178,14 @@ export async function readPublicPage(response, source, summaryOnly, onSchema) {
         const current = stack.at(-1);
         if (!current || current.text.length >= maxSize) return;
         current.text += chunk.text.slice(0, maxSize - current.text.length);
-        if (!script && chunk.lastInTextNode) current.text += ' ';
+        if (!script && selector !== 'title' && chunk.lastInTextNode) current.text += ' ';
       },
     });
   };
+  const eventHead = /^\/events(?:\/|$)/.test(source.pathname)
+    ? collectEventHead(rewriter, collect, decodeEntities) : null;
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
-  if (!summaryOnly) {
+  if (!summaryOnly && !metadataOnly) {
     collect('main h2, main h3, main p, article h2, article h3, article p, main h4, main li, main blockquote, main summary', 8000, (text, tag) => {
       const copy = normalized(text);
       if (copy && !row && !anchor && content.blocks.length < 512) {
@@ -254,12 +258,14 @@ export async function readPublicPage(response, source, summaryOnly, onSchema) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
+      if (metadataOnly && eventHead?.().head && content.schema.some(node => node['@type'] === 'BreadcrumbList')) break;
     }
   } catch (error) {
     if (!content.heading && !content.description) throw error;
   } finally {
     await reader.cancel().catch(() => {});
   }
+  if (eventHead) content.seo = eventHead();
   return content;
 }
 
@@ -396,24 +402,42 @@ function collectionHead(page, content) {
 export async function loadPageDocument(site, page) {
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
+  const events = /^\/events(?:\/|$)/.test(page.source.pathname);
   const listing = rankingTable(site, page).catch(() => '');
   try {
     const signal = AbortSignal.timeout(8000);
-    const read = (url) => site.fetch(new Request(url, { headers: { Accept: 'text/html' }, redirect: 'manual', signal }));
+    // Request blocking metadata so large game lists cannot push it beyond
+    // the bounded HTML read when Next streams a page.
+    const headers = { Accept: 'text/html' };
+    if (events) headers['User-Agent'] = 'ChessEver-Preview (compatible; Twitterbot/1.0)';
+    const read = (url) => site.fetch(new Request(url, { headers, redirect: 'manual', signal }));
     let response = await read(page.source);
     if ([301, 302, 307, 308].includes(response.status)) {
       const location = response.headers.get('Location');
       const next = location && URL.parse(location, page.source);
       await response.body?.cancel();
-      if (next?.origin !== SITE || (!['/broadcast', '/events'].includes(next.pathname) &&
-          !pageDocument(new Request(next), next)?.source)) return { markup: preview(page, null, await listing) };
+      const allowed = next?.origin === SITE && (events
+        ? eventDocument(new Request(next), next) || pageDocument(new Request(next), next)?.source?.pathname.startsWith('/events/')
+        : ['/broadcast', '/events'].includes(next.pathname) || pageDocument(new Request(next), next)?.source);
+      if (!allowed) {
+        return { markup: preview(page, null, await listing) };
+      }
       response = await read(next);
+    }
+    if (events && response.status === 404) {
+      await response.body?.cancel();
+      return missingEvent();
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
       return { markup: preview(page, null, await listing) };
     }
-    const content = await readPublicPage(response, page.source, page.summaryOnly);
+    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly);
+    if (events) {
+      if (content.seo?.missing) return content.seo;
+      return { ...content.seo, schema: content.schema,
+        markup: page.metadataOnly ? '' : preview(page, { ...content, schema: [] }) };
+    }
     return { markup: preview(page, content, await listing), head: collectionHead(page, content) };
   } catch {
     return { markup: preview(page, null, await listing) };
