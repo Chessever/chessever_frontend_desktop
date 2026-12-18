@@ -15,6 +15,7 @@ import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -579,48 +580,54 @@ class _CreatorTable extends StatelessWidget {
               ),
             ),
           for (final (index, row) in rows.indexed) ...[
-            _line(
-              compact: compact,
-              rank: Text(
-                '${index + 1}',
-                style: _tableNumber.copyWith(
-                  color: kWhiteColor70,
-                  fontSize: 12,
-                ),
-              ),
-              identity: _CreatorIdentity(
-                row: row,
-                onLink: onLink,
+            // The whole row opens the profile, as a Rankings row does; the
+            // chevron, live and country links inside it keep their own.
+            DesktopRankingsButton(
+              onPress: () => onLink(row.path),
+              borderRadius: BorderRadius.zero,
+              child: _line(
                 compact: compact,
-              ),
-              metric: (key) {
-                final cell = row.metrics[key];
-                final active = key == sort.metric;
-                final value = Text(
-                  cell?.label ?? '–',
-                  textAlign: TextAlign.end,
+                rank: Text(
+                  '${index + 1}',
                   style: _tableNumber.copyWith(
-                    color: active ? kPrimaryColor : kWhiteColor70,
-                    fontSize: compact ? 13 : 14,
+                    color: kWhiteColor70,
+                    fontSize: 12,
                   ),
-                );
-                // Align the whole tooltip. Its child can shrink to the text width.
-                return Align(
-                  alignment: Alignment.centerRight,
-                  child: DesktopTooltip(
-                    message: cell?.description ?? '',
-                    child: value,
-                  ),
-                );
-              },
-              end: DesktopDialogIconButton(
-                icon:
-                    expanded.contains(row.path)
-                        ? FIcons.chevronUp
-                        : FIcons.chevronDown,
-                onPress: () => onExpand(row),
-                tooltip:
-                    '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+                ),
+                identity: _CreatorIdentity(
+                  row: row,
+                  onLink: onLink,
+                  compact: compact,
+                ),
+                metric: (key) {
+                  final cell = row.metrics[key];
+                  final active = key == sort.metric;
+                  final value = Text(
+                    cell?.label ?? '–',
+                    textAlign: TextAlign.end,
+                    style: _tableNumber.copyWith(
+                      color: active ? kPrimaryColor : kWhiteColor70,
+                      fontSize: compact ? 13 : 14,
+                    ),
+                  );
+                  // Align the whole tooltip. Its child can shrink to the text width.
+                  return Align(
+                    alignment: Alignment.centerRight,
+                    child: DesktopTooltip(
+                      message: cell?.description ?? '',
+                      child: value,
+                    ),
+                  );
+                },
+                end: DesktopDialogIconButton(
+                  icon:
+                      expanded.contains(row.path)
+                          ? FIcons.chevronUp
+                          : FIcons.chevronDown,
+                  onPress: () => onExpand(row),
+                  tooltip:
+                      '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+                ),
               ),
             ),
             if (expanded.contains(row.path))
@@ -802,18 +809,18 @@ class _CreatorIdentity extends StatelessWidget {
                     spacing: 5,
                     children: [
                       Flexible(
-                        child: DesktopKeyboardAction(
+                        child: Semantics(
                           label: 'View player profile for ${row.name}',
-                          focusRingRadius: 0,
-                          onPress: () => onLink(row.path),
-                          child: Text(
-                            row.name,
-                            maxLines: compact ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: compact ? 14 : 16,
-                              fontWeight: FontWeight.w600,
-                              height: 1.3,
+                          child: ExcludeSemantics(
+                            child: Text(
+                              row.name,
+                              maxLines: compact ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: compact ? 14 : 16,
+                                fontWeight: FontWeight.w600,
+                                height: 1.3,
+                              ),
                             ),
                           ),
                         ),

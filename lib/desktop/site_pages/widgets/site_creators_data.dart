@@ -406,13 +406,17 @@ CreatorDirectoryData parseCreatorsJson(Object? json) {
           if (_jsonCreatorRow(creator) case final row?) row,
     ],
     json['partial'] == true,
-    languages: [
-      for (final language in _as<List>(json['languages']) ?? const [])
-        if (language is Map && language['label'] is String)
-          if ((language['label'] as String).trim() case final label
-              when label.isNotEmpty)
-            label,
-    ],
+    // An answer that names no languages keeps the picker's built-in list.
+    languages: switch (_as<List>(json['languages'])) {
+      final list? when list.isNotEmpty => [
+        for (final language in list)
+          if (language is Map && language['label'] is String)
+            if ((language['label'] as String).trim() case final label
+                when label.isNotEmpty)
+              label,
+      ],
+      _ => null,
+    },
   );
 }
 
