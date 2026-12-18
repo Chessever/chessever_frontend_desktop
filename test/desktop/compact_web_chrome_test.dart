@@ -26,29 +26,31 @@ void main() {
       final rail = ScrollController();
       addTearDown(rail.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: PhoneWebHome(
-              space: const Text('Personal'),
-              discovery: const Text('Catalog'),
-              today: Column(
-                children: [
-                  SizedBox(
-                    height: 100,
-                    child: ListView(
-                      controller: rail,
-                      scrollDirection: Axis.horizontal,
-                      children: const [
-                        SizedBox(width: 900, child: Text('Nested list')),
-                      ],
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: PhoneWebHome(
+                space: const Text('Personal'),
+                discovery: const Text('Catalog'),
+                today: Column(
+                  children: [
+                    SizedBox(
+                      height: 100,
+                      child: ListView(
+                        controller: rail,
+                        scrollDirection: Axis.horizontal,
+                        children: const [
+                          SizedBox(width: 900, child: Text('Nested list')),
+                        ],
+                      ),
                     ),
-                  ),
-                  const Expanded(child: Center(child: Text('Broadcasts'))),
-                ],
+                    const Expanded(child: Center(child: Text('Broadcasts'))),
+                  ],
+                ),
+                onTodayTop: () {},
+                onSearch: () {},
+                dockBuilder: (_) => const SizedBox.shrink(),
               ),
-              onTodayTop: () {},
-              onSearch: () {},
-              dockBuilder: (_) => const SizedBox.shrink(),
             ),
           ),
         ),

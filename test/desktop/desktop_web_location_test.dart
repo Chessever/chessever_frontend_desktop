@@ -15,6 +15,9 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneHomePage, phoneHomePageProvider;
+import 'package:chessever/providers/group_event_category.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -313,6 +316,85 @@ void main() {
     );
   });
 
+  test('Home addresses select their phone Home page', () {
+    for (final entry
+        in {
+          '/discovery': PhoneHomePage.discovery,
+          '/home/discovery': PhoneHomePage.discovery,
+          '/app/home/discovery': PhoneHomePage.discovery,
+          '/': PhoneHomePage.today,
+          '/home': PhoneHomePage.today,
+          '/app/home/today': PhoneHomePage.today,
+          '/?tab=current': PhoneHomePage.today,
+          '/events': null,
+          '/discovery/extra': null,
+        }.entries) {
+      expect(
+        desktopWebHomePage(Uri.parse(entry.key)),
+        entry.value,
+        reason: entry.key,
+      );
+    }
+  });
+
+  test('Discovery owns /discovery and Back restores the Home page', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(phoneHomePageProvider.notifier).state =
+        PhoneHomePage.discovery;
+    expect(
+      await openDesktopWebLocation(Uri.parse('/discovery'), container),
+      isTrue,
+    );
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.tournaments,
+    );
+    expect(container.read(desktopWebLocationProvider), '/discovery');
+    final restore = captureDesktopWebPage(container);
+
+    container.read(phoneHomePageProvider.notifier).state = PhoneHomePage.today;
+    expect(container.read(desktopWebLocationProvider), '/');
+    container.read(phoneHomePageProvider.notifier).state = PhoneHomePage.space;
+    expect(container.read(desktopWebLocationProvider), '/');
+
+    // A Home category filter keeps its own address on any page.
+    container.read(phoneHomePageProvider.notifier).state =
+        PhoneHomePage.discovery;
+    container.read(selectedGroupCategoryProvider.notifier).state =
+        GroupEventCategory.current;
+    expect(container.read(desktopWebLocationProvider), '/?tab=current');
+
+    container.read(phoneHomePageProvider.notifier).state = PhoneHomePage.today;
+    container.read(selectedGroupCategoryProvider.notifier).state =
+        GroupEventCategory.forYou;
+    restore();
+    expect(container.read(phoneHomePageProvider), PhoneHomePage.discovery);
+    expect(container.read(desktopWebLocationProvider), '/discovery');
+  });
+
+  test('retired Miniatures addresses are replaced, others are kept', () {
+    for (final path in [
+      '/app/miniatures',
+      '/app/miniatures/games?date=2026-10-10',
+      '/miniatures',
+      '/miniatures/about',
+      '/miniatures/games',
+      '/miniatures/players',
+    ]) {
+      expect(isRetiredWebLocation(Uri.parse(path)), isTrue, reason: path);
+    }
+    for (final path in [
+      '/',
+      '/discovery',
+      '/games/search?collection=miniatures',
+      '/app/likes',
+      '/events/miniatures',
+    ]) {
+      expect(isRetiredWebLocation(Uri.parse(path)), isFalse, reason: path);
+    }
+  });
+
   test(
     'Miniatures web addresses land on Home, never a Miniatures tab',
     () async {
@@ -322,6 +404,7 @@ void main() {
         '/app/miniatures',
         '/app/miniatures/games?date=2026-10-10',
         '/app/miniatures/players',
+        '/miniatures/about',
         '/games/search?collection=miniatures',
       ]) {
         expect(
