@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
@@ -24,24 +25,45 @@ import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 
 part 'phone_repertoire_openings.dart';
 
-typedef OpeningBatchResult = ({int added, Set<String> savedIds, int? room});
+/// What one saved batch did, for the picker to show and carry on from:
+/// how many it [added], the openings it [removed] (what Undo puts back),
+/// the repertoire's openings and free [room] after it, the picks that
+/// [failed] (still ticked, marked, so the reader can try again) and the
+/// adds a free reader had no room for ([limited], still ticked).
+typedef OpeningBatchResult =
+    ({
+      int added,
+      List<OpeningSearchSelection> removed,
+      List<OpeningSearchSelection> saved,
+      int? room,
+      List<OpeningSearchSelection> failed,
+      List<OpeningSearchSelection> limited,
+    });
+
+/// Saves one batch: the openings to [add] and the saved ones to [remove].
 typedef SaveOpeningBatch =
     Future<OpeningBatchResult?> Function(
-      List<OpeningSearchSelection> selections,
+      List<OpeningSearchSelection> add,
+      List<OpeningSearchSelection> remove,
     );
 
-/// Picks openings to save, as many as the reader ticks. With the field empty
-/// it browses the whole opening tree ([ecoFilterBrowseTree], the phone's
+/// Picks openings, as many as the reader ticks. With the field empty it
+/// browses the whole opening tree ([ecoFilterBrowseTree], the phone's
 /// Opening filter tree), every family collapsed; typing filters that tree
 /// with the same search the field always had ([searchOpeningSuggestions]),
-/// opening the branches that lead to each match. [savedIds] are the
-/// [RepertoireOpening.id]s already saved: those rows read as in Repertoire
-/// and cannot be ticked. [room] caps the selection for a free reader.
+/// opening the branches that lead to each match. [room] caps the selection
+/// for a free reader.
 ///
-/// With [onSave], persist each batch in place. Otherwise return the selection.
+/// With [onSave] the picker is an editing session over the reader's [saved]
+/// openings: they are listed first and read ticked, unticking one marks it
+/// for removal, and the save button applies every tick and untick at once
+/// and leaves the picker open to keep choosing. Only Done, Cancel, Esc or
+/// Back close it. Without [onSave] it returns the new ticks, and the
+/// openings in [savedIds] (and [saved]) read as in Repertoire, fixed.
 Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
   BuildContext context, {
   Set<String> savedIds = const {},
+  List<OpeningSearchSelection> saved = const [],
   int? room,
   SaveOpeningBatch? onSave,
 }) async {
@@ -53,6 +75,7 @@ Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
               enabled: compact,
               child: RepertoireOpeningPicker(
                 savedIds: savedIds,
+                saved: saved,
                 room: room,
                 onSave: onSave,
               ),
@@ -66,11 +89,13 @@ class RepertoireOpeningPicker extends StatefulWidget {
   const RepertoireOpeningPicker({
     super.key,
     this.savedIds = const {},
+    this.saved = const [],
     this.room,
     this.onSave,
   });
 
   final Set<String> savedIds;
+  final List<OpeningSearchSelection> saved;
   final int? room;
   final SaveOpeningBatch? onSave;
 
@@ -118,6 +143,17 @@ const double _rowExtent = 34;
 const List<String> _volumes = ['A', 'B', 'C', 'D', 'E'];
 const int _searchLimit = 24;
 
+/// The section of the reader's saved openings, above the volumes.
+const String _savedSection = 'saved';
+
+String _sectionName(String section) =>
+    section == _savedSection
+        ? 'In your Repertoire'
+        : EcoOpenings.getCategory(section)?.name ?? section;
+
+/// "1 opening", "3 openings".
+String _openings(int count) => count == 1 ? '1 opening' : '$count openings';
+
 class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   final _field = TextEditingController();
   final _fieldFocus = FocusNode(debugLabel: 'Opening search');
@@ -126,10 +162,17 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   final _phoneSearch = GlobalKey();
   final _phoneLine = PhoneRepertoireLine();
   final _collapsedVolumes = <String>{};
-  OpeningSearchSuggestion? _chosen;
 
-  /// Ticked openings by suggestion id, in the order they were ticked.
+  /// Ticked openings to add, by [RepertoireOpening.id], in the order they
+  /// were ticked.
   final _selected = <String, OpeningSearchSuggestion>{};
+
+  /// Saved openings the reader unticked, by [RepertoireOpening.id]: the
+  /// next save removes them.
+  final _removing = <String, OpeningSearchSuggestion>{};
+
+  /// The row a shift-click extends a range from.
+  String? _anchorId;
 
   /// Branches the reader opened while browsing.
   final _expanded = <String>{};
@@ -139,11 +182,52 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   final _searchClosed = <String>{};
   final _searchOpened = <String>{};
 
-  OpeningBatchResult? _batch;
-  int? get _room => _batch == null ? widget.room : _batch!.room;
+  late List<OpeningSearchSelection> _saved = widget.saved;
+  late Set<String> _savedIds = _idsOf(_saved);
+  late int? _room = widget.room;
   bool _saving = false;
-  int _added = 0;
-  final _savedKeys = <String, bool>{};
+
+  /// What the last save did ("3 openings added"), until the next change.
+  String? _note;
+
+  /// Why the last save left picks unsaved.
+  String? _error;
+
+  /// Picks the last save could not keep, marked on their rows.
+  var _failedIds = const <String>{};
+
+  /// What the last save removed, for its Undo.
+  var _lastRemoved = const <OpeningSearchSelection>[];
+  final _repIds = <String, String>{};
+  final _savedRows = <String, OpeningSearchSuggestion>{};
+
+  bool get _editable => widget.onSave != null;
+  bool get _pending => _selected.isNotEmpty || _removing.isNotEmpty;
+
+  Set<String> _idsOf(List<OpeningSearchSelection> saved) => {
+    ...widget.savedIds,
+    for (final selection in saved) RepertoireOpening(selection).id,
+  };
+
+  /// The [RepertoireOpening.id] a row saves as.
+  String _repId(OpeningSearchSuggestion suggestion) =>
+      _repIds[suggestion.id] ??= RepertoireOpening(suggestion.selection).id;
+
+  /// A saved opening as a row of its own section.
+  OpeningSearchSuggestion _savedRow(OpeningSearchSelection selection) {
+    final id = RepertoireOpening(selection).id;
+    return _savedRows[id] ??= OpeningSearchSuggestion(
+      id: 'saved:$id',
+      filter: selection.filter,
+      title: selection.hierarchyLabel.split(' › ').first,
+      fullTitle: selection.hierarchyLabel,
+      subtitle: '',
+      hierarchyLabel: selection.hierarchyLabel,
+      score: 0,
+      movePath: selection.movePath,
+      isAggregate: selection.isAggregate,
+    );
+  }
 
   late final Map<String, List<EcoBrowseNode>> _tree = ecoFilterBrowseTree();
   late final Map<String, EcoBrowseNode> _nodes = {
@@ -181,8 +265,23 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   }
 
   bool _isSaved(OpeningSearchSuggestion suggestion) =>
-      _savedKeys[suggestion.id] ??= (_batch?.savedIds ?? widget.savedIds)
-          .contains(RepertoireOpening(suggestion.selection).id);
+      _savedIds.contains(_repId(suggestion));
+
+  /// Whether the row's box is ticked: a saved opening until the reader
+  /// unticks it, any other once ticked.
+  bool _ticked(OpeningSearchSuggestion suggestion) {
+    final id = _repId(suggestion);
+    return _savedIds.contains(id)
+        ? !_removing.containsKey(id)
+        : _selected.containsKey(id);
+  }
+
+  bool _isRemoving(OpeningSearchSuggestion suggestion) =>
+      _removing.containsKey(_repId(suggestion));
+
+  /// Whether the reader can change the row: a saved one only while editing.
+  bool _canTick(OpeningSearchSuggestion suggestion) =>
+      _editable || !_isSaved(suggestion);
 
   // ---- Rows ---------------------------------------------------------------
 
@@ -223,6 +322,25 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     if (_searching) {
       _buildSearchRows(rows, selectedLines);
     } else if (!_noMatch) {
+      if (_editable && _saved.isNotEmpty) {
+        rows.add(const _Row.volume(_savedSection));
+        if (!_collapsedVolumes.contains(_savedSection)) {
+          for (final selection in _saved) {
+            final suggestion = _savedRow(selection);
+            rows.add(
+              _Row.opening(
+                suggestion: suggestion,
+                depth: 0,
+                hasChildren: false,
+                expanded: false,
+                matched: false,
+                label: _labelUnder(suggestion, null),
+                parentIndex: -1,
+              ),
+            );
+          }
+        }
+      }
       for (final letter in _volumes) {
         final roots = _tree[letter];
         if (roots == null || roots.isEmpty) continue;
@@ -437,7 +555,6 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 
   void _played() {
     setState(() {
-      _added = 0;
       _field.clear();
       _query = '';
       _results = const [];
@@ -455,7 +572,6 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 
   void _onQueryChanged(String value) {
     setState(() {
-      _added = 0;
       _query = value;
       _boardMatches = null;
       _results = searchOpeningSuggestions(value, limit: _searchLimit);
@@ -480,18 +596,115 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     orElse: () => const _Row.volume(''),
   );
 
-  void _toggleSelected(OpeningSearchSuggestion suggestion) {
-    if (_saving || _isSaved(suggestion)) return;
-    setState(() {
-      _added = 0;
-      if (_selected.remove(suggestion.id) == null) {
-        final room = _room;
-        if (room != null && _selected.length >= room) {
+  /// Room left for new ticks: the free room plus what the ticked removals
+  /// give back. Null for Premium.
+  int? get _roomLeft {
+    final room = _room;
+    return room == null ? null : room + _removing.length - _selected.length;
+  }
+
+  /// Ticks or unticks one row. [to] forces a state (a range or select-all);
+  /// returns whether the row changed. Does not rebuild the rows.
+  bool _setTicked(OpeningSearchSuggestion suggestion, {bool? to}) {
+    if (!_canTick(suggestion)) return false;
+    final id = _repId(suggestion);
+    final want = to ?? !_ticked(suggestion);
+    if (want == _ticked(suggestion)) return false;
+    if (_savedIds.contains(id)) {
+      if (want) {
+        final left = _roomLeft;
+        // Keeping it again takes back the slot its removal gave.
+        if (left != null && left <= 0) {
           _roomFull = true;
-          return;
+          return false;
         }
-        _selected[suggestion.id] = suggestion;
+        _removing.remove(id);
+      } else {
+        _removing[id] = suggestion;
       }
+    } else if (want) {
+      final left = _roomLeft;
+      if (left != null && left <= 0) {
+        _roomFull = true;
+        return false;
+      }
+      _selected[id] = suggestion;
+    } else {
+      _selected.remove(id);
+    }
+    return true;
+  }
+
+  void _changed() {
+    _note = null;
+    _error = null;
+    _lastRemoved = const [];
+  }
+
+  void _toggleSelected(OpeningSearchSuggestion suggestion) {
+    if (_saving) return;
+    setState(() {
+      _changed();
+      _roomFull = false;
+      _setTicked(suggestion);
+      _anchorId = suggestion.id;
+      _rows = _buildRows();
+    });
+  }
+
+  /// Shift-click: ticks every selectable row from the last one clicked to
+  /// [suggestion], to the state the anchor has.
+  void _tickRange(OpeningSearchSuggestion suggestion) {
+    final from = _rows.indexWhere((row) => row.id == _anchorId);
+    final to = _rows.indexWhere((row) => row.id == suggestion.id);
+    if (_saving || from < 0 || to < 0) {
+      _toggleSelected(suggestion);
+      return;
+    }
+    final anchor = _rows[from].suggestion!;
+    final want = _ticked(anchor);
+    setState(() {
+      _changed();
+      _roomFull = false;
+      for (var i = math.min(from, to); i <= math.max(from, to); i++) {
+        final item = _rows[i].suggestion;
+        if (item != null) _setTicked(item, to: want);
+      }
+      _rows = _buildRows();
+    });
+  }
+
+  /// The rows a Select all ticks: every search match or board match that
+  /// can still be ticked.
+  List<OpeningSearchSuggestion> get _selectableMatches => [
+    for (final row in _rows)
+      if (row.suggestion case final item?
+          when (row.matched || _boardMatches != null) &&
+              !_isSaved(item) &&
+              !_ticked(item))
+        item,
+  ];
+
+  void _selectAll([List<OpeningSearchSuggestion>? items]) {
+    if (_saving) return;
+    setState(() {
+      _changed();
+      _roomFull = false;
+      for (final item in items ?? _selectableMatches) {
+        if (!_setTicked(item, to: true) && _roomFull) break;
+      }
+      _rows = _buildRows();
+    });
+  }
+
+  /// Drops every tick and untick not yet saved.
+  void _clearPending() {
+    if (_saving) return;
+    setState(() {
+      _changed();
+      _selected.clear();
+      _removing.clear();
+      _failedIds = const {};
       _roomFull = false;
       _rows = _buildRows();
     });
@@ -518,12 +731,21 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 
   void _pressRow(_Row row) {
     setState(() => _previewRow(row));
-    if (row.hasChildren) {
+    if (row.hasChildren && !_rangeKey) {
       _toggleExpanded(row);
     } else {
-      _toggleSelected(row.suggestion!);
+      _tick(row.suggestion!);
     }
   }
+
+  /// Shift extends a range from the last row ticked.
+  static bool get _rangeKey => HardwareKeyboard.instance.isShiftPressed;
+
+  /// A tick from a click or a key: a range with Shift held.
+  void _tick(OpeningSearchSuggestion suggestion) =>
+      _rangeKey && _anchorId != null
+          ? _tickRange(suggestion)
+          : _toggleSelected(suggestion);
 
   void _moveCursor(int delta) {
     final from = _cursorIndex;
@@ -597,33 +819,131 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     }
   }
 
+  /// The save button's label for what is pending.
+  String get _saveLabel {
+    final adds = _selected.length;
+    final removes = _removing.length;
+    if (removes == 0) {
+      return adds == 0 ? 'Add openings' : 'Add ${_openings(adds)}';
+    }
+    if (adds == 0) return 'Remove ${_openings(removes)}';
+    return 'Save $adds added, $removes removed';
+  }
+
   Future<void> _submit() async {
     if (_saving || ModalRoute.of(context)?.isCurrent == false) return;
-    final selections = [for (final item in _selected.values) item.selection];
-    if (selections.isEmpty) {
+    final add = [for (final item in _selected.values) item.selection];
+    final remove = [for (final item in _removing.values) item.selection];
+    if (add.isEmpty && remove.isEmpty) {
       // Enter with no ticks adds the row under the cursor.
       final item = _cursorRow?.suggestion;
       if (item == null || _room == 0 || _isSaved(item)) return;
-      selections.add(item.selection);
+      add.add(item.selection);
     }
     final save = widget.onSave;
     if (save == null) {
-      Navigator.of(context).pop(selections);
+      Navigator.of(context).pop(add);
       return;
     }
     setState(() {
       _saving = true;
-      _added = 0;
+      _changed();
     });
     try {
-      final batch = await save(selections);
+      final batch = await save(add, remove);
       if (!mounted || batch == null) return;
-      _batch = batch;
-      _added = batch.added;
-      _savedKeys.clear();
-      _selected.removeWhere((_, item) => _isSaved(item));
+      _saved = batch.saved;
+      _savedIds = _idsOf(_saved);
+      _room = batch.room;
+      final kept = {
+        for (final selection in [...batch.failed, ...batch.limited])
+          RepertoireOpening(selection).id,
+      };
+      // What saved leaves the pending lists; what did not stays ticked.
+      _selected.removeWhere((id, _) => !kept.contains(id));
+      _removing.removeWhere((id, _) => !kept.contains(id));
+      _failedIds = {for (final s in batch.failed) RepertoireOpening(s).id};
+      _lastRemoved = batch.removed;
+      _note = _batchNote(batch.added, batch.removed.length);
+      _error = switch ((batch.failed.length, batch.limited.length)) {
+        (0, 0) => null,
+        (0, final limited) =>
+          'No room for ${_openings(limited)} on the free plan. '
+              'Premium keeps any number.',
+        (final failed, _) =>
+          'Couldn’t save ${_openings(failed)}. '
+              'They stay ticked: try again.',
+      };
       _roomFull = false;
+      _rebuildInPlace();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Rebuilds the rows after a save changed the saved section on top,
+  /// keeping the rows the reader was looking at where they were.
+  void _rebuildInPlace() {
+    final position = _scroll.hasClients ? _scroll.position : null;
+    if (position == null ||
+        position.pixels <= 0 ||
+        _phoneSearch.currentContext != null) {
       _rows = _buildRows();
+      return;
+    }
+    final first = (position.pixels / _rowExtent).floor().clamp(
+      0,
+      _rows.length - 1,
+    );
+    final anchor = _rows[first].id;
+    _rows = _buildRows();
+    final now =
+        anchor == null ? -1 : _rows.indexWhere((row) => row.id == anchor);
+    if (now < 0 || now == first) return;
+    final double target = (position.pixels + (now - first) * _rowExtent).clamp(
+      0.0,
+      math.max(0.0, _rows.length * _rowExtent - position.viewportDimension),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(target);
+    });
+  }
+
+  static String? _batchNote(int added, int removed) {
+    final parts = [
+      if (added > 0) '${_openings(added)} added',
+      if (removed > 0) '${_openings(removed)} removed',
+    ];
+    if (parts.isEmpty) return null;
+    final text = parts.join(', ');
+    return '${text[0].toUpperCase()}${text.substring(1)}'
+        .replaceFirst(RegExp(r'^1 opening added$'), 'Opening added')
+        .replaceFirst(RegExp(r'^1 opening removed$'), 'Opening removed');
+  }
+
+  /// Puts back what the last save removed, as one more save.
+  Future<void> _undoRemove() async {
+    final save = widget.onSave;
+    final removed = _lastRemoved;
+    if (save == null || removed.isEmpty || _saving) return;
+    setState(() {
+      _saving = true;
+      _changed();
+    });
+    try {
+      final batch = await save(removed, const []);
+      if (!mounted || batch == null) return;
+      _saved = batch.saved;
+      _savedIds = _idsOf(_saved);
+      _room = batch.room;
+      final back = removed.length - batch.failed.length - batch.limited.length;
+      _note = back <= 0 ? null : 'Restored ${_openings(back)}';
+      _error =
+          back == removed.length
+              ? null
+              : 'Couldn’t restore '
+                  '${_openings(removed.length - math.max(back, 0))}.';
+      _rebuildInPlace();
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -659,7 +979,14 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     }
     if (key == LogicalKeyboardKey.space) {
       final suggestion = _cursorRow?.suggestion;
-      if (suggestion != null) _toggleSelected(suggestion);
+      if (suggestion != null) _tick(suggestion);
+      return KeyEventResult.handled;
+    }
+    // Cmd/Ctrl+A ticks every match of the search or the board.
+    if (key == LogicalKeyboardKey.keyA &&
+        (HardwareKeyboard.instance.isMetaPressed ||
+            HardwareKeyboard.instance.isControlPressed)) {
+      _selectAll();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter ||
@@ -695,7 +1022,6 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return _phonePicker(
         changeLine:
             () => setState(() {
-              _chosen = null;
               _roomFull = false;
               if (_query.isNotEmpty) {
                 _field.clear();
@@ -705,12 +1031,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
               }
               _cursorId = null;
             }),
-        choose:
-            (suggestion) => setState(() {
-              _chosen = suggestion;
-              if (!_phoneLine.retained) _phoneLine.load(suggestion.movePath);
-              _scroll.jumpTo(0);
-            }),
+        choose: _toggleSelected,
         fold:
             (letter) => setState(() {
               if (!_collapsedVolumes.add(letter)) {
@@ -720,7 +1041,6 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
             }),
       );
     }
-    final count = _selected.length;
     return RepertoireDialogFrame(
       width: 940,
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
@@ -746,10 +1066,21 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Add openings', style: RepertoireType.heading),
+                  Text(
+                    _editable && _saved.isNotEmpty
+                        ? 'Edit openings'
+                        : 'Add openings',
+                    style: RepertoireType.heading,
+                  ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Play moves to find matching openings, or search by name or ECO code. Select one or more lines to save.',
+                  Text(
+                    _editable && _saved.isNotEmpty
+                        ? 'Tick openings to add them, untick saved ones to '
+                            'remove them. Shift-click ticks a range. The '
+                            'picker stays open until you press Done.'
+                        : 'Play moves to find matching openings, or search by '
+                            'name or ECO code. Select one or more lines to '
+                            'save; the picker stays open to add more.',
                     style: RepertoireType.meta,
                   ),
                   const SizedBox(height: 16),
@@ -774,21 +1105,32 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Expanded(child: _footerNote(count)),
+                      Expanded(child: _footerNote()),
+                      if (_editable && _pending) ...[
+                        DesktopDialogButton(
+                          key: const ValueKey('repertoire-opening-clear'),
+                          label: 'Clear',
+                          tone: DesktopDialogButtonTone.ghost,
+                          onPress: _saving ? null : _clearPending,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       DesktopDialogButton(
-                        label: widget.onSave == null ? 'Cancel' : 'Done',
+                        key: const ValueKey('repertoire-opening-close'),
+                        // Unsaved ticks are dropped on the way out.
+                        label: !_editable || _pending ? 'Cancel' : 'Done',
                         onPress:
                             _saving ? null : () => Navigator.of(context).pop(),
                       ),
                       const SizedBox(width: 8),
                       DesktopDialogButton(
-                        label: switch (count) {
-                          0 => 'Add openings',
-                          1 => 'Add 1 opening',
-                          _ => 'Add $count openings',
-                        },
-                        tone: DesktopDialogButtonTone.primary,
-                        onPress: count == 0 || _saving ? null : _submit,
+                        key: const ValueKey('repertoire-save-opening'),
+                        label: _saveLabel,
+                        tone:
+                            _selected.isEmpty && _removing.isNotEmpty
+                                ? DesktopDialogButtonTone.danger
+                                : DesktopDialogButtonTone.primary,
+                        onPress: !_pending || _saving ? null : _submit,
                       ),
                     ],
                   ),
@@ -832,11 +1174,29 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                 ),
                 Text('${matches.length}', style: RepertoireType.count),
                 const SizedBox(width: 12),
+                _selectAllButton(),
                 DesktopDialogButton(
                   label: 'Browse all',
                   tone: DesktopDialogButtonTone.ghost,
                   onPress: () => _onQueryChanged(''),
                 ),
+              ],
+            ),
+          )
+        else if (_searching)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Openings', style: RepertoireType.body),
+                ),
+                Text(
+                  '${_rows.where((row) => row.matched).length}',
+                  style: RepertoireType.count,
+                ),
+                const SizedBox(width: 12),
+                _selectAllButton(),
               ],
             ),
           ),
@@ -845,27 +1205,65 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     );
   }
 
-  Widget _footerNote(int count) {
-    if (_added > 0) {
-      return RepertoireAddedNote(
-        _added == 1 ? 'Opening added' : '$_added openings added',
+  /// Ticks every match of the search or the board that can be ticked.
+  Widget _selectAllButton() {
+    final count = _selectableMatches.length;
+    return DesktopDialogButton(
+      key: const ValueKey('repertoire-opening-select-all'),
+      label: 'Select all',
+      tone: DesktopDialogButtonTone.ghost,
+      onPress: count == 0 || _saving ? null : _selectAll,
+    );
+  }
+
+  /// What is ticked and the room left, or what the last save did.
+  String get _pendingText {
+    final room = _roomLeft;
+    return [
+      if (_removing.isEmpty)
+        '${_selected.length} selected'
+      else ...[
+        if (_selected.isNotEmpty) '${_selected.length} to add',
+        '${_removing.length} to remove',
+      ],
+      if (room != null) 'room for ${math.max(room, 0)} on the free plan',
+    ].join(' · ');
+  }
+
+  Widget _footerNote() {
+    final error = _error;
+    if (error != null) {
+      return Text(
+        error,
+        key: const ValueKey('repertoire-opening-error'),
+        style: RepertoireType.meta.copyWith(color: kRedColor),
       );
     }
-    final room = _room;
-    if (_roomFull && room != null) {
+    final note = _note;
+    if (note != null) {
+      return Row(
+        children: [
+          Flexible(child: RepertoireAddedNote(note)),
+          if (_lastRemoved.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            DesktopDialogButton(
+              key: const ValueKey('repertoire-opening-undo'),
+              label: 'Undo',
+              tone: DesktopDialogButtonTone.ghost,
+              onPress: _saving ? null : _undoRemove,
+            ),
+          ],
+        ],
+      );
+    }
+    if (_roomFull && _room != null) {
       return Text(
         'The free plan keeps $freeRepertoireEntries entries. '
         'Premium keeps any number.',
         style: RepertoireType.meta.copyWith(color: kRedColor),
       );
     }
-    return Text(
-      [
-        '$count selected',
-        if (room != null) 'room for $room on the free plan',
-      ].join(' · '),
-      style: RepertoireType.count,
-    );
+    return Text(_pendingText, style: RepertoireType.count);
   }
 
   Widget _treeView() {
@@ -898,7 +1296,11 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
         itemBuilder: (context, index) {
           final row = _rows[index];
           return row.volume != null
-              ? _VolumeRow(letter: row.volume!)
+              ? _VolumeRow(
+                letter: row.volume!,
+                trailing:
+                    row.volume == _savedSection ? '${_saved.length}' : null,
+              )
               : _openingRow(row, cursor: index == cursor);
         },
       ),
@@ -908,7 +1310,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   Widget _openingRow(_Row row, {required bool cursor}) {
     final suggestion = row.suggestion!;
     final saved = _isSaved(suggestion);
-    final ticked = saved || _selected.containsKey(suggestion.id);
+    final ticked = _ticked(suggestion);
+    final removing = _isRemoving(suggestion);
+    final status = _rowStatus(suggestion);
     // While searching, the rows that only lead to a match step back.
     final lead = !_searching || row.matched;
     return ExcludeFocus(
@@ -951,25 +1355,32 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
               FCheckbox(
                 key: ValueKey('repertoire-opening-check-${suggestion.id}'),
                 value: ticked,
-                enabled: !saved,
+                enabled: _canTick(suggestion),
                 semanticsLabel:
-                    saved
-                        ? '${suggestion.fullTitle}, in Repertoire'
-                        : 'Select ${suggestion.fullTitle}',
+                    !saved
+                        ? 'Select ${suggestion.fullTitle}'
+                        : _editable
+                        ? '${suggestion.fullTitle}, in Repertoire. '
+                            '${removing ? 'Keep' : 'Remove'} it'
+                        : '${suggestion.fullTitle}, in Repertoire',
                 onChange: (_) {
                   setState(() => _previewRow(row));
-                  _toggleSelected(suggestion);
+                  _tick(suggestion);
                 },
                 style:
                     (style) =>
                         style.copyWith(size: 16, childPadding: EdgeInsets.zero),
               ),
               const SizedBox(width: 10),
-              Expanded(child: _label(row.label, lead: lead, saved: saved)),
-              if (saved) ...[
-                const SizedBox(width: 10),
-                const Text('In Repertoire', style: RepertoireType.meta),
-              ],
+              Expanded(
+                child: _label(
+                  row.label,
+                  lead: lead,
+                  saved: saved && !_editable,
+                  struck: removing,
+                ),
+              ),
+              if (status != null) ...[const SizedBox(width: 10), status],
               const SizedBox(width: 12),
               Text(
                 suggestion.codeLabel,
@@ -987,9 +1398,38 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     );
   }
 
-  Widget _label(String label, {required bool lead, required bool saved}) {
+  /// The words after a row's name: in Repertoire, to be removed, or not
+  /// saved by the last try.
+  Widget? _rowStatus(OpeningSearchSuggestion suggestion) {
+    final id = _repId(suggestion);
+    if (_failedIds.contains(id)) {
+      return Text(
+        'Not saved',
+        style: RepertoireType.meta.copyWith(color: kRedColor),
+      );
+    }
+    if (_removing.containsKey(id)) {
+      return Text(
+        'Will be removed',
+        style: RepertoireType.meta.copyWith(color: kRedColor),
+      );
+    }
+    if (_savedIds.contains(id)) {
+      return const Text('In Repertoire', style: RepertoireType.meta);
+    }
+    return null;
+  }
+
+  Widget _label(
+    String label, {
+    required bool lead,
+    required bool saved,
+    bool struck = false,
+  }) {
     final base = RepertoireType.body.copyWith(
-      color: lead && !saved ? kWhiteColor : kWhiteColor70,
+      color: lead && !saved && !struck ? kWhiteColor : kWhiteColor70,
+      decoration: struck ? TextDecoration.lineThrough : null,
+      decorationColor: kWhiteColor70,
       fontWeight: lead ? FontWeight.w600 : FontWeight.w500,
     );
     final query = _query.trim().toLowerCase();
@@ -1065,13 +1505,16 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 /// The label over one ECO volume: its name, and its code range lined up
 /// with the codes of the rows below.
 class _VolumeRow extends StatelessWidget {
-  const _VolumeRow({required this.letter});
+  const _VolumeRow({required this.letter, this.trailing});
 
   final String letter;
 
+  /// Replaces the code range: the saved section's count.
+  final String? trailing;
+
   @override
   Widget build(BuildContext context) {
-    final name = EcoOpenings.getCategory(letter)?.name ?? letter;
+    final name = _sectionName(letter);
     return Padding(
       padding: const EdgeInsets.only(left: 8, right: 10, bottom: 6),
       child: Row(
@@ -1083,7 +1526,10 @@ class _VolumeRow extends StatelessWidget {
               style: RepertoireType.meta.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          Text('${letter}00-${letter}99', style: RepertoireType.count),
+          Text(
+            trailing ?? '${letter}00-${letter}99',
+            style: RepertoireType.count,
+          ),
         ],
       ),
     );

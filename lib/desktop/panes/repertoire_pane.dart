@@ -248,17 +248,20 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   }
 
   Future<void> _add(Offset at) async {
+    // With openings saved, the picker also edits them.
+    final hasOpenings =
+        ref.read(myRepertoireProvider(widget.account)).openings.isNotEmpty;
     final choice = await showDesktopContextMenu<int>(
       context: context,
       position: at,
       width: 220,
-      entries: const [
+      entries: [
         DesktopContextMenuItem(
           value: 0,
           icon: Icons.menu_book_outlined,
-          label: 'Add opening…',
+          label: hasOpenings ? 'Add or edit openings…' : 'Add opening…',
         ),
-        DesktopContextMenuItem(
+        const DesktopContextMenuItem(
           value: 1,
           icon: Icons.grid_view_outlined,
           label: 'Add position…',
@@ -268,9 +271,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     if (!mounted || choice == null) return;
     // Keep the current tab, line and search when the reader finishes adding.
     if (choice == 0) {
-      await addRepertoireOpening(context, ref, keepOpen: true);
+      await addRepertoireOpening(context, ref);
     } else {
-      await addRepertoirePosition(context, ref, keepOpen: true);
+      await addRepertoirePosition(context, ref);
     }
   }
 

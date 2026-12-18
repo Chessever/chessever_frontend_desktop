@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart' show FTheme, FThemes, FToaster;
+import 'package:forui/forui.dart' show FIcons, FTheme, FThemes, FToaster;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
@@ -28,6 +28,7 @@ import 'package:chessever/utils/responsive_helper.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/utils/chessground_image_cache.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever/widgets/search/eco_browse_tree.dart';
 import 'support/collections_fakes.dart';
 import 'support/phone_screenshots.dart';
 
@@ -489,6 +490,50 @@ void main() {
     await capture(t, 'multiple');
   });
   testWidgets(
+    'Add Opening stays open after a save, adds several at once and edits '
+    'saved openings',
+    (t) async {
+      final c = await _open(t, openings: false, positions: false);
+      await _tap(t, _key('repertoire_add'));
+      await _tap(t, find.text('Add Opening'));
+      Future<void> tick(Finder target) async {
+        await t.ensureVisible(target);
+        await _settle(t);
+        await _tap(t, target);
+      }
+
+      final roots = ecoFilterBrowseTree()['A']!;
+      await tick(_key('repertoire-opening-${roots[0].suggestion.id}'));
+      await tick(_key('repertoire-opening-${roots[1].suggestion.id}'));
+      await tick(_key('repertoire-save-opening'));
+      expect(c.read(myRepertoireProvider(_account)).openings, hasLength(2));
+      // Still choosing, the saved ones listed and ticked on top.
+      expect(find.text('2 openings added'), findsOneWidget);
+      expect(find.text('Edit Openings'), findsOneWidget);
+      expect(find.text('In your Repertoire', skipOffstage: false), findsOne);
+
+      // Untick one saved opening: one tap removes it, Undo puts it back.
+      final first = RepertoireOpening(roots[0].suggestion.selection).id;
+      await t.scrollUntilVisible(
+        _key('repertoire-opening-saved:$first'),
+        -120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tick(_key('repertoire-opening-saved:$first'));
+      expect(find.text('Remove 1 opening'), findsOneWidget);
+      await tick(_key('repertoire-save-opening'));
+      expect(c.read(myRepertoireProvider(_account)).openings, hasLength(1));
+      await tick(_key('repertoire-opening-undo'));
+      expect(c.read(myRepertoireProvider(_account)).openings, hasLength(2));
+
+      // Back is the way out, then one summary on the page.
+      await _tap(t, find.byIcon(FIcons.chevronLeft).last);
+      expect(find.text('Edit Openings'), findsNothing);
+      expect(find.text('2 openings added'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'adding the first position stays on Saved, opens its games and supports Undo',
     (t) async {
       final c = await _open(
@@ -513,6 +558,9 @@ void main() {
         c.read(repertoirePositionsProvider(_account)).single.title,
         'My line',
       );
+      // The sheet stays open to add more; Back returns to the page.
+      expect(find.text('Position added'), findsOneWidget);
+      await _tap(t, find.byIcon(FIcons.chevronLeft).last);
       expect(find.text('Positions'), findsOneWidget);
       await capture(t, 'added');
       await _tap(t, find.text('See games'));
