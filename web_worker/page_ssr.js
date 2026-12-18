@@ -1,4 +1,4 @@
-import { collectEventHead, missingEvent } from './event_seo.js';
+import { collectPublicHead, missingPage } from './public_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -27,7 +27,7 @@ const PUBLIC_DETAILS = [
   [/^\/watch\/creators\/language\/[a-z-]+$/, 'Chess Creators'],
   [/^\/watch\/(?:group|tour|round)\//, 'Watch Chess Live'],
   [/^\/chess-players\/.+$/, 'Chess players'],
-  [/^\/player\/[a-z\d][a-z\d-]*\/(?:[1-9]\d{0,15}(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/, 'Chess player profile'],
+  [/^\/player\/(?:[a-z\d][a-z\d-]*\/)?(?:[1-9]\d{0,15}(?:-reused)?|memorial-[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(?:\/(?:overview|about|games|events|news))?$/i, 'Chess player profile'],
   [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
   [/^\/broadcast\/.+$/, 'Chess broadcast'],
   [/^\/calendar\/.+$/, 'Chess calendar event'],
@@ -66,23 +66,49 @@ const WORKSPACES = new Map([
 ]);
 
 const PUBLIC_FILTERS = new Set(['date', 'filter', 'status', 'page', 'year', 'list', 'scope', 'language', 'gender']);
-const SCHEMA_TYPES = new Set([
-  'Article', 'BreadcrumbList', 'CollectionPage', 'EventSeries', 'FAQPage', 'ItemList', 'NewsArticle',
-  'Organization', 'Person', 'ProfilePage', 'SoftwareApplication', 'SportsEvent', 'VideoObject', 'WebPage', 'WebSite',
-]);
+const GAME_FILTERS = new Set(['time', 'result', 'color', 'eco', 'page', 'sort', 'dir']);
+
+function workspaceSource(path, query) {
+  if (path === '/games/search' || /^\/books\/[a-zA-Z0-9_-]+$/.test(path)) return new URL(path, SITE);
+  if (path !== '/analysis' && !path.startsWith('/analysis/')) return null;
+  const source = new URL('/analysis', SITE);
+  const fen = query.get('fen') ?? path.slice('/analysis/'.length).replace(/^(?:fromPosition|standard)\//, '');
+  // Position links can use encoded ranks or a query. Never send PGNs,
+  // private workspace parameters or arbitrary text to the public renderer.
+  let position;
+  try { position = decodeURIComponent(fen); } catch { return source; }
+  if (/^(?:[rnbqkpRNBQKP1-8]+\/){7}[rnbqkpRNBQKP1-8]+(?:[ _+][wbKQkqa-h0-9 +_-]+)?$/.test(position) && position.length <= 200) {
+    source.searchParams.set('fen', position);
+    if (['1', 'true'].includes(query.get('flip')) || query.get('pov') === 'black' || query.get('color') === 'black') {
+      source.searchParams.set('flip', '1');
+    }
+  }
+  return source;
+}
 
 export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
   const logical = path.replace(/^\/app(?=\/)/, '');
+  // Only public phone landing pages with known share metadata. Never
+  // forward personal inbox IDs, account selectors or private library links.
+  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures\/(?:about|games|players)|reports\/[a-z0-9-]+|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
+    const source = new URL(path, SITE);
+    for (const key of ['date', 'tab', 'view']) {
+      const value = url.searchParams.get(key);
+      if (value && /^[a-z0-9-]{1,30}$/.test(value)) source.searchParams.set(key, value);
+    }
+    return { path, source, title: 'ChessEver', canonical: source.href,
+      noindex: !/^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(path) };
+  }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
   const exactWorkspace = WORKSPACES.get(logical);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
-    const isPositionSearch = path === '/games/search';
-    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], noindex: true,
-      canonical: isPositionSearch ? `${SITE}/games/search` : null };
+    const source = workspaceSource(path, url.searchParams);
+    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], workspace: true, source,
+      noindex: !source, canonical: source ? SITE + source.pathname : null };
   }
 
   // Use the same public route boundary as the apex cutover. The explicit list
@@ -93,12 +119,23 @@ export function pageDocument(request, url) {
     return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
   }
   const source = new URL(logical, SITE);
+  const playerGames = /^\/player\/.+\/games$/.test(logical);
   for (const [key, value] of url.searchParams) {
+    if (playerGames && GAME_FILTERS.has(key)) {
+      source.searchParams.set(key, /^[\w-]{1,40}$/.test(value) ? value : '');
+      continue;
+    }
     if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
+  }
+  const canonical = new URL(source.pathname, SITE);
+  if (/^\/chess-players\/country\/[a-z0-9-]+$/.test(logical)) {
+    const list = source.searchParams.get('list');
+    if (['rapid', 'blitz'].includes(list)) canonical.searchParams.set('list', list);
+    if (source.searchParams.get('scope') === 'all') canonical.searchParams.set('scope', 'all');
   }
   return {
     path: logical, source, title,
-    canonical: `${SITE}${source.pathname}`,
+    canonical: canonical.href,
     summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
   };
 }
@@ -112,14 +149,13 @@ const decodeEntities = (text) => text.replace(/&(?:#(x[\da-f]+|\d+)|([a-z]+));/g
 });
 const normalized = (text) => decodeEntities(text).replace(/\s+/g, ' ').trim();
 
-function addSchema(raw, schema, summaryOnly) {
+function addSchema(raw, schema) {
   try {
     const document = JSON.parse(raw);
     if (!['https://schema.org', 'https://schema.org/'].includes(document?.['@context'])) return;
     const nodes = Array.isArray(document['@graph']) ? document['@graph'] : [document];
     for (const node of nodes) {
-      const types = [node?.['@type']].flat();
-      if (types.some((type) => summaryOnly ? type === 'BreadcrumbList' : SCHEMA_TYPES.has(type))) schema.push(node);
+      if (node && typeof node === 'object' && node['@type']) schema.push(node);
     }
   } catch {
     // A partial or invalid script is independent of the visible page content.
@@ -182,8 +218,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
     });
   };
-  const eventHead = /^\/events(?:\/|$)/.test(source.pathname)
-    ? collectEventHead(rewriter, collect, decodeEntities) : null;
+  const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source);
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly && !metadataOnly) {
     collect('main h2, main h3, main p, article h2, article h3, article p, main h4, main li, main blockquote, main summary', 8000, (text, tag) => {
@@ -250,7 +285,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
     });
   }
   collect('script[type="application/ld+json"]', 128_000, onSchema ??
-    ((text) => addSchema(text, content.schema, summaryOnly)));
+    ((text) => addSchema(text, content.schema)));
   const reader = rewriter.transform(response).body.getReader();
   try {
     let size = 0;
@@ -258,14 +293,14 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (metadataOnly && eventHead?.().head && content.schema.some(node => node['@type'] === 'BreadcrumbList')) break;
+      if (metadataOnly && source.pathname.startsWith('/events') && content.schema.some(node => node['@type'] === 'BreadcrumbList') && publicHead().head) break;
     }
   } catch (error) {
     if (!content.heading && !content.description) throw error;
   } finally {
     await reader.cancel().catch(() => {});
   }
-  if (eventHead) content.seo = eventHead();
+  content.seo = publicHead();
   return content;
 }
 
@@ -306,7 +341,7 @@ function workspace(page) {
 function preview(page, upstream, listing = '') {
   const heading = upstream?.heading || page.title;
   const description = upstream?.description || page.description;
-  if (page.noindex) return appShell(page.path, heading, workspace(page));
+  if (page.workspace) return appShell(page.path, heading, workspace(page));
   const player = /^\/player\/[^/]+\/([^/]+)\/(about|games|events|news)$/.exec(page.path);
   let header;
   if (player && upstream) {
@@ -322,14 +357,11 @@ function preview(page, upstream, listing = '') {
     }
   }
   const content = publicContent(upstream, [heading, description]);
-  const schema = upstream?.schema.length
-    ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': upstream.schema }).replaceAll('<', '\\u003c')}</script>`
-    : '';
   const reading = /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
   const tag = reading ? 'article' : 'section';
   return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
     (description ? `<p>${escape(description)}</p>` : '') +
-    listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`) + schema;
+    listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`);
 }
 
 async function homeCards(site, page) {
@@ -403,13 +435,13 @@ export async function loadPageDocument(site, page) {
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
   const events = /^\/events(?:\/|$)/.test(page.source.pathname);
-  const listing = rankingTable(site, page).catch(() => '');
+  const listing = page.metadataOnly ? '' : rankingTable(site, page).catch(() => '');
   try {
     const signal = AbortSignal.timeout(8000);
     // Request blocking metadata so large game lists cannot push it beyond
     // the bounded HTML read when Next streams a page.
     const headers = { Accept: 'text/html' };
-    if (events) headers['User-Agent'] = 'ChessEver-Preview (compatible; Twitterbot/1.0)';
+    headers['User-Agent'] = 'ChessEver-Preview (compatible; Twitterbot/1.0)';
     const read = (url) => site.fetch(new Request(url, { headers, redirect: 'manual', signal }));
     let response = await read(page.source);
     if ([301, 302, 307, 308].includes(response.status)) {
@@ -424,21 +456,23 @@ export async function loadPageDocument(site, page) {
       }
       response = await read(next);
     }
-    if (events && response.status === 404) {
+    const missing = response.status === 404;
+    if (missing && !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return missingEvent();
+      return missingPage();
     }
-    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
+    if ((!response.ok && !missing) || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
       return { markup: preview(page, null, await listing) };
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly);
-    if (events) {
-      if (content.seo?.missing) return content.seo;
-      return { ...content.seo, schema: content.schema,
-        markup: page.metadataOnly ? '' : preview(page, { ...content, schema: [] }) };
-    }
-    return { markup: preview(page, content, await listing), head: collectionHead(page, content) };
+    if (missing || content.seo?.missing) return missingPage();
+    return {
+      ...content.seo,
+      head: content.seo.head || collectionHead(page, content),
+      schema: content.schema,
+      markup: page.metadataOnly ? '' : preview(page, content, await listing),
+    };
   } catch {
     return { markup: preview(page, null, await listing) };
   }

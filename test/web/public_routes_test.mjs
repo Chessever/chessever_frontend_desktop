@@ -88,7 +88,7 @@ test('search documents keep their query and advertise the shared search canonica
         },
       }));
       assert.equal(res.status, 200);
-      assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, follow');
+      assert.equal(res.headers.get('X-Robots-Tag'), null);
       assert.equal(res.headers.get('Link'), '<https://chessever.com/games/search>; rel="canonical"');
       assert.equal(await res.text(), method === 'HEAD' ? '' : 'Flutter');
     }
@@ -104,7 +104,7 @@ test('search headers survive revalidation and stay off other games and errors', 
   const refreshed = await worker.fetch(request('/games/search', { origin: app }), environment({
     assets: () => new Response(null, { status: 304 }),
   }));
-  assert.equal(refreshed.headers.get('X-Robots-Tag'), 'noindex, follow');
+  assert.equal(refreshed.headers.get('X-Robots-Tag'), null);
   assert.equal(refreshed.headers.get('Link'), '<https://chessever.com/games/search>; rel="canonical"');
   for (const [path, status, contentType] of [
     ['/games/abc12345?fen=example', 200, 'text/html'],
@@ -525,12 +525,12 @@ test('interactive human browsers skip the intermediary SSR preview while crawler
   assert.match(humanHtml, /<div id="public-page-preview"><\/div>/);
   assert.doesNotMatch(humanHtml, /ssr\.css|<div id="public-page-preview">[^<]*<main>/);
 
-  // Human browser on a game URL: zero upstream calls, clean Flutter shell.
+  // A failed game metadata read leaves a clean Flutter shell.
   const humanGame = await worker.fetch(
     new Request(apex + '/games/chess.com%3A189867634532', { headers: { 'User-Agent': humanUAs[0], Accept: 'text/html' } }),
     environment({
       assets: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }),
-      website: () => assert.fail('Human browser on game URL must not wait on RANKINGS_SITE'),
+      website: () => new Response(null, { status: 503 }),
     }),
   );
   assert.equal(humanGame.status, 200);

@@ -313,8 +313,7 @@ const CRAWLER_UA =
 
 // Search engines, social unfurlers, Lighthouse/PageSpeed and non-browser HTTP
 // clients receive the server-rendered HTML preview (#public-page-preview).
-// Interactive human browsers get the clean Flutter shell directly with zero
-// upstream SSR latency and no intermediary HTML flash.
+// Interactive browsers share the public metadata but skip the preview body.
 export function isCrawlerRequest(request) {
   const ua = request.headers.get('User-Agent');
   if (!ua || !/mozilla\/5\.0/i.test(ua)) return true;

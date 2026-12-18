@@ -25,7 +25,7 @@ test('routes marketing, news, rankings, games, and player tabs through the publi
   }
 });
 
-test('collection crawlers get a large card and body from one public read, browsers skip it', async t => {
+test('collection browsers and crawlers share a large card, only crawlers see the preview', async t => {
   const path = '/collections/weekly-games';
   const image = SITE + '/api/og/collection?slug=weekly-games&amp;v=2026-12-15';
   let upstreamImage = image + '&amp;private=discard';
@@ -67,10 +67,12 @@ test('collection crawlers get a large card and body from one public read, browse
     assert.match(response.headers.get('Vary'), /User-Agent/i);
     return response.text();
   };
-  assert.equal(await fetchPage('Mozilla/5.0 Chrome/130.0'), shell);
-  assert.equal(reads.length, 0);
-  const html = await fetchPage('Twitterbot/1.0');
+  const browser = await fetchPage('Mozilla/5.0 Chrome/130.0');
+  assert.match(browser, /twitter:card/);
+  assert.doesNotMatch(browser, /ssr\.css/);
   assert.equal(reads.length, 1);
+  const html = await fetchPage('Twitterbot/1.0');
+  assert.equal(reads.length, 2);
   assert.equal(reads[0].url, SITE + path);
   assert.equal(reads[0].headers.get('cookie'), null);
   const [head, body] = html.split('</head>');
