@@ -5,7 +5,6 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
-import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -3256,7 +3255,9 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
       });
     }
     if (!explorerDecision.isAllowed) {
-      return DesktopAccessLockedSurface(
+      // Top-aligned under the board so the copy and its action stay in view
+      // in a short phone panel.
+      return ExplorerAccessNotice(
         decision: explorerDecision,
         accessContext: explorerAccessContext,
         surface: 'board_explorer_locked',
