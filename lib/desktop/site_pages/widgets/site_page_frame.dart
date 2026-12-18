@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -66,52 +67,70 @@ class SitePageFrame extends StatelessWidget {
       toolbarRow || controls.isNotEmpty || search != null;
 
   @override
-  Widget build(BuildContext context) => PageScaffold(
-    title: title,
-    subtitle: subtitle,
-    tabs: _hasToolbarRow ? null : tabs,
-    actions: actions,
-    toolbar: toolbar,
-    controls: [
-      // The tabs lead the row as one strip, scrolling sideways on a row
-      // narrower than they are.
-      if (_hasToolbarRow && tabs != null)
-        Builder(
-          builder:
-              (context) => SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: tabs!(context),
-              ),
-        ),
-      ...controls,
-    ],
-    search: search,
-    collapsedNavigation: _hasToolbarRow ? tabs : null,
-    collapsible: true,
-    resetKey: resetKey,
-    searchFocus: searchFocus,
-    searchTooltip: searchTooltip,
-    revealLabel: revealLabel,
-    stackTabsBelow: stackTabsBelow,
-    padBody: false,
-    body: Builder(
-      builder: (context) {
-        final inset = PageInset.of(context);
-        return SelectionArea(
-          child: CustomScrollView(
-            controller: scroll,
-            physics: const DesktopScrollPhysics(),
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(inset, 0, inset, 64),
-                sliver: SliverToBoxAdapter(child: body),
-              ),
-            ],
+  Widget build(BuildContext context) {
+    // A phone gives the tabs a full-width row of their own above the
+    // filters, the same on every tab of a page, instead of the start of a
+    // sideways-scrolling filter strip.
+    final tabsOwnRow =
+        _hasToolbarRow && tabs != null && isCompactWebLayout(context);
+    final pageToolbar = toolbar;
+    return PageScaffold(
+      title: title,
+      subtitle: subtitle,
+      tabs: _hasToolbarRow ? null : tabs,
+      actions: actions,
+      toolbar:
+          tabsOwnRow
+              ? (context) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: PageGrid.space3,
+                children: [
+                  tabs!(context),
+                  if (pageToolbar != null) pageToolbar(context),
+                ],
+              )
+              : toolbar,
+      controls: [
+        // The tabs lead the row as one strip, scrolling sideways on a row
+        // narrower than they are.
+        if (_hasToolbarRow && tabs != null && !tabsOwnRow)
+          Builder(
+            builder:
+                (context) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: tabs!(context),
+                ),
           ),
-        );
-      },
-    ),
-  );
+        ...controls,
+      ],
+      search: search,
+      collapsedNavigation: _hasToolbarRow ? tabs : null,
+      collapsible: true,
+      resetKey: resetKey,
+      searchFocus: searchFocus,
+      searchTooltip: searchTooltip,
+      revealLabel: revealLabel,
+      stackTabsBelow: stackTabsBelow,
+      padBody: false,
+      body: Builder(
+        builder: (context) {
+          final inset = PageInset.of(context);
+          return SelectionArea(
+            child: CustomScrollView(
+              controller: scroll,
+              physics: const DesktopScrollPhysics(),
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(inset, 0, inset, 64),
+                  sliver: SliverToBoxAdapter(child: body),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// A page's tabs on its title row: the app's segmented tabs, sharing a
@@ -130,22 +149,45 @@ class SitePageTabs<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder:
-        (context, constraints) => DesktopSegmentedTabs<T>(
+    builder: (context, constraints) {
+      if (isCompactWebLayout(context)) {
+        // Phones: one segmented control across the row at touch height,
+        // the same on every tab of the page. Tabs too many for an equal
+        // share each wrap, still at touch height.
+        final fits =
+            constraints.hasBoundedWidth &&
+            constraints.maxWidth / tabs.length >= _kPhoneSegmentMinWidth;
+        return DesktopSegmentedTabs<T>(
           tabs: tabs,
           selected: selected,
           onChanged: onChanged,
-          // On a narrow row the tabs wrap instead of squeezing their
-          // labels into equal shares.
-          wrap:
-              constraints.hasBoundedWidth &&
-              constraints.maxWidth < _kShareRowBelow,
-        ),
+          expand: fits,
+          wrap: !fits,
+          height: kSitePagePhoneTabHeight,
+        );
+      }
+      return DesktopSegmentedTabs<T>(
+        tabs: tabs,
+        selected: selected,
+        onChanged: onChanged,
+        // On a narrow row the tabs wrap instead of squeezing their
+        // labels into equal shares.
+        wrap:
+            constraints.hasBoundedWidth &&
+            constraints.maxWidth < _kShareRowBelow,
+      );
+    },
   );
 }
 
 /// Narrower title rows than this give the tabs their whole width.
 const double _kShareRowBelow = 420;
+
+/// A phone tab's height: the minimum touch target.
+const double kSitePagePhoneTabHeight = 44;
+
+/// The narrowest equal share a phone tab label still reads in.
+const double _kPhoneSegmentMinWidth = 84;
 
 /// The app's toolbar pill for website pages, reachable and pressable from
 /// the keyboard (Enter and Space) and announced as a button with a tap
