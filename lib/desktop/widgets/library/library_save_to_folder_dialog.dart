@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
 import 'dart:math' as math;
@@ -548,7 +549,8 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     _blackSurnameCtrl = TextEditingController(text: blackParts.surname);
     _blackFirstNameCtrl = TextEditingController(text: blackParts.firstName);
     _eventCtrl = TextEditingController(
-      text: libraryGameDetailInputValue(metadata['Event']),
+      // A pairing label is not the event (Trello #1540).
+      text: libraryGameDetailInputValue(savedGameEventName(metadata)),
     );
     _ecoCtrl = TextEditingController(
       text: libraryGameDetailInputValue(metadata['ECO']),

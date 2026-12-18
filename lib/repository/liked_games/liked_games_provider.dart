@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/library/library_repository.dart';
@@ -407,6 +408,24 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
       meta['TcCategory'] = game.timeControl!;
     }
     meta['IsOnline'] = game.isOnline ? 'true' : 'false';
+
+    // Lichess writes the pairing ("Round 4: Flores, Diego - Oro, Faustino") as
+    // the PGN Event when the organiser's file has none. Store the tournament
+    // instead; the round stays in `Round` (Trello #1540). Checked against the
+    // PGN's own player names, which the label was built from.
+    final event = meta['Event'];
+    if (event is String &&
+        looksLikeRoundPairingEvent(
+          event,
+          whiteName: chessGame.metadata['White']?.toString(),
+          blackName: chessGame.metadata['Black']?.toString(),
+        )) {
+      final tournament = savedGameTournamentName({
+        ...meta,
+        'Event': null,
+      }, tourName: game.tourName);
+      if (tournament != null) meta['Event'] = tournament;
+    }
 
     return chessGame.copyWith(metadata: meta);
   }

@@ -29,6 +29,19 @@ void main() {
         isNull,
       );
     });
+
+    test('a pairing label gives way to the broadcast slug (Trello #1540)', () {
+      expect(
+        boardShareDisplayEvent({
+          'Event': 'Runde 6: Leonidas, Robert - Falge-Schoenfeld, Almut',
+          'White': 'Leonidas, Robert',
+          'Black': 'Falge-Schoenfeld, Almut',
+          'Site':
+              'https://lichess.org/broadcast/43-munsterland-open-34-challengers-2026-challengers/runde-2/2WOr8Rqf/mZ5OWphw',
+        }),
+        '43 Munsterland Open 34 Challengers 2026 Challengers',
+      );
+    });
   });
 
   group('BoardShareRaster', () {

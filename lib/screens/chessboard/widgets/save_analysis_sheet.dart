@@ -1,4 +1,5 @@
 import 'package:chessever/repository/library/library_repository.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -199,7 +200,8 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
     );
 
     _eventController = TextEditingController(
-      text: metadata['Event']?.toString() ?? '',
+      // A pairing label is not the event (Trello #1540).
+      text: savedGameEventName(metadata) ?? '',
     );
     _ecoController = TextEditingController(
       text: metadata['ECO']?.toString() ?? '',

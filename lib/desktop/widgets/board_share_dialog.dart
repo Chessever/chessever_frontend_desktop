@@ -23,6 +23,7 @@ import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
     show exportGameToPgn;
@@ -1042,7 +1043,8 @@ String? boardShareDisplayEvent(Map<String, String> headers) {
       header('Broadcast Name') ??
       header('GroupBroadcastName') ??
       header('Group Broadcast Name') ??
-      header('Event');
+      // A Lichess pairing label is not the event (Trello #1540).
+      savedGameEventName(headers);
 }
 
 /// User-visible GIF job progress label. Must stay product-neutral (no vendor names).

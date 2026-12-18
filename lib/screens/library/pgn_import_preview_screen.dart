@@ -1,4 +1,5 @@
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/library/widgets/import_pgn_to_folder_sheet.dart';
@@ -329,8 +330,9 @@ class _PgnImportPreviewScreenState
   }
 
   String _eventNameFromMetadata(Map<String, dynamic> md) {
-    final raw = md['Event']?.toString().trim() ?? '';
-    if (raw.isNotEmpty) return raw;
+    // A pairing label is not the event (Trello #1540).
+    final raw = savedGameEventName(md);
+    if (raw != null) return raw;
     final site = md['Site']?.toString().trim() ?? '';
     if (site.isNotEmpty) return site;
     return 'Imported';

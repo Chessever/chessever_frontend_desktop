@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -401,7 +402,7 @@ String boardEditorImportEntrySubtitle(BoardEditorPgnImportEntry entry) {
       entry.sourceRelativePath!.trim()
     else
       entry.sourceLabel,
-    if (_cleanMetadata(metadata['Event']) case final event?) event,
+    if (_cleanMetadata(savedGameEventName(metadata)) case final event?) event,
     if (_cleanMetadata(metadata['Date']) case final date?) date,
     if (_cleanMetadata(metadata['ECO']) case final eco?) eco,
     if (_cleanMetadata(metadata['Result']) case final result?) result,

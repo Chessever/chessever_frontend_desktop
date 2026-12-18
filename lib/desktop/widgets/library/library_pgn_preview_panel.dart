@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -156,6 +157,7 @@ class LibraryPgnPreviewPanel extends HookConsumerWidget {
       md['White'],
       md['Black'],
       md['Event'],
+      md['BroadcastName'],
       md['Site'],
       md['Opening'],
       md['ECO'],
@@ -174,7 +176,8 @@ class LibraryPgnPreviewPanel extends HookConsumerWidget {
   }
 
   static String? _subtitleFor(ChessGame game) {
-    final ev = game.metadata['Event']?.toString().trim() ?? '';
+    // A pairing label is not the event (Trello #1540).
+    final ev = savedGameEventName(game.metadata) ?? '';
     final round = game.metadata['Round']?.toString().trim() ?? '';
     final date = game.metadata['Date']?.toString().trim() ?? '';
     final parts = <String>[];

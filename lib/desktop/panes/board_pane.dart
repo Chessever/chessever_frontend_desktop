@@ -1,4 +1,5 @@
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart'
@@ -4513,7 +4514,8 @@ class _BoardPaneContent extends HookConsumerWidget {
             (savedResult.isEmpty || savedResult == '*')) {
           metadata['Result'] = knownResult;
         }
-        final eventLabel = headers['Event']?.trim();
+        // A pairing label is not the event (Trello #1540).
+        final eventLabel = savedGameEventName(headers);
         final gameSnapshot = snapshot.copyWith(metadata: metadata);
 
         final outcome = await showLibrarySaveToFolderDialog(

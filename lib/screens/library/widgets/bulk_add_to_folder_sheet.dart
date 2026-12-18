@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
@@ -169,7 +170,10 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
       meta['BlackElo'] = game.blackPlayer.rating.toString();
     }
     final resolvedEventName = _resolveEventName(
-      metadataEvent: meta['Event']?.toString(),
+      // A pairing label gives way to the tournament (Trello #1540).
+      metadataEvent:
+          savedGameTournamentName(meta, tourName: game.tourName) ??
+          meta['Event']?.toString(),
       tourSlug: game.tourSlug,
       tourId: game.tourId,
     );

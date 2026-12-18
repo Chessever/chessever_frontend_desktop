@@ -17,6 +17,25 @@ void main() {
       expect(isTwicRoundPairingEventTitle('35th Chicago Open 2026'), isFalse);
     });
 
+    test('player names catch pairing labels in any language', () {
+      expect(
+        isTwicRoundPairingEventTitle(
+          'Ronda 5: Cosme Velazquez, Sebastian - Lerma Castillo, Juan',
+          whiteName: 'Cosme Velazquez, Sebastian',
+          blackName: 'Lerma Castillo, Juan',
+        ),
+        isTrue,
+      );
+      expect(
+        isTwicRoundPairingEventTitle(
+          'Speed Chess Championship: Final',
+          whiteName: 'Carlsen, Magnus',
+          blackName: 'Nakamura, Hikaru',
+        ),
+        isFalse,
+      );
+    });
+
     test('recovers parent event title from Lichess broadcast site', () {
       expect(
         twicEventTitleFromBroadcastSite(

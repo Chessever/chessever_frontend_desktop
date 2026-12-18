@@ -53,7 +53,6 @@ void main() {
     },
   );
 
-
   group('eventInfoDisplayEvent', () {
     test('returns broadcast name when available', () {
       expect(
@@ -69,6 +68,18 @@ void main() {
       expect(
         eventInfoDisplayEvent({'Event': '2026 Titled Tuesday Blitz June 02'}),
         '2026 Titled Tuesday Blitz June 02',
+      );
+    });
+
+    test('a pairing label gives way to ChessEver tags (Trello #1540)', () {
+      expect(
+        eventInfoDisplayEvent({
+          'Event': 'Тур 2: Иванов, Иван - Петров, Пётр',
+          'White': 'Иванов, Иван',
+          'Black': 'Петров, Пётр',
+          'ChessEverTourName': 'Moscow Open 2026',
+        }),
+        'Moscow Open 2026',
       );
     });
   });
@@ -154,7 +165,6 @@ void main() {
     });
   });
 
-
   group('private ChessEver headers stay hidden', () {
     test('the classification carrier is never shown as a header', () {
       final entries = eventInfoExtraHeaderEntries(const {
@@ -169,6 +179,5 @@ void main() {
 
       expect(entries, isEmpty);
     });
-
   });
 }

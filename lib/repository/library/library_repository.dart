@@ -1039,9 +1039,13 @@ class LibraryRepository extends BaseRepository {
 
     final term = query.search.replaceAll(RegExp(r'[(),%]'), ' ').trim();
     if (term.isNotEmpty) {
+      // `event` can still hold a Lichess pairing label on rows the server has
+      // not repaired yet; the tournament is in the snapshot's BroadcastName
+      // (Trello #1540).
       filtered = filtered.or(
         'title.ilike.%$term%,white_name.ilike.%$term%,'
-        'black_name.ilike.%$term%,event.ilike.%$term%',
+        'black_name.ilike.%$term%,event.ilike.%$term%,'
+        'chess_game->md->>BroadcastName.ilike.%$term%',
       );
     }
 

@@ -1,4 +1,5 @@
 import 'package:chessever/repository/library/models/saved_analysis.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
@@ -50,7 +51,9 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
 
   final eco = md['ECO']?.toString();
   final openingName = md['Opening']?.toString();
-  final event = md['Event']?.toString() ?? 'library';
+  // A Lichess pairing label ("Round 4: Flores, Diego - Oro, Faustino") is not
+  // the event: [savedGameEventName] recovers the tournament (Trello #1540).
+  final event = savedGameEventName(md) ?? 'library';
   final round = md['Round']?.toString() ?? 'saved_analysis';
   // `TimeControl` is the PGN machine field (`40/5400+30:1800+30`); the speed
   // word lives on `TcCategory`.
@@ -79,10 +82,9 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
 
   // Prefer the saved UUID from sourceTournamentId, which allows fetching full
   // event info (images, website, etc.).
+  // A few old rows hold the pairing label here instead of a tour id.
   final tourId =
-      (analysis.sourceTournamentId?.isNotEmpty == true)
-          ? analysis.sourceTournamentId!
-          : event;
+      normalizeSourceTournamentId(analysis.sourceTournamentId) ?? event;
 
   return GamesTourModel(
     gameId: 'saved_analysis_${analysis.id}',
@@ -131,11 +133,7 @@ GamesTourModel savedAnalysisToCardGame(SavedAnalysis analysis) {
 
   final eco = md['ECO']?.toString();
   final openingName = md['Opening']?.toString();
-  final metadataEvent = md['Event']?.toString().trim();
-  final event =
-      metadataEvent == null || metadataEvent.isEmpty
-          ? 'library'
-          : metadataEvent;
+  final event = savedGameEventName(md) ?? 'library';
   final round = md['Round']?.toString() ?? 'saved_analysis';
 
   final tcCategory = md['TcCategory']?.toString();
@@ -145,10 +143,9 @@ GamesTourModel savedAnalysisToCardGame(SavedAnalysis analysis) {
           : md['TimeControl']?.toString();
   final isOnline = md['IsOnline']?.toString().toLowerCase() == 'true';
 
+  // A few old rows hold the pairing label here instead of a tour id.
   final tourId =
-      (analysis.sourceTournamentId?.isNotEmpty == true)
-          ? analysis.sourceTournamentId!
-          : event;
+      normalizeSourceTournamentId(analysis.sourceTournamentId) ?? event;
 
   return GamesTourModel(
     gameId: analysis.id,

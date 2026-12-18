@@ -8,6 +8,7 @@ import 'package:chessever/desktop/services/desktop_share_actions.dart'
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
     show
@@ -274,9 +275,8 @@ String? eventInfoDisplayEvent(Map<String, String> headers) {
   final broadcastName = eventInfoDisplayBroadcastName(headers);
   if (broadcastName != null) return broadcastName;
 
-  final value = headers['Event']?.trim();
-  if (value != null && value.isNotEmpty && value != '?') return value;
-  return null;
+  // A Lichess pairing label is not the event (Trello #1540).
+  return savedGameEventName(headers);
 }
 
 @visibleForTesting
