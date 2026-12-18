@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/utils/host_platform.dart';
@@ -32,28 +33,28 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     label: 'Home',
     paletteTitle: 'Open Home',
     paletteSubtitle: 'Live broadcasts and recent events',
-    icon: Icons.home_outlined,
+    icon: DesktopNavIcons.home,
   ),
   DesktopMainRoute(
     pane: DesktopPane.events,
     label: 'Events',
     paletteTitle: 'Open Events',
     paletteSubtitle: 'Browse live, upcoming, and past chess events',
-    icon: Icons.event_outlined,
+    icon: DesktopNavIcons.events,
   ),
   DesktopMainRoute(
     pane: DesktopPane.rankings,
     label: 'Rankings',
     paletteTitle: 'Open Rankings',
     paletteSubtitle: 'Browse FIDE player and federation rankings',
-    icon: Icons.groups_outlined,
+    icon: DesktopNavIcons.rankings,
   ),
   DesktopMainRoute(
     pane: DesktopPane.library,
     label: 'Library',
     paletteTitle: 'Open Library',
     paletteSubtitle: 'Search games, players, openings',
-    icon: Icons.menu_book_outlined,
+    icon: DesktopNavIcons.library,
   ),
   DesktopMainRoute(
     pane: DesktopPane.collections,
@@ -61,42 +62,42 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     label: 'Collections',
     paletteTitle: 'Open Collections',
     paletteSubtitle: 'Annotated game collections by their authors',
-    icon: Icons.auto_stories_outlined,
+    icon: DesktopNavIcons.collections,
   ),
   DesktopMainRoute(
     pane: DesktopPane.favorites,
     showInSidebar: false,
     label: 'Favorites',
     paletteTitle: 'Open Favorites',
-    icon: Icons.favorite_outline,
+    icon: DesktopNavIcons.favorites,
   ),
   DesktopMainRoute(
     pane: DesktopPane.players,
     label: 'Prepare',
     paletteTitle: 'Open Prepare',
     paletteSubtitle: 'Prep a player from ChessEver, Lichess, and Chess.com',
-    icon: Icons.person_search_outlined,
+    icon: DesktopNavIcons.prepare,
   ),
   DesktopMainRoute(
     pane: DesktopPane.countrymen,
     showInSidebar: false,
     label: 'Countrymen',
     paletteTitle: 'Open Countrymen',
-    icon: Icons.public_outlined,
+    icon: DesktopNavIcons.countrymen,
   ),
   DesktopMainRoute(
     pane: DesktopPane.board,
     label: 'Board',
     paletteTitle: 'Open Board',
     paletteSubtitle: 'Analysis board and notation',
-    icon: Icons.grid_4x4,
+    icon: DesktopNavIcons.board,
   ),
   DesktopMainRoute(
     pane: DesktopPane.play,
     label: 'Play',
     paletteTitle: 'Open Play',
     paletteSubtitle: 'Play the engine and manage local tournaments',
-    icon: Icons.sports_esports_outlined,
+    icon: DesktopNavIcons.play,
   ),
   DesktopMainRoute(
     pane: DesktopPane.inbox,
@@ -104,7 +105,7 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     label: 'Inbox',
     paletteTitle: 'Open Inbox',
     paletteSubtitle: 'Updates and chess tips from the ChessEver team',
-    icon: Icons.inbox_outlined,
+    icon: DesktopNavIcons.inbox,
   ),
   // Home's Discovery grid is Repertoire's door, as Collections' and
   // Favorites' are: no sidebar row and no number shortcut. The command
@@ -115,14 +116,14 @@ const List<DesktopMainRoute> desktopMainRoutes = [
     label: 'Repertoire',
     paletteTitle: 'Open Repertoire',
     paletteSubtitle: 'Your saved openings and positions, and their games',
-    icon: Icons.account_tree_outlined,
+    icon: DesktopNavIcons.repertoire,
   ),
   DesktopMainRoute(
     pane: DesktopPane.news,
     showInSidebar: false,
     label: 'News',
     paletteTitle: 'Open News',
-    icon: Icons.newspaper_outlined,
+    icon: DesktopNavIcons.news,
   ),
 ];
 
@@ -169,7 +170,7 @@ final desktopSidebarRoutes = <DesktopSidebarEntry>[
       if (route.pane == DesktopPane.events)
         const DesktopSidebarEntry(
           label: 'Creators',
-          icon: Icons.ondemand_video_outlined,
+          icon: DesktopNavIcons.creators,
           page: SitePage.creators,
         ),
     ],

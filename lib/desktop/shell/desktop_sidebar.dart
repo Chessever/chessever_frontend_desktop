@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 
@@ -1085,20 +1086,20 @@ class _SidebarItemState extends State<_SidebarItem>
 
 const _searchEntry = DesktopSidebarEntry(
   label: 'Search',
-  icon: Icons.search,
+  icon: DesktopNavIcons.search,
   primaryShortcutKey: 'F',
 );
 
 const _premiumEntry = DesktopSidebarEntry(
   label: 'Premium',
-  icon: Icons.workspace_premium_outlined,
+  icon: DesktopNavIcons.premium,
   page: SitePage.premium,
 );
 
 const _settingsEntry = DesktopSidebarEntry(
   pane: DesktopPane.settings,
   label: 'Settings',
-  icon: Icons.settings_outlined,
+  icon: DesktopNavIcons.settings,
   primaryShortcutKey: ',',
 );
 

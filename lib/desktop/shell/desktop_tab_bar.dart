@@ -16,6 +16,8 @@ import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
+import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
@@ -769,6 +771,9 @@ FBaseButtonStyle Function(FButtonStyle style) _tabHistoryButtonStyle() {
 
 const double _tabListHorizontalPadding = 12;
 
+/// Tab icons match the sidebar rows' 18 px icons.
+const double _tabIconSize = 18;
+
 /// Gap between a chip's right edge and its close button, the same for every
 /// kind of tab so the button sits at one spot whichever tab slides in.
 const double _closeButtonEndInset = 8;
@@ -1304,6 +1309,33 @@ class _TabChipState extends ConsumerState<_TabChip>
             ? (_hovered ? kBlack3Color : _kSplitMemberTabColor)
             : (_hovered ? kDividerColor : kBlack3Color);
     const fg = kWhiteColor;
+    // The page's icon, as on its sidebar row: bright when selected or
+    // hovered, dimmed otherwise.
+    final iconColor = widget.active || _hovered ? kWhiteColor : kWhiteColor70;
+    final sitePage =
+        widget.tab.kind != TabKind.sitePage
+            ? null
+            : (widget.readOnlyPresentation
+                    ? null
+                    : ref.watch(
+                      desktopSitePageByTabIdProvider.select(
+                        (pages) => pages[widget.tab.id],
+                      ),
+                    )) ??
+                sitePageForTab(widget.tab, const {});
+    final siteLocation =
+        widget.tab.kind != TabKind.sitePage || widget.readOnlyPresentation
+            ? null
+            : ref.watch(
+              desktopSitePageLocationByTabIdProvider.select(
+                (locations) => locations[widget.tab.id],
+              ),
+            );
+    final icon = desktopTabIcon(
+      widget.tab.kind,
+      page: sitePage,
+      location: siteLocation,
+    );
 
     // Game-bearing Board tabs carry a `BoardTabGameArgs` (white/black
     // names, federations, ELOs) we can render in the chip in place of
@@ -1452,6 +1484,7 @@ class _TabChipState extends ConsumerState<_TabChip>
                                     child: _GameTabChipContent(
                                       args: gameArgs,
                                       fg: fg,
+                                      iconColor: iconColor,
                                       muted: soundMuted,
                                       hasClose: widget.onClose != null,
                                     ),
@@ -1475,6 +1508,8 @@ class _TabChipState extends ConsumerState<_TabChip>
                             )
                             : _RegularTabChipContent(
                               tab: widget.tab,
+                              icon: icon,
+                              iconColor: iconColor,
                               fg: fg,
                               boardFen: evalFen,
                               hasGameFen: hasGameFen,
@@ -1556,12 +1591,14 @@ class _GameTabChipContent extends StatelessWidget {
   const _GameTabChipContent({
     required this.args,
     required this.fg,
+    required this.iconColor,
     required this.muted,
     required this.hasClose,
   });
 
   final BoardTabGameArgs args;
   final Color fg;
+  final Color iconColor;
   final bool muted;
 
   /// Keeps room on the right for the chip's close button.
@@ -1694,7 +1731,11 @@ class _GameTabChipContent extends StatelessWidget {
             mainAxisSize: MainAxisSize.max,
             children: [
               if (w >= 100) ...[
-                Icon(_iconFor(TabKind.board), size: 16, color: fg),
+                Icon(
+                  desktopTabIcon(TabKind.board),
+                  size: _tabIconSize,
+                  color: iconColor,
+                ),
                 const SizedBox(width: 8),
               ],
               Flexible(
@@ -1921,6 +1962,8 @@ class _ResultChip extends StatelessWidget {
 class _RegularTabChipContent extends StatelessWidget {
   const _RegularTabChipContent({
     required this.tab,
+    required this.icon,
+    required this.iconColor,
     required this.fg,
     required this.boardFen,
     required this.hasGameFen,
@@ -1930,6 +1973,8 @@ class _RegularTabChipContent extends StatelessWidget {
   });
 
   final DesktopTab tab;
+  final IconData icon;
+  final Color iconColor;
   final Color fg;
   final String? boardFen;
   final bool hasGameFen;
@@ -2040,7 +2085,7 @@ class _RegularTabChipContent extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             if (w >= 100) ...[
-              Icon(_iconFor(tab.kind), size: 16, color: fg),
+              Icon(icon, size: _tabIconSize, color: iconColor),
               const SizedBox(width: 8),
             ],
             Flexible(
@@ -2309,72 +2354,3 @@ class _CloseButtonState extends State<_CloseButton>
 // Single icon family across every tab kind — all `_outlined` so the strip
 // reads as a coherent set rather than a Frankenstein of rounded + outlined
 // + filled glyphs.
-IconData _iconFor(TabKind kind) {
-  switch (kind) {
-    case TabKind.inbox:
-      return Icons.inbox_outlined;
-    case TabKind.board:
-      return Icons.grid_4x4_outlined;
-    case TabKind.tournaments:
-      // Home, as in the sidebar.
-      return Icons.home_outlined;
-    case TabKind.events:
-    case TabKind.eventDetail:
-      return Icons.event_outlined;
-    case TabKind.tournamentDetail:
-      return Icons.emoji_events_outlined;
-    case TabKind.smartGames:
-      return Icons.sports_score_outlined;
-    case TabKind.likes:
-      return Icons.favorite_border_rounded;
-    case TabKind.news:
-      return Icons.newspaper_outlined;
-    case TabKind.reports:
-      return Icons.insights_outlined;
-    case TabKind.headToHead:
-      return Icons.compare_arrows_outlined;
-    case TabKind.sitePage:
-      return Icons.article_outlined;
-    case TabKind.library:
-      return Icons.collections_bookmark_outlined;
-    case TabKind.databaseWorkspace:
-      return Icons.table_chart_outlined;
-    case TabKind.teamScoreCard:
-      return Icons.groups_2_outlined;
-    case TabKind.favorites:
-      return Icons.star_outline_outlined;
-    case TabKind.players:
-      return Icons.person_search_outlined;
-    case TabKind.rankings:
-      return Icons.groups_outlined;
-    case TabKind.calendar:
-      return Icons.calendar_today_outlined;
-    case TabKind.countrymen:
-      return Icons.public_outlined;
-    case TabKind.settings:
-      return Icons.settings_outlined;
-    case TabKind.howToUse:
-      return Icons.help_outline_rounded;
-    case TabKind.openingExplorer:
-      return Icons.menu_book_outlined;
-    case TabKind.boardEditor:
-      return Icons.brush_outlined;
-    case TabKind.watch:
-      return Icons.live_tv_outlined;
-    case TabKind.playerScoreCard:
-      return Icons.assignment_ind_outlined;
-    case TabKind.playerProfile:
-      return Icons.person_outline_rounded;
-    case TabKind.userProfile:
-      return Icons.account_circle_outlined;
-    case TabKind.boardSettings:
-      return Icons.tune_outlined;
-    case TabKind.play:
-      return Icons.sports_esports_outlined;
-    case TabKind.collections:
-    case TabKind.collectionWorkspace:
-      return Icons.auto_stories_outlined;
-    case TabKind.repertoire:
-      return Icons.account_tree_outlined;
-  }
-}

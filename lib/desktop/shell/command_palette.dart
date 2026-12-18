@@ -6,6 +6,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -1572,12 +1573,12 @@ List<_PaletteEntry> _buildPaneEntries() {
     const _PaletteEntry.pane(
       pane: DesktopPane.boardEditor,
       title: 'Open Board Editor',
-      icon: Icons.edit_outlined,
+      icon: DesktopNavIcons.boardEditor,
     ),
     _PaletteEntry.pane(
       pane: DesktopPane.settings,
       title: 'Open Settings',
-      icon: Icons.settings_outlined,
+      icon: DesktopNavIcons.settings,
       shortcut: desktopPrimaryShortcutLabel(','),
     ),
     const _PaletteEntry.action(

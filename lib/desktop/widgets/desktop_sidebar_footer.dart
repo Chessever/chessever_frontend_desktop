@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -77,7 +78,7 @@ class DesktopSidebarFooter extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          button('How to use', Icons.help_outline, onHelp),
+          button('How to use', DesktopNavIcons.howToUse, onHelp),
           button('Feedback', Icons.feedback_outlined, onFeedback),
         ],
       ),
