@@ -809,7 +809,20 @@
               if (list === "rapid" || list === "blitz") filters.push("list=" + list);
               if (all) filters.push("scope=all");
               var query = filters.length ? "?" + filters.join("&") : "";
-              startPage(resource + query);
+              // The Worker fills this only when it streams the matching API
+              // page after the loader. A broken stream must not strand Flutter.
+              var streamedCountry = null;
+              if (streamedCountry === resource + query) {
+                reads.set(base.href + streamedCountry, new Promise(function (resolve) {
+                  window.chessEverCountryReady = function (result) {
+                    delete window.chessEverCountryReady;
+                    resolve(result);
+                  };
+                  setTimeout(function () { window.chessEverCountryReady?.(null); }, 11000);
+                }));
+              } else {
+                startPage(resource + query);
+              }
               start(resource + "/overview" + query, "low");
             }
           }

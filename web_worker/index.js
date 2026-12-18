@@ -2,6 +2,7 @@ import { eventSource } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
+import { countryPage, countryPreview } from './rankings_ssr.js';
 import { relayRankings } from './rankings_relay.js';
 import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
@@ -265,8 +266,7 @@ async function serveAppDocument(request, url, env, ctx) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // The browser and crawler share one head. Only crawlers need the
-  // rendered body, live ranking tables and bootstrap data.
+  // Country standings also stream a live table to browsers below.
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
     : page?.source ? { ...page, metadataOnly: !crawler } : null;
@@ -306,7 +306,20 @@ async function serveAppDocument(request, url, env, ctx) {
   // An event page's head is kept at the edge (metadata_cache.js): reading it
   // from Next took about 2 s and held the whole document.
   const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
-  const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
+  const country = env.RANKINGS_SITE && countryPage(page, shell);
+  const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler);
+  if (country && !crawler) {
+    shell = shell.replace('var streamedCountry = null;', () =>
+      'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
+  }
+  const document = country ? cachedPageHead('country', country.source,
+    () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
+    ctx, globalThis.caches?.default, crawler ? undefined : {
+      head: `<title>${escape(country.title)} | ChessEver</title>` +
+        `<link rel="canonical" href="${escape(country.source.href)}">` +
+        `<meta name="description" content="${escape(country.title)} with FIDE classical, rapid and blitz ratings.">`,
+    })
+    : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
@@ -330,7 +343,7 @@ async function serveAppDocument(request, url, env, ctx) {
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
     }
   }
-  if (!crawler) {
+  if (!crawler && !country) {
     // Name this page's first Events read so index.html can start it while
     // Flutter loads, instead of after the app's first frame.
     if (event) {
@@ -349,7 +362,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Home sends its heading and description with the loader; only the event
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
-  const markup = event ? eventMarkup
+  const markup = country ? standings : event ? eventMarkup
     : home ? loadHomeCards(site, page)
       : document.then(result => result.markup);
   const encoder = new TextEncoder();

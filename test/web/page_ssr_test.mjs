@@ -271,3 +271,38 @@ test('Home keeps crawlable links when the catalog fails and does not leak tags t
     assert.doesNotMatch(html, /data-home-seo|property="og:site_name"/);
   }
 });
+
+test('country heads fill off the browser critical path and expire after six hours', async t => {
+  const { cachedPageHead } = await import('../../web_worker/metadata_cache.js');
+  const entries = new Map();
+  const cache = {
+    match: async key => entries.get(key)?.clone(),
+    put: async (key, value) => entries.set(key, value),
+  };
+  const tasks = [];
+  const ctx = { waitUntil: task => tasks.push(task) };
+  const original = Date.now;
+  let now = original();
+  t.mock.method(Date, 'now', () => now);
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  const read = (filters = '', fallback) => cachedPageHead('country',
+    new URL(SITE + '/chess-players/country/india' + filters),
+    () => { calls++; return pending.promise; }, ctx, cache, fallback);
+  const fallback = { head: '<title>India</title>' };
+  assert.equal(await read('', fallback), fallback);
+  assert.equal(await read('', fallback), fallback);
+  const full = { head: '<title>India rankings</title>', markup: '' };
+  pending.resolve(full);
+  await Promise.all(tasks);
+  assert.equal(entries.values().next().value.headers.get('Cache-Control'), 'public, max-age=21600');
+  now += 21600000 - 1;
+  assert.deepEqual(await read(), full);
+  assert.equal(calls, 1);
+  now++;
+  await read();
+  assert.equal(calls, 2);
+  await read('?list=rapid');
+  await read('?list=rapid&scope=all');
+  assert.equal(calls, 4);
+});
