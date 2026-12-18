@@ -25,7 +25,8 @@ import 'package:chessever/widgets/player_initials_avatar.dart'
     show getPlayerInitials;
 import 'package:chessever/desktop/services/desktop_env.dart';
 
-// Commentary cohorts offered by the public creator directory.
+// Commentary cohorts offered by the public creator directory, until its list
+// (which names every language it has) arrives.
 const _languages = [
   'All languages',
   'Arabic',
@@ -125,6 +126,11 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     );
     final provider = siteCreatorsData(filter);
     final result = ref.watch(provider);
+    void retry() {
+      ref.invalidate(siteCreatorsCatalog);
+      ref.invalidate(siteCreatorsPage(filter));
+    }
+
     // A new filter keeps the rows on screen, dimmed, until its own arrive.
     final shown = useRef<CreatorDirectoryData?>(null);
     if (result.valueOrNull case final loaded?) shown.value = loaded;
@@ -180,6 +186,11 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       gender: gender.value,
       all: all.value,
       liveFirst: liveFirst.value,
+      languages: [
+        'All languages',
+        ...?directory?.languages,
+        if (directory?.languages == null) ..._languages.skip(1),
+      ],
       onSearch: (value) {
         query.value = value.trim().characters.take(160).toString();
         limit.value = 40;
@@ -251,11 +262,21 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           if (failed)
             SiteWatchUnavailable(
               message: 'Creator profiles are temporarily unavailable.',
-              onRetry: () => ref.invalidate(provider),
+              onRetry: retry,
               onOpenWebsite: onOpenWebsite,
             )
           else if (directory == null)
-            const Text('Loading creator profiles…', style: kSiteBodyStyle)
+            // The table's own layout, so nothing moves when the rows land.
+            _CreatorTable(
+              rows: const [],
+              placeholders: 10,
+              filter: filter,
+              sort: sort.value,
+              expanded: const {},
+              onSort: changeSort,
+              onExpand: (_) {},
+              onLink: onLink,
+            )
           else ...[
             AnimatedOpacity(
               opacity: updating ? .5 : 1,
@@ -328,6 +349,7 @@ class _CreatorFilters {
     required this.gender,
     required this.all,
     required this.liveFirst,
+    required this.languages,
     required this.onSearch,
     required this.onLanguage,
     required this.onGender,
@@ -345,6 +367,9 @@ class _CreatorFilters {
   final ValueChanged<CreatorMetric> onSort;
   final String language, gender;
   final bool all, liveFirst;
+
+  /// The picker's languages, 'All languages' first.
+  final List<String> languages;
   final ValueChanged<String> onSearch, onLanguage, onGender;
   final ValueChanged<bool> onActivity, onLiveFirst;
 
@@ -371,7 +396,7 @@ class _CreatorFilters {
           child: FSelect<String>.search(
             initialValue: language,
             items: {
-              for (final item in {..._languages, language}) item: item,
+              for (final item in {...languages, language}) item: item,
             },
             searchFieldProperties: const FSelectSearchFieldProperties(
               hint: 'Search languages',
@@ -484,9 +509,13 @@ class _CreatorTable extends StatelessWidget {
     required this.onSort,
     required this.onExpand,
     required this.onLink,
+    this.placeholders = 0,
   });
 
   final List<CreatorRow> rows;
+
+  /// Rows of grey bars shown in place of [rows] while the list loads.
+  final int placeholders;
   final CreatorFilter filter;
   final ({CreatorMetric metric, bool ascending}) sort;
   final Set<String> expanded;
@@ -602,7 +631,19 @@ class _CreatorTable extends StatelessWidget {
                 compact: compact,
               ),
           ],
-          if (rows.isEmpty)
+          for (var index = 0; index < placeholders; index++)
+            _line(
+              compact: compact,
+              rank: const _Bar(width: 12, height: 10),
+              identity: _IdentityPlaceholder(compact: compact, seed: index),
+              metric:
+                  (_) => const Align(
+                    alignment: Alignment.centerRight,
+                    child: _Bar(width: 52, height: 12),
+                  ),
+              end: const SizedBox.shrink(),
+            ),
+          if (rows.isEmpty && placeholders == 0)
             const Padding(
               padding: EdgeInsets.all(20),
               child: Text('No creators match these filters.', style: _caption),
@@ -641,6 +682,73 @@ class _CreatorTable extends StatelessWidget {
         SizedBox(width: 36, child: end),
       ],
     ),
+  );
+}
+
+/// A grey block standing in for text, as the News list's placeholders.
+class _Bar extends StatelessWidget {
+  const _Bar({required this.width, required this.height});
+
+  final double width, height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: height,
+    child: const DecoratedBox(
+      decoration: BoxDecoration(
+        color: kBlack3Color,
+        borderRadius: BorderRadius.all(Radius.circular(3)),
+      ),
+    ),
+  );
+}
+
+/// The identity cell's shape (portrait, name, title line) while loading.
+class _IdentityPlaceholder extends StatelessWidget {
+  const _IdentityPlaceholder({required this.compact, required this.seed});
+
+  final bool compact;
+
+  /// Varies the name widths, so the column does not read as one block.
+  final int seed;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final size = compact ? 34.0 : 40.0;
+      return ExcludeSemantics(
+        child: Row(
+          spacing: compact ? 8 : 12,
+          children: [
+            if (bounds.maxWidth >= (compact ? 140 : 175))
+              SizedBox.square(
+                dimension: size,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: kBlack3Color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  FractionallySizedBox(
+                    widthFactor: const [.42, .3, .5, .36, .26][seed % 5],
+                    child: const _Bar(width: double.infinity, height: 13),
+                  ),
+                  const _Bar(width: 64, height: 10),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 

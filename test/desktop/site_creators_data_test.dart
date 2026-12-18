@@ -182,8 +182,8 @@ void main() {
           final again = container.listen(siteCreatorsData(_filter), (_, _) {});
           async.elapse(const Duration(milliseconds: 10));
           final state = container.read(siteCreatorsData(_filter));
-          // The JSON and the page both failed on the re-read.
-          expect(reads, 3);
+          // The JSON failed on the re-read; the kept rows need no page.
+          expect(reads, 2);
           // The page shows its error only when this is null (no rows at all).
           expect(state.hasError, isTrue);
           expect(state.valueOrNull?.rows, hasLength(1));
@@ -400,8 +400,6 @@ void main() {
           );
           expect(asked, [
             Uri.https('app.chessever.com', '/_rankings/api/watch/creators', {
-              'language': 'language-unknown',
-              'gender': 'women',
               'activity': 'all',
             }),
             Uri.https(
@@ -417,6 +415,111 @@ void main() {
           return request.url.path.contains('/api/')
               ? http.Response('{"schema":2}', 200)
               : http.Response(_page([_row('From page', 1)]), 200);
+        }),
+      );
+    });
+  });
+
+  test('filters run on the one list exactly as the website runs them', () {
+    Map<String, dynamic> person(
+      String name,
+      String sex,
+      String activity,
+      List<String> languages,
+    ) => {
+      'name': name,
+      'path': '/player/x/${name.length}',
+      'sex': sex,
+      'activityStatus': activity,
+      'languages': languages,
+      'channels': [],
+    };
+    final data = parseCreatorsJson({
+      'schema': 1,
+      'languages': [
+        {'label': 'English', 'slug': 'english'},
+        {'label': 'Language unknown', 'slug': 'language-unknown'},
+        {'label': ' ', 'slug': 'blank'},
+        'not a language',
+      ],
+      'creators': [
+        person('Anna', 'F', 'active', ['English']),
+        person('Boris', 'M', 'inactive', ['English']),
+        person('Carla', 'F', 'unknown', ['Language unknown']),
+        person('Dmitri', 'M', 'unknown', ['English', 'Russian']),
+      ],
+    });
+    expect(data.languages, ['English', 'Language unknown']);
+    List<String> names(String language, String gender, bool all) => [
+      for (final row in filterCreators(data.rows, (
+        language: language,
+        gender: gender,
+        all: all,
+      )))
+        row.name,
+    ];
+    // Active hides only confirmed inactive creators; order is kept.
+    expect(names('All languages', 'all', false), ['Anna', 'Carla', 'Dmitri']);
+    expect(names('All languages', 'all', true), [
+      'Anna',
+      'Boris',
+      'Carla',
+      'Dmitri',
+    ]);
+    expect(names('All languages', 'women', true), ['Anna', 'Carla']);
+    expect(names('All languages', 'men', false), ['Dmitri']);
+    expect(names('English', 'all', true), ['Anna', 'Boris', 'Dmitri']);
+    expect(names('Language unknown', 'all', false), ['Carla']);
+    expect(names('Tagalog', 'all', true), isEmpty);
+  });
+
+  test('every filter is answered from one read, with no loading frame', () {
+    fakeAsync((async) {
+      final asked = <Uri>[];
+      http.runWithClient(
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          final first = container.listen(siteCreatorsData(_filter), (_, _) {});
+          async.elapse(const Duration(milliseconds: 10));
+          expect(
+            container.read(siteCreatorsData(_filter)).valueOrNull?.rows,
+            hasLength(2),
+          );
+          const women = (language: 'All languages', gender: 'all', all: true);
+          final second = container.listen(siteCreatorsData(women), (_, _) {});
+          // At once, before any timer or request.
+          expect(
+            container.read(siteCreatorsData(women)).valueOrNull?.rows,
+            hasLength(3),
+          );
+          async.elapse(const Duration(milliseconds: 10));
+          expect(asked, [
+            Uri.https('app.chessever.com', '/_rankings/api/watch/creators', {
+              'activity': 'all',
+            }),
+          ]);
+          first.close();
+          second.close();
+        },
+        () => MockClient((request) async {
+          asked.add(request.url);
+          return http.Response(
+            jsonEncode({
+              'schema': 1,
+              'creators': [
+                for (final (i, status)
+                    in ['active', 'unknown', 'inactive'].indexed)
+                  {
+                    'name': 'C$i',
+                    'path': '/player/x/${i + 1}',
+                    'activityStatus': status,
+                    'channels': [],
+                  },
+              ],
+            }),
+            200,
+          );
         }),
       );
     });
