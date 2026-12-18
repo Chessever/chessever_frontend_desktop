@@ -12,6 +12,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
+import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/services/desktop_local_day_clock.dart';
 import 'package:chessever/desktop/services/likes/community_likes_access.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
@@ -487,20 +491,26 @@ _Ranking _watchRanking(
 }) {
   final first = ref.watch(communityLikesProvider(query));
   final paging = ref.watch(communityLikesPagesProvider(query));
+  final visitor = ref.watch(webVisitorProvider);
   void retry() => ref.invalidate(communityLikesProvider(query));
 
   Widget? placeholder;
   List<CommunityLikesEntry>? entries;
   first.when(
     loading: () => placeholder = const _Spinner(),
+    // A signed-out browser visitor gets a calm state with ways onward; every
+    // other reader keeps the existing message.
     error:
         (error, _) =>
-            placeholder = _Message(
-              title: 'Could not load the ranking',
-              body: 'Check your connection and try again.',
-              actionLabel: 'Retry',
-              onAction: retry,
-            ),
+            placeholder =
+                visitor
+                    ? _VisitorRankingUnavailable(onRetry: retry)
+                    : _Message(
+                      title: 'Could not load the ranking',
+                      body: 'Check your connection and try again.',
+                      actionLabel: 'Retry',
+                      onAction: retry,
+                    ),
     data: (result) {
       switch (result.status) {
         case CommunityLikesStatus.notLive:
@@ -1630,6 +1640,44 @@ class _Spinner extends StatelessWidget {
             valueColor: AlwaysStoppedAnimation(kPrimaryColor),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A signed-out visitor whose public ranking preview did not arrive: a calm
+/// note, a retry, the way in to the full ranking and somewhere else to go.
+class _VisitorRankingUnavailable extends StatelessWidget {
+  const _VisitorRankingUnavailable({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopFriendlyState(
+      icon: Icons.favorite_border_rounded,
+      title: 'Community favorites are resting for a moment',
+      message:
+          "The most liked games will be back shortly. Sign in to see the "
+          'full Likes ranking, or browse live events meanwhile.',
+      primaryAction: DesktopFriendlyAction(
+        label: 'Retry',
+        icon: Icons.refresh_rounded,
+        onPress: onRetry,
+      ),
+      secondaryAction: DesktopFriendlyAction(
+        label: 'Sign in',
+        icon: Icons.login_rounded,
+        onPress: () => requestWebAccount(context, 'see the full Likes ranking'),
+      ),
+      tertiaryAction: DesktopFriendlyAction(
+        label: 'Browse events',
+        icon: Icons.emoji_events_outlined,
+        onPress:
+            () => openDesktopPaneFromContainer(
+              ProviderScope.containerOf(context, listen: false),
+              DesktopPane.events,
+            ),
       ),
     );
   }

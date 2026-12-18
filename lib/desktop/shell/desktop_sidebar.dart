@@ -742,10 +742,20 @@ class _SidebarAccountRow extends ConsumerWidget {
     final visitor = ref.watch(webVisitorProvider);
     final name = visitor ? 'Sign in' : desktopUserDisplayName(ref);
     final entry = DesktopSidebarEntry(label: name, icon: Icons.login_rounded);
+    // A visitor asked to sign in, not for a profile tab: the visitor sheet
+    // opens over the page they are on and leaves their tabs alone.
+    void press() {
+      if (ref.read(webVisitorProvider)) {
+        unawaited(requestVisitorGate(context, VisitorGateAction.generic));
+        return;
+      }
+      onPress();
+    }
+
     return DesktopKeyboardAction(
       label: visitor ? 'Sign in' : 'Open my player profile',
       focusRingRadius: 8,
-      onPress: onPress,
+      onPress: press,
       child: _SidebarItem(
         entry: entry,
         expanded: expanded,
@@ -769,7 +779,7 @@ class _SidebarAccountRow extends ConsumerWidget {
                 ),
         onTap: ({required bool inNewTab}) {
           WebEvent.navigationClick.track(WebPlacement.sidebar);
-          onPress();
+          press();
         },
       ),
     );

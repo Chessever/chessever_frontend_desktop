@@ -1,10 +1,14 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/library_destination.dart';
+import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
+    show kMyLikesDestinationId;
 import 'package:chessever/desktop/state/play_session.dart';
 
 /// Shared sidebar/command-palette pane navigation.
@@ -72,6 +76,17 @@ void openDesktopPaneFromContainer(
       tabsNotifier.open(TabKind.play, reuseExisting: false);
       return;
     }
+  }
+
+  // A /my-likes request waits for LibraryPane, which a signed-out visitor
+  // never builds, and the visitor's Library tab shows the My Likes preview
+  // while it waits. Asking for the Library itself drops it. Signed-in readers
+  // and the native apps consume the request at once, so nothing changes there.
+  if (pane == DesktopPane.library &&
+      container.read(webVisitorProvider) &&
+      container.read(libraryDestinationRequestProvider)?.$2 ==
+          kMyLikesDestinationId) {
+    container.read(libraryDestinationRequestProvider.notifier).state = null;
   }
 
   if (inNewTab) {

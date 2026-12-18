@@ -920,7 +920,6 @@ class BoardPane extends ConsumerWidget {
         gamebaseExplorerProvider.overrideWith(
           (ref) => GamebaseExplorerNotifier(
             ref,
-            remoteAllowed: () => !ref.read(webVisitorProvider),
             accessCheck:
                 (state, advance) =>
                     desktopExplorerFetchAllowed(ref.read, state, advance),

@@ -16,6 +16,7 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -853,6 +854,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
     final pendingTrial = _pendingTrialCheckout;
     final browserCheckout = ref.watch(sitePremiumCheckoutProvider) != null;
+    final visitor = ref.watch(webVisitorProvider);
     final canCheckout =
         _phase == _PaywallPhase.idle && pendingTrial == null && pricing != null;
     return [
@@ -900,7 +902,14 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       WebPremiumRefresh(
         showsTrial: showsTrial,
         refreshing: _phase == _PaywallPhase.refreshing,
-        onPress: _phase == _PaywallPhase.idle ? _refresh : null,
+        // A browser visitor has no membership to refresh. Signing in binds
+        // the flow to the account, and a Premium account closes the dialog
+        // and resumes the action that opened it.
+        signIn: visitor,
+        onPress:
+            _phase == _PaywallPhase.idle
+                ? (visitor ? _signIn : _refresh)
+                : null,
       ),
       if (browserCheckout &&
           _phase == _PaywallPhase.idle &&

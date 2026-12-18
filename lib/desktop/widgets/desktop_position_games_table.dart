@@ -6,7 +6,8 @@ import 'dart:async';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart'
+    show ExplorerAccessNotice;
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -912,7 +913,6 @@ class _DesktopPositionGamesTableState
       _scopedTreePlayerId(ref.read(gamebaseExplorerProvider).filters) == null;
 
   bool get _positionQueryAllowed =>
-      !(_remoteDatabase && ref.read(webVisitorProvider)) &&
       readDesktopAccess(ref.read, _positionQueryContext).isAllowed;
 
   /// Rows from a ChessEver database position carry gamebase provenance.
@@ -2052,12 +2052,16 @@ class _DesktopPositionGamesTableState
 
   @override
   Widget build(BuildContext context) {
+    // Signed-out browser visitors list the same free page of position games
+    // as everyone (the gamebase proxy answers the anon key); the explorer
+    // depth rule in `_positionQueryContext` decides what is Premium and
+    // opening a row keeps its own gate. Signing in re-reads the position so
+    // an account's entitlement applies at once.
     ref.listen(webVisitorProvider, (previous, visitor) {
-      if (_remoteDatabase && !visitor) unawaited(_fetchPage(reset: true));
+      if (_remoteDatabase && previous == true && !visitor) {
+        unawaited(_fetchPage(reset: true));
+      }
     });
-    if (ref.watch(webVisitorProvider) && _remoteDatabase) {
-      return const WebAccountButton('browse database games');
-    }
     // A purchase, a restore or an offline-grace change can unlock the
     // position: re-run the query once membership moves.
     ref.listen(subscriptionProvider, (_, _) {
@@ -2175,7 +2179,7 @@ class _DesktopPositionGamesTableState
     }
     if (_queryLocked && _rows.isEmpty) {
       final lockedContext = _positionQueryContext;
-      return DesktopAccessLockedSurface(
+      return ExplorerAccessNotice(
         decision: readDesktopAccess(ref.read, lockedContext),
         accessContext: lockedContext,
         surface: 'position_games_locked',

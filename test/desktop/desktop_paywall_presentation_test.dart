@@ -8,6 +8,7 @@ import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
 import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
@@ -84,6 +85,7 @@ void main() {
     ),
     Size size = const Size(1040, 920),
     double scale = 1,
+    bool visitor = false,
   }) async {
     // Run the actual native DesktopPaywallView branch, not a stand-alone
     // presentation widget that could pass while desktop still uses old plans.
@@ -101,6 +103,7 @@ void main() {
             (_) async => pendingPrice ?? DesktopPricing.resolveForCountry('US'),
           ),
           desktopTrialEligibilityProvider.overrideWith((_) async => false),
+          webVisitorProvider.overrideWithValue(visitor),
           if (browser)
             sitePremiumCheckoutProvider.overrideWithValue(
               const SitePremiumCheckout(),
@@ -326,6 +329,116 @@ void main() {
       await capture(tester, 'browser-chessever-annual');
     },
   );
+
+  for (final reason in [
+    DesktopAccessReason.premiumPlay,
+    DesktopAccessReason.premiumEventDiscovery,
+    DesktopAccessReason.premiumPgnCopy,
+  ]) {
+    testWidgets(
+      'a browser visitor gets "Already Premium? Sign in" (${reason.name})',
+      (tester) async {
+        var signIns = 0;
+        debugDesktopPaywallSignIn = (_) async {
+          signIns++;
+          return false;
+        };
+        await mount(
+          tester,
+          entitlement: DesktopEntitlementSnapshot.guest,
+          browser: true,
+          visitor: true,
+          accessContext: null,
+          decision: DesktopAccessDecision(
+            DesktopAccess.premiumRequired,
+            reason,
+          ),
+        );
+        expect(find.text('Refresh membership'), findsNothing);
+        final signIn = find.text('Already Premium? Sign in');
+        expect(signIn, findsOneWidget);
+        // Prices and checkout are untouched.
+        expect(find.text(r'$10.99'), findsOneWidget);
+        expect(find.text('Continue with Monthly'), findsOneWidget);
+        await tester.ensureVisible(signIn);
+        await tester.tap(signIn);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(signIns, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('a visitor still signs in to watch an ad', (tester) async {
+    var signIns = 0;
+    debugDesktopPaywallSignIn = (_) async {
+      signIns++;
+      return false;
+    };
+    await mount(
+      tester,
+      entitlement: DesktopEntitlementSnapshot.guest,
+      browser: true,
+      visitor: true,
+      accessContext: _twic,
+    );
+    expect(find.text('Already Premium? Sign in'), findsOneWidget);
+    expect(find.text('Sign in to watch an ad'), findsOneWidget);
+    expect(find.text('Refresh membership'), findsNothing);
+    await tester.ensureVisible(find.text('Sign in to watch an ad'));
+    await tester.tap(find.text('Sign in to watch an ad'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(signIns, 1);
+  });
+
+  testWidgets('a signed-in member keeps Refresh membership', (tester) async {
+    var signIns = 0;
+    debugDesktopPaywallSignIn = (_) async {
+      signIns++;
+      return false;
+    };
+    await mount(
+      tester,
+      browser: true,
+      accessContext: null,
+      decision: const DesktopAccessDecision(
+        DesktopAccess.premiumRequired,
+        DesktopAccessReason.premiumPlay,
+      ),
+    );
+    expect(find.text('Refresh membership'), findsOneWidget);
+    expect(find.text('Already Premium? Sign in'), findsNothing);
+    await tester.ensureVisible(find.text('Refresh membership'));
+    await tester.tap(find.text('Refresh membership'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(signIns, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a visitor on an archived game reads what stays free', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      entitlement: DesktopEntitlementSnapshot.guest,
+      browser: true,
+      visitor: true,
+      accessContext: null,
+      decision: const DesktopAccessDecision(
+        DesktopAccess.premiumRequired,
+        DesktopAccessReason.premiumEventDiscovery,
+      ),
+    );
+    expect(find.text('Open archived games'), findsOneWidget);
+    expect(
+      find.textContaining('live and current events stay free'),
+      findsOneWidget,
+    );
+    expect(find.text('Already Premium? Sign in'), findsOneWidget);
+  });
 
   testWidgets('an export uses the game source even on a restored board', (
     tester,

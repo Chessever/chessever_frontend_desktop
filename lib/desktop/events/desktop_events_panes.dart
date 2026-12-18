@@ -38,6 +38,8 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
@@ -581,12 +583,29 @@ class DesktopEventDetailPane extends HookConsumerWidget {
               .read(eventBoardTimingProvider)
               .detailFailed(tabId, timedOut: error is TimeoutException);
         }
+        final gamesTour = location.tour ?? preview?.primaryTour;
         return pending(
-          _EventsMessage(
-            error is TimeoutException
-                ? 'The event took too long to load.'
-                : 'Couldn’t load event details.',
+          EventLoadFailure(
             onRetry: retry,
+            onOpenGames:
+                gamesTour == null || location.section == EventSection.games
+                    ? null
+                    : () => ref
+                        .read(eventLocationByTabProvider.notifier)
+                        .update(
+                          (values) => {
+                            ...values,
+                            tabId: selectEventSection((
+                              slug: location.slug,
+                              section: location.section,
+                              edition: location.edition,
+                              tour: gamesTour,
+                              round: location.round,
+                              coverage: null,
+                              combined: false,
+                            ), EventSection.games),
+                          },
+                        ),
           ),
         );
       },
@@ -2521,8 +2540,12 @@ class _EventDetailLoading extends HookWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // The outline of the page that is coming, so a slow read never
+            // reads as an empty black screen.
+            const _EventDetailSkeleton(),
+            const SizedBox(height: 20),
             const SizedBox.square(
-              dimension: 28,
+              dimension: 22,
               child: CircularProgressIndicator(
                 semanticsLabel: 'Loading event details',
                 color: kPrimaryColor,
@@ -2552,6 +2575,144 @@ class _EventDetailLoading extends HookWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EventDetailSkeleton extends StatelessWidget {
+  const _EventDetailSkeleton();
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 520),
+    child: const ExcludeSemantics(
+      child: Skeletonizer(
+        key: ValueKey('event-detail-skeleton'),
+        effect: ShimmerEffect(
+          baseColor: kBlack3Color,
+          highlightColor: kDarkGreyColor,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            Bone(width: 260, height: 22, uniRadius: 6),
+            Bone(width: 160, height: 14, uniRadius: 4),
+            SizedBox(height: 4),
+            Row(
+              spacing: 8,
+              children: [
+                Bone(width: 62, height: 24, uniRadius: 6),
+                Bone(width: 70, height: 24, uniRadius: 6),
+                Bone(width: 67, height: 24, uniRadius: 6),
+              ],
+            ),
+            SizedBox(height: 4),
+            Bone(width: double.infinity, height: 48, uniRadius: 8),
+            Bone(width: double.infinity, height: 48, uniRadius: 8),
+            Bone(width: double.infinity, height: 48, uniRadius: 8),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// What a reader sees when the event could not be read even after the
+/// automatic retries: a calm note, a retry and ways to keep going. It never
+/// shows the raw error or blames the reader's connection.
+class EventLoadFailure extends StatelessWidget {
+  const EventLoadFailure({super.key, required this.onRetry, this.onOpenGames});
+
+  final VoidCallback onRetry;
+
+  /// Opens this event's games, when its tour is known.
+  final VoidCallback? onOpenGames;
+
+  @override
+  Widget build(BuildContext context) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Semantics(
+            liveRegion: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: kPrimaryColor.withValues(alpha: 0.10),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: kPrimaryColor.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: const Icon(
+                    FIcons.hourglass,
+                    size: 22,
+                    color: kPrimaryColor,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'This event is taking a moment',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'The event details are busy right now. They usually '
+                  'come back within a few seconds, so give it another try.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: kWhiteColor70,
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                _EventRetryButton(onRetry: onRetry),
+                const SizedBox(height: 10),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (onOpenGames case final open?)
+                      DesktopEventTab(label: 'Open the games', onPress: open)
+                    else
+                      DesktopEventTab(
+                        label: 'Live games',
+                        onPress:
+                            () => openDesktopPaneFromContainer(
+                              container,
+                              DesktopPane.tournaments,
+                            ),
+                      ),
+                    DesktopEventTab(
+                      label: 'Back to Events',
+                      onPress:
+                          () => openDesktopPaneFromContainer(
+                            container,
+                            DesktopPane.events,
+                          ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

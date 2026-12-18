@@ -1,5 +1,7 @@
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
+    show WebAccountSignInPane;
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
@@ -623,7 +625,11 @@ class LibraryPane extends HookConsumerWidget {
             )
             : selectedFolderId.value == kMyLikesDestinationId
             ? visitor
-                ? const WebAccountButton('see your liked games')
+                ? const WebAccountSignInPane(
+                  action: 'see your liked games',
+                  gate: VisitorGateAction.myLikes,
+                  child: SizedBox.shrink(),
+                )
                 : MyLikesView(
                   databaseTargets: likesDatabaseTargets,
                   onPhoneBack:

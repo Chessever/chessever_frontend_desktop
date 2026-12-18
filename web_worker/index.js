@@ -95,11 +95,26 @@ export default {
   },
 };
 
+function eventsUnavailable() {
+  return Response.json({ error: 'Events are temporarily unavailable', retryable: true }, {
+    status: 503,
+    headers: { 'Retry-After': '2', 'Cache-Control': 'no-store' },
+  });
+}
+
+// The two use-case guides have no index page of their own; the bare path
+// would otherwise reach the website's unstyled 404.
+const APEX_REDIRECTS = new Map([['/use-cases', '/use-cases/game-analysis']]);
+
 async function serveApex(request, url, env, ctx) {
   const alias = publicRedirect(request, url, { apex: true });
   if (alias) return alias;
 
   const path = url.pathname;
+  const moved = APEX_REDIRECTS.get(path.replace(/\/$/, ''));
+  if (moved && (request.method === 'GET' || request.method === 'HEAD')) {
+    return new Response(null, { status: 301, headers: { Location: moved + url.search } });
+  }
   // First-party Learn tutorial, including the byte-range requests used by video players.
   if (path === '/videos/learn/favorite-player-news.mp4') return serveAsset(request, env);
   if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
@@ -112,7 +127,16 @@ async function serveApex(request, url, env, ctx) {
   // Skip the static asset lookup so a slow asset read cannot block them.
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
-    const upstream = await cachedEventApi(request, env.RANKINGS_SITE, ctx);
+    let upstream;
+    try {
+      upstream = await cachedEventApi(request, env.RANKINGS_SITE, ctx);
+    } catch (error) {
+      // A cold read that times out or throws (with no last good entry to
+      // fall back to) must not escape as Cloudflare's 1101 error page. The
+      // app retries a retryable 503 on its own.
+      console.error('event api read failed', path, error?.message ?? error);
+      return eventsUnavailable();
+    }
     const response = new Response(upstream.body, upstream);
     // Keep the site's cache hit/miss and measure time to upstream headers.
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);

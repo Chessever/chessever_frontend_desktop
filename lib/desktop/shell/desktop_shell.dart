@@ -26,6 +26,10 @@ import 'dart:async';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/state/library_destination.dart';
+import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
+    show kMyLikesDestinationId;
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 
@@ -1568,6 +1572,7 @@ Widget resolveDesktopTabContent(
     case TabKind.inbox:
       return WebAccountSignInPane(
         action: 'view your inbox',
+        gate: VisitorGateAction.viewInbox,
         child: InboxPane(tabId: tab.id),
       );
     case TabKind.board:
@@ -1596,14 +1601,31 @@ Widget resolveDesktopTabContent(
     case TabKind.repertoire:
       return WebAccountSignInPane(
         action: 'open your repertoire',
+        gate: VisitorGateAction.openRepertoire,
         child: RepertoirePane(tabId: tab.id),
       );
     case TabKind.sitePage:
       return DesktopSitePagePane(tabId: tab.id);
     case TabKind.library:
-      return const WebAccountSignInPane(
-        action: 'open your library',
-        child: LibraryPane(),
+      // /my-likes opens the Library on My Likes: a visitor sees the My Likes
+      // preview, not the Library one.
+      return Consumer(
+        builder: (context, ref, child) {
+          final likes = ref.watch(
+            libraryDestinationRequestProvider.select(
+              (request) => request?.$2 == kMyLikesDestinationId,
+            ),
+          );
+          return WebAccountSignInPane(
+            action: likes ? 'see your liked games' : 'open your library',
+            gate:
+                likes
+                    ? VisitorGateAction.myLikes
+                    : VisitorGateAction.openLibrary,
+            child: child!,
+          );
+        },
+        child: const LibraryPane(),
       );
     case TabKind.databaseWorkspace:
       return Consumer(
@@ -1616,6 +1638,7 @@ Widget resolveDesktopTabContent(
           return cloudFolder
               ? WebAccountSignInPane(
                 action: 'open your cloud library',
+                gate: VisitorGateAction.openCloudLibrary,
                 child: child!,
               )
               : child!;
@@ -1627,6 +1650,7 @@ Widget resolveDesktopTabContent(
     case TabKind.favorites:
       return const WebAccountSignInPane(
         action: 'view your favorites',
+        gate: VisitorGateAction.viewFavorites,
         child: FavoritesPane(),
       );
     case TabKind.players:
@@ -1653,7 +1677,6 @@ Widget resolveDesktopTabContent(
           gamebaseExplorerProvider.overrideWith(
             (ref) => GamebaseExplorerNotifier(
               ref,
-              remoteAllowed: () => !ref.read(webVisitorProvider),
               accessCheck:
                   (state, advance) =>
                       desktopExplorerFetchAllowed(ref.read, state, advance),
@@ -1673,6 +1696,7 @@ Widget resolveDesktopTabContent(
     case TabKind.userProfile:
       return WebAccountSignInPane(
         action: 'open your profile',
+        gate: VisitorGateAction.openProfile,
         child: PlayProfilePane(hostTabId: tab.id),
       );
     case TabKind.boardSettings:
