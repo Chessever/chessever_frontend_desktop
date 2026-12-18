@@ -208,7 +208,10 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      // Focusing the view also activates its parent. Leave focus with the
+      // dialog while this window is being deactivated or is disabled.
+      if (LOWORD(wparam) != WA_INACTIVE && IsWindowEnabled(hwnd) &&
+          child_content_ != nullptr) {
         SetFocus(child_content_);
       }
       return 0;
