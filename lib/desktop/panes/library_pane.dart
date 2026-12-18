@@ -2891,6 +2891,9 @@ class _MyDatabasesBoard extends HookConsumerWidget {
       hasMatches: visibleItems.isNotEmpty || showLikes,
       submit: searchSubmit,
       scope: (currentFolderId, currentLocalGroupId, sourceFilter),
+      // A pause between taps on a phone keyboard must not send the rest of
+      // the word to global search; its Search key still does.
+      forwardWhileTyping: !phone,
     );
     final reorderingEnabled =
         !recent &&

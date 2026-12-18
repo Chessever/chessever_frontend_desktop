@@ -44,3 +44,14 @@ void replacePublicNewsArticlePath(NewsLink arrival, String canonicalPath) {
     canonical.toString(),
   );
 }
+
+/// Gives an open overlay its own browser Back entry (see
+/// [WebUrlSync.openOverlay]). Pass the result to [closeWebOverlayEntry].
+Object? openWebOverlayEntry(void Function() close) {
+  WebUrlSync.openOverlay(close);
+  return close;
+}
+
+void closeWebOverlayEntry(Object? entry) {
+  if (entry is void Function()) WebUrlSync.closeOverlay(entry);
+}
