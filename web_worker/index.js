@@ -1,4 +1,4 @@
-import { eventSource } from './event_seo.js';
+import { eventSource } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
@@ -238,35 +238,16 @@ async function serveAppDocument(request, url, env) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // Events share their HTML head with crawlers. Browsers still skip the
-  // catalog preview and bootstrap Flutter directly.
-  const eventPage = event
+  // The browser and crawler share one head. Only crawlers need the
+  // rendered body, live ranking tables and bootstrap data.
+  const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
-    : page?.source?.pathname.startsWith('/events/chesscom') ? page : null;
-  if (!crawler && !eventPage) {
-    let assetRequest = request;
-    if (page?.period) {
-      const cleanHeaders = new Headers(request.headers);
-      cleanHeaders.delete('If-None-Match');
-      cleanHeaders.delete('If-Modified-Since');
-      assetRequest = new Request(request, { headers: cleanHeaders });
-    }
-    const asset = await serveAsset(assetRequest, env, documentPath);
-    if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
+    : page?.source ? { ...page, metadataOnly: !crawler } : null;
+  if (!crawler && !publicPage && !player && !page?.period) {
+    const asset = await serveAsset(request, env, documentPath);
     if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
-    if (asset.ok || asset.status === 304) asset.headers.append('Vary', 'User-Agent');
-    if (head || !page?.period || !asset.ok || !asset.headers.get('Content-Type')?.startsWith('text/html')) {
-      return asset;
-    }
-    const headers = new Headers(asset.headers);
-    for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
-      headers.delete(header);
-    }
-    const shell = (await asset.text())
-      .replace(/<meta name="description"[^>]*>/, '')
-      .replace('<title>ChessEver</title>',
-        `<title>${page.title.replaceAll('&', '&amp;')}</title>\n${homeHead(page)}`);
-    return new Response(shell, { status: asset.status, headers });
+    asset.headers.append('Vary', 'User-Agent');
+    return asset;
   }
 
   // The preview can change even when index.html itself is unchanged.
@@ -295,22 +276,29 @@ async function serveAppDocument(request, url, env) {
 
   // Start the catalog read alongside the Next.js metadata read. The latter
   // is shared with the archive preview and never forwards browser cookies.
-  const document = eventPage || (page && !page.period)
-    ? loadPageDocument(env.RANKINGS_SITE, eventPage ?? page) : null;
+  const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
+    : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(env.RANKINGS_SITE, event, document) : null;
-  if (eventPage || page?.source?.pathname.startsWith('/collections/')) {
-    const { head: card, schema, canonical: target, missing } = await document;
+  if (publicPage || player) {
+    const { head: card, schema, canonical: target, robots } = await document;
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
-    if (missing) asset.headers.set('X-Robots-Tag', 'noindex, nofollow');
-    if (card) {
-      shell = shell.replace(/<meta name="description"[^>]*>/, '')
-        .replace('<title>ChessEver</title>', () => card);
+    if (robots) asset.headers.set('X-Robots-Tag', robots);
+    if (card || schema?.length) {
+      let metadata = card || '<title>ChessEver</title>';
+      if (card) shell = shell.replace(/<meta name="description"[^>]*>/, '');
+      if (card?.includes('name="theme-color"')) shell = shell.replace(/<meta name="theme-color"[^>]*>/, '');
+      if (schema?.length) {
+        const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }).replaceAll('<', '\\u003c');
+        metadata += `<script type="application/ld+json">${json}</script>`;
+      }
+      shell = shell.replace('<title>ChessEver</title>', () =>
+        `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
     }
-    if (schema?.length) {
-      const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }).replaceAll('<', '\\u003c');
-      shell = shell.replace('</head>', () => `<script type="application/ld+json">${json}</script></head>`);
-    }
-    if (!crawler) return previewHeaders(new Response(shell, asset));
+  }
+  if (!crawler) {
+    const response = previewHeaders(new Response(shell, asset));
+    response.headers.delete('Content-Encoding');
+    return response;
   }
   const slot = shell.indexOf(marker) + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
@@ -321,9 +309,8 @@ async function serveAppDocument(request, url, env) {
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
   const markup = event ? eventMarkup
-    : player ? loadPlayerDocument(env.RANKINGS_SITE, player)
-      : home ? loadHomeCards(env.RANKINGS_SITE, page)
-        : document.then(result => result.markup);
+    : home ? loadHomeCards(env.RANKINGS_SITE, page)
+      : document.then(result => result.markup);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({
     start(controller) {
@@ -364,11 +351,11 @@ async function serveAsset(request, env, documentPath) {
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
   }
-  // Keep the website's search policy across mounts. At apex the requested
+  // Keep one indexable game search canonical across mounts. At apex the requested
   // path is already mapped to /index.html for the asset fetch.
   if (documentPath === '/games/search' && isDocumentRequest(request) &&
       (asset.status === 304 || (asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')))) {
-    response.headers.set('X-Robots-Tag', 'noindex, follow');
+    response.headers.delete('X-Robots-Tag');
     response.headers.append('Link', '<https://chessever.com/games/search>; rel="canonical"');
   }
   // A 304 refreshes the stored headers, so it carries the policy too.

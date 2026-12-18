@@ -89,7 +89,7 @@ test('mounted position search keeps its base and uses the public search canonica
   const res = await worker.fetch(new Request(
     'https://chessever.com/webapp/games/search?fen=8%2F8%2F4k3%2F8%2F8%2F4K3%2F8%2F8+w+-+-+0+1'), env, ctx);
   assert.deepEqual(seen, ['/games/search']);
-  assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, follow');
+  assert.equal(res.headers.get('X-Robots-Tag'), null);
   assert.equal(res.headers.get('Link'), '<https://chessever.com/games/search>; rel="canonical"');
   assert.match(await res.text(), /<base href="\/webapp\/">/);
 });

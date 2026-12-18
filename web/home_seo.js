@@ -68,16 +68,41 @@ export function homeHead({ title, description, canonical, forYou }) {
 // for other workspaces and restore the public title only while Home is active.
 export function installHomeMetadata() {
   const title = document.querySelector('title');
-  const description = document.querySelector('meta[name="description"]:not([data-home-seo])') ??
+  // The Worker owns metadata for the initial public document. Discard it
+  // when Flutter navigates away so another tab never inherits its canonical,
+  // robots policy, article card or structured data.
+  const initialUrl = location.pathname + location.search;
+  const initialTags = [];
+  // Only remove elements in the Worker's bounded section of the head.
+  let collecting = false;
+  for (const node of document.head.childNodes) {
+    if (node.nodeType === 8 && node.data === 'public-seo-end') break;
+    if (node.nodeType === 8 && node.data === 'public-seo-start') collecting = true;
+    else if (collecting && node.nodeType === 1 && node !== title) initialTags.push(node);
+  }
+  let initialPage = initialTags.length ? document.title : null;
+  const description = (!initialPage && document.querySelector('meta[name="description"]:not([data-home-seo])')) ||
     Object.assign(document.createElement('meta'), {
       name: 'description', content: 'ChessEver in your browser: live broadcasts, games, players and the opening explorer.',
     });
   let active;
   const observer = new MutationObserver(() => {
-    if (active && document.title === 'ChessEver') document.title = active.title;
+    const expected = active?.title ?? initialPage;
+    if (expected && document.title === 'ChessEver' && document.title !== expected) document.title = expected;
   });
   function sync() {
     const url = new URL(location.href);
+    if (initialPage) {
+      if (url.pathname + url.search === initialUrl) {
+        observer.observe(title, { childList: true, characterData: true, subtree: true });
+        return;
+      }
+      observer.disconnect();
+      initialTags.forEach(node => node.remove());
+      if (document.title === initialPage) document.title = 'ChessEver';
+      initialPage = null;
+      document.head.append(description);
+    }
     const root = new URL(document.baseURI).pathname;
     const home = url.pathname === root && !url.searchParams.has('code');
     const next = home ? homePageInfo(url.searchParams.get('tab')) : null;

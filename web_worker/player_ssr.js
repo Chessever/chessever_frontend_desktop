@@ -1,3 +1,4 @@
+import { missingPage } from './public_seo.js';
 import { appShell, boundedJson, profileHeader, escape } from './app_shell.js';
 import { publicContent, readPublicPage } from './page_ssr.js';
 
@@ -84,38 +85,44 @@ function performance(content, description) {
     (description && !total ? `<p>${escape(description)}</p>` : '') + '</section>';
 }
 
-export async function loadPlayerDocument(site, profile) {
+export async function loadPlayerDocument(site, profile, metadataOnly) {
   try {
     const signal = AbortSignal.timeout(8000);
     const fetchProfile = (url) => site.fetch(new Request(url, {
-      headers: { Accept: 'text/html' }, redirect: 'manual', signal,
+      headers: { Accept: 'text/html', 'User-Agent': 'ChessEver-Preview (compatible; Twitterbot/1.0)' }, redirect: 'manual', signal,
     }));
     let response = await fetchProfile(profile.canonical);
     if ([301, 302, 307, 308].includes(response.status)) {
       const location = response.headers.get('Location');
       const next = location && URL.parse(location, profile.canonical);
       await response.body?.cancel();
-      if (next?.origin !== SITE || PROFILE.exec(next.pathname)?.[2] !== profile.identity) return '';
+      if (next?.origin !== SITE || PROFILE.exec(next.pathname)?.[2] !== profile.identity) return { markup: '' };
       response = await fetchProfile(next);
+    }
+    if (response.status === 404) {
+      await response.body?.cancel();
+      return missingPage();
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return '';
+      return { markup: '' };
     }
     let data;
     let chart;
     const content = await readPublicPage(response, new URL(profile.canonical), false, raw => {
       if (data) return;
       data = profileGraph(raw, profile.identity);
-      if (/^\d+$/.test(profile.identity) && data?.person.additionalProperty?.some?.(p => p?.name === 'classicalRating')) {
+      if (!metadataOnly && /^\d+$/.test(profile.identity) && data?.person.additionalProperty?.some?.(p => p?.name === 'classicalRating')) {
         chart = historyChart(profile.identity);
       }
-    });
-    if (!data) return '';
+    }, metadataOnly);
+    if (content.seo.missing) return content.seo;
+    if (!data) return { ...content.seo, markup: '' };
     const { person, page, publisher, breadcrumb, canonical } = data;
     const name = [person.honorificPrefix, person.name].filter((value) => typeof value === 'string' && value).join(' ');
     const description = typeof page.description === 'string' ? page.description : '';
     const schema = { '@context': 'https://schema.org', '@graph': [publisher, person, page, breadcrumb].filter(Boolean) };
+    if (metadataOnly) return { ...content.seo, schema: schema['@graph'], markup: '' };
     const header = profileHeader(person, canonical, 'overview', content.links);
     const history = await chart;
     const stats = performance(content, description);
@@ -128,10 +135,10 @@ export async function loadPlayerDocument(site, profile) {
     const rest = cards('Recent events', /^\/(?:broadcast|events)\//) +
       (openings ? `<section class="panel"><h2>Opening repertoire</h2><ul>${openings}</ul></section>` : '') +
       cards('Recent games', /^\/games\//) + cards('News', /^\/news\//);
-    return appShell(canonical.pathname, name, header + dashboard + rest) +
-      `<script type="application/ld+json">${JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>`;
+    return { ...content.seo, schema: schema['@graph'],
+      markup: appShell(canonical.pathname, name, header + dashboard + rest) };
   } catch {
     // An unavailable website profile leaves Flutter's normal startup intact.
-    return '';
+    return { markup: '' };
   }
 }
