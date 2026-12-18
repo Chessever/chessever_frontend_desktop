@@ -4,29 +4,23 @@ import 'package:http/http.dart' as http;
 
 const eventDetailRetryDelay = Duration(seconds: 12);
 
-/// The wait before the one extra attempt after a temporary failure, for
-/// signed-in readers and the native app.
-const eventDetailDefaultBackoff = [Duration(milliseconds: 400)];
-
-/// Waits before the second and third attempt after a temporary failure, for
-/// web visitors. The event API often recovers within seconds, so a visitor
-/// should rarely see a failure that a short pause would have fixed.
+/// Waits before the second and third attempt after a temporary failure. The
+/// event API often recovers within seconds, so a reader should rarely see a
+/// failure that a short pause would have fixed.
 const eventDetailBackoff = [Duration(milliseconds: 1500), Duration(seconds: 4)];
 
-/// One public GET, with one extra attempt per [backoff] entry. A request
-/// still waiting after [eventDetailRetryDelay] gets a parallel backup, and a
-/// slow request can still win even if another fails. Every attempt shares
-/// one deadline.
+/// One public GET, with at most two extra attempts. A request still waiting
+/// after [eventDetailRetryDelay] gets a parallel backup, and a slow request
+/// can still win even if another fails. Every attempt shares one deadline.
 Future<http.Response> fetchEventDetail(
   http.Client client,
   Uri uri, {
   Future<void>? cancelled,
-  List<Duration> backoff = eventDetailDefaultBackoff,
 }) {
   final result = Completer<http.Response>();
   final abort = Completer<void>();
   late Timer backup;
-  final maxAttempts = backoff.length + 1;
+  const maxAttempts = 3;
   var attempts = 0;
   var pending = 0;
   // The last temporary failure, reported if no attempt succeeds.
@@ -84,7 +78,7 @@ Future<http.Response> fetchEventDetail(
       return;
     }
     backup.cancel();
-    backup = Timer(backoff[attempts - 1], send);
+    backup = Timer(eventDetailBackoff[attempts - 1], send);
   }
 
   backup = Timer(eventDetailRetryDelay, send);

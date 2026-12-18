@@ -6,7 +6,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/events/event_detail_request.dart';
-import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
@@ -576,7 +575,7 @@ class EventDirectoryPage {
 }
 
 class EventDetails {
-  EventDetails(Map<String, dynamic> json, {this.forVisitor = false})
+  EventDetails(Map<String, dynamic> json)
     : card = EventCardData(json['card'] as Map<String, dynamic>),
       sections =
           (json['sections'] as List)
@@ -614,7 +613,6 @@ class EventDetails {
     required String this.tour,
     required this.rounds,
     required this.entries,
-    this.forVisitor = false,
   }) : sections = const [
          EventSection.about,
          EventSection.games,
@@ -644,18 +642,14 @@ class EventDetails {
           : coverage;
 
   /// Each section's response carries a different slice of the event: only
-  /// Games sends coverage and some sections omit the rounds. For a web
-  /// visitor, once one response showed standings for a tour, keep them for
-  /// the session, so /players, /schedule and /games name the same tab. A
-  /// live broadcast tour is playing rounds, so it has standings even before
-  /// any section listed them.
+  /// Games sends coverage and some sections omit the rounds. Once one
+  /// response showed standings for a tour, keep them for the session, so
+  /// /players, /schedule and /games name the same tab. A live broadcast
+  /// tour is playing rounds, so it has standings even before any section
+  /// listed them.
   bool get hasStandings {
     if (!sections.contains(EventSection.games)) return false;
     final tour = this.tour;
-    if (!forVisitor) {
-      return coverage.contains('standings') ||
-          (tour != null && rounds.isNotEmpty);
-    }
     if (tour == null) return coverage.contains('standings');
     final key = _standingsKey(card.slug, edition, tour);
     if (coverage.contains('standings') ||
@@ -669,12 +663,11 @@ class EventDetails {
 
   bool get started => const {'live', 'past'}.contains(card.state);
 
-  /// Results of a broadcast with standings are those standings: for a web
-  /// visitor, /results opens the Standings tab instead of a separate, often
-  /// empty, page.
+  /// Results of a broadcast with standings are those standings: /results
+  /// opens the Standings tab instead of a separate, often empty, page.
   EventSection sectionFor(EventLocation location) =>
       (location.section == EventSection.players ||
-                  (forVisitor && location.section == EventSection.results)) &&
+                  location.section == EventSection.results) &&
               hasStandings
           ? EventSection.players
           : sections.contains(location.section)
@@ -724,11 +717,6 @@ class EventDetails {
   final String? selectedEditionLabel;
   final String? ticketUrl;
   final Map<String, dynamic>? boardPrizes;
-
-  /// Read for a web visitor ([webVisitorProvider]): standings stay known per
-  /// tour and /results opens them. Signed-in readers and the native app keep
-  /// the per-response rule.
-  final bool forVisitor;
 }
 
 /// Tours seen with standings in this session, by [_standingsKey].
@@ -755,13 +743,8 @@ typedef EventDetailsRequest =
     });
 
 class DesktopEventsReader {
-  DesktopEventsReader(this._client, {bool Function()? visitor})
-    : _visitor = visitor;
+  DesktopEventsReader(this._client);
   final http.Client _client;
-
-  /// Whether the reader is a web visitor ([webVisitorProvider]); visitors
-  /// get longer retries and steadier standings tabs.
-  final bool Function()? _visitor;
 
   Uri _endpoint(List<String> path, Map<String, String> query) => Uri(
     scheme: 'https',
@@ -819,16 +802,10 @@ class DesktopEventsReader {
         if (request.coverage case final coverage?) 'tab': coverage,
       },
     );
-    final visitor = _visitor?.call() ?? false;
     final data = _decode(
-      await fetchEventDetail(
-        _client,
-        uri,
-        cancelled: cancelled,
-        backoff: visitor ? eventDetailBackoff : eventDetailDefaultBackoff,
-      ),
+      await fetchEventDetail(_client, uri, cancelled: cancelled),
     );
-    return data == null ? null : EventDetails(data, forVisitor: visitor);
+    return data == null ? null : EventDetails(data);
   }
 
   Future<EventLocation?> resolveLegacyPath(Uri location) async {
@@ -854,10 +831,7 @@ class DesktopEventsReader {
 final desktopEventsReaderProvider = Provider<DesktopEventsReader>((ref) {
   final client = http.Client();
   ref.onDispose(client.close);
-  return DesktopEventsReader(
-    client,
-    visitor: () => ref.read(webVisitorProvider),
-  );
+  return DesktopEventsReader(client);
 });
 
 final eventDirectoryPageProvider = FutureProvider.autoDispose

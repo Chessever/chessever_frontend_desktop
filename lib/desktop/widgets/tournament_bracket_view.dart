@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -195,7 +194,6 @@ class _DesktopTournamentBracketViewportState
       _bracketSelectionProvider(widget.cameraKey),
     );
     final selectedMatch = _findMatch(widget.bracket, selectedMatchKey);
-    final clip = ref.watch(webVisitorProvider);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -211,7 +209,7 @@ class _DesktopTournamentBracketViewportState
         _viewportSize = canvasSize;
         _scheduleInitialCamera();
 
-        final canvas = _buildCanvas(selectedMatchKey, clip: clip);
+        final canvas = _buildCanvas(selectedMatchKey);
         if (selectedMatch == null) return canvas;
 
         final inspector = _DesktopBracketMatchInspector(
@@ -246,7 +244,7 @@ class _DesktopTournamentBracketViewportState
     );
   }
 
-  Widget _buildCanvas(String? selectedMatchKey, {required bool clip}) {
+  Widget _buildCanvas(String? selectedMatchKey) {
     return Stack(
       children: [
         Positioned.fill(
@@ -259,9 +257,9 @@ class _DesktopTournamentBracketViewportState
               minScale: 0.3,
               maxScale: 2.4,
               boundaryMargin: const EdgeInsets.all(180),
-              // For web visitors, panned or zoomed cards stay inside the
-              // pane, never over the event header and tabs above it.
-              clipBehavior: clip ? Clip.hardEdge : Clip.none,
+              // Panned or zoomed cards must stay inside the pane, never
+              // over the event header and tabs above it.
+              clipBehavior: Clip.hardEdge,
               panEnabled: true,
               scaleEnabled: true,
               child: DesktopKnockoutBracketCanvas(
