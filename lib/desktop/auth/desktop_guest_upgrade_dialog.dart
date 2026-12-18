@@ -395,6 +395,10 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
       ErrorReporter.report(e, stackTrace: st, tag: 'auth.guest_upgrade');
       if (mounted) setState(() => _error = desktopSignInErrorMessage(e));
     } finally {
+      // Settling here means the page never left (popup sign-in, Back from
+      // the provider, failure): the caller already has its answer, so a
+      // remembered gate must not replay on a later page load.
+      if (gate != null) takePendingVisitorGateAction();
       if (mounted) setState(() => _busyProvider = null);
     }
   }
