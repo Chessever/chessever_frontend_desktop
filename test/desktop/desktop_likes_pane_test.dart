@@ -966,7 +966,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
-    testWidgets('a signed-in reader keeps Retry without blaming the network', (
+    testWidgets('a signed-in reader keeps the existing message and Retry', (
       tester,
     ) async {
       await _pump(
@@ -980,7 +980,7 @@ void main() {
 
       expect(find.text('Could not load the ranking'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
-      expect(find.textContaining('Check your connection'), findsNothing);
+      expect(find.text('Check your connection and try again.'), findsOneWidget);
       expect(find.byType(DesktopFriendlyState), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });

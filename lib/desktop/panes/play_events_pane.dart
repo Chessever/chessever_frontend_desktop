@@ -17,6 +17,20 @@ import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 class PlayEventsPane extends ConsumerWidget {
   const PlayEventsPane({super.key, this.web = kIsWeb});
 
+  /// The error last sent to [ErrorReporter]. The error state rebuilds on
+  /// every resize or account change; one failure is one report.
+  static Object? _lastReportedError;
+
+  static void _reportOnce(Object error, StackTrace stackTrace) {
+    if (identical(error, _lastReportedError)) return;
+    _lastReportedError = error;
+    ErrorReporter.report(
+      error,
+      stackTrace: stackTrace,
+      tag: 'web.play_events.load',
+    );
+  }
+
   /// Whether this is the browser build; tests set it to draw the web states.
   final bool web;
 
@@ -41,11 +55,7 @@ class PlayEventsPane extends ConsumerWidget {
               onRetry: retry,
             );
           }
-          ErrorReporter.report(
-            error,
-            stackTrace: stackTrace,
-            tag: 'web.play_events.load',
-          );
+          _reportOnce(error, stackTrace);
           if (visitor) return const _EmptyEvents(visitor: true);
           return DesktopFriendlyState(
             icon: Icons.event_busy_outlined,
@@ -156,7 +166,6 @@ class _EventsError extends StatelessWidget {
     return Center(
       child: Container(
         width: 420,
-        margin: const EdgeInsets.symmetric(horizontal: 16),
         padding: const EdgeInsets.all(18),
         decoration: _panelDecoration(),
         child: Column(

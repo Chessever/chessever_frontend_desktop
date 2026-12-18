@@ -498,8 +498,8 @@ _Ranking _watchRanking(
   List<CommunityLikesEntry>? entries;
   first.when(
     loading: () => placeholder = const _Spinner(),
-    // The ranking is served by ChessEver; a failure is ours more often than
-    // the reader's connection, so the copy never blames the network alone.
+    // A signed-out browser visitor gets a calm state with ways onward; every
+    // other reader keeps the existing message.
     error:
         (error, _) =>
             placeholder =
@@ -507,9 +507,7 @@ _Ranking _watchRanking(
                     ? _VisitorRankingUnavailable(onRetry: retry)
                     : _Message(
                       title: 'Could not load the ranking',
-                      body:
-                          "The ranking didn't arrive. It may be busy for a "
-                          'moment; try again shortly.',
+                      body: 'Check your connection and try again.',
                       actionLabel: 'Retry',
                       onAction: retry,
                     ),
