@@ -619,12 +619,9 @@
           });
         };
       }
-      // The Creators page reads one list, every creator in one answer
-      // (filters run in the app), so it can start while Flutter loads. Keep
-      // the address in sync with _readCreatorsJson in site_creators_data.dart.
-      function preloadCreators() {
-        if (!/^\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?\/?$/.test(location.pathname)) return;
-        var initial = location.origin + "/_rankings/api/watch/creators?activity=all";
+      // Start one public JSON read now, while Flutter loads. Only an exact
+      // GET of that address, once, within 20 s, takes the answer.
+      function preloadJson(initial) {
         var expires = Date.now() + 20000;
         var pending = nativeFetch(initial, {
           headers: { Accept: "application/json" },
@@ -652,6 +649,19 @@
             return new Response(result.bytes, { headers: result.headers });
           });
         };
+      }
+      // The Creators page reads one list, every creator in one answer
+      // (filters run in the app). Keep the address in sync with
+      // _readCreatorsJson in site_creators_data.dart.
+      function preloadCreators() {
+        if (!/^\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?\/?$/.test(location.pathname)) return;
+        return preloadJson(location.origin + "/_rankings/api/watch/creators?activity=all");
+      }
+      // The Streams page reads the whole Watch library in one answer. Keep
+      // the address in sync with watchLibraryPath in site_watch_library.dart.
+      function preloadStreams() {
+        if (!/^\/watch\/?$/.test(location.pathname)) return;
+        return preloadJson(location.origin + "/_rankings/api/watch/streams");
       }
       // Start only this page's public first reads while Flutter loads. Keep
       // paths and filter order in sync with rankings_location.dart and
@@ -794,12 +804,14 @@
       var initialRankings = preloadRankings();
       var initialEvents = preloadEvents();
       var initialCreators = preloadCreators();
+      var initialStreams = preloadStreams();
       window.fetch = function (input, init) {
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
         var initial = initialRankings?.(input, init) || initialEvents?.(raw, input, init) ||
           initialCreators?.(raw, input, init) ||
+          initialStreams?.(raw, input, init) ||
           initialEventResponse(raw, input, init);
         if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);

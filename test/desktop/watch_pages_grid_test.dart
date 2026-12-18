@@ -17,6 +17,7 @@ import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 import 'support/phone_screenshots.dart';
+import 'support/watch_library_fixture.dart';
 
 const _events = [
   'Tata Steel Chess 2027',
@@ -27,18 +28,26 @@ const _events = [
   'Sunway Sitges Open 2026',
 ];
 
-String _watchIndex() {
-  final entries = [
-    for (final (i, title) in _events.indexed)
-      for (final (language, code) in [('English', 'en'), ('Spanish', 'es')])
-        if (i.isEven || code == 'en')
-          '{"path":"/watch/tour/event-$i/$code","video":{'
-              '"name":"$title · $language commentary","inLanguage":"$code",'
-              '"publication":{"startDate":"2026-12-0${i + 1}T14:00:00Z"},'
-              '"about":{"name":"$title"}}}',
-  ];
-  return '{"entries":[${entries.join(',')}],"next":null}';
-}
+String _watchLibrary() => watchLibraryJson([
+  for (final (i, title) in _events.indexed)
+    watchEventJson(
+      id: 'tour:event-$i',
+      name: title,
+      videos: [
+        for (final (language, code) in [('English', 'en'), ('Spanish', 'es')])
+          if (i.isEven || code == 'en')
+            watchVideoJson(
+              path: '/watch/tour/event-$i/$code',
+              title: '$title · $language commentary',
+              language: code,
+              languageLabel: language,
+              sessionKey: 'time:$i',
+              sessionLabel: '',
+              sessionTime: '2026-12-0${i + 1}T14:00:00Z',
+            ),
+      ],
+    ),
+]);
 
 String _creators() {
   final rows = [
@@ -65,21 +74,18 @@ String _creators() {
 
 final _client = MockClient((request) async {
   final path = request.url.path;
-  if (path == '/_rankings/watch') {
-    return http.Response('<main class="wh-events-browser"></main>', 200);
+  if (path == '/_rankings/api/watch/streams') {
+    return http.Response(
+      _watchLibrary(),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
   }
   if (path.startsWith('/_rankings/watch/creators')) {
     return http.Response(
       _creators(),
       200,
       headers: {'content-type': 'text/html; charset=utf-8'},
-    );
-  }
-  if (path.endsWith('/api/broadcast/watch-index')) {
-    return http.Response(
-      _watchIndex(),
-      200,
-      headers: {'content-type': 'application/json; charset=utf-8'},
     );
   }
   return http.Response('', 404);
