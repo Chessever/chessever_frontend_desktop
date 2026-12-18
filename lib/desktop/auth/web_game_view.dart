@@ -6,6 +6,10 @@ import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
+import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
+import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/web/game_view_storage.dart';
@@ -112,7 +116,41 @@ class _FocusedGameViewState extends State<FocusedGameView>
 
   @override
   Widget build(BuildContext context) =>
-      _admitted == false
-          ? const WebAccountButton('watch more games')
-          : widget.child;
+      _admitted == false ? const WatchMoreGamesWall() : widget.child;
+}
+
+/// Shown in place of the board once a visitor has used the guest game
+/// allowance: what a free account unlocks, a sign-in button that opens the
+/// visitor sheet for [VisitorGateAction.watchMoreGames], and Not now back to
+/// Events, so the board is never a dead end.
+class WatchMoreGamesWall extends StatelessWidget {
+  const WatchMoreGamesWall({super.key});
+
+  static const String message =
+      "You've watched plenty as a guest. A free account unlocks unlimited "
+      'live and finished games, with engine analysis on every board.';
+
+  @override
+  Widget build(BuildContext context) {
+    const gate = VisitorGateAction.watchMoreGames;
+    return DesktopFriendlyState(
+      icon: gate.icon,
+      title: gate.title,
+      message: message,
+      primaryAction: DesktopFriendlyAction(
+        label: 'Sign in free',
+        icon: DesktopNavIcons.myProfile,
+        onPress: () => unawaited(requestVisitorGate(context, gate)),
+      ),
+      secondaryAction: DesktopFriendlyAction(
+        label: 'Not now',
+        icon: DesktopNavIcons.events,
+        onPress:
+            () => openDesktopPaneFromContainer(
+              ProviderScope.containerOf(context, listen: false),
+              DesktopPane.events,
+            ),
+      ),
+    );
+  }
 }

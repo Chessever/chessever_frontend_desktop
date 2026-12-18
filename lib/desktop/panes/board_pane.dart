@@ -3606,7 +3606,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       final original = chessGame.value;
       final from = pointer.value;
       unawaited(
-        requestWebAccount(context, 'continue your study').then((ok) {
+        requestVisitorGate(context, VisitorGateAction.continueStudy).then((ok) {
           if (ok &&
               context.mounted &&
               identical(original, chessGame.value) &&
@@ -7251,7 +7251,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     Future<void> toggleGameReport() async {
       if (!allowGameAnalysis) return;
       if (needsWebAccount &&
-          (!await requestWebAccount(context, 'analyze this game') ||
+          (!await requestVisitorGate(context, VisitorGateAction.analyzeGame) ||
               !context.mounted)) {
         return;
       }

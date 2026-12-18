@@ -5,7 +5,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/auth/web_account.dart'
-    show needsWebAccount, requestWebAccount;
+    show VisitorGateAction, needsWebAccount, requestVisitorGate;
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/event_artwork.dart'
     show desktopEventBannerDecodeWidth;
@@ -295,7 +295,7 @@ class TournamentsPane extends HookConsumerWidget {
     void openFilters() async {
       if (readOnlyPresentation) return;
       if (needsWebAccount &&
-          (!await requestWebAccount(context, 'filter events') ||
+          (!await requestVisitorGate(context, VisitorGateAction.filterEvents) ||
               !context.mounted)) {
         return;
       }
@@ -526,9 +526,9 @@ class TournamentsPane extends HookConsumerWidget {
             onPressed: () async {
               if (readOnlyPresentation) return;
               if (needsWebAccount &&
-                  (!await requestWebAccount(
+                  (!await requestVisitorGate(
                         context,
-                        'filter events with video',
+                        VisitorGateAction.filterEvents,
                       ) ||
                       !context.mounted)) {
                 return;
@@ -546,7 +546,10 @@ class TournamentsPane extends HookConsumerWidget {
               onPressed: () async {
                 if (readOnlyPresentation) return;
                 if (needsWebAccount &&
-                    (!await requestWebAccount(context, 'filter events') ||
+                    (!await requestVisitorGate(
+                          context,
+                          VisitorGateAction.filterEvents,
+                        ) ||
                         !context.mounted)) {
                   return;
                 }

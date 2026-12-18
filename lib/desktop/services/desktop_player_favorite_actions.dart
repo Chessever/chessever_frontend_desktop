@@ -83,7 +83,7 @@ Future<void> setDesktopPlayerFavorite(
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final beforeAuth = container.read(desktopAccountIdentityProvider);
-  if (!await requestWebAccount(context, 'save favorite players') ||
+  if (!await requestVisitorGate(context, VisitorGateAction.favoritePlayer) ||
       !context.mounted) {
     return;
   }

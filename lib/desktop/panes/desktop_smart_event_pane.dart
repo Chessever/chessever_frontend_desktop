@@ -166,7 +166,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
   }) async {
     if (_saving) return;
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'save favorite events') ||
+        (!await requestVisitorGate(context, VisitorGateAction.favoriteEvent) ||
             !mounted)) {
       return;
     }

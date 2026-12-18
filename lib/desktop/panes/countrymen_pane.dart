@@ -758,7 +758,7 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
 
   Future<void> _toggleFavorite() async {
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'save favorite events') ||
+        (!await requestVisitorGate(context, VisitorGateAction.favoriteEvent) ||
             !mounted)) {
       return;
     }
