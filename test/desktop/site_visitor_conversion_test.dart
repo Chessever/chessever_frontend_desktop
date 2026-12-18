@@ -197,13 +197,19 @@ void main() {
       expect(find.textContaining('HOLIDAYS27'), findsNothing);
     });
 
-    testWidgets('shows the holiday price while the sale runs', (tester) async {
+    testWidgets('never promises a sale price Stripe may not apply', (
+      tester,
+    ) async {
       await pumpGift(tester, now: DateTime.utc(2026, 12, 18));
       final annual = DesktopPricing.prices[3]!.annualAmount;
       final sale = SitePremiumPrices.holidayPrice(annual);
       expect(find.text(money(annual)), findsOneWidget);
-      expect(find.text(money(sale)), findsOneWidget);
-      expect(find.textContaining('HOLIDAYS27'), findsOneWidget);
+      expect(find.text(money(sale)), findsNothing);
+      expect(find.textContaining('HOLIDAYS27'), findsNothing);
+      expect(
+        find.textContaining('Stripe shows your final price before you pay'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a missing quote says Stripe shows the price', (tester) async {
