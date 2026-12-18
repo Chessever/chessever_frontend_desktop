@@ -22,6 +22,7 @@ _flutter.buildConfig.builds = _flutter.buildConfig.builds.filter(
 // loop.
 var BOOT_RETRY_KEY = "chessever.boot.retry";
 var BOOT_RETRY_WINDOW_MS = 2 * 60 * 1000;
+var BOOT_REFETCH_TIMEOUT_MS = 5000;
 
 function readBootRetry() {
   try {
@@ -85,10 +86,18 @@ function retryBoot() {
   var now = Date.now();
   if (last && now - last < BOOT_RETRY_WINDOW_MS) return false;
   if (!writeBootRetry(now)) return false;
-  var reload = function () { window.location.reload(); };
+  var reloaded = false;
+  var reload = function () {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  };
+  // A stalled refetch must not leave "Loading" on screen: reload anyway.
+  window.setTimeout(reload, BOOT_REFETCH_TIMEOUT_MS);
   try {
+    // Read the whole page so the browser cache keeps the fresh copy.
     fetch(window.location.href, { cache: "reload", credentials: "same-origin" })
-      .then(function (response) { return response.body && response.body.cancel(); })
+      .then(function (response) { return response.text(); })
       .then(reload, reload);
   } catch (_) {
     reload();

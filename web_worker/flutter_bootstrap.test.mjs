@@ -26,11 +26,12 @@ class Element {
   focus() { this.focused = true; }
 }
 
-function boot({ error, storage = new Map(), bootPresent = true, storageThrows = false }) {
+function boot({ error, storage = new Map(), bootPresent = true, storageThrows = false, fetchHangs = false }) {
   const bootEl = new Element('div');
   const reloads = [];
   const fetches = [];
   const windowListeners = {};
+  const timers = [];
   const sessionStorage = {
     getItem(key) { if (storageThrows) throw new Error('blocked'); return storage.get(key) ?? null; },
     setItem(key, value) { if (storageThrows) throw new Error('blocked'); storage.set(key, value); },
@@ -40,6 +41,7 @@ function boot({ error, storage = new Map(), bootPresent = true, storageThrows = 
     sessionStorage,
     location: { href: 'https://chessever.com/events', reload: () => reloads.push(1) },
     addEventListener(type, listener) { windowListeners[type] = listener; },
+    setTimeout(callback, ms) { timers.push({ callback, ms }); },
   };
   const document = {
     getElementById: (id) => (id === 'boot' && bootPresent ? bootEl : null),
@@ -55,10 +57,11 @@ function boot({ error, storage = new Map(), bootPresent = true, storageThrows = 
     console: { error: (e) => errors.push(e) },
     fetch: (url, init) => {
       fetches.push({ url, init });
-      return Promise.resolve({ body: { cancel: () => Promise.resolve() } });
+      if (fetchHangs) return new Promise(() => {});
+      return Promise.resolve({ text: () => Promise.resolve('<!doctype html>') });
     },
   });
-  return { bootEl, reloads, fetches, storage, windowListeners, _flutter,
+  return { bootEl, reloads, fetches, storage, windowListeners, timers, _flutter,
     settle: () => new Promise((resolve) => setTimeout(resolve, 0)) };
 }
 
@@ -79,6 +82,19 @@ test('a failed boot reloads once after refetching the page past the cache', asyn
   assert.ok(Number(run.storage.get('chessever.boot.retry')) > 0);
   // No message while the reload is on its way.
   assert.equal(run.bootEl.className, '');
+  // The stall timer firing afterwards does not reload a second time.
+  run.timers.forEach((timer) => timer.callback());
+  assert.equal(run.reloads.length, 1);
+});
+
+test('a refetch that never answers still reloads once its timer fires', async () => {
+  const run = boot({ error: missingWasm, fetchHangs: true });
+  await run.settle();
+  assert.equal(run.reloads.length, 0);
+  assert.equal(run.timers.length, 1);
+  assert.ok(run.timers[0].ms > 0 && run.timers[0].ms <= 10000);
+  run.timers[0].callback();
+  assert.equal(run.reloads.length, 1);
 });
 
 test('a second failure right after the retry shows the branded fallback with Reload', async () => {
