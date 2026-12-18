@@ -188,3 +188,35 @@ test('try video first, fall back only on empty and grant once for the visible sl
   assert.equal(await local, 'earned');
   assert.equal(grants, 4);
 });
+
+test('failed tag load distinguishes filtering, network errors and offline without granting', async () => {
+  const {watchRewarded: watch} = await import('../web/rewarded_web.js?failed-tag');
+  let hidden = true, probes = 0, scripts = 0, grants = 0, attempts = 0;
+  globalThis.window = {
+    navigator: {onLine: true},
+    getComputedStyle(node) {
+      assert.match(node.className, /adsbox/);
+      return {display: hidden ? 'none' : 'block'};
+    },
+  };
+  globalThis.document = {
+    createElement: () => ({style: {}}),
+    head: {append(script) {
+      scripts++;
+      script.remove = () => scripts--;
+      queueMicrotask(() => script.onerror());
+    }},
+    body: {append(node) {
+      probes++;
+      node.isConnected = true;
+      node.remove = () => probes--;
+    }},
+  };
+  const run = () => watch(() => true, () => grants++, async () => attempts++);
+  assert.equal(await run(), 'blocked');
+  hidden = false;
+  assert.equal(await run(), 'load_failed');
+  window.navigator.onLine = false;
+  assert.equal(await run(), 'offline');
+  assert.deepEqual([scripts, probes, grants, attempts], [0, 0, 0, 0]);
+});

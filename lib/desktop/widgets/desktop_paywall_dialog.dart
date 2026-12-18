@@ -389,18 +389,20 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if (!mounted) return;
     setState(() {
       _requestingReward = false;
-      _rewardMessage =
-          result == 'pending'
-              ? 'Waiting for confirmation. Check again without watching another ad.'
-              : result == 'expired'
-              ? 'This reward has expired.'
-              : result == 'unconfirmed'
-              ? 'The ad closed without a confirmed reward.'
-              : result == 'closed'
-              ? 'Ad closed. No reward earned.'
-              : result == 'earned'
-              ? null
-              : 'No ad available right now. Try again later.';
+      _rewardMessage = switch (result) {
+        'blocked' =>
+          'Ads appear to be blocked. Pause your ad blocker for ChessEver, then reload and try again.',
+        'load_failed' =>
+          'The ad couldn’t load. Check your connection. If you use an ad blocker, pause it for ChessEver and reload.',
+        'offline' => 'You’re offline. Reconnect and try again.',
+        'pending' =>
+          'Waiting for confirmation. Check again without watching another ad.',
+        'expired' => 'This reward has expired.',
+        'unconfirmed' => 'The ad closed without a confirmed reward.',
+        'closed' => 'Ad closed. No reward earned.',
+        'earned' => null,
+        _ => 'No ad available right now. Try again later.',
+      };
     });
   }
 

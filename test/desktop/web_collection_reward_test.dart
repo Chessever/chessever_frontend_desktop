@@ -86,6 +86,15 @@ void main() {
     },
   );
 
+  for (final failure in ['blocked', 'load_failed', 'offline']) {
+    test('propagates $failure without starting a reward', () async {
+      expect(await watch(prepare: false, outcome: failure), failure);
+      expect(signals, isEmpty);
+      expect(flow.pending, isFalse);
+      expect(pass, isNull);
+    });
+  }
+
   test('client grant without an attempt cannot unlock', () async {
     expect(await watch(prepare: false), 'unavailable');
     expect(pass, isNull);
