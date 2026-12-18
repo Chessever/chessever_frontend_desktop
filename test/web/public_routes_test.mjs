@@ -355,6 +355,52 @@ test('website-only indexed pages, system files and transactions keep their origi
   assert.equal(post.status, 405);
 });
 
+test('static files under Flutter route shapes reach the website, real event pages stay in Flutter', async () => {
+  // tours.image links series covers such as /events/3_0_thursday.png; the
+  // website serves them from public/events/ and every app loads that URL.
+  const files = [];
+  for (const name of ['3_0_thursday', 'freestyle_friday', 'titled_tuesday']) {
+    for (const ext of ['png', 'webp', 'jpg', 'jpeg', 'gif', 'svg', 'avif', 'PNG']) {
+      files.push(`/events/${name}.${ext}`);
+    }
+  }
+  files.push(
+    '/events/3_0_thursday.png?v=2', '/events/titled-tuesday/cover.webp',
+    '/events/titled-tuesday/games/cover.jpg', '/events/cover.png/games',
+    '/events/3_0_thursday%2Epng', '/events/3_0_thursday.png/',
+    '/news/123/hero.jpg', '/games/board.gif', '/analysis/start/board.svg',
+    '/collections/cover.avif', '/chess-players/x.png',
+  );
+  for (const path of files) {
+    const url = new URL(apex + path);
+    assert.equal(isApexAppPage(url), false, path);
+    for (const method of ['GET', 'HEAD']) {
+      const res = await worker.fetch(request(path, { method }), environment({
+        website: input => {
+          assert.equal(input.url, apex + path);
+          return new Response(method === 'HEAD' ? null : 'image', { headers: { 'Content-Type': 'image/png' } });
+        },
+      }));
+      assert.equal(res.status, 200, path);
+      assert.equal(res.headers.get('Content-Type'), 'image/png', path);
+    }
+  }
+  // A legacy ?tab= link must not redirect a file into an event page.
+  const tab = await worker.fetch(request('/events/3_0_thursday.png?tab=home'), environment({
+    website: () => new Response('image', { headers: { 'Content-Type': 'image/png' } }),
+  }));
+  assert.equal(tab.headers.get('Content-Type'), 'image/png');
+
+  for (const path of [
+    '/events/3-0-thursday', '/events/titled-tuesday', '/events/freestyle-friday/games',
+    '/events/world-cup-2026/about', '/events/st.-louis-rapid-blitz', '/events/v1.2-open/players',
+    '/events/example/results', '/events/example/schedule', '/events/example/news',
+    '/events/chesscom/titled-tuesday', '/events/png', '/events/my.pngs-cup',
+  ]) {
+    assert.equal(isApexAppPage(new URL(apex + path)), true, path);
+  }
+});
+
 test('namespaced game IDs and previously leaked routes open Flutter on apex', async () => {
   for (const path of [
     '/games/chess.com%3A189867634532',

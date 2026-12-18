@@ -211,7 +211,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
   }
 
   const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games))?$/.exec(path);
-  if (legacyEventTab && (
+  if (legacyEventTab && !isStaticFilePath(path) && (
     legacyEventTab[2] === 'home' ||
     (!legacyEventTab[2] && ['home', 'about'].includes(query.get('tab'))) ||
     (legacyEventTab[2] === 'games' && query.get('tab') === 'about')
@@ -256,9 +256,24 @@ export function publicRedirect(request, url, { apex = false } = {}) {
   });
 }
 
+// A segment ending in a static file extension is a file, never a page:
+// series covers such as /events/3_0_thursday.png live in the website's
+// public/ folder, and tours.image links to them from every app.
+const STATIC_FILE_SEGMENT =
+  /\.(?:png|webp|jpe?g|gif|svg|avif|ico|bmp|tiff?|apng|jxl|heic|mp4|webm|mov|mp3|wav|ogg|pdf|txt|xml|json|webmanifest|css|js|mjs|map|wasm|woff2?|ttf|otf)$/i;
+
+export function isStaticFilePath(path) {
+  return path.split('/').some(segment => {
+    let decoded = segment;
+    try { decoded = decodeURIComponent(segment); } catch { /* keep raw */ }
+    return STATIC_FILE_SEGMENT.test(segment) || STATIC_FILE_SEGMENT.test(decoded);
+  });
+}
+
 export function isApexAppPage(url) {
   const path = url.pathname.replace(/\/$/, '') || '/';
   const query = url.searchParams;
+  if (isStaticFilePath(path)) return false;
   if (requiresWebsite(path, query)) return false;
   // The slug/teams directory otherwise looks like an event with id "teams".
   if (/^\/broadcast\/[^/]+\/teams$/.test(path)) return false;
