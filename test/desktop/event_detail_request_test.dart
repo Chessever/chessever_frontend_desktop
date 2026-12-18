@@ -66,11 +66,14 @@ class _Client extends http.BaseClient {
   }
 }
 
-void _exercise(void Function(FakeAsync, List<_Attempt>, List<Object?>) check) {
+void _exercise(
+  void Function(FakeAsync, List<_Attempt>, List<Object?>) check, {
+  bool visitor = false,
+}) {
   fakeAsync((clock) {
     final client = _Client();
     final outcomes = <Object?>[];
-    DesktopEventsReader(client)
+    DesktopEventsReader(client, visitor: () => visitor)
         .details(_request)
         .then<void>(
           (event) => outcomes.add(event?.card.title),
@@ -208,6 +211,97 @@ void main() {
       expect(attempts, hasLength(2));
     });
   });
+
+  for (final visitor in [false, true]) {
+    test('details are marked for a visitor only ($visitor)', () {
+      fakeAsync((clock) {
+        final client = _Client();
+        EventDetails? details;
+        DesktopEventsReader(
+          client,
+          visitor: () => visitor,
+        ).details(_request).then((value) => details = value);
+        clock.flushMicrotasks();
+        client.attempts.single.succeed('Read');
+        clock.flushMicrotasks();
+        expect(details!.forVisitor, visitor);
+      });
+    });
+  }
+
+  for (final status in [408, 500, 502, 503, 504, 520, 522, 524, null]) {
+    test('visitor: early ${status ?? "network error"} retries after 1.5s', () {
+      _exercise((clock, attempts, outcomes) {
+        if (status == null) {
+          attempts.single.response.completeError(
+            http.ClientException('offline'),
+          );
+        } else {
+          attempts.single.reply(status);
+        }
+        clock.elapse(const Duration(milliseconds: 1499));
+        expect(attempts, hasLength(1));
+        expect(outcomes, isEmpty);
+        clock.elapse(const Duration(milliseconds: 1));
+        expect(attempts, hasLength(2));
+        attempts.last.succeed('Recovered');
+        clock.flushMicrotasks();
+        expect(outcomes.single, 'Recovered');
+      }, visitor: true);
+    });
+  }
+
+  test('visitor: a second failure waits 4s before the last attempt', () {
+    _exercise((clock, attempts, outcomes) {
+      attempts.single.reply(500);
+      clock.elapse(const Duration(milliseconds: 1500));
+      expect(attempts, hasLength(2));
+      attempts.last.response.completeError(http.ClientException('offline'));
+      clock.elapse(const Duration(milliseconds: 3999));
+      expect(attempts, hasLength(2));
+      expect(outcomes, isEmpty);
+      clock.elapse(const Duration(milliseconds: 1));
+      expect(attempts, hasLength(3));
+      attempts.last.succeed('Third time');
+      clock.flushMicrotasks();
+      expect(outcomes.single, 'Third time');
+    }, visitor: true);
+  });
+
+  test('visitor: three transient failures stop without a fourth attempt', () {
+    _exercise((clock, attempts, outcomes) {
+      attempts.single.reply(502);
+      clock.elapse(const Duration(milliseconds: 1500));
+      attempts.last.reply(503);
+      clock.elapse(const Duration(seconds: 4));
+      expect(attempts, hasLength(3));
+      expect(outcomes, isEmpty);
+      attempts.last.reply(500);
+      clock.flushMicrotasks();
+      expect(outcomes.single, isA<StateError>());
+      expect(attempts, hasLength(3));
+    }, visitor: true);
+  });
+
+  test(
+    'visitor: a backup and the original both failing still earn a last try',
+    () {
+      _exercise((clock, attempts, outcomes) {
+        clock.elapse(const Duration(seconds: 12));
+        expect(attempts, hasLength(2));
+        attempts.last.reply(503);
+        clock.flushMicrotasks();
+        attempts.first.reply(500);
+        clock.elapse(const Duration(milliseconds: 3999));
+        expect(attempts, hasLength(2));
+        clock.elapse(const Duration(milliseconds: 1));
+        expect(attempts, hasLength(3));
+        attempts.last.succeed('Recovered late');
+        clock.flushMicrotasks();
+        expect(outcomes.single, 'Recovered late');
+      }, visitor: true);
+    },
+  );
 
   for (final header in ['Retry-After', 'retry-after']) {
     test('no retry on 503 with $header', () {
