@@ -11,6 +11,7 @@ import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -285,6 +286,28 @@ void main() {
       await tester.pump();
       expect(find.text(VisitorGateAction.openLibrary.title), findsOneWidget);
     });
+
+    test(
+      'opening the Library drops a visitor\'s waiting /my-likes request',
+      () {
+        for (final visitor in [true, false]) {
+          final container = ProviderContainer(
+            overrides: [webVisitorProvider.overrideWithValue(visitor)],
+          );
+          addTearDown(container.dispose);
+          container.read(libraryDestinationRequestProvider.notifier).state = (
+            1,
+            kMyLikesDestinationId,
+          );
+          openDesktopPaneFromContainer(container, DesktopPane.library);
+          expect(
+            container.read(libraryDestinationRequestProvider),
+            visitor ? isNull : (1, kMyLikesDestinationId),
+            reason: 'visitor: $visitor',
+          );
+        }
+      },
+    );
 
     testWidgets('each private tab shows its own feature preview', (
       tester,
