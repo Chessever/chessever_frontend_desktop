@@ -221,6 +221,7 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.controller,
     this.referenceLayout = false,
     this.compactRows = false,
+    this.phoneColumns = false,
     this.onFocusRowIndex,
     this.onPreviewContinuation,
     this.onActivateContinuationStep,
@@ -291,6 +292,11 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
 
   /// Denser single-line rows for the Board Explorer split only.
   final bool compactRows;
+
+  /// A phone-width row: the players, the result and the year, with the
+  /// continuation on a line under them, so a row fits the screen instead of
+  /// scrolling sideways through every database column.
+  final bool phoneColumns;
 
   /// When `true`, the games table renders without its own vertical scroll
   /// view — the host scroll view owns scrolling. Used by the combined
@@ -430,6 +436,7 @@ class _DesktopPositionGamesTableState
 
   bool get _usesLazyRows =>
       widget.referenceLayout &&
+      !widget.phoneColumns &&
       !widget.useFixedRowAlignment &&
       widget.externalScrollController == null;
 
@@ -2230,7 +2237,7 @@ class _DesktopPositionGamesTableState
           field: filters.sortBy,
           direction: filters.sortDirection,
         );
-    final useNotationSubline = !widget.referenceLayout;
+    final useNotationSubline = !widget.referenceLayout || widget.phoneColumns;
     final table = AdaptiveGamesTable<Map<String, dynamic>>(
       columns: _buildColumns(boardSettings, selectedRowId),
       rows: _rows,
@@ -2396,8 +2403,9 @@ class _DesktopPositionGamesTableState
     BoardSettingsNew boardSettings,
     String? selectedRowId,
   ) {
-    final showPlayerChrome = !widget.referenceLayout;
-    final playerMaxWidth = widget.referenceLayout ? 76.0 : 132.0;
+    final showPlayerChrome = !widget.referenceLayout && !widget.phoneColumns;
+    final playerMaxWidth =
+        widget.phoneColumns ? 104.0 : (widget.referenceLayout ? 76.0 : 132.0);
     final notationMinWidth = widget.referenceLayout ? 520.0 : 720.0;
     final indicatorNamespace = widget.referenceLayout ? 'explorer' : 'games';
     // Two-line row layout: dedicated Games tabs (referenceLayout=false) drop
@@ -2405,7 +2413,7 @@ class _DesktopPositionGamesTableState
     // width subline beneath the metadata cells — the per-row notation gets
     // the rail width instead of competing with elo/year/opening columns.
     // The cramped Explorer split keeps the inline column.
-    final useNotationSubline = !widget.referenceLayout;
+    final useNotationSubline = !widget.referenceLayout || widget.phoneColumns;
 
     final columns = [
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2595,6 +2603,12 @@ class _DesktopPositionGamesTableState
     final byId = <String, AdaptiveColumn<Map<String, dynamic>>>{
       for (final column in columns) column.id: column,
     };
+    if (widget.phoneColumns) {
+      return [
+        for (final id in const <String>['white', 'black', 'result', 'year'])
+          if (byId[id] != null) byId[id]!,
+      ];
+    }
     if (!widget.referenceLayout) {
       return [
         for (final id in const <String>[

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -79,7 +81,14 @@ class _EventInfoPopoverState extends State<EventInfoPopover>
       data: FThemes.zinc.dark,
       child: FPopover(
         controller: _controller,
-        popoverBuilder: (context, _) => EventInfoBody(headers: widget.headers),
+        // The button sits in a top bar on every layout: open downward, as on
+        // desktop, rather than above it on touch screens.
+        popoverAnchor: Alignment.topCenter,
+        childAnchor: Alignment.bottomCenter,
+        popoverBuilder:
+            (context, _) => EventInfoPopoverFrame(
+              child: EventInfoBody(headers: widget.headers),
+            ),
         child: DesktopTooltip(
           message: hasAny ? 'Event info (I)' : 'No event info available',
           child: ClickCursor(
@@ -103,6 +112,47 @@ class _EventInfoPopoverState extends State<EventInfoPopover>
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps the event-info card inside the screen: no taller or wider than the
+/// view minus a margin, scrolling when a game has more tags than fit (a phone
+/// shows about half of a Chess960 broadcast's). The card takes every tap on
+/// it, so nothing under it reacts.
+@visibleForTesting
+class EventInfoPopoverFrame extends StatelessWidget {
+  const EventInfoPopoverFrame({super.key, required this.child});
+
+  final Widget child;
+
+  static const double margin = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final padding = media.viewPadding;
+    final maxHeight = math.max(
+      120.0,
+      media.size.height - padding.vertical - margin * 2,
+    );
+    final maxWidth = math.max(
+      200.0,
+      media.size.width - padding.horizontal - margin * 2,
+    );
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SingleChildScrollView(
+            key: const ValueKey('event-info-scroll'),
+            primary: false,
+            child: child,
           ),
         ),
       ),

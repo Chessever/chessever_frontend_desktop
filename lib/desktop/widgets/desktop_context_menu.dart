@@ -7,6 +7,7 @@ import 'package:forui/forui.dart';
 import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -81,33 +82,54 @@ Future<T?> showDesktopContextMenu<T>({
   // The menu takes focus, and its overlay sits outside the shell's Actions
   // ancestor. Capture global search here so Cmd/Ctrl+F still opens it.
   final search = Actions.maybeFind<DesktopGlobalSearchIntent>(context);
+  // The overlay sits outside the shell's layout scope too: read it here. A
+  // phone has no keyboard to press the shortcut hints with.
+  final showShortcuts = !isCompactWebLayout(context);
 
   entry = OverlayEntry(
     builder:
-        (_) => _DesktopContextMenuOverlay<T>(
-          position: position,
-          entries: entries,
-          width: width,
-          onGlobalSearch:
-              search == null
-                  ? null
-                  : () {
-                    if (context.mounted) {
-                      Actions.invoke(
-                        context,
-                        const DesktopGlobalSearchIntent(),
-                      );
-                    }
-                  },
-          onDismissed: (value) {
-            entry.remove();
-            if (!completer.isCompleted) completer.complete(value);
-          },
+        (_) => _MenuShortcutHints(
+          show: showShortcuts,
+          child: _DesktopContextMenuOverlay<T>(
+            position: position,
+            entries: entries,
+            width: width,
+            onGlobalSearch:
+                search == null
+                    ? null
+                    : () {
+                      if (context.mounted) {
+                        Actions.invoke(
+                          context,
+                          const DesktopGlobalSearchIntent(),
+                        );
+                      }
+                    },
+            onDismissed: (value) {
+              entry.remove();
+              if (!completer.isCompleted) completer.complete(value);
+            },
+          ),
         ),
   );
 
   overlay.insert(entry);
   return completer.future;
+}
+
+/// Whether the open menu's rows show their keyboard shortcuts.
+class _MenuShortcutHints extends InheritedWidget {
+  const _MenuShortcutHints({required this.show, required super.child});
+
+  final bool show;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MenuShortcutHints>()?.show ??
+      true;
+
+  @override
+  bool updateShouldNotify(_MenuShortcutHints oldWidget) =>
+      show != oldWidget.show;
 }
 
 class _DesktopContextMenuOverlay<T> extends StatefulWidget {
@@ -521,7 +543,7 @@ class _DesktopContextMenuRowState<T> extends State<_DesktopContextMenuRow<T>>
                   ),
                 ),
               ),
-              if (item.shortcut != null) ...[
+              if (item.shortcut != null && _MenuShortcutHints.of(context)) ...[
                 const SizedBox(width: 12),
                 Text(
                   item.shortcut!,

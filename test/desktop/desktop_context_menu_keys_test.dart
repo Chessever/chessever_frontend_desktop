@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 
 /// The open context menu takes keyboard focus so Esc closes it instead of the
@@ -106,4 +107,46 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     expect(shellEscapes, 1);
   });
+
+  for (final compact in [false, true]) {
+    testWidgets('shortcut hints show only with a keyboard layout '
+        '(compact=$compact)', (tester) async {
+      tester.view.physicalSize =
+          compact ? const Size(393, 700) : const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CompactWebLayout(
+            enabled: true,
+            child: Scaffold(
+              body: Builder(
+                builder:
+                    (context) => TextButton(
+                      onPressed:
+                          () => showDesktopContextMenu<String>(
+                            context: context,
+                            position: const Offset(40, 40),
+                            entries: const [
+                              DesktopContextMenuItem<String>(
+                                value: 'copy',
+                                icon: Icons.copy,
+                                label: 'Copy PGN',
+                                shortcut: '⌘C',
+                              ),
+                            ],
+                          ),
+                      child: const Text('open menu'),
+                    ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy PGN'), findsOneWidget);
+      expect(find.text('⌘C'), compact ? findsNothing : findsOneWidget);
+    });
+  }
 }

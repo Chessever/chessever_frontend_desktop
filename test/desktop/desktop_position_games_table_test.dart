@@ -161,6 +161,56 @@ void main() {
     expect(find.text('Freestyle Chess'), findsNothing);
   });
 
+  testWidgets('phone columns fit a phone row without sideways scrolling', (
+    tester,
+  ) async {
+    final repository = _FakeGamebaseRepository(
+      broadcastName: 'Chicago Open 2026',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...desktopPremiumTestOverrides,
+          gamebaseRepositoryProvider.overrideWithValue(repository),
+          boardSettingsProviderNew.overrideWith(_TestBoardSettingsNotifier.new),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            backgroundColor: kBackgroundColor,
+            body: SizedBox(
+              width: 360,
+              height: 520,
+              child: DesktopPositionGamesTable(
+                fen: _initialFen,
+                referenceLayout: true,
+                compactRows: true,
+                phoneColumns: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('WHITE'), findsOneWidget);
+    expect(find.text('RES'), findsOneWidget);
+    // The database columns stay in the wide layouts.
+    expect(find.text('EVENT'), findsNothing);
+    expect(find.text('OPENING'), findsNothing);
+    final horizontal = tester.state<ScrollableState>(
+      find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+          )
+          .first,
+    );
+    expect(horizontal.position.maxScrollExtent, 0);
+  });
+
   testWidgets('prefers PGN BroadcastName in Event column', (tester) async {
     final repository = _FakeGamebaseRepository(
       rowPgn:

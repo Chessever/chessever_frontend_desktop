@@ -2214,7 +2214,10 @@ class _ExplorerEmpty extends StatelessWidget {
         );
 
         return Center(
-          child: Padding(
+          // A pane a little short for the message (a phone's tab under its
+          // board) scrolls rather than overflow.
+          child: SingleChildScrollView(
+            primary: false,
             padding: EdgeInsets.symmetric(
               horizontal: horizontalPadding,
               vertical: verticalPadding,
