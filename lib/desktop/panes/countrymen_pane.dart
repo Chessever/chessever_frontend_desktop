@@ -25,6 +25,7 @@ import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_hero_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -1617,6 +1618,139 @@ class _CountrymenHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasCountry = countryName != null && countryName!.isNotEmpty;
     final code = countryCode == null ? '' : countryCode!.toUpperCase();
+    final flag = Cue.onMount(
+      motion: const CueMotion.bouncy(),
+      acts: [const Act.fadeIn(), const Act.slideY(from: 0.18)],
+      child: _FlagBadge(countryCode: code, hasCountry: hasCountry),
+    );
+    final title = Cue.onMount(
+      motion: const CueMotion.spatial(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Actor(
+            delay: const Duration(milliseconds: 80),
+            acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
+            child: Text(
+              hasCountry ? countryName! : 'Set country in Settings',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.2,
+                height: 1.15,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Actor(
+            delay: const Duration(milliseconds: 140),
+            acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.public_outlined,
+                  color: kLightGreyColor,
+                  size: 13,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    hasCountry
+                        ? code.isEmpty
+                            ? 'Live games from your countrymen'
+                            : 'Live games from your countrymen · $code'
+                        : 'Pick a country in Settings → Account.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: kLightGreyColor,
+                      fontSize: 12,
+                      letterSpacing: 0.1,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final changeCountry = DesktopHeroActionButton(
+      label: 'Change country',
+      icon: Icons.public_rounded,
+      onPress: onChangeCountry,
+      tooltip: 'Choose a country for this pane',
+      tone: DesktopHeroActionTone.primary,
+    );
+    final makeDefault = DesktopHeroActionButton(
+      label: 'Make default',
+      icon: Icons.push_pin_outlined,
+      onPress: onPinCountry,
+      tooltip: 'Pin this country as your default',
+    );
+    // Stats: live + total. Both pills toggle the games-list filter; the
+    // active one shows a selected ring.
+    final liveChip = _StatChip(
+      label: 'Live',
+      value: liveCount,
+      tone: liveCount > 0 ? _StatTone.live : _StatTone.muted,
+      delay: const Duration(milliseconds: 160),
+      selected: liveOnly,
+      onTap: onSelectLive,
+      tooltip: 'Hide finished games',
+    );
+    final todayChip = _StatChip(
+      // The count is today's games (see the build above); "Total" over
+      // a list of 186 earlier games read as a bug.
+      label: 'Today',
+      value: totalCount,
+      tone: _StatTone.neutral,
+      delay: const Duration(milliseconds: 220),
+      selected: !liveOnly,
+      onTap: onSelectTotal,
+      tooltip: 'Show all games (live + finished)',
+    );
+    if (isCompactWebLayout(context)) {
+      // A phone has no room for one row: the flag and the name keep the
+      // first line, and the actions and stats wrap onto their own line
+      // below, so neither the subtitle nor a pill is cut at the edge.
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: kDividerColor)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                flag,
+                const SizedBox(width: 12),
+                Expanded(child: title),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                changeCountry,
+                if (hasTemporaryCountry) makeDefault,
+                liveChip,
+                todayChip,
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
       decoration: const BoxDecoration(
@@ -1627,119 +1761,26 @@ class _CountrymenHero extends StatelessWidget {
         children: [
           // Big flag — entrance pop with cue, hover-tilt with cue + motor
           // spring tucked into the FlagBadge widget.
-          Cue.onMount(
-            motion: const CueMotion.bouncy(),
-            acts: [const Act.fadeIn(), const Act.slideY(from: 0.18)],
-            child: _FlagBadge(countryCode: code, hasCountry: hasCountry),
-          ),
+          flag,
           const SizedBox(width: 16),
-          Expanded(
-            // Title + subtitle slide in from the leading edge a beat later
-            // so the flag lands first and the text follows it in.
-            child: Cue.onMount(
-              motion: const CueMotion.spatial(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Actor(
-                    delay: const Duration(milliseconds: 80),
-                    acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
-                    child: Text(
-                      hasCountry ? countryName! : 'Set country in Settings',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.2,
-                        height: 1.15,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Actor(
-                    delay: const Duration(milliseconds: 140),
-                    acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.public_outlined,
-                          color: kLightGreyColor,
-                          size: 13,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            hasCountry
-                                ? code.isEmpty
-                                    ? 'Live games from your countrymen'
-                                    : 'Live games from your countrymen · $code'
-                                : 'Pick a country in Settings → Account.',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kLightGreyColor,
-                              fontSize: 12,
-                              letterSpacing: 0.1,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          // Title + subtitle slide in from the leading edge a beat later
+          // so the flag lands first and the text follows it in.
+          Expanded(child: title),
           const SizedBox(width: 16),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DesktopHeroActionButton(
-                label: 'Change country',
-                icon: Icons.public_rounded,
-                onPress: onChangeCountry,
-                tooltip: 'Choose a country for this pane',
-                tone: DesktopHeroActionTone.primary,
-              ),
+              changeCountry,
               if (hasTemporaryCountry) ...[
                 const SizedBox(width: 8),
-                DesktopHeroActionButton(
-                  label: 'Make default',
-                  icon: Icons.push_pin_outlined,
-                  onPress: onPinCountry,
-                  tooltip: 'Pin this country as your default',
-                ),
+                makeDefault,
               ],
             ],
           ),
           const SizedBox(width: 16),
-          // Stats: live + total, right-aligned. Both pills toggle the
-          // games-list filter; the active one shows a selected ring.
-          _StatChip(
-            label: 'Live',
-            value: liveCount,
-            tone: liveCount > 0 ? _StatTone.live : _StatTone.muted,
-            delay: const Duration(milliseconds: 160),
-            selected: liveOnly,
-            onTap: onSelectLive,
-            tooltip: 'Hide finished games',
-          ),
+          liveChip,
           const SizedBox(width: 8),
-          _StatChip(
-            // The count is today's games (see the build above); "Total" over
-            // a list of 186 earlier games read as a bug.
-            label: 'Today',
-            value: totalCount,
-            tone: _StatTone.neutral,
-            delay: const Duration(milliseconds: 220),
-            selected: !liveOnly,
-            onTap: onSelectTotal,
-            tooltip: 'Show all games (live + finished)',
-          ),
+          todayChip,
         ],
       ),
     );

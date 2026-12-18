@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -76,6 +77,11 @@ class CollapsedHeaderBar extends StatelessWidget {
       ),
     );
     final search = searchFocus;
+    // A phone's toolbar already names the page, and its width belongs to
+    // the tabs: the identity keeps only its artwork there, so the name is
+    // not cut to a few letters and the last tab stays in view.
+    final artworkOnly =
+        navigation != null && leading != null && isCompactWebLayout(context);
     return Container(
       height: height,
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -95,11 +101,15 @@ class CollapsedHeaderBar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (leading case final leading?) ...[
-                    leading,
-                    const SizedBox(width: 10),
+                  if (artworkOnly)
+                    leading!
+                  else ...[
+                    if (leading case final leading?) ...[
+                      leading,
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(child: titleText),
                   ],
-                  Flexible(child: titleText),
                 ],
               ),
             ),

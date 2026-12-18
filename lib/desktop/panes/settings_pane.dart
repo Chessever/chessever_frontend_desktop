@@ -8,6 +8,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/panes/settings/settings_account_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_board_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -201,6 +202,15 @@ class SettingsPane extends HookConsumerWidget {
       SettingsSectionId.about => const SettingsAboutSection(),
     };
 
+    // A phone has no keyboard to bind: its page leaves the shortcut editor
+    // out (desktop and a wide browser keep it), and the section jump sits
+    // in its own band above the page instead of floating over the text.
+    final phone = isCompactWebLayout(context);
+    final shown = [
+      for (final id in sections)
+        if (!phone || id != SettingsSectionId.shortcuts) id,
+    ];
+
     return ColoredBox(
       color: kBackgroundColor,
       child: LayoutBuilder(
@@ -209,7 +219,8 @@ class SettingsPane extends HookConsumerWidget {
           final wide = width >= kSettingsIndexBreakpoint;
           final compact = width < kSettingsCompactBreakpoint;
           final gutter = compact ? 16.0 : 32.0;
-          topBand.value = wide ? 0 : 48;
+          final docked = phone && !wide;
+          topBand.value = wide || docked ? 0 : 48;
 
           final page = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -227,7 +238,7 @@ class SettingsPane extends HookConsumerWidget {
                     ),
                   ),
                 ),
-              for (final id in sections)
+              for (final id in shown)
                 Padding(
                   key: keys[id],
                   padding: const EdgeInsets.only(bottom: 44),
@@ -281,7 +292,28 @@ class SettingsPane extends HookConsumerWidget {
                 SizedBox(
                   width: _kIndexWidth,
                   child: _SettingsIndex(
-                    sections: sections,
+                    sections: shown,
+                    current: current.value,
+                    onSelect: (id) => unawaited(jumpTo(id)),
+                  ),
+                ),
+                Expanded(child: scroll),
+              ],
+            );
+          }
+          if (docked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  height: 50,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: kDividerColor)),
+                  ),
+                  child: _JumpPill(
+                    visible: true,
+                    sections: shown,
                     current: current.value,
                     onSelect: (id) => unawaited(jumpTo(id)),
                   ),
@@ -301,7 +333,7 @@ class SettingsPane extends HookConsumerWidget {
                   alignment: compact ? Alignment.topCenter : Alignment.topRight,
                   child: _JumpPill(
                     visible: scrolled.value,
-                    sections: sections,
+                    sections: shown,
                     current: current.value,
                     onSelect: (id) => unawaited(jumpTo(id)),
                   ),
@@ -508,6 +540,9 @@ class _JumpPill extends StatelessWidget {
                 data: FThemes.zinc.dark,
                 child: FPopover(
                   semanticsLabel: 'Settings sections',
+                  // Focus moves into the menu when it opens, so Escape (the
+                  // popover's own binding) closes it.
+                  autofocus: true,
                   popoverAnchor: Alignment.topCenter,
                   childAnchor: Alignment.bottomCenter,
                   popoverBuilder:

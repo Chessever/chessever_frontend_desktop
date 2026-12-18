@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/services/desktop_web_location.dart'
+    show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/auth/web_account.dart'
     show needsWebAccount, requestWebAccount;
@@ -272,6 +274,8 @@ class TournamentsPane extends HookConsumerWidget {
     // Keeps the list body's state when the compact toolbar swaps for the
     // Discovery fold. A new key under the signed-out scope remounts it there.
     final bodyKey = useMemoized(GlobalKey.new, [readOnlyPresentation]);
+    // Set by Discovery › Tournaments; Home reopens on Discovery once.
+    final returnToDiscovery = useRef(false);
 
     Future<void> openTournament(GroupEventCardModel tournament) async {
       if (readOnlyPresentation) return;
@@ -694,8 +698,15 @@ class TournamentsPane extends HookConsumerWidget {
                 onPrepare: () => phone.onPane(DesktopPane.players),
                 onLibrary: () => phone.onPane(DesktopPane.library),
                 onRankings: () => phone.onPane(DesktopPane.rankings),
-                onTournaments:
-                    () => selectCategory(ge.GroupEventCategory.current),
+                onTournaments: () {
+                  if (readOnlyPresentation) return;
+                  // The category list replaces Home on a phone: give it its
+                  // own Back entry, and land Back on Discovery again.
+                  returnToDiscovery.value = true;
+                  ref.read(desktopWebPushNextLocationProvider.notifier).state =
+                      true;
+                  selectCategory(ge.GroupEventCategory.current);
+                },
               );
       final liveFirst =
           !readOnlyPresentation && ref.watch(tournamentLiveFirstProvider);
@@ -724,7 +735,10 @@ class TournamentsPane extends HookConsumerWidget {
         );
       }
 
+      final openOnDiscovery = returnToDiscovery.value;
+      returnToDiscovery.value = false;
       content = PhoneWebHome(
+        openOnDiscovery: openOnDiscovery,
         space: shortcuts(true),
         today: body,
         discovery: shortcuts(false),

@@ -290,6 +290,11 @@ class WebUrlSync {
         if (generation != _generation || _restoring) return;
         final path = _target(container);
         final previous = _pages[_index];
+        final forcePush = container.read(desktopWebPushNextLocationProvider);
+        if (forcePush) {
+          container.read(desktopWebPushNextLocationProvider.notifier).state =
+              false;
+        }
         if (_browserPath() == path) {
           // An event that fell back to its broadcast workspace keeps the
           // provisional address; the entry now describes that workspace.
@@ -323,14 +328,15 @@ class WebUrlSync {
             _trackNavigation(container, silent: true);
             return;
           }
-          if (shouldReplaceWebHistoryEntry(
-            previousKind: previous.kind,
-            nextKind: container.read(desktopTabsProvider).active?.kind,
-            previousPath: previous.path,
-            nextPath: path,
-            previousBoard: previous.board,
-            nextBoard: _boardIdentity(container),
-          )) {
+          if (!forcePush &&
+              shouldReplaceWebHistoryEntry(
+                previousKind: previous.kind,
+                nextKind: container.read(desktopTabsProvider).active?.kind,
+                previousPath: previous.path,
+                nextPath: path,
+                previousBoard: previous.board,
+                nextBoard: _boardIdentity(container),
+              )) {
             _pages[_index] = _capture(container, path, previous.workspaceStart);
             _stamp(path, replace: true);
             _trackNavigation(container, silent: true);
