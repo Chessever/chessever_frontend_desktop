@@ -54,6 +54,14 @@ when older labels conflict.
 
   Pushing to its `main` still auto-deploys `chessever-web` to production.
 
+- Retired hosts: `broadcast.chessever.com` and `broadcasting.chessever.com`
+  are custom domains of `chessever-legacy-hosts` (`wrangler.legacy-hosts.jsonc`,
+  `web_worker/legacy_hosts.js`). It 301s every old spectator, round, player and
+  desk address to its chessever.com page in one hop, keeps `/api/*` proxied to
+  the broadcast API, and sends the installers there. Deploy it by hand with
+  `npx wrangler@4 deploy -c wrangler.legacy-hosts.jsonc`. `www` and `memorial`
+  still redirect through `chessever-web`; `tui` stays on its Pages project.
+
 - Routing:
   - Website UI, pages, layout, Premium/paywall screens → `chessever_frontend_desktop`
   - chessever.com APIs, checkout/pricing backend, sitemap, SEO data,
