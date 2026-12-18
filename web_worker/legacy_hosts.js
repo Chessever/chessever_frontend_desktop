@@ -7,7 +7,8 @@
 // old address to its chessever.com equivalent in a single hop:
 //
 //   /                                   -> /?tab=current (what /broadcast opens)
-//   /<tourSlug>                         -> /broadcast/<tourSlug>
+//   /<tourSlug>                         -> /broadcast/<tourSlug>/<tourId>
+//                                          (the newest tour with that slug, from the API)
 //   /<tourSlug>/<tourId>                -> /broadcast/<tourSlug>/<tourId>
 //   /<tourSlug>/<roundSlug>/<roundId>   -> /broadcast/<tourSlug>/<tourId>/round/<roundId>
 //                                          (the tour is read from the broadcast API)
@@ -103,13 +104,21 @@ function homePath(query) {
 }
 
 // Old round links carry no tour id; chessever.com's round route needs one.
-async function roundTarget(roundId, search, fetchImpl) {
+// A round never changes tour, so its answer is kept a day.
+const roundTarget = (roundId, search, fetchImpl) =>
+  tourTarget(`round/${seg(roundId)}`, `/round/${seg(roundId)}${search}`, 86400, fetchImpl);
+// A bare slug was the human entry URL; the API owns the newest-visible
+// tie-break between tours that share a slug, and that can change.
+const slugTarget = (slug, search, fetchImpl) =>
+  tourTarget(`slug/${seg(slug)}`, search, 600, fetchImpl);
+
+async function tourTarget(lookup, suffix, ttl, fetchImpl) {
   try {
-    const res = await fetchImpl(`${API_ORIGIN}/api/broadcast/round/${seg(roundId)}`, {
+    const res = await fetchImpl(`${API_ORIGIN}/api/broadcast/${lookup}`, {
       headers: { Accept: 'application/json' },
       redirect: 'manual',
       signal: AbortSignal.timeout(ROUND_LOOKUP_TIMEOUT_MS),
-      cf: { cacheEverything: true, cacheTtl: 86400 },
+      cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, 404: 60, '500-599': 0 } },
     });
     if (!res.ok) {
       await res.body?.cancel();
@@ -119,7 +128,7 @@ async function roundTarget(roundId, search, fetchImpl) {
     if (typeof tour?.id !== 'string' || typeof tour?.slug !== 'string' || !tour.id || !tour.slug) {
       return null;
     }
-    return `/broadcast/${seg(tour.slug)}/${seg(tour.id)}/round/${seg(roundId)}${search}`;
+    return `/broadcast/${seg(tour.slug)}/${seg(tour.id)}${suffix}`;
   } catch {
     return null;
   }
@@ -152,12 +161,19 @@ export async function handleLegacyHost(request, { fetchImpl = fetch } = {}) {
   // Icons, flags and pieces: chessever.com serves its own copies or a 404.
   if (STATIC_FILE.test(path)) return moved(path + search);
 
-  if (parts.length === 1) return moved(`/broadcast/${seg(first)}${search}`);
+  // Without a resolved tour, chessever.com's own /broadcast/<slug> page has the
+  // last word (a hub slug, or its not-found page); never cached.
+  const unresolved = () => moved(`/broadcast/${seg(first)}${search}`, false);
+  if (parts.length === 1) {
+    const target = await slugTarget(first, search, fetchImpl);
+    return target ? moved(target, false) : unresolved();
+  }
   if (parts.length === 2) return moved(`/broadcast/${seg(first)}/${seg(parts[1])}${search}`);
   if (parts.length === 3) {
     const target = await roundTarget(parts[2], search, fetchImpl);
-    // Without the tour, the slug page opens the event's current round.
-    return target ? moved(target) : moved(`/broadcast/${seg(first)}${search}`, false);
+    if (target) return moved(target);
+    const tour = await slugTarget(first, search, fetchImpl);
+    return tour ? moved(tour, false) : unresolved();
   }
   if (parts.length === 4) {
     if (['player', 'team', 'round'].includes(parts[2])) {
@@ -167,7 +183,8 @@ export async function handleLegacyHost(request, { fetchImpl = fetch } = {}) {
       return moved(`/games/${seg(parts[3])}${search}`);
     }
   }
-  return moved(`/broadcast/${seg(first)}${search}`);
+  const tour = await slugTarget(first, search, fetchImpl);
+  return tour ? moved(tour, false) : unresolved();
 }
 
 export default {

@@ -5,10 +5,15 @@ import worker, { handleLegacyHost } from './legacy_hosts.js';
 
 const OLD = 'https://broadcast.chessever.com';
 const noFetch = async () => { throw new Error('unexpected fetch'); };
-const roundApi = (tour) => async (url) => {
-  assert.equal(url, 'https://api.broadcast.chessever.com/api/broadcast/round/j6wRGV4s');
-  return tour ? Response.json({ tour, round: { id: 'j6wRGV4s' } }) : new Response('{}', { status: 404 });
+const API = 'https://api.broadcast.chessever.com/api/broadcast/';
+// Answers the round and slug lookups from a fixture map; anything else 404s.
+const broadcastApi = (answers) => async (url) => {
+  assert.ok(url.startsWith(API), url);
+  const tour = answers[url.slice(API.length)];
+  return tour ? Response.json({ tour }) : new Response('{}', { status: 404 });
 };
+const CHARLOTTE = { id: 'EdzUoc3I', slug: 'charlotte-winter-2026-gm-norm-invitational' };
+const roundApi = (tour) => broadcastApi(tour ? { 'round/j6wRGV4s': tour } : {});
 
 async function location(path, { fetchImpl = noFetch, method = 'GET' } = {}) {
   const res = await handleLegacyHost(new Request(OLD + path, { method }), { fetchImpl });
@@ -21,9 +26,18 @@ test('root and list filters open the chessever.com directory in one hop', async 
   assert.deepEqual(await location('/?q=norway'), [301, 'https://chessever.com/broadcast?q=norway']);
 });
 
-test('tour slugs and tour ids keep their path and query', async () => {
-  assert.deepEqual(await location('/charlotte-winter-gm'),
-    [301, 'https://chessever.com/broadcast/charlotte-winter-gm']);
+test('a bare tour slug opens its newest tour, without a permanent redirect', async () => {
+  const fetchImpl = broadcastApi({ [`slug/${CHARLOTTE.slug}`]: CHARLOTTE });
+  assert.deepEqual(await location(`/${CHARLOTTE.slug}?tab=standings`, { fetchImpl }),
+    [302, `https://chessever.com/broadcast/${CHARLOTTE.slug}/EdzUoc3I?tab=standings`]);
+  // Unknown slugs and API outages leave the decision to chessever.com.
+  assert.deepEqual(await location('/unknown-slug', { fetchImpl }),
+    [302, 'https://chessever.com/broadcast/unknown-slug']);
+  assert.deepEqual(await location('/a/b/c/d/e', { fetchImpl }),
+    [302, 'https://chessever.com/broadcast/a']);
+});
+
+test('tour ids keep their path and query', async () => {
   assert.deepEqual(await location('/charlotte-winter-gm/EdzUoc3I?embed=1&tab=standings'),
     [301, 'https://chessever.com/broadcast/charlotte-winter-gm/EdzUoc3I?embed=1&tab=standings']);
   assert.deepEqual(await location('/naj/dMYFuGpg/player/2093596'),
@@ -40,11 +54,11 @@ test('a round link is resolved to its tour through the broadcast API', async () 
     [301, 'https://chessever.com/broadcast/copa-mercosur-2026-itt/hRoHDppu/round/j6wRGV4s?embed']);
 });
 
-test('an unknown round falls back to the event page without a cached redirect', async () => {
-  const res = await handleLegacyHost(new Request(`${OLD}/some-event/round-1/j6wRGV4s`),
-    { fetchImpl: roundApi(null) });
+test('an unknown round falls back to its event without a cached redirect', async () => {
+  const res = await handleLegacyHost(new Request(`${OLD}/${CHARLOTTE.slug}/round-1/j6wRGV4s`),
+    { fetchImpl: broadcastApi({ [`slug/${CHARLOTTE.slug}`]: CHARLOTTE }) });
   assert.equal(res.status, 302);
-  assert.equal(res.headers.get('Location'), 'https://chessever.com/broadcast/some-event');
+  assert.equal(res.headers.get('Location'), `https://chessever.com/broadcast/${CHARLOTTE.slug}/EdzUoc3I`);
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
   const down = await handleLegacyHost(new Request(`${OLD}/some-event/round-1/j6wRGV4s`),
     { fetchImpl: async () => { throw new Error('offline'); } });
