@@ -403,6 +403,26 @@
     }
     #boot.message p { margin: 0; color: #a6a6a6; line-height: 1.5; }
     #boot.message a { color: #f2f2f2; }
+    #boot.message .boot-brand {
+      margin: 0 0 20px; color: #0fb4e5; font-size: 13px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    #boot.message .boot-actions {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+      margin-top: 24px;
+    }
+    #boot.message button {
+      height: 38px; padding: 0 18px; border-radius: 8px; cursor: pointer;
+      border: 1px solid rgba(15, 180, 229, 0.35);
+      background: rgba(15, 180, 229, 0.10); color: #0fb4e5;
+      font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #boot.message button:hover { background: rgba(15, 180, 229, 0.16); }
+    #boot.message button:focus-visible { outline: 2px solid #0fb4e5; outline-offset: 2px; }
+    #boot.message .boot-actions a {
+      color: #a6a6a6; font-size: 14px; font-weight: 600; text-decoration: none;
+    }
+    #boot.message .boot-actions a:hover { color: #f2f2f2; }
     body:has(#public-page-preview main) #boot:not(.message),
     .flutter-ready #boot:not(.message),
     .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }

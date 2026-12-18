@@ -16,11 +16,84 @@ _flutter.buildConfig.builds = _flutter.buildConfig.builds.filter(
   function (build) { return build.compileTarget === "dart2wasm"; },
 );
 
-function showBootMessage(title, body) {
+// The boot is retried once per tab before the failure is shown. Its key
+// holds the time of that retry, so a later failure in the same tab (another
+// deploy, minutes on) gets its own retry, and two failures in a row never
+// loop.
+var BOOT_RETRY_KEY = "chessever.boot.retry";
+var BOOT_RETRY_WINDOW_MS = 2 * 60 * 1000;
+
+function readBootRetry() {
+  try {
+    return Number(window.sessionStorage.getItem(BOOT_RETRY_KEY)) || 0;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeBootRetry(value) {
+  try {
+    if (value) {
+      window.sessionStorage.setItem(BOOT_RETRY_KEY, String(value));
+    } else {
+      window.sessionStorage.removeItem(BOOT_RETRY_KEY);
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+window.addEventListener("flutter-first-frame", function () {
+  writeBootRetry(0);
+}, { once: true });
+
+function showBootMessage(title, body, actions) {
   var boot = document.getElementById("boot");
   if (!boot) return;
   boot.className = "message";
-  boot.innerHTML = "<div><h1>" + title + "</h1><p>" + body + "</p></div>";
+  boot.setAttribute("role", "alert");
+  boot.removeAttribute("aria-label");
+  boot.innerHTML = '<div><p class="boot-brand">ChessEver</p><h1>' + title +
+    "</h1><p>" + body + "</p></div>";
+  if (!actions) return;
+  var row = document.createElement("div");
+  row.className = "boot-actions";
+  var reload = document.createElement("button");
+  reload.type = "button";
+  reload.textContent = "Reload";
+  reload.addEventListener("click", function () {
+    writeBootRetry(0);
+    window.location.reload();
+  });
+  row.appendChild(reload);
+  var download = document.createElement("a");
+  download.href = "https://chessever.com/download";
+  download.textContent = "Get the desktop app";
+  row.appendChild(download);
+  boot.firstChild.appendChild(row);
+  reload.focus();
+}
+
+// A deploy replaces the hashed main.dart.<hash>.wasm/.mjs files. A page whose
+// HTML came from the build before can then ask for a file that is gone (404).
+// The next load names the current files, so reload once, after fetching the
+// page again past the browser cache. Returns false when it already tried.
+function retryBoot() {
+  var last = readBootRetry();
+  if (last === null) return false; // No storage: no loop guard, no retry.
+  var now = Date.now();
+  if (last && now - last < BOOT_RETRY_WINDOW_MS) return false;
+  if (!writeBootRetry(now)) return false;
+  var reload = function () { window.location.reload(); };
+  try {
+    fetch(window.location.href, { cache: "reload", credentials: "same-origin" })
+      .then(function (response) { return response.body && response.body.cancel(); })
+      .then(reload, reload);
+  } catch (_) {
+    reload();
+  }
+  return true;
 }
 
 _flutter.loader.load({
@@ -38,16 +111,21 @@ _flutter.loader.load({
   if (/could not find a build compatible/.test(String(error && error.message))) {
     showBootMessage(
       "This browser cannot run ChessEver.",
-      "Open app.chessever.com in a current version of Chrome, Edge, Firefox " +
+      "Open chessever.com in a current version of Chrome, Edge, Firefox " +
         "or Safari, or download the desktop app from " +
-        '<a href="https://chessever.com">chessever.com</a>.',
+        '<a href="https://chessever.com/download">chessever.com/download</a>.',
     );
-  } else {
-    // A failed download or engine start would otherwise leave "Loading…"
-    // on screen forever. Once the app runs, #boot is gone and this is a no-op.
-    showBootMessage(
-      "ChessEver could not load.",
-      "Check your connection and reload the page.",
-    );
+    return;
   }
+  // Once the app has drawn, #boot is gone: leave the running app alone.
+  if (!document.getElementById("boot")) return;
+  // Usually a file from the build before a deploy (404); one reload picks
+  // up the current build.
+  if (retryBoot()) return;
+  showBootMessage(
+    "ChessEver didn\u2019t start.",
+    "Something went wrong while the app was starting. Reloading usually " +
+      "fixes it.",
+    true,
+  );
 });

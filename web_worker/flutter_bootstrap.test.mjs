@@ -1,0 +1,140 @@
+// Run: node --test web_worker/flutter_bootstrap.test.mjs
+// web/flutter_bootstrap.js: a failed boot reloads once, then shows a
+// fallback with a Reload button; an unsupported browser gets its notice.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const source = readFileSync(new URL('../web/flutter_bootstrap.js', import.meta.url), 'utf8')
+  .replace('{{flutter_js}}', '').replace('{{flutter_build_config}}', '');
+
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.attributes = {};
+    this.listeners = {};
+    this.innerHTML = '';
+    this.className = '';
+  }
+  get firstChild() { return this.children[0] ?? this; }
+  appendChild(child) { this.children.push(child); return child; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  addEventListener(type, listener) { this.listeners[type] = listener; }
+  focus() { this.focused = true; }
+}
+
+function boot({ error, storage = new Map(), bootPresent = true, storageThrows = false }) {
+  const bootEl = new Element('div');
+  const reloads = [];
+  const fetches = [];
+  const windowListeners = {};
+  const sessionStorage = {
+    getItem(key) { if (storageThrows) throw new Error('blocked'); return storage.get(key) ?? null; },
+    setItem(key, value) { if (storageThrows) throw new Error('blocked'); storage.set(key, value); },
+    removeItem(key) { if (storageThrows) throw new Error('blocked'); storage.delete(key); },
+  };
+  const window = {
+    sessionStorage,
+    location: { href: 'https://chessever.com/events', reload: () => reloads.push(1) },
+    addEventListener(type, listener) { windowListeners[type] = listener; },
+  };
+  const document = {
+    getElementById: (id) => (id === 'boot' && bootPresent ? bootEl : null),
+    createElement: (tag) => new Element(tag),
+  };
+  const _flutter = {
+    buildConfig: { builds: [{ compileTarget: 'dart2wasm' }, { compileTarget: 'dart2js' }] },
+    loader: { load: () => Promise.reject(error) },
+  };
+  const errors = [];
+  runInNewContext(source, {
+    window, document, _flutter, Date,
+    console: { error: (e) => errors.push(e) },
+    fetch: (url, init) => {
+      fetches.push({ url, init });
+      return Promise.resolve({ body: { cancel: () => Promise.resolve() } });
+    },
+  });
+  return { bootEl, reloads, fetches, storage, windowListeners, _flutter,
+    settle: () => new Promise((resolve) => setTimeout(resolve, 0)) };
+}
+
+const missingWasm = new Error('Failed to load main.dart.f0dbeaca.wasm: 404');
+
+test('only the Wasm build is a candidate', () => {
+  const { _flutter } = boot({ error: missingWasm });
+  assert.deepEqual(_flutter.buildConfig.builds.map((b) => b.compileTarget), ['dart2wasm']);
+});
+
+test('a failed boot reloads once after refetching the page past the cache', async () => {
+  const run = boot({ error: missingWasm });
+  await run.settle();
+  assert.equal(run.fetches.length, 1);
+  assert.equal(run.fetches[0].url, 'https://chessever.com/events');
+  assert.equal(run.fetches[0].init.cache, 'reload');
+  assert.equal(run.reloads.length, 1);
+  assert.ok(Number(run.storage.get('chessever.boot.retry')) > 0);
+  // No message while the reload is on its way.
+  assert.equal(run.bootEl.className, '');
+});
+
+test('a second failure right after the retry shows the branded fallback with Reload', async () => {
+  const storage = new Map([['chessever.boot.retry', String(Date.now() - 5000)]]);
+  const run = boot({ error: missingWasm, storage });
+  await run.settle();
+  assert.equal(run.reloads.length, 0);
+  assert.equal(run.bootEl.className, 'message');
+  assert.match(run.bootEl.innerHTML, /ChessEver/);
+  assert.doesNotMatch(run.bootEl.innerHTML, /connection/i);
+  const actions = run.bootEl.children[0];
+  assert.equal(actions.className, 'boot-actions');
+  const [reload, download] = actions.children;
+  assert.equal(reload.textContent, 'Reload');
+  assert.ok(reload.focused);
+  assert.equal(download.href, 'https://chessever.com/download');
+  reload.listeners.click();
+  assert.equal(run.reloads.length, 1);
+  assert.equal(run.storage.has('chessever.boot.retry'), false);
+});
+
+test('a failure long after an earlier retry gets its own retry', async () => {
+  const storage = new Map([['chessever.boot.retry', String(Date.now() - 10 * 60 * 1000)]]);
+  const run = boot({ error: missingWasm, storage });
+  await run.settle();
+  assert.equal(run.reloads.length, 1);
+});
+
+test('without session storage there is no retry loop, only the fallback', async () => {
+  const run = boot({ error: missingWasm, storageThrows: true });
+  await run.settle();
+  assert.equal(run.reloads.length, 0);
+  assert.equal(run.bootEl.className, 'message');
+});
+
+test('a failure after the app drew is left alone', async () => {
+  const run = boot({ error: missingWasm, bootPresent: false });
+  await run.settle();
+  assert.equal(run.reloads.length, 0);
+  assert.equal(run.fetches.length, 0);
+});
+
+test('the first frame clears the retry guard', async () => {
+  const storage = new Map([['chessever.boot.retry', '123']]);
+  const run = boot({ error: missingWasm, storage, bootPresent: false });
+  await run.settle();
+  run.windowListeners['flutter-first-frame']();
+  assert.equal(storage.has('chessever.boot.retry'), false);
+});
+
+test('an unsupported browser gets its notice naming chessever.com, with no retry', async () => {
+  const run = boot({ error: new Error('FlutterLoader could not find a build compatible with configuration and environment.') });
+  await run.settle();
+  assert.equal(run.reloads.length, 0);
+  assert.match(run.bootEl.innerHTML, /This browser cannot run ChessEver/);
+  assert.match(run.bootEl.innerHTML, /Open chessever\.com in a current version/);
+  assert.doesNotMatch(run.bootEl.innerHTML, /app\.chessever\.com/);
+  assert.equal(run.bootEl.children.length, 0);
+});
