@@ -27,6 +27,7 @@ import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
 import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -279,6 +280,14 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
         stripTabs.add(allTabs[group.mainTabId] ?? tab);
       }
     }
+    // Home is not a tab, but a strip with no tabs reads as broken: show Home
+    // as its one chip until a real tab opens. A browser load still routing
+    // its address shows no page yet, and neither does the strip.
+    if (stripTabs.isEmpty &&
+        (widget.readOnlyPresentation ||
+            !ref.watch(webArrivalPendingProvider))) {
+      stripTabs.add(desktopHomeStripTab);
+    }
 
     bool canReturn(BoardTabDragPayload payload) =>
         payload.fromWall &&
@@ -499,6 +508,21 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                                   itemCount: stripTabs.length,
                                   itemBuilder: (context, i) {
                                     final tab = stripTabs[i];
+                                    if (tab.id == desktopHomeTabId) {
+                                      return SizedBox(
+                                        key: const ValueKey(desktopHomeTabId),
+                                        width: widths[tab.id],
+                                        child: _TabChip(
+                                          // Home holds no board, game or
+                                          // engine state for the chip to read.
+                                          readOnlyPresentation: true,
+                                          tab: tab,
+                                          active: state.isHomeVisible,
+                                          onActivate: notifier.showHome,
+                                          onClose: null,
+                                        ),
+                                      );
+                                    }
                                     // Select on press, but start reordering only after
                                     // deliberate horizontal travel, never click jitter.
                                     return SizedBox(
@@ -1121,6 +1145,8 @@ class _TabChipState extends ConsumerState<_TabChip>
   }
 
   Future<void> _showContextMenu(Offset globalPos) async {
+    // The Home chip has nothing to close, move or mute.
+    if (widget.tab.id == desktopHomeTabId) return;
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final notifier = ref.read(desktopTabsProvider.notifier);
     final tabsState = ref.read(desktopTabsProvider);
@@ -2290,7 +2316,8 @@ IconData _iconFor(TabKind kind) {
     case TabKind.board:
       return Icons.grid_4x4_outlined;
     case TabKind.tournaments:
-      return Icons.emoji_events_outlined;
+      // Home, as in the sidebar.
+      return Icons.home_outlined;
     case TabKind.events:
     case TabKind.eventDetail:
       return Icons.event_outlined;

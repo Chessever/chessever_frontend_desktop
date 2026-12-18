@@ -5,8 +5,18 @@ import 'package:chessever/services/analytics/analytics_service.dart';
 
 const int _maxRouteHistoryEntries = 50;
 
-/// Stable identity for the landing view; never inserted into the tab strip.
+/// Stable identity for the landing view; never inserted into the tab list.
 const desktopHomeTabId = 'tournaments-default';
+
+/// The landing view as a tab. Home is never in [DesktopTabsState.tabs]; the
+/// tab bar draws it as the strip's only chip while no tab is open, so the
+/// strip is never empty (a first visit, or after the last tab closes).
+const desktopHomeStripTab = DesktopTab(
+  id: desktopHomeTabId,
+  kind: TabKind.tournaments,
+  title: 'Home',
+  closable: false,
+);
 
 /// Opens the same global search as the shell's keyboard shortcut.
 final desktopSearchRequestedProvider = StateProvider<bool>((ref) => false);
@@ -294,14 +304,7 @@ class DesktopTabsState {
   bool get isHomeVisible => activeId == null || activeId == desktopHomeTabId;
 
   DesktopTab? get active {
-    if (isHomeVisible) {
-      return const DesktopTab(
-        id: desktopHomeTabId,
-        kind: TabKind.tournaments,
-        title: 'Home',
-        closable: false,
-      );
-    }
+    if (isHomeVisible) return desktopHomeStripTab;
     for (final t in tabs) {
       if (t.id == activeId) return t;
     }
