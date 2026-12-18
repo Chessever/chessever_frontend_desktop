@@ -1,7 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/services/error_reporter.dart';
+import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_models.dart';
@@ -11,22 +15,56 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 class PlayEventsPane extends ConsumerWidget {
-  const PlayEventsPane({super.key});
+  const PlayEventsPane({super.key, this.web = kIsWeb});
+
+  /// Whether this is the browser build; tests set it to draw the web states.
+  final bool web;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final eventsAsync = ref.watch(playedTournamentEventsProvider);
+    final visitor = ref.watch(webVisitorProvider);
+    void retry() => ref.invalidate(playedTournamentEventsProvider);
     return FTheme(
       data: FThemes.zinc.dark,
       child: eventsAsync.when(
         loading:
             () => const Center(child: DesktopSpinner(color: kPrimaryColor)),
-        error:
-            (error, _) => _EventsError(
+        error: (error, stackTrace) {
+          // The browser keeps played events in local storage that may not
+          // open (private mode, blocked site data, the storage module not
+          // loading). A visitor has played nothing worth an error, and no
+          // one is helped by the exception text: it goes to the reporter.
+          if (!web) {
+            return _EventsError(
               message: 'Events could not load: $error',
-              onRetry: () => ref.invalidate(playedTournamentEventsProvider),
+              onRetry: retry,
+            );
+          }
+          ErrorReporter.report(
+            error,
+            stackTrace: stackTrace,
+            tag: 'web.play_events.load',
+          );
+          if (visitor) return const _EmptyEvents(visitor: true);
+          return DesktopFriendlyState(
+            icon: Icons.event_busy_outlined,
+            title: "Your events couldn't be opened",
+            message:
+                "Played events are kept in this browser's storage, which "
+                "didn't open just now. Try again, or reload the page.",
+            primaryAction: DesktopFriendlyAction(
+              label: 'Retry',
+              icon: Icons.refresh_rounded,
+              onPress: retry,
             ),
-        data: (events) => _EventsBody(events: events),
+          );
+        },
+        data:
+            (events) =>
+                events.isEmpty
+                    ? _EmptyEvents(visitor: visitor)
+                    : _EventsBody(events: events),
       ),
     );
   }
@@ -39,7 +77,6 @@ class _EventsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (events.isEmpty) return const _EmptyEvents();
     // The same frame as the setup faces, so switching tabs moves nothing;
     // the list spans the pane and shows no scrollbar, only an arrow where
     // there is more.
@@ -60,35 +97,42 @@ class _EventsBody extends StatelessWidget {
 }
 
 class _EmptyEvents extends StatelessWidget {
-  const _EmptyEvents();
+  const _EmptyEvents({this.visitor = false});
+
+  /// A signed-out browser visitor: the line invites them to play.
+  final bool visitor;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(32),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            const Icon(
               Icons.event_available_outlined,
               color: kSecondaryTextColor,
               size: 56,
             ),
-            SizedBox(height: 14),
-            Text(
+            const SizedBox(height: 14),
+            const Text(
               'No events played yet',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: kWhiteColor,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            SizedBox(height: 7),
+            const SizedBox(height: 7),
             Text(
-              'Created tournaments will appear here with their local event records.',
+              visitor
+                  ? 'Start a game or create a tournament from the tabs above. '
+                      'Your events will be listed here.'
+                  : 'Created tournaments will appear here with their local event records.',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 color: kSecondaryTextColor,
                 fontSize: 13,
                 height: 1.45,
@@ -112,6 +156,7 @@ class _EventsError extends StatelessWidget {
     return Center(
       child: Container(
         width: 420,
+        margin: const EdgeInsets.symmetric(horizontal: 16),
         padding: const EdgeInsets.all(18),
         decoration: _panelDecoration(),
         child: Column(

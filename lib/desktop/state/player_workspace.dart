@@ -22,6 +22,7 @@ import 'package:chessever/desktop/services/import_jobs/import_job_model.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
 import 'package:chessever/desktop/services/import_jobs/import_storage_flush.dart';
 import 'package:chessever/desktop/services/player_import_reporter.dart';
+import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/player_workspace_repository.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
@@ -279,6 +280,29 @@ typedef PlayerWorkspaceAccessGuard =
 typedef PlayerWorkspaceCapacityGuard =
     bool Function(PlayerWorkspacePlayer player, {required bool ownProfile});
 
+/// The line the Players pane shows when the workspace cannot be read.
+///
+/// In the browser the cause is usually storage the page cannot open (the
+/// SQLite module did not load, private mode, blocked site data), never
+/// something the reader can act on from the exception text, so the
+/// exception goes to [ErrorReporter] and the pane gets plain copy. The
+/// desktop apps keep their existing message.
+@visibleForTesting
+String playerWorkspaceLoadErrorText(
+  Object error, {
+  StackTrace? stackTrace,
+  bool web = kIsWeb,
+}) {
+  if (!web) return 'Could not load Player workspace: $error';
+  ErrorReporter.report(
+    error,
+    stackTrace: stackTrace,
+    tag: 'web.player_workspace.load',
+  );
+  return "Your prep profiles couldn't be opened in this browser. "
+      'Reload the page to try again.';
+}
+
 class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
   PlayerWorkspaceNotifier({
     PlayerWorkspaceAccessGuard? accessGuard,
@@ -470,13 +494,13 @@ class PlayerWorkspaceNotifier extends StateNotifier<PlayerWorkspaceState> {
       await _registerPlayersGeneratedDatabasesBestEffort(state.players);
       if (!mounted) return;
       await _rebuildSelectedCombinedIfStaleBestEffort();
-    } catch (error) {
+    } catch (error, stackTrace) {
       // The pane (or its container) can be disposed while a load awaits disk
       // or network work; never write state after that.
       if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
-        error: 'Could not load Player workspace: $error',
+        error: playerWorkspaceLoadErrorText(error, stackTrace: stackTrace),
       );
     }
   }

@@ -23,6 +23,11 @@ class CountrymenCombinedGamesState {
   final List<DateTime> loadedDates; // Dates we've fully loaded
   final int dateOffset; // For date pagination
 
+  /// No country could be resolved (the saved one failed to load and none was
+  /// picked). A neutral state that asks for a country, never an error, and
+  /// never set while the country is still resolving.
+  final bool needsCountry;
+
   CountrymenCombinedGamesState({
     this.games = const [],
     this.isLoading = false,
@@ -36,6 +41,7 @@ class CountrymenCombinedGamesState {
     this.liveOnly = false,
     this.loadedDates = const [],
     this.dateOffset = 0,
+    this.needsCountry = false,
   }) : filter = filter ?? GameFilter();
 
   bool get isSearching => searchQuery.isNotEmpty;
@@ -76,6 +82,7 @@ class CountrymenCombinedGamesState {
     bool? liveOnly,
     List<DateTime>? loadedDates,
     int? dateOffset,
+    bool? needsCountry,
   }) {
     return CountrymenCombinedGamesState(
       games: games ?? this.games,
@@ -90,6 +97,7 @@ class CountrymenCombinedGamesState {
       liveOnly: liveOnly ?? this.liveOnly,
       loadedDates: loadedDates ?? this.loadedDates,
       dateOffset: dateOffset ?? this.dateOffset,
+      needsCountry: needsCountry ?? this.needsCountry,
     );
   }
 }
@@ -112,20 +120,35 @@ class CountrymenCombinedGamesNotifier
 
   CountrymenCombinedGamesNotifier(this._ref)
     : super(CountrymenCombinedGamesState(isLoading: true)) {
-    _loadInitialGames();
-
-    // Listen for country changes (temporary or persisted)
+    // Listen for country changes (temporary or persisted). Registered
+    // before the first load so the country resolving on a cold start (the
+    // saved country is read from disk) is never missed.
     _ref.listen<AsyncValue<Country>>(effectiveCountryProvider, (
       previous,
       next,
     ) {
       final prevCode = previous?.valueOrNull?.countryCode;
       final nextCode = next.valueOrNull?.countryCode;
-      if (prevCode != null && nextCode != null && prevCode != nextCode) {
+      if (nextCode == null) {
+        // The country could not be resolved at all: ask for one, calmly.
+        if (!next.isLoading && state.countryCode == null) {
+          state = state.copyWith(isLoading: false, needsCountry: true);
+        }
+        return;
+      }
+      if (prevCode == null) {
+        // The country just resolved (cold load or deep link): this is the
+        // initial load, unless one already ran for this country.
+        if (state.countryCode != nextCode) _loadInitialGames();
+        return;
+      }
+      if (prevCode != nextCode) {
         debugPrint('[CountrymenGames] Country changed: $prevCode -> $nextCode');
         refreshGames();
       }
     });
+
+    _loadInitialGames();
   }
 
   Future<void> _loadInitialGames() async {
@@ -134,10 +157,11 @@ class CountrymenCombinedGamesNotifier
       final country = countryState.valueOrNull;
 
       if (country == null) {
-        state = state.copyWith(
-          isLoading: false,
-          error: 'Please select a country first',
-        );
+        // Still resolving: stay loading; the listener starts the load once
+        // the country arrives. Only a country that failed to resolve asks
+        // the reader to pick one.
+        if (countryState.isLoading) return;
+        state = state.copyWith(isLoading: false, needsCountry: true);
         return;
       }
 
@@ -149,6 +173,7 @@ class CountrymenCombinedGamesNotifier
       state = state.copyWith(
         countryCode: countryCode,
         countryName: countryName,
+        needsCountry: false,
       );
 
       // Reset pagination trackers
@@ -334,7 +359,7 @@ class CountrymenCombinedGamesNotifier
         state = state.copyWith(
           isLoading: false,
           hasMore: false,
-          error: 'No country selected',
+          needsCountry: true,
         );
         return;
       }
