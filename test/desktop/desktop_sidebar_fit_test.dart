@@ -51,113 +51,79 @@ void main() {
     });
   }
 
-  testWidgets(
-    'signed-out expanded sidebar shows Sign in at the top-left corner',
-    (tester) async {
-      var opened = 0;
-      await _pumpSidebar(
-        tester,
-        height: 760,
-        expanded: true,
-        pro: false,
-        web: true,
-        webVisitor: true,
-        onOpenUserProfile: () => opened++,
-        onSelect: (_) {},
-      );
-      final signIn = find.text('Sign in');
-      expect(signIn, findsOneWidget);
-      expect(find.text('Continue as guest'), findsNothing);
-      final signInRect = tester.getRect(signIn);
-      final toggleRect = tester.getRect(
-        find.byType(DesktopSidebarToggleButton),
-      );
-      expect(signInRect.top, lessThan(kDesktopChromeBarHeight));
-      expect(signInRect.right, lessThan(toggleRect.left));
-      await tester.tap(signIn);
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.pumpAndSettle();
-      expect(opened, 1);
-    },
-  );
+  for (final expanded in [false, true]) {
+    testWidgets(
+      'signed-out sidebar offers Sign in as the first row, expanded=$expanded',
+      (tester) async {
+        var opened = 0;
+        await _pumpSidebar(
+          tester,
+          height: 640,
+          expanded: expanded,
+          pro: false,
+          web: true,
+          webVisitor: true,
+          onOpenUserProfile: () => opened++,
+          onSelect: (_) {},
+        );
+        expect(find.text('Continue as guest'), findsNothing);
+        final signInIcon = find.byIcon(Icons.login_rounded);
+        expect(signInIcon, findsOneWidget);
+        final iconRect = tester.getRect(signInIcon);
+        // Under the header, above Search, in the rail's icon column.
+        expect(iconRect.top, greaterThanOrEqualTo(kDesktopChromeBarHeight));
+        expect(
+          iconRect.bottom,
+          lessThan(tester.getRect(find.byIcon(Icons.search)).top),
+        );
+        expect(iconRect.center.dx, 36);
+        expect(_labelOpacity(tester, 'Sign in'), expanded ? 1 : 0);
+        expect(
+          tester.getRect(find.text('v$version')).bottom,
+          lessThanOrEqualTo(640),
+        );
+        await tester.tap(signInIcon);
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(opened, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
-    'signed-in sidebar places profile avatar in header when expanded and top rail when collapsed',
+    'signed-in sidebar keeps the avatar in one place on both rail widths',
     (tester) async {
       var opened = 0;
-      await _pumpSidebar(
-        tester,
-        height: 728,
-        expanded: true,
-        pro: false,
-        web: true,
-        onOpenUserProfile: () => opened++,
-        onSelect: (_) {},
-      );
-      final expandedProfile = find.byType(DesktopUserProfileButton);
-      expect(expandedProfile, findsOneWidget);
-      final headerProfileRect = tester.getRect(expandedProfile);
-      final toggleRect = tester.getRect(
-        find.byType(DesktopSidebarToggleButton),
-      );
-      expect(
-        headerProfileRect.bottom,
-        lessThanOrEqualTo(kDesktopChromeBarHeight),
-      );
-      expect(headerProfileRect.right, lessThan(toggleRect.left));
-      await tester.tap(expandedProfile);
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(opened, 1);
-
-      // Collapsed rail keeps the profile action in the top of the rail without
-      // clipping Settings or the version footer on a 728 px laptop window.
-      await _pumpSidebar(
-        tester,
-        height: 728,
-        expanded: false,
-        pro: false,
-        web: true,
-        onOpenUserProfile: () => opened++,
-        onSelect: (_) {},
-      );
-      final collapsedProfile = find.byType(DesktopUserProfileButton);
-      expect(collapsedProfile, findsOneWidget);
-      expect(
-        tester.getRect(collapsedProfile).top,
-        greaterThanOrEqualTo(kDesktopChromeBarHeight),
-      );
-      expect(
-        tester.getRect(find.text('v$version')).bottom,
-        lessThanOrEqualTo(728),
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'collapsed signed-out sidebar exposes compact Sign in icon without overflow',
-    (tester) async {
-      var opened = 0;
-      await _pumpSidebar(
-        tester,
-        height: 640,
-        expanded: false,
-        pro: false,
-        web: true,
-        webVisitor: true,
-        onOpenUserProfile: () => opened++,
-        onSelect: (_) {},
-      );
-      final signInIcon = find.byIcon(Icons.login_rounded);
-      expect(signInIcon, findsOneWidget);
-      expect(
-        tester.getRect(find.text('v$version')).bottom,
-        lessThanOrEqualTo(640),
-      );
-      await tester.tap(signInIcon);
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(opened, 1);
-      expect(tester.takeException(), isNull);
+      Rect? expandedRect;
+      for (final expanded in [true, false]) {
+        await _pumpSidebar(
+          tester,
+          height: 728,
+          expanded: expanded,
+          pro: false,
+          web: true,
+          onOpenUserProfile: () => opened++,
+          onSelect: (_) {},
+        );
+        final avatar = find.byType(DesktopUserAvatar);
+        expect(avatar, findsOneWidget);
+        final rect = tester.getRect(avatar);
+        expect(rect.top, greaterThanOrEqualTo(kDesktopChromeBarHeight));
+        expect(rect.center.dx, 36);
+        if (expandedRect == null) {
+          expandedRect = rect;
+        } else {
+          expect(rect, expandedRect);
+        }
+        expect(
+          tester.getRect(find.text('v$version')).bottom,
+          lessThanOrEqualTo(728),
+        );
+        await tester.tap(avatar);
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+      }
+      expect(opened, 2);
     },
   );
 
@@ -314,12 +280,10 @@ void main() {
               expect(button, findsOneWidget);
               final rect = tester.getRect(button);
               expect(rect.top, greaterThan(settingsRect.bottom));
-              if (expanded) {
-                expect(rect.left, greaterThanOrEqualTo(versionRect.right));
-                expect(rect.center.dy, closeTo(versionRect.center.dy, 1));
-              } else {
-                expect(rect.bottom, lessThan(versionRect.top));
-              }
+              // The buttons lead the row on both rail widths; the version
+              // follows them and fades out on the collapsed rail.
+              expect(rect.right, lessThanOrEqualTo(versionRect.left));
+              expect(rect.center.dy, closeTo(versionRect.center.dy, 1));
             }
 
             if (!pro) {
@@ -349,8 +313,8 @@ void main() {
                 );
               }
               expect(
-                find.text(DesktopSidebarDownloadButton.label),
-                expanded ? findsOneWidget : findsNothing,
+                _labelOpacity(tester, DesktopSidebarDownloadButton.label),
+                expanded ? 1 : 0,
               );
             } else {
               expect(download, findsNothing);
@@ -371,7 +335,6 @@ void main() {
                           .length,
                   showPremium: true,
                   showDownload: web,
-                  collapsed: !expanded,
                 );
             if (fitsWithoutScrolling) {
               expect(nav.maxScrollExtent, 0);
@@ -496,6 +459,19 @@ void main() {
     expect(_edgeFadeOpacities(tester), [0, 0]);
   });
 }
+
+/// Opacity of the fade around the row label [text].
+double _labelOpacity(WidgetTester tester, String text) =>
+    tester
+        .widget<AnimatedOpacity>(
+          find
+              .ancestor(
+                of: find.text(text),
+                matching: find.byType(AnimatedOpacity),
+              )
+              .first,
+        )
+        .opacity;
 
 /// Opacity of the nav viewport's [top, bottom] scroll fades.
 List<double> _edgeFadeOpacities(WidgetTester tester) {

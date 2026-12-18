@@ -351,7 +351,9 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
               children: [
                 if (widget.showSidebarToggle && widget.onToggleSidebar != null)
                   Padding(
-                    padding: const EdgeInsets.only(left: 6),
+                    padding: const EdgeInsets.only(
+                      left: kDesktopSidebarStripToggleInset,
+                    ),
                     child: DesktopSidebarToggleButton(
                       expanded: false,
                       autoCollapsed: widget.sidebarAutoCollapsed,
