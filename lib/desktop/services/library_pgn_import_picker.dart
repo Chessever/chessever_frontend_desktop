@@ -10,26 +10,37 @@ import 'package:chessever/desktop/services/web_file_intake.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/web_cbh_missing_files_dialog.dart';
 
+// The toolbar and command palette can both request the same modal picker.
+// Guard the interval before the native window has disabled its parent, too.
+final _pickingLibraryFiles = ValueNotifier(false);
+ValueListenable<bool> get pickingLibraryFiles => _pickingLibraryFiles;
+
 /// Lets the user pick chess databases for the Library's local import flow.
 Future<List<String>?> pickLibraryPgnDatabasePathsWithRecovery(
   BuildContext context, {
   @visibleForTesting Future<List<String>?> Function()? pick,
 }) async {
-  final pickPaths = pick ?? pickLibraryPgnDatabasePaths;
-  while (context.mounted) {
-    try {
-      return await pickPaths();
-    } on WebCbhSelectionIncomplete catch (error) {
-      if (!context.mounted) return null;
-      final retry = await showWebCbhMissingFilesDialog(
-        context,
-        error.databases,
-      );
-      // Do not delay the next picker call: it needs the button's activation.
-      if (retry != true) return null;
+  if (_pickingLibraryFiles.value || !context.mounted) return null;
+  _pickingLibraryFiles.value = true;
+  try {
+    final pickPaths = pick ?? pickLibraryPgnDatabasePaths;
+    while (context.mounted) {
+      try {
+        return await pickPaths();
+      } on WebCbhSelectionIncomplete catch (error) {
+        if (!context.mounted) return null;
+        final retry = await showWebCbhMissingFilesDialog(
+          context,
+          error.databases,
+        );
+        // Do not delay the next picker call: it needs the button's activation.
+        if (retry != true) return null;
+      }
     }
+    return null;
+  } finally {
+    _pickingLibraryFiles.value = false;
   }
-  return null;
 }
 
 Future<List<String>?> pickLibraryPgnDatabasePaths() async {

@@ -68,6 +68,8 @@ import 'package:chessever/desktop/services/local_player_enrichment_service.dart'
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/local_source_deletion.dart';
 import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
+import 'package:chessever/desktop/services/windows_file_picker_warmup.dart'
+    if (dart.library.js_interop) 'package:chessever/web/shims/windows_file_picker_warmup.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_database_workspace_paste.dart';
@@ -204,6 +206,18 @@ class LibraryPane extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    useEffect(() {
+      if (hostIsWindows) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && !pickingLibraryFiles.value) {
+            // Optional shell preparation. Import always uses the normal picker.
+            warmUpWindowsFilePicker().ignore();
+          }
+        });
+      }
+      return null;
+    }, const []);
+
     final visitor = ref.watch(webVisitorProvider);
     const empty = AsyncValue.data(<LibraryFolder>[]);
     final foldersAsync =
@@ -2468,19 +2482,25 @@ class _MyDatabasesHeader extends StatelessWidget {
                 // Publish, Import and New share the one button size.
                 SizedBox(
                   height: DesktopButtonMetrics.height,
-                  child:
-                      narrow
-                          ? DesktopHeaderIconButton(
-                            icon: FIcons.upload,
-                            tooltip: importHint,
-                            onPress: onImportPgnFiles,
-                          )
-                          : DesktopHeaderActionButton(
-                            label: 'Import',
-                            icon: FIcons.upload,
-                            tooltip: importHint,
-                            onPress: onImportPgnFiles,
-                          ),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: pickingLibraryFiles,
+                    builder: (context, picking, _) {
+                      if (narrow) {
+                        return DesktopHeaderIconButton(
+                          icon: picking ? FIcons.hourglass : FIcons.upload,
+                          tooltip: importHint,
+                          onPress: picking ? null : onImportPgnFiles,
+                        );
+                      }
+                      return DesktopHeaderActionButton(
+                        label: 'Import',
+                        icon: FIcons.upload,
+                        tooltip: importHint,
+                        loading: picking,
+                        onPress: onImportPgnFiles,
+                      );
+                    },
+                  ),
                 ),
                 gap,
                 LibraryNewMenu(

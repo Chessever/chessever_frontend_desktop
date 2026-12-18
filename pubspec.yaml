@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 23.15.23+1004
+version: 23.15.24+1005
 environment:
   sdk: ^3.7.2
 
@@ -192,6 +192,7 @@ dependencies:
   desktop_drop: ^0.8.4            # drag-drop files into the window (replaces receive_sharing_intent)
   sqflite_common_ffi: ^2.4.8      # sqflite on Windows/Linux/macOS via FFI (replaces sqflite on desktop)
   ffi: ^2.1.4
+  win32: ^6.4.0                   # prepare the Windows file dialog off the UI thread
   desktop_updater: 2.0.0-dev.1    # pinned: dev release, no semver-range pulls. archive at chessever.com/updates
   flutter_onnxruntime: 1.10.0
   dart_frog: ^1.2.6
