@@ -420,4 +420,38 @@ void main() {
     expect(find.text('My Likes'), findsOneWidget);
     expect(find.text('Most liked'), findsOneWidget);
   });
+
+  // Trello #1540: production like NzSP6jOR, whose PGN Event is the Lichess
+  // pairing label and whose tournament is only in BroadcastName.
+  testWidgets('a liked game names its tournament, not the pairing label', (
+    tester,
+  ) async {
+    final liked = DateTime.now();
+    const pgn =
+        '[Event "Round 4: Flores, Diego - Oro, Faustino"]\n'
+        '[Site "https://lichess.org/broadcast/magistral-szmetan-giardelli-2026/round-4/tk75dUxA/NzSP6jOR"]\n'
+        '[Date "2026.12.13"]\n[Round "4.5"]\n'
+        '[White "Flores, Diego"]\n[Black "Oro, Faustino"]\n'
+        '[Result "1/2-1/2"]\n'
+        '[BroadcastName "Magistral Szmetan-Giardelli 2026"]\n\n'
+        '1. e4 e5 1/2-1/2';
+    final like = SavedAnalysis(
+      id: 'flores-oro',
+      userId: 'player',
+      folderId: 'likes',
+      title: 'Flores, Diego vs Oro, Faustino',
+      sourceGameId: 'NzSP6jOR',
+      chessGame: ChessGame.fromPgn('flores-oro', pgn),
+      analysisState: const {},
+      variationComments: const {},
+      lastViewedPosition: -1,
+      tags: const [],
+      isFavorite: false,
+      createdAt: liked,
+      updatedAt: liked,
+    );
+    await _pump(tester, size: const Size(1440, 900), samples: [like]);
+    expect(find.text('Magistral Szmetan-Giardelli 2026'), findsOneWidget);
+    expect(find.text('Round 4: Flores, Diego - Oro, Faustino'), findsNothing);
+  });
 }

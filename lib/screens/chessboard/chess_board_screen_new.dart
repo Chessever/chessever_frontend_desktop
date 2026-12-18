@@ -1,5 +1,6 @@
 import 'dart:async';
 // import 'dart:io'; // UNUSED: Removed with old dialog approach
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
@@ -14069,10 +14070,10 @@ class _EventInfoSheet extends ConsumerWidget {
 
     // Determine event name: PGN [Event] > game.tourSlug > game.tourId (if not UUID)
     String eventName = 'Game Info';
-    if (headers['Event'] != null &&
-        headers['Event']!.isNotEmpty &&
-        headers['Event'] != '?') {
-      eventName = headers['Event']!;
+    // A pairing label is not the event (Trello #1540).
+    final headerEvent = savedGameEventName(headers);
+    if (headerEvent != null) {
+      eventName = headerEvent;
     } else if (game.tourSlug != null && game.tourSlug!.isNotEmpty) {
       eventName = StringUtils.slugToTitle(game.tourSlug!);
     } else if (game.tourId.isNotEmpty) {

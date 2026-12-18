@@ -1,9 +1,5 @@
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:flutter/foundation.dart';
-
-final RegExp _roundPairingEventPattern = RegExp(
-  r'^\s*round\s+\d+\s*:',
-  caseSensitive: false,
-);
 
 final RegExp _lichessBroadcastSlugPattern = RegExp(
   r'lichess\.org/broadcast/([^/?#]+)/',
@@ -12,8 +8,19 @@ final RegExp _lichessBroadcastSlugPattern = RegExp(
 
 final RegExp _yearPattern = RegExp(r'\b(19|20)\d{2}\b');
 
-bool isTwicRoundPairingEventTitle(String title) {
-  return _roundPairingEventPattern.hasMatch(title.trim());
+/// True when [title] is a round/pairing label rather than an event. The one
+/// detector is [looksLikeRoundPairingEvent]; the players' names, when known,
+/// also catch labels in any language ("Ronda 5: A - B", Trello #1540).
+bool isTwicRoundPairingEventTitle(
+  String title, {
+  String? whiteName,
+  String? blackName,
+}) {
+  return looksLikeRoundPairingEvent(
+    title,
+    whiteName: whiteName,
+    blackName: blackName,
+  );
 }
 
 @visibleForTesting
@@ -56,9 +63,18 @@ String twicCanonicalEventKey(String title) {
   return withoutNoise;
 }
 
-String preferredTwicEventTitle({required String event, String? site}) {
+String preferredTwicEventTitle({
+  required String event,
+  String? site,
+  String? whiteName,
+  String? blackName,
+}) {
   final raw = event.trim();
-  if (!isTwicRoundPairingEventTitle(raw)) {
+  if (!isTwicRoundPairingEventTitle(
+    raw,
+    whiteName: whiteName,
+    blackName: blackName,
+  )) {
     return raw.isNotEmpty ? raw : 'Gamebase';
   }
 

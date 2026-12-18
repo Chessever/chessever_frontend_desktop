@@ -3593,7 +3593,16 @@ String? _derivedBroadcastTitleForRoundEvent(
       _rowTextOrNull(row, eventKeys) ??
       _nestedHeaderText(row, eventKeys) ??
       _pgnHeaderText(row, eventKeys);
-  if (event == null || !isTwicRoundPairingEventTitle(event)) return null;
+  final whiteName = gamebaseRowPlayerName(row, isWhite: true);
+  final blackName = gamebaseRowPlayerName(row, isWhite: false);
+  if (event == null ||
+      !isTwicRoundPairingEventTitle(
+        event,
+        whiteName: whiteName,
+        blackName: blackName,
+      )) {
+    return null;
+  }
 
   for (final key in const <String>[
     'BroadcastURL',
@@ -3610,7 +3619,12 @@ String? _derivedBroadcastTitleForRoundEvent(
         _nestedHeaderText(row, [key]) ??
         _pgnHeaderText(row, [key]);
     if (url == null || url.trim().isEmpty) continue;
-    final title = preferredTwicEventTitle(event: event, site: url);
+    final title = preferredTwicEventTitle(
+      event: event,
+      site: url,
+      whiteName: whiteName,
+      blackName: blackName,
+    );
     if (title.trim().isNotEmpty && title.trim() != event.trim()) {
       return title.trim();
     }

@@ -1,4 +1,5 @@
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
@@ -158,7 +159,10 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
     }
 
     final resolvedEventName = _resolveEventName(
-      metadataEvent: meta['Event']?.toString(),
+      // A pairing label gives way to the tournament (Trello #1540).
+      metadataEvent:
+          savedGameTournamentName(meta, tourName: widget.game.tourName) ??
+          meta['Event']?.toString(),
       tourSlug: widget.game.tourSlug,
       tourId: widget.game.tourId,
     );

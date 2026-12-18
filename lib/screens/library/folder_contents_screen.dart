@@ -714,10 +714,13 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen> {
                 final white = (md['White'] ?? '').toString().toLowerCase();
                 final black = (md['Black'] ?? '').toString().toLowerCase();
                 final event = (md['Event'] ?? '').toString().toLowerCase();
+                final broadcast =
+                    (md['BroadcastName'] ?? '').toString().toLowerCase();
                 return title.contains(query) ||
                     white.contains(query) ||
                     black.contains(query) ||
-                    event.contains(query);
+                    event.contains(query) ||
+                    broadcast.contains(query);
               }).toList();
 
           // Filter child folders if query is present

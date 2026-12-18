@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 
@@ -5977,7 +5978,10 @@ Future<ChessGame> _resolveChessGameForLibrary(
   );
 
   final resolvedEvent = _resolveLibraryEventName(
-    metadataEvent: meta['Event']?.toString(),
+    // A pairing label gives way to the tournament (Trello #1540).
+    metadataEvent:
+        savedGameTournamentName(meta, tourName: game.tourName) ??
+        meta['Event']?.toString(),
     tourSlug: game.tourSlug,
     tourId: game.tourId,
   );

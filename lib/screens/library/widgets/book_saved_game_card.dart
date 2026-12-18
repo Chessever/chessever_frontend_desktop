@@ -1,4 +1,5 @@
 import 'package:chessever/repository/library/models/saved_analysis.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/screens/library/utils/load_saved_analysis.dart';
 import 'package:chessever/screens/library/widgets/library_game_card.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -46,8 +47,8 @@ class BookSavedGameCard extends StatelessWidget {
 
     final eco = md['ECO']?.toString() ?? '';
     final openingName = md['Opening']?.toString() ?? '';
-    final event =
-        md['Event']?.toString() ?? md['Site']?.toString() ?? 'library';
+    // A pairing label is not the event (Trello #1540).
+    final event = savedGameEventName(md) ?? md['Site']?.toString() ?? 'library';
     final round = md['Round']?.toString() ?? 'saved_analysis';
     // Speed word first: `TimeControl` is the PGN machine field.
     final tcCategory = md['TcCategory']?.toString();
@@ -114,7 +115,7 @@ class BookSavedGameCard extends StatelessWidget {
   }
 
   String _eventNameFromMetadata(Map<String, dynamic> md) {
-    final eventRaw = md['Event'] as String? ?? md['Site'] as String? ?? '';
+    final eventRaw = savedGameEventName(md) ?? md['Site'] as String? ?? '';
     return _formatEventName(eventRaw);
   }
 

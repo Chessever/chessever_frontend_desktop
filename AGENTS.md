@@ -525,6 +525,26 @@ changing anything here.
   Championship 2026: nine games, total -3 where the label gave +11),
   `test/standings/`, `test/games_fide_time_control_test.dart`.
 
+## Event names: a pairing label is never the event (Trello #1540)
+
+Lichess writes `Event = "{round}: {White} - {Black}"` ("Round 4: Flores,
+Diego - Oro, Faustino") when the organiser's PGN has no Event tag; the
+tournament is in `BroadcastName`. A like or save is a snapshot of that PGN.
+
+- **One resolver, shared byte for byte with the phone app:**
+  `lib/repository/library/library_game_event.dart` (`cmp` must report no
+  difference). `looksLikeRoundPairingEvent` is the one detector; with the
+  game's own White/Black names it also catches labels in any language
+  ("Ronda 5:", "Runde 6:", "Тур 2:", "Finals:", "Round 3.Tiebreaks:") and
+  never a real title with a colon ("Speed Chess Championship: Final").
+- Display goes through `savedGameEventName` (readable Event as written, else
+  `BroadcastName`, tour name, ChessEver tour tags, the broadcast slug, else the
+  raw label). Writers that repair a stored Event use `savedGameTournamentName`
+  and keep the round in `Round`.
+- Never print a raw `['Event']` from a saved, liked or library game. Tests:
+  `test/library_game_event_test.dart` (the contract's fixtures) and the My
+  Likes row in `test/desktop/my_likes_view_test.dart`.
+
 ## Match-play knockouts
 
 A knockout round where one player pair has 2+ games inside one source round.
