@@ -2468,19 +2468,25 @@ class _MyDatabasesHeader extends StatelessWidget {
                 // Publish, Import and New share the one button size.
                 SizedBox(
                   height: DesktopButtonMetrics.height,
-                  child:
-                      narrow
-                          ? DesktopHeaderIconButton(
-                            icon: FIcons.upload,
-                            tooltip: importHint,
-                            onPress: onImportPgnFiles,
-                          )
-                          : DesktopHeaderActionButton(
-                            label: 'Import',
-                            icon: FIcons.upload,
-                            tooltip: importHint,
-                            onPress: onImportPgnFiles,
-                          ),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: pickingLibraryFiles,
+                    builder: (context, picking, _) {
+                      if (narrow) {
+                        return DesktopHeaderIconButton(
+                          icon: picking ? FIcons.hourglass : FIcons.upload,
+                          tooltip: importHint,
+                          onPress: picking ? null : onImportPgnFiles,
+                        );
+                      }
+                      return DesktopHeaderActionButton(
+                        label: 'Import',
+                        icon: FIcons.upload,
+                        tooltip: importHint,
+                        loading: picking,
+                        onPress: onImportPgnFiles,
+                      );
+                    },
+                  ),
                 ),
                 gap,
                 LibraryNewMenu(

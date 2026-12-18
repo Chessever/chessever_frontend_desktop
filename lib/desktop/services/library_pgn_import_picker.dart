@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -9,27 +10,41 @@ import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/web_cbh_missing_files_dialog.dart';
+import 'package:chessever/utils/host_platform.dart';
+
+const _windowsImport = MethodChannel('chessever.desktop/library_import');
+
+// The toolbar and command palette can both request the same modal picker.
+// Guard the interval before the native window has disabled its parent, too.
+final _pickingLibraryFiles = ValueNotifier(false);
+ValueListenable<bool> get pickingLibraryFiles => _pickingLibraryFiles;
 
 /// Lets the user pick chess databases for the Library's local import flow.
 Future<List<String>?> pickLibraryPgnDatabasePathsWithRecovery(
   BuildContext context, {
   @visibleForTesting Future<List<String>?> Function()? pick,
 }) async {
-  final pickPaths = pick ?? pickLibraryPgnDatabasePaths;
-  while (context.mounted) {
-    try {
-      return await pickPaths();
-    } on WebCbhSelectionIncomplete catch (error) {
-      if (!context.mounted) return null;
-      final retry = await showWebCbhMissingFilesDialog(
-        context,
-        error.databases,
-      );
-      // Do not delay the next picker call: it needs the button's activation.
-      if (retry != true) return null;
+  if (_pickingLibraryFiles.value || !context.mounted) return null;
+  _pickingLibraryFiles.value = true;
+  try {
+    final pickPaths = pick ?? pickLibraryPgnDatabasePaths;
+    while (context.mounted) {
+      try {
+        return await pickPaths();
+      } on WebCbhSelectionIncomplete catch (error) {
+        if (!context.mounted) return null;
+        final retry = await showWebCbhMissingFilesDialog(
+          context,
+          error.databases,
+        );
+        // Do not delay the next picker call: it needs the button's activation.
+        if (retry != true) return null;
+      }
     }
+    return null;
+  } finally {
+    _pickingLibraryFiles.value = false;
   }
-  return null;
 }
 
 Future<List<String>?> pickLibraryPgnDatabasePaths() async {
@@ -45,6 +60,19 @@ Future<List<String>?> pickLibraryPgnDatabasePaths() async {
       allowedExtensions: extensions,
       requireCompleteCbh: true,
     );
+  }
+  if (hostIsWindows) {
+    // A modal dialog on a worker can stall when Windows sends focus messages
+    // between it and the Flutter window. Let the owning thread show it instead.
+    try {
+      final paths = await _windowsImport.invokeListMethod<String>(
+        'pickFiles',
+        extensions.map((ext) => '*.$ext').join(';'),
+      );
+      return paths == null || paths.isEmpty ? null : paths;
+    } on MissingPluginException {
+      // A host without the desktop runner can still use the package picker.
+    }
   }
   final files = await FilePicker.pickFiles(
     dialogTitle: title,
