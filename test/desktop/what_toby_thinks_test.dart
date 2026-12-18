@@ -18,6 +18,8 @@ import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/services/toby/toby_label.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart';
@@ -206,6 +208,7 @@ Future<_Harness> _pump(
   required bool premium,
   bool toby = false,
   bool guest = false,
+  bool visitor = false,
   bool compactPredictions = false,
   double width = _wide,
   double height = 560,
@@ -233,6 +236,7 @@ Future<_Harness> _pump(
         return repo.bookCounts;
       }),
       desktopAccountIdentityProvider.overrideWith(() => _Reader(identity)),
+      if (visitor) webVisitorProvider.overrideWithValue(true),
       subscriptionProvider.overrideWith((ref) => subscription),
       desktopEntitlementProvider.overrideWithValue(
         guest
@@ -570,6 +574,42 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(h.repo.calls, hasLength(1));
     });
+
+    for (final compact in [false, true]) {
+      testWidgets('a chessever.com visitor gets a Toby teaser that opens the '
+          'visitor sheet${compact ? ' (compact)' : ''}', (tester) async {
+        debugVisitorGateNeedsAccount = true;
+        addTearDown(() => debugVisitorGateNeedsAccount = null);
+        await _pump(
+          tester,
+          premium: false,
+          toby: true,
+          guest: true,
+          visitor: true,
+          compactPredictions: compact,
+          answer: (_, _) => _reply(401, {'error': 'unauthorized'}),
+        );
+        await _settle(tester);
+
+        expect(find.text('An account is needed right now'), findsNothing);
+        expect(
+          find.text('Toby predicts the move a human at this level plays next.'),
+          findsOneWidget,
+        );
+        // Only the tab names Toby: the view adds no second heading.
+        expect(find.text(kTobyFeatureLabel), findsOneWidget);
+        final button = find.text("Sign in free to see Toby's prediction");
+        expect(button, findsOneWidget);
+
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.text(VisitorGateAction.toby.title), findsOneWidget);
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(find.text(VisitorGateAction.toby.title), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('a signed-in reader Gamebase does not accept is offered Try '
         'again, not a sign-in it already has', (tester) async {
@@ -1371,28 +1411,25 @@ void main() {
     // The engine pane's "played" rule, and the web's `explorerCanBrowse`:
     // a reader who may not browse the opening tree gets no Book, and the
     // tree is never asked.
-    for (final (name, identity, access) in <(
-      String,
-      DesktopAccountIdentity,
-      DesktopAccessContext?,
-    )>[
-      (
-        'an anonymous guest',
-        const DesktopAccountIdentity(userId: 'guest', isAnonymous: true),
-        _bookAccess,
-      ),
-      ('a signed-out reader', const DesktopAccountIdentity(), _bookAccess),
-      (
-        'a stale session',
-        const DesktopAccountIdentity(userId: 'reader', staleSession: true),
-        _bookAccess,
-      ),
-      (
-        'a board with no explorer request',
-        const DesktopAccountIdentity(userId: 'reader'),
-        null,
-      ),
-    ]) {
+    for (final (name, identity, access)
+        in <(String, DesktopAccountIdentity, DesktopAccessContext?)>[
+          (
+            'an anonymous guest',
+            const DesktopAccountIdentity(userId: 'guest', isAnonymous: true),
+            _bookAccess,
+          ),
+          ('a signed-out reader', const DesktopAccountIdentity(), _bookAccess),
+          (
+            'a stale session',
+            const DesktopAccountIdentity(userId: 'reader', staleSession: true),
+            _bookAccess,
+          ),
+          (
+            'a board with no explorer request',
+            const DesktopAccountIdentity(userId: 'reader'),
+            null,
+          ),
+        ]) {
       testWidgets('no Book for $name: the opening tree is not asked', (
         tester,
       ) async {

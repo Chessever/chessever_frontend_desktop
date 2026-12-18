@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart'
+    show debugVisitorGateNeedsAccount;
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
@@ -82,9 +84,16 @@ void main() {
           tester.getRect(find.text('v$version')).bottom,
           lessThanOrEqualTo(640),
         );
+        // A visitor's Sign in opens the visitor sheet in place, never the
+        // profile tab.
+        debugVisitorGateNeedsAccount = true;
+        addTearDown(() => debugVisitorGateNeedsAccount = null);
         await tester.tap(signInIcon);
-        await tester.pump(const Duration(milliseconds: 250));
-        expect(opened, 1);
+        await tester.pumpAndSettle();
+        expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(opened, 0);
         expect(tester.takeException(), isNull);
       },
     );
