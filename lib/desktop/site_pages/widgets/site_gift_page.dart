@@ -10,7 +10,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/services/billing/gift_checkout.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
@@ -20,8 +19,6 @@ import 'package:chessever/desktop/site_pages/content/gift.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
     show kSiteSectionBodyKey;
-import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart'
-    show sitePremiumClockProvider;
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
@@ -146,8 +143,6 @@ class _GiftPrice extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prices = ref.watch(sitePremiumPricesProvider);
-    final now = ref.watch(sitePremiumClockProvider)();
-    final sale = HolidayPhase.at(now) == HolidayPhase.sale;
     const priceStyle = TextStyle(
       color: kWhiteColor,
       fontSize: 17,
@@ -176,7 +171,9 @@ class _GiftPrice extends ConsumerWidget {
         ],
       );
     }
-    final discounted = SitePremiumPrices.holidayPrice(annual);
+    // The regular annual price only. Whether a campaign code reaches gift
+    // checkout is decided by the gift function's configuration, which the
+    // page cannot see, so Stripe shows any discount before payment.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
@@ -186,44 +183,16 @@ class _GiftPrice extends ConsumerWidget {
           spacing: 12,
           children: [
             title,
-            if (sale)
-              Row(
-                key: const ValueKey('gift-price'),
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                spacing: 8,
-                children: [
-                  Semantics(
-                    label: 'Regular price ${_money(annual)}',
-                    excludeSemantics: true,
-                    child: Text(
-                      _money(annual),
-                      style: _description.copyWith(
-                        decoration: TextDecoration.lineThrough,
-                        decorationColor: kWhiteColor70,
-                      ),
-                    ),
-                  ),
-                  Text(_money(discounted), style: priceStyle),
-                ],
-              )
-            else
-              Text(
-                _money(annual),
-                key: const ValueKey('gift-price'),
-                style: priceStyle,
-              ),
+            Text(
+              _money(annual),
+              key: const ValueKey('gift-price'),
+              style: priceStyle,
+            ),
           ],
         ),
         Text(
-          sale
-              // Gift checkout has no code box: the gift function applies
-              // the campaign code itself, so the reader enters nothing.
-              ? 'One payment, it never renews. ${HolidayPhase.saleCode} '
-                  'brings it to ${_money(discounted)} at checkout, no code '
-                  'to enter, until Dec 31.'
-              : 'One payment, it never renews.',
+          'One payment, it never renews. Stripe shows your final price '
+          'before you pay.',
           style: _description,
         ),
       ],
