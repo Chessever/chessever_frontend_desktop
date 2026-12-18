@@ -2315,82 +2315,88 @@ class ExplorerAccessNotice extends StatelessWidget {
     }
     final copy = desktopPaywallCopyFor(decision, context: accessContext);
     final accountAction = decision.outcome == DesktopAccess.accountRequired;
+    // DesktopScrollHost gives the scroll view its own primary controller:
+    // on a phone browser (iOS/Android target) a bare vertical scroll view
+    // would otherwise attach to the Scaffold's shared PrimaryScrollController
+    // beside the explorer's other lists.
     return Align(
       alignment: Alignment.topLeft,
-      child: SingleChildScrollView(
-        key: const ValueKey('explorer-access-notice'),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Icon(
-                      Icons.lock_outline_rounded,
-                      size: 16,
-                      color: kPrimaryColor,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      copy.title,
-                      softWrap: true,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        height: 1.3,
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          key: const ValueKey('explorer-access-notice'),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: kPrimaryColor,
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        copy.title,
+                        softWrap: true,
+                        style: const TextStyle(
+                          color: kWhiteColor,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (copy.body.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    copy.body,
+                    softWrap: true,
+                    style: const TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 13,
+                      height: 1.45,
                     ),
                   ),
                 ],
-              ),
-              if (copy.body.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  copy.body,
-                  softWrap: true,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
-                    fontSize: 13,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-              if (copy.capacityLine != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  copy.capacityLine!,
-                  style: const TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              DesktopDialogButton(
-                label: accountAction ? 'Sign in' : 'See Premium',
-                tone: DesktopDialogButtonTone.primary,
-                onPress:
-                    () => unawaited(
-                      showDesktopPaywall(
-                        context,
-                        decision,
-                        accessContext: accessContext,
-                        surface: surface,
-                      ),
+                if (copy.capacityLine != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    copy.capacityLine!,
+                    style: const TextStyle(
+                      color: kWhiteColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
-              ),
-            ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                DesktopDialogButton(
+                  label: accountAction ? 'Sign in' : 'See Premium',
+                  tone: DesktopDialogButtonTone.primary,
+                  onPress:
+                      () => unawaited(
+                        showDesktopPaywall(
+                          context,
+                          decision,
+                          accessContext: accessContext,
+                          surface: surface,
+                        ),
+                      ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
