@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,6 +12,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_page_frame.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -219,6 +221,29 @@ void main() {
               tester.getRect(find.byType(PageTitleRow).first).left,
               closeTo(edge, 0.5),
             );
+          }
+          if (phone) {
+            // A phone keeps the tabs on a row of their own at touch height,
+            // one segmented control on every Watch tab (never chips), and
+            // the Streams filter sits on screen.
+            final segmented = tester.widget<DesktopSegmentedTabs>(tabs.first);
+            expect(segmented.height, kSitePagePhoneTabHeight, reason: name);
+            expect(
+              tester.getRect(tabs.first).height,
+              greaterThanOrEqualTo(44),
+              reason: name,
+            );
+            if (!name.startsWith('chesscom')) {
+              expect(segmented.wrap, isFalse, reason: name);
+              expect(segmented.expand, isTrue, reason: name);
+            }
+            // Streams has one filter; pages with several scroll them.
+            final select = find.byWidgetPredicate((w) => w is FSelect);
+            for (final element
+                in name == 'streams' ? select.evaluate() : const <Element>[]) {
+              final rect = tester.getRect(find.byWidget(element.widget));
+              expect(rect.right, lessThanOrEqualTo(view.right), reason: name);
+            }
           }
           if (name == 'creators' || name.startsWith('chesscom')) {
             expect(find.byType(DesktopSearchField), findsOneWidget);
