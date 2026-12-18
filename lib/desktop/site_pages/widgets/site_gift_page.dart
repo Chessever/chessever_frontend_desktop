@@ -137,8 +137,9 @@ String _money(double value) => '\$${value.toStringAsFixed(2)}';
 
 /// The price next to "A year of ChessEver Premium": the visitor's regional
 /// annual price from the same quote as /premium, and while the holiday sale
-/// runs, what HOLIDAYS27 takes it to. Checkout reprices on the server, so
-/// a missing quote only says Stripe shows the price.
+/// runs, what HOLIDAYS27 takes it to (applied by checkout, with no code box).
+/// Checkout reprices on the server, so a missing quote only says Stripe
+/// shows the price.
 class _GiftPrice extends ConsumerWidget {
   const _GiftPrice();
 
@@ -217,8 +218,11 @@ class _GiftPrice extends ConsumerWidget {
         ),
         Text(
           sale
-              ? 'One payment, it never renews. ${_money(discounted)} with '
-                  '${HolidayPhase.saleCode} at checkout, until Dec 31.'
+              // Gift checkout has no code box: the gift function applies
+              // the campaign code itself, so the reader enters nothing.
+              ? 'One payment, it never renews. ${HolidayPhase.saleCode} '
+                  'brings it to ${_money(discounted)} at checkout, no code '
+                  'to enter, until Dec 31.'
               : 'One payment, it never renews.',
           style: _description,
         ),
