@@ -23,6 +23,8 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
+import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_hero_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -505,8 +507,33 @@ class _CountrymenGamesView extends ConsumerWidget {
       child:
           state.isLoading && state.games.isEmpty
               ? const _Loading(key: ValueKey('loading'))
+              : state.needsCountry && state.games.isEmpty
+              ? DesktopFriendlyState(
+                key: const ValueKey('needs-country'),
+                icon: Icons.flag_outlined,
+                title: 'Choose a country',
+                message:
+                    'Pick a federation to follow the games its players are '
+                    'playing today.',
+                primaryAction: DesktopFriendlyAction(
+                  label: 'Choose country',
+                  icon: Icons.public_rounded,
+                  onPress: () async {
+                    final picked = await showDesktopCountryPicker(context);
+                    if (picked == null) return;
+                    ref.read(temporaryCountryProvider.notifier).state = picked;
+                  },
+                ),
+              )
               : state.error != null
-              ? _Error(key: const ValueKey('error'), message: state.error!)
+              ? _Error(
+                key: const ValueKey('error'),
+                onRetry:
+                    () =>
+                        ref
+                            .read(countrymenCombinedGamesProvider.notifier)
+                            .refreshGames(),
+              )
               : state.games.isEmpty
               ? const _Empty(key: ValueKey('empty'))
               : games.isEmpty &&
@@ -611,9 +638,17 @@ class _CountrymenEventsView extends ConsumerWidget {
               : state.error != null && state.events.isEmpty
               ? _PaneStateMessage(
                 icon: Icons.error_outline_rounded,
-                title: 'Could not load events',
-                message: state.error!,
+                title: "Events didn't load",
+                message:
+                    'The event list is taking a break. Try again in a moment.',
                 error: true,
+                action: DesktopHeaderActionButton(
+                  label: 'Retry',
+                  icon: Icons.refresh_rounded,
+                  onPress:
+                      () =>
+                          ref.read(countrymenEventsProvider.notifier).refresh(),
+                ),
               )
               : state.events.isEmpty
               ? _PaneStateMessage(
@@ -941,9 +976,19 @@ class _CountrymenPlayersView extends ConsumerWidget {
               : state.error != null && state.players.isEmpty
               ? _PaneStateMessage(
                 icon: Icons.error_outline_rounded,
-                title: 'Could not load players',
-                message: state.error!,
+                title: "Players didn't load",
+                message:
+                    'The player list is taking a break. Try again in a moment.',
                 error: true,
+                action: DesktopHeaderActionButton(
+                  label: 'Retry',
+                  icon: Icons.refresh_rounded,
+                  onPress:
+                      () =>
+                          ref
+                              .read(countrymenPlayersProvider.notifier)
+                              .refresh(),
+                ),
               )
               : state.players.isEmpty
               ? _PaneStateMessage(
@@ -2143,22 +2188,25 @@ class _Loading extends StatelessWidget {
 }
 
 class _Error extends StatelessWidget {
-  const _Error({super.key, required this.message});
-  final String message;
+  const _Error({super.key, required this.onRetry});
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Cue.onMount(
-        motion: const CueMotion.smooth(),
-        acts: const [Act.fadeIn(), Act.slideY(from: 0.2)],
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: kRedColor, fontSize: 12),
-          ),
+    return Cue.onMount(
+      motion: const CueMotion.smooth(),
+      acts: const [Act.fadeIn(), Act.slideY(from: 0.2)],
+      child: DesktopFriendlyState(
+        icon: Icons.cloud_off_outlined,
+        accent: kLightGreyColor,
+        title: "Games didn't load",
+        message:
+            "We couldn't reach the games for this country just now. "
+            'Try again in a moment.',
+        primaryAction: DesktopFriendlyAction(
+          label: 'Retry',
+          icon: Icons.refresh_rounded,
+          onPress: onRetry,
         ),
       ),
     );

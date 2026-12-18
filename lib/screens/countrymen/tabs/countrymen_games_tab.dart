@@ -476,6 +476,13 @@ class _CountrymenGamesTabState extends ConsumerState<CountrymenGamesTab>
       );
     }
 
+    if (state.needsCountry && state.games.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _buildErrorState('Please select a country first'),
+      );
+    }
+
     if (state.games.isEmpty) {
       if (state.isSearching) {
         return SliverFillRemaining(
