@@ -28,6 +28,8 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/engine/engine_played.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart'
@@ -42,6 +44,7 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/move_classification_icon.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -743,13 +746,18 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
           // and the attribution shows the notice alone, as it does with no
           // stage kept.
           if (listed.isEmpty || (busy && !roomForLead)) {
-            final lead = _lead(
-              context,
-              state,
-              query,
-              listed.isEmpty ? reading : null,
-              width: width,
-            );
+            // The visitor teaser names Toby itself: no reading line (and no
+            // second "Toby Predicts" under the tab's) over it.
+            final lead =
+                _showsVisitorTeaser(state)
+                    ? null
+                    : _lead(
+                      context,
+                      state,
+                      query,
+                      listed.isEmpty ? reading : null,
+                      width: width,
+                    );
             return DesktopScrollHost(
               child: CustomScrollView(
                 physics: const DesktopScrollPhysics(),
@@ -869,6 +877,14 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
     );
   }
 
+  /// Whether Gamebase asked for an account and the reader is a signed-out
+  /// chessever.com visitor: the view then shows [_TobyVisitorTeaser]. The
+  /// native apps and signed-in readers keep their one-line notices.
+  bool _showsVisitorTeaser(TobyReadingState? state) =>
+      state?.status == TobyStatus.signInRequired &&
+      widget.target.idle == null &&
+      ref.watch(webVisitorProvider);
+
   /// One centred line for every state without rows.
   Widget _message(TobyReadingState? state, TobyQuery? query) {
     final idle = widget.target.idle;
@@ -906,6 +922,18 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
         (snapshot) => snapshot.hasPermanentAccount,
       ),
     );
+
+    if (_showsVisitorTeaser(state)) {
+      return _TobyVisitorTeaser(
+        onSignIn: () async {
+          final signedIn = await requestVisitorGate(
+            context,
+            VisitorGateAction.toby,
+          );
+          if (signedIn) retry();
+        },
+      );
+    }
 
     return switch (state.status) {
       TobyStatus.thinking ||
@@ -1626,6 +1654,44 @@ class _TobyRowPainter extends CustomPainter {
       old.fill != fill ||
       old.hover != hover ||
       old.pinned != pinned;
+}
+
+/// What a signed-out chessever.com visitor sees in place of Toby's rows:
+/// what Toby Predicts does, in one line, and the way in. The button opens the
+/// visitor sign-in sheet with Toby's copy; signing in asks Toby again.
+class _TobyVisitorTeaser extends StatelessWidget {
+  const _TobyVisitorTeaser({required this.onSignIn});
+
+  final Future<void> Function() onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Toby predicts the move a human at this level plays next.',
+            textAlign: TextAlign.center,
+            style: _kMessageStyle,
+          ),
+          const SizedBox(height: 10),
+          // A narrow engine pane scales the pill down rather than cut it.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: DesktopToolbarPillButton(
+              label: "Sign in free to see Toby's prediction",
+              icon: Icons.login_rounded,
+              tone: DesktopToolbarPillTone.primary,
+              tooltip: 'Free with a ChessEver account',
+              onPress: () => unawaited(onSignIn()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// A state without rows, as one line centred in the list area. A retry is

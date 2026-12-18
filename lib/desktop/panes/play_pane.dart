@@ -9,6 +9,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart';
 import 'package:chessever/desktop/panes/play_events_pane.dart';
@@ -92,6 +93,7 @@ class PlayPane extends ConsumerWidget {
               PlayPaneTab.events => const PlayEventsPane(),
               PlayPaneTab.profile => WebAccountSignInPane(
                 action: 'open your profile',
+                gate: VisitorGateAction.openProfile,
                 child: PlayProfilePane(playTabId: tabId),
               ),
             };
