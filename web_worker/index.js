@@ -12,7 +12,7 @@ import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
-import { cachedEventHead } from './metadata_cache.js';
+import { cachedEventHead, cachedPageHead, isWatchHeadPath } from './metadata_cache.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -284,7 +284,11 @@ async function serveAppDocument(request, url, env, ctx) {
   const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
   const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
-      : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+      // A browser's Watch page needs only the head; crawlers still read the
+      // rendered body, which is never stored.
+      : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)
+        ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
+        : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
     const { head: card, schema, canonical: target, robots } = await document;

@@ -1,13 +1,19 @@
-// Stale-while-revalidate cache for an event page's SEO head.
+// Stale-while-revalidate cache for a public page's SEO head.
 //
-// The browser's Events document carries the website's title, description,
-// canonical and JSON-LD, which loadPageDocument reads by rendering the
-// Next.js page. That read took about 2 s and held the whole HTML response,
-// so the loader and Flutter itself started late on every visit. The head
-// changes rarely, so a stored copy answers at once and one background read
-// per isolate replaces it once it is older than FRESH_SECONDS.
+// The browser's Events and Watch documents carry the website's title,
+// description, canonical and JSON-LD, which loadPageDocument reads by
+// rendering the Next.js page. That read took about 2 s and held the whole
+// HTML response, so the loader and Flutter itself started late on every
+// visit. The head changes rarely, so a stored copy answers at once and one
+// background read per isolate replaces it once it is older than
+// FRESH_SECONDS.
 
-const KEY_PREFIX = 'https://chessever.com/.chessever-apex-cache/event-head/v1';
+const KEY_BASE = 'https://chessever.com/.chessever-apex-cache';
+// One key space per page family; the event one predates the others.
+const KEY_PREFIXES = {
+  event: `${KEY_BASE}/event-head/v1`,
+  watch: `${KEY_BASE}/watch-head/v1`,
+};
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';
 const FRESH_SECONDS = 300;
 const STALE_SECONDS = 86_400;
@@ -46,8 +52,17 @@ function refresh(key, load, cache) {
   return pending;
 }
 
-export async function cachedEventHead(source, load, ctx, cache = globalThis.caches?.default) {
-  const key = `${KEY_PREFIX}${source.pathname}${source.search}`;
+export function cachedEventHead(source, load, ctx, cache = globalThis.caches?.default) {
+  return cachedPageHead('event', source, load, ctx, cache);
+}
+
+/** The head of a Watch page: Streams, About, Creators and its languages. */
+export function isWatchHeadPath(pathname) {
+  return /^\/watch(?:\/(?:streams|about|creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?))?$/.test(pathname);
+}
+
+export async function cachedPageHead(kind, source, load, ctx, cache = globalThis.caches?.default) {
+  const key = `${KEY_PREFIXES[kind]}${source.pathname}${source.search}`;
   if (!cache || key.length > 2048) return load();
   let stored = null;
   try {

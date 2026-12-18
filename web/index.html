@@ -619,6 +619,40 @@
           });
         };
       }
+      // The Creators page reads one list, every creator in one answer
+      // (filters run in the app), so it can start while Flutter loads. Keep
+      // the address in sync with _readCreatorsJson in site_creators_data.dart.
+      function preloadCreators() {
+        if (!/^\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?\/?$/.test(location.pathname)) return;
+        var initial = location.origin + "/_rankings/api/watch/creators?activity=all";
+        var expires = Date.now() + 20000;
+        var pending = nativeFetch(initial, {
+          headers: { Accept: "application/json" },
+          priority: "high",
+          signal: AbortSignal.timeout?.(15000)
+        }).then(async function (response) {
+          if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
+            return null;
+          }
+          return { bytes: await response.arrayBuffer(), headers: { "Content-Type": "application/json" } };
+        }).catch(function () { return null; });
+        return function (raw, input, init) {
+          if (!pending || Date.now() >= expires || typeof raw !== "string") return null;
+          var method = init?.method ?? input?.method;
+          var signal = init?.signal ?? input?.signal;
+          if ((method && method.toUpperCase() !== "GET") || signal?.aborted ||
+              (init?.cache && init.cache !== "default")) return null;
+          var target;
+          try { target = new URL(raw, location.href); } catch (_) { return null; }
+          if (target.href !== initial) return null;
+          var claimed = pending;
+          pending = null;
+          return claimed.then(function (result) {
+            if (!result || signal?.aborted) return nativeFetch(input, init);
+            return new Response(result.bytes, { headers: result.headers });
+          });
+        };
+      }
       // Start only this page's public first reads while Flutter loads. Keep
       // paths and filter order in sync with rankings_location.dart and
       // RankingsReader. No query text, cursors or account data are forwarded.
@@ -759,11 +793,13 @@
       }
       var initialRankings = preloadRankings();
       var initialEvents = preloadEvents();
+      var initialCreators = preloadCreators();
       window.fetch = function (input, init) {
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
         var initial = initialRankings?.(input, init) || initialEvents?.(raw, input, init) ||
+          initialCreators?.(raw, input, init) ||
           initialEventResponse(raw, input, init);
         if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);
