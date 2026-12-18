@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
@@ -10,6 +8,7 @@ import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/pressable_scale.dart';
+import 'package:chessever/desktop/widgets/sidebar_rail.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -38,7 +37,8 @@ class DesktopSidebarDownloadButton extends StatefulWidget {
 
   final bool expanded;
 
-  /// Edge of the square icon button on the collapsed rail.
+  /// Height of the button on the collapsed rail. The sidebar passes the
+  /// same height for both rail widths so the button never changes height.
   final double collapsedSize;
 
   /// Height of the labelled button on the expanded rail.
@@ -54,9 +54,6 @@ class DesktopSidebarDownloadButton extends StatefulWidget {
   static const String label = 'Download app';
   static const String collapsedTooltip = 'Download the desktop app';
   static const IconData icon = DesktopNavIcons.download;
-
-  static const double _expandedIconSize = 16;
-  static const double _collapsedIconSize = 18;
 
   @override
   State<DesktopSidebarDownloadButton> createState() =>
@@ -76,48 +73,61 @@ class _DesktopSidebarDownloadButtonState
   @override
   Widget build(BuildContext context) {
     final expanded = widget.expanded;
-    final iconSize =
-        expanded
-            ? DesktopSidebarDownloadButton._expandedIconSize
-            : DesktopSidebarDownloadButton._collapsedIconSize;
 
+    // One layout on both rail widths: the button fills the rail, the glyph
+    // keeps the nav icon column and the narrower rail clips the faded label,
+    // so collapsing the rail leaves the glyph where it was.
     final button = SingleMotionBuilder(
       value: _hovered ? 1.0 : 0.0,
       motion: DesktopMotion.hover,
       builder: (context, h, _) {
         final t = h.clamp(0.0, 1.0);
-        // The glyph dips 1.5 px on hover; MotionTranslate keeps the
-        // sub-pixel travel smooth.
-        final glyph = MotionTranslate(
-          offset: Offset(0, 1.5 * t),
-          child: Icon(widget.iconData),
-        );
-        if (expanded) {
-          return FButton(
-            style: _downloadButtonStyle(
-              hover: t,
-              iconSize: iconSize,
-              padding: EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: math.max(0, (widget.expandedHeight - iconSize) / 2),
+        return FButton.raw(
+          style:
+              (style) => style.copyWith(
+                decoration: _downloadDecoration(t),
+                // PressableScale's filtered spring is the only press motion.
+                tappableStyle:
+                    (tappable) =>
+                        tappable.copyWith(motion: (_) => FTappableMotion.none),
               ),
-            ),
-            onPress: widget.onPress,
-            onHoverChange: _setHovered,
-            mainAxisSize: MainAxisSize.max,
-            prefix: glyph,
-            child: const Text(DesktopSidebarDownloadButton.label),
-          );
-        }
-        return FButton.icon(
-          style: _downloadIconButtonStyle(
-            hover: t,
-            iconSize: iconSize,
-            padding: math.max(0, (widget.collapsedSize - iconSize) / 2),
-          ),
           onPress: widget.onPress,
           onHoverChange: _setHovered,
-          child: glyph,
+          child: SidebarRailClip(
+            child: Row(
+              children: [
+                const SizedBox(width: SidebarRailMetrics.iconInset),
+                // The glyph dips 1.5 px on hover; MotionTranslate keeps the
+                // sub-pixel travel smooth.
+                MotionTranslate(
+                  offset: Offset(0, 1.5 * t),
+                  child: Icon(
+                    widget.iconData,
+                    size: SidebarRailMetrics.iconSize,
+                    color: kBackgroundColor,
+                  ),
+                ),
+                const SizedBox(width: SidebarRailMetrics.labelGap),
+                Expanded(
+                  child: SidebarRailLabel(
+                    visible: expanded,
+                    child: const Text(
+                      DesktopSidebarDownloadButton.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: kBackgroundColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -126,9 +136,9 @@ class _DesktopSidebarDownloadButtonState
       data: FThemes.zinc.dark,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          12,
+          SidebarRailMetrics.inset,
           widget.topPadding,
-          12,
+          SidebarRailMetrics.inset,
           widget.bottomPadding,
         ),
         child: DesktopTooltip(
@@ -136,11 +146,11 @@ class _DesktopSidebarDownloadButtonState
               expanded ? '' : DesktopSidebarDownloadButton.collapsedTooltip,
           child: Semantics(
             link: true,
+            label: expanded ? null : DesktopSidebarDownloadButton.label,
             child: PressableScale(
               hoveredScale: 1.0,
               pressedScale: 0.97,
               child: SizedBox(
-                width: expanded ? null : widget.collapsedSize,
                 height: expanded ? widget.expandedHeight : widget.collapsedSize,
                 child: button,
               ),
@@ -170,56 +180,4 @@ FWidgetStateMap<BoxDecoration> _downloadDecoration(double hover) {
     WidgetState.pressed: hovered,
     WidgetState.any: BoxDecoration.lerp(rest, hovered, hover)!,
   });
-}
-
-FBaseButtonStyle Function(FButtonStyle style) _downloadButtonStyle({
-  required double hover,
-  required double iconSize,
-  required EdgeInsets padding,
-}) {
-  return FButtonStyle.primary(
-    (style) => style.copyWith(
-      decoration: _downloadDecoration(hover),
-      // PressableScale's filtered spring is the only press motion.
-      tappableStyle:
-          (tappable) => tappable.copyWith(motion: (_) => FTappableMotion.none),
-      contentStyle:
-          (content) => content.copyWith(
-            padding: padding,
-            spacing: 8,
-            textStyle: FWidgetStateMap.all(
-              const TextStyle(
-                color: kBackgroundColor,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                height: 1,
-              ),
-            ),
-            iconStyle: FWidgetStateMap.all(
-              IconThemeData(color: kBackgroundColor, size: iconSize),
-            ),
-          ),
-    ),
-  );
-}
-
-FBaseButtonStyle Function(FButtonStyle style) _downloadIconButtonStyle({
-  required double hover,
-  required double iconSize,
-  required double padding,
-}) {
-  return FButtonStyle.primary(
-    (style) => style.copyWith(
-      decoration: _downloadDecoration(hover),
-      tappableStyle:
-          (tappable) => tappable.copyWith(motion: (_) => FTappableMotion.none),
-      iconContentStyle:
-          (content) => content.copyWith(
-            padding: EdgeInsets.all(padding),
-            iconStyle: FWidgetStateMap.all(
-              IconThemeData(color: kBackgroundColor, size: iconSize),
-            ),
-          ),
-    ),
-  );
 }
