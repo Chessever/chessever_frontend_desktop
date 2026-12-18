@@ -67,7 +67,20 @@ page-memory fallback. Local files, grids and previews do not spend views.
 
 Inbox, Library, cloud folders, Favorites (including the games feed), saved
 smart events, Repertoire and both Profile views show inline sign-in before
-loading personal content. Public smart events, local database workspaces,
+loading personal content.
+
+Every account-only action a visitor tries goes through one sign-in sheet
+(`lib/desktop/auth/visitor_gate.dart`, `requestVisitorGate`): a message for
+the action, what a free account adds, Google and Apple, and Not now. It is a
+bottom sheet at phone width and a dialog on wider screens. The personal panes
+above show that feature's preview with links to public pages instead of a
+bare card. The sidebar and phone menu Sign in open the sheet in place. The
+funnel is `visitor_gate_view`, `visitor_gate_dismiss` and
+`visitor_signup_start`, then `login` / `sign_up` (`docs/web_analytics.md`).
+Visitors get the same free Opening Explorer statistics and position games as
+the board (up to move 10, then the Premium notice) on `/analysis` and
+`/explorer`, which is one column at phone width. A paywall shown to a visitor
+offers "Already Premium? Sign in" instead of Refresh membership. Public smart events, local database workspaces,
 Play setup and locally recorded Play events remain available.
 
 Google and Apple sign-in is available from the profile menu. Account prompts
