@@ -68,6 +68,8 @@ enum WebEvent {
   visitorGateView('visitor_gate_view'),
   visitorGateDismiss('visitor_gate_dismiss'),
   visitorSignupStart('visitor_signup_start'),
+  visitorNudgeView('visitor_nudge_view'),
+  visitorNudgeClick('visitor_nudge_click'),
   premiumClick('premium_click'),
   paywallView('paywall_view'),
   planSelect('plan_select'),

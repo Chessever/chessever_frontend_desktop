@@ -407,7 +407,7 @@ enum VisitorGateAction {
     bullets: [
       'Favorites, likes and saved games',
       'Your Library and Repertoire on every device',
-      'Free forever, no card needed',
+      'Follow players and events, get their games first',
     ],
     placement: WebPlacement.account,
     surface: 'web_account',

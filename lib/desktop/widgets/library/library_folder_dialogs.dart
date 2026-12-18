@@ -38,7 +38,10 @@ Future<LibraryFolderDraft?> showLibraryCreateFolderDialog(
   bool allowKindSelection = false,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'create a cloud folder') ||
+      (!await requestVisitorGate(
+            context,
+            VisitorGateAction.createCloudFolder,
+          ) ||
           !context.mounted)) {
     return null;
   }

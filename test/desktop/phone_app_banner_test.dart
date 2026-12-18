@@ -131,81 +131,83 @@ void main() {
     final shots = Platform.environment['PHONE_SHOTS_DIR'];
     if (shots != null) await tester.runAsync(loadPhoneFonts);
     await tester.pumpWidget(
-      WidgetsApp(
-        color: kBackgroundColor,
-        builder:
-            (context, _) => FTheme(
-              data: FThemes.zinc.dark,
-              child: RepaintBoundary(
-                key: phoneShotKey,
-                child: ColoredBox(
-                  color: kBackgroundColor,
-                  child: Builder(
-                    builder:
-                        (context) => MediaQuery(
-                          data: MediaQuery.of(
-                            context,
-                          ).copyWith(textScaler: TextScaler.linear(scale)),
-                          child: ValueListenableBuilder(
-                            valueListenable: current,
-                            builder:
-                                (context, kind, child) => PhoneAppOfferHost(
-                                  page: kind,
-                                  canShow: (_) => allow,
-                                  now: tester.binding.clock.now,
-                                  snooze: (date) => deadlines?.add(date),
-                                  lastMessage: () => shown?.lastOrNull,
-                                  rememberMessage: (id) => shown?.add(id),
-                                  track: (event, variant, platform) {
-                                    events?.add(event);
-                                    tracked?.add((event, variant, platform));
-                                  },
-                                  openStore: (url) async {
-                                    links?.add(url);
-                                    return true;
-                                  },
-                                  ratings: load ?? () async => ratings,
-                                  child:
-                                      kind == TabKind.tournaments
-                                          ? PhoneWebHome(
-                                            today: ListView.builder(
-                                              itemCount: 40,
-                                              padding: const EdgeInsets.only(
-                                                bottom:
-                                                    PhoneWebHome
-                                                        .todayBottomPadding,
+      ProviderScope(
+        child: WidgetsApp(
+          color: kBackgroundColor,
+          builder:
+              (context, _) => FTheme(
+                data: FThemes.zinc.dark,
+                child: RepaintBoundary(
+                  key: phoneShotKey,
+                  child: ColoredBox(
+                    color: kBackgroundColor,
+                    child: Builder(
+                      builder:
+                          (context) => MediaQuery(
+                            data: MediaQuery.of(
+                              context,
+                            ).copyWith(textScaler: TextScaler.linear(scale)),
+                            child: ValueListenableBuilder(
+                              valueListenable: current,
+                              builder:
+                                  (context, kind, child) => PhoneAppOfferHost(
+                                    page: kind,
+                                    canShow: (_) => allow,
+                                    now: tester.binding.clock.now,
+                                    snooze: (date) => deadlines?.add(date),
+                                    lastMessage: () => shown?.lastOrNull,
+                                    rememberMessage: (id) => shown?.add(id),
+                                    track: (event, variant, platform) {
+                                      events?.add(event);
+                                      tracked?.add((event, variant, platform));
+                                    },
+                                    openStore: (url) async {
+                                      links?.add(url);
+                                      return true;
+                                    },
+                                    ratings: load ?? () async => ratings,
+                                    child:
+                                        kind == TabKind.tournaments
+                                            ? PhoneWebHome(
+                                              today: ListView.builder(
+                                                itemCount: 40,
+                                                padding: const EdgeInsets.only(
+                                                  bottom:
+                                                      PhoneWebHome
+                                                          .todayBottomPadding,
+                                                ),
+                                                itemBuilder:
+                                                    (context, i) => SizedBox(
+                                                      height: 76,
+                                                      child: Text('Event $i'),
+                                                    ),
                                               ),
-                                              itemBuilder:
-                                                  (context, i) => SizedBox(
-                                                    height: 76,
-                                                    child: Text('Event $i'),
-                                                  ),
+                                              space: const Text('Space'),
+                                              discovery: const Text('Discover'),
+                                              onTodayTop: () {},
+                                              onSearch: () {},
+                                              onLiveFirst: () {},
+                                              dockBuilder: (_) => buttons(),
+                                            )
+                                            : Column(
+                                              children: [
+                                                const Expanded(
+                                                  child: SizedBox.expand(),
+                                                ),
+                                                const PhoneAppOfferSlot(
+                                                  home: false,
+                                                ),
+                                                buttons(),
+                                              ],
                                             ),
-                                            space: const Text('Space'),
-                                            discovery: const Text('Discover'),
-                                            onTodayTop: () {},
-                                            onSearch: () {},
-                                            onLiveFirst: () {},
-                                            dockBuilder: (_) => buttons(),
-                                          )
-                                          : Column(
-                                            children: [
-                                              const Expanded(
-                                                child: SizedBox.expand(),
-                                              ),
-                                              const PhoneAppOfferSlot(
-                                                home: false,
-                                              ),
-                                              buttons(),
-                                            ],
-                                          ),
-                                ),
+                                  ),
+                            ),
                           ),
-                        ),
+                    ),
                   ),
                 ),
               ),
-            ),
+        ),
       ),
     );
     await tester.pump();

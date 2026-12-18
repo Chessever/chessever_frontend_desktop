@@ -35,7 +35,7 @@ Future<void> showLibraryBookDialog(
   required LibraryFolder folder,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'publish a book') ||
+      (!await requestVisitorGate(context, VisitorGateAction.publishBook) ||
           !context.mounted)) {
     return;
   }

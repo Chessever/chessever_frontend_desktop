@@ -15,6 +15,8 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show phoneHomePageProvider;
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -198,6 +200,14 @@ class WebUrlSync {
   static Uri _currentUri() =>
       webAppUri(Uri.parse(web.window.location.href), _mount);
 
+  /// An arrival at one of Home's addresses selects that phone Home page
+  /// (`/discovery` opens Discovery, not the Today feed).
+  static void _selectHomePage(ProviderContainer container, Uri uri) {
+    final page = desktopWebHomePage(uri);
+    if (page == null) return;
+    container.read(phoneHomePageProvider.notifier).state = page;
+  }
+
   static void _pin(ProviderContainer container, String path) {
     _pinnedTab = container.read(desktopTabsProvider).activeId;
     _pinnedPath = path;
@@ -331,7 +341,10 @@ class WebUrlSync {
     _mount = webMountPath;
     final arrival = _currentUri();
     try {
+      _selectHomePage(container, arrival);
       if (await openDesktopWebLocation(arrival, container) &&
+          // A retired address takes the address of the page shown instead.
+          !isRetiredWebLocation(arrival) &&
           (arrival.path != '/' ||
               arrival.host == chesseverComHost && _mount == '/') &&
           !_usesCanonicalPath(container.read(desktopWebLocationProvider))) {
@@ -561,10 +574,14 @@ class WebUrlSync {
           _activateProvisionalTab(container, page)) {
         // The tab still holds this event, loading or loaded.
       } else {
+        _selectHomePage(container, uri);
         await openDesktopWebLocation(uri, container);
       }
       final generated = container.read(desktopWebLocationProvider);
-      final restoredPath = _usesCanonicalPath(generated) ? generated : path;
+      final restoredPath =
+          _usesCanonicalPath(generated) || isRetiredWebLocation(uri)
+              ? generated
+              : path;
       _pin(container, restoredPath);
       final savedStart = decoded is Map ? decoded['workspaceStart'] : null;
       final workspaceStart =

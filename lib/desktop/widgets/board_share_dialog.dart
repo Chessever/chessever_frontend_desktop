@@ -267,7 +267,8 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
       return;
     }
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'generate a GIF') || !mounted)) {
+        (!await requestVisitorGate(context, VisitorGateAction.generateGif) ||
+            !mounted)) {
       return;
     }
     setState(() {

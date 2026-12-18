@@ -951,7 +951,10 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     if (selectedFolders.isEmpty && selectedLocalPaths.isEmpty) return;
     if (selectedFolders.isNotEmpty &&
         needsWebAccount &&
-        (!await requestWebAccount(context, 'save to your cloud library') ||
+        (!await requestVisitorGate(
+              context,
+              VisitorGateAction.saveToCloudLibrary,
+            ) ||
             !mounted)) {
       return;
     }
@@ -1343,8 +1346,11 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
 
   @override
   Widget build(BuildContext context) {
+    // A visitor saves to PGN files freely; cloud folders take a free account,
+    // so the cloud options say so before the sign-in sheet does.
+    final visitor = ref.watch(webVisitorProvider);
     final foldersAsync =
-        ref.watch(webVisitorProvider)
+        visitor
             ? const AsyncValue.data(<LibraryFolder>[])
             : ref.watch(libraryFoldersStreamProvider);
     final folders = foldersAsync.valueOrNull ?? const <LibraryFolder>[];
@@ -1472,6 +1478,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                             writable.isEmpty && localEntries.isEmpty;
                         if (bothEmpty && updateTarget == null) {
                           return _EmptyHint(
+                            cloudNeedsAccount: visitor,
                             onCreate:
                                 widget.destinationMode ==
                                         LibrarySaveDestinationMode.localOnly
@@ -1692,13 +1699,22 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                       children: [
                         if (widget.destinationMode !=
                             LibrarySaveDestinationMode.localOnly)
-                          DesktopDialogButton(
-                            label: 'New folder',
-                            icon: Icons.create_new_folder_outlined,
-                            onPress:
-                                (_isSaving || _isUpdatingOriginal)
-                                    ? null
-                                    : () => _onCreateFolder(writable),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DesktopDialogButton(
+                                label: 'New folder',
+                                icon: Icons.create_new_folder_outlined,
+                                onPress:
+                                    (_isSaving || _isUpdatingOriginal)
+                                        ? null
+                                        : () => _onCreateFolder(writable),
+                              ),
+                              if (visitor) ...[
+                                const SizedBox(width: 8),
+                                const LibrarySaveFreeAccountHint(),
+                              ],
+                            ],
                           )
                         else
                           const SizedBox.shrink(),
@@ -2207,10 +2223,51 @@ class _UpdateOriginalTile extends StatelessWidget {
   }
 }
 
+/// The small "Free account" tag beside a cloud option a signed-out web
+/// visitor sees, so the sign-in sheet behind it is no surprise. Local saves
+/// carry no tag: they stay free without an account.
+class LibrarySaveFreeAccountHint extends StatelessWidget {
+  const LibrarySaveFreeAccountHint({super.key});
+
+  static const String label = 'Free account';
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Cloud folders need a free account',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: kPrimaryColor.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+        ),
+        child: const Text(
+          label,
+          style: TextStyle(
+            color: kPrimaryColor,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyHint extends StatelessWidget {
-  const _EmptyHint({required this.onCreate, required this.onAddLocal});
+  const _EmptyHint({
+    required this.onCreate,
+    required this.onAddLocal,
+    this.cloudNeedsAccount = false,
+  });
   final VoidCallback? onCreate;
   final VoidCallback? onAddLocal;
+
+  /// A signed-out web visitor: the cloud option carries a "Free account" tag.
+  final bool cloudNeedsAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -2227,6 +2284,10 @@ class _EmptyHint extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             switch ((onCreate != null, onAddLocal != null)) {
+              (true, true) when cloudNeedsAccount =>
+                'No destinations yet. Save to the cloud library with a free '
+                    'account, or pick a PGN file on this computer to keep '
+                    'games locally, no account needed.',
               (true, true) =>
                 'No destinations yet. Save to the cloud library, or pick a '
                     'PGN file on this computer to keep games locally.',
@@ -2244,13 +2305,23 @@ class _EmptyHint extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (onCreate != null) ...[
-                DesktopDialogButton(
-                  label: 'Cloud folder',
-                  icon: Icons.cloud_outlined,
-                  tone: DesktopDialogButtonTone.primary,
-                  onPress: onCreate,
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DesktopDialogButton(
+                      label: 'Cloud folder',
+                      icon: Icons.cloud_outlined,
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress: onCreate,
+                    ),
+                    if (cloudNeedsAccount) ...[
+                      const SizedBox(height: 6),
+                      const LibrarySaveFreeAccountHint(),
+                    ],
+                  ],
                 ),
                 const SizedBox(width: 10),
               ],

@@ -218,7 +218,7 @@ Future<bool> _openWorkspaceLocation(
     if (container.read(webVisitorProvider)) {
       final context = desktopRootNavigatorKey.currentState?.overlay?.context;
       if (context == null ||
-          !await requestWebAccount(context, 'filter events') ||
+          !await requestVisitorGate(context, VisitorGateAction.filterEvents) ||
           container.read(desktopTabsProvider).activeId != tab) {
         return true;
       }
