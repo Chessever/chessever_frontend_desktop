@@ -13,26 +13,33 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
     final searching = _query.trim().isNotEmpty;
     final catalog = searching || !_phoneLine.canUndo;
     final matches = catalog ? null : _phoneLine.matches;
-    final chosen = _chosen ?? (matches?.length == 1 ? matches![0] : null);
-    final picks = {
-      for (final item in _selected.values)
-        RepertoireOpening(item.selection).id: item.selection,
-    };
-    if (!catalog && chosen != null && !_isSaved(chosen)) {
-      picks.putIfAbsent(
-        RepertoireOpening(chosen.selection).id,
-        () => chosen.selection,
-      );
+    // As on the phone, a board with one named opening offers it without a
+    // tap, while nothing else is ticked.
+    final auto =
+        matches?.length == 1 && !_pending && !_isSaved(matches![0])
+            ? matches[0]
+            : null;
+    final count = _selected.length + (auto == null ? 0 : 1);
+    final left = _roomLeft;
+    final over = left != null && auto != null && left < 1;
+    final canSave = (count > 0 || _removing.isNotEmpty) && !over && !_saving;
+    final label =
+        auto != null
+            ? 'Add 1 opening'
+            : !_pending && !catalog && (matches?.length ?? 0) > 1
+            ? 'Choose openings'
+            : _saveLabel;
+    void save() {
+      if (auto != null) _selected[_repId(auto)] = auto;
+      if (_editable) {
+        unawaited(_submit());
+      } else {
+        Navigator.of(
+          context,
+        ).pop([for (final item in _selected.values) item.selection]);
+      }
     }
-    final count = picks.length;
-    final over = widget.room != null && count > widget.room!;
-    final canSave = count > 0 && !over;
-    final label = switch (count) {
-      0 when !catalog && (matches?.length ?? 0) > 1 => 'Choose an opening',
-      0 => 'Add openings',
-      1 => 'Add 1 opening',
-      _ => 'Add $count openings',
-    };
+
     final hint =
         searching && !_searching
             ? (_noMatch
@@ -55,30 +62,33 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                 ? _rows.where((row) => row.matched).length
                 : null
             : matches?.length;
+    // Select all ticks every search match, or every opening the board
+    // matches.
+    final selectable =
+        hint != null
+            ? const <OpeningSearchSuggestion>[]
+            : catalog
+            ? (_searching
+                ? _selectableMatches
+                : const <OpeningSearchSuggestion>[])
+            : [
+              for (var i = 0; i < matches!.length; i++)
+                if (_canTick(matches[i]) && !_ticked(matches[i])) matches[i],
+            ];
     final cursor = _cursorIndex;
     return Focus(
       focusNode: _treeFocus,
       skipTraversal: true,
       onKeyEvent: catalog && hint == null ? _onKey : null,
       child: PhoneRepertoireEditor(
-        title: 'Add Opening',
+        title: _editable && _saved.isNotEmpty ? 'Edit Openings' : 'Add Opening',
         line: _phoneLine,
         controller: _scroll,
         saveKey: 'repertoire-save-opening',
         saveLabel: label,
         onChanged: changeLine,
-        onSave:
-            canSave
-                ? () => Navigator.of(context).pop(picks.values.toList())
-                : null,
-        note:
-            _roomFull || over
-                ? Text(
-                  'The free plan keeps $freeRepertoireEntries entries. Premium keeps any number.',
-                  textAlign: TextAlign.center,
-                  style: RepertoireType.note.copyWith(color: kRedColor),
-                )
-                : null,
+        onSave: canSave ? save : null,
+        note: _phoneNote(over),
         children: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -119,6 +129,18 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                         ),
                         if (resultCount != null)
                           Text('$resultCount', style: RepertoireType.count),
+                        if (selectable.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          DesktopDialogButton(
+                            key: const ValueKey(
+                              'repertoire-opening-select-all',
+                            ),
+                            label: 'Select all',
+                            tone: DesktopDialogButtonTone.ghost,
+                            onPress:
+                                _saving ? null : () => _selectAll(selectable),
+                          ),
+                        ],
                       ],
                     ),
                   const SizedBox(height: 8),
@@ -146,8 +168,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                       )
                       : SliverList.builder(
                         itemCount: matches!.length,
-                        itemBuilder:
-                            (_, i) => _phoneMatch(matches[i], chosen, choose),
+                        itemBuilder: (_, i) => _phoneMatch(matches[i], choose),
                       ),
             ),
         ],
@@ -156,7 +177,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
   }
 
   Widget _phoneVolume(String letter, ValueChanged<String> fold) {
-    final name = EcoOpenings.getCategory(letter)?.name ?? letter;
+    final name = _sectionName(letter);
     final expanded = !_collapsedVolumes.contains(letter);
     return DesktopTappable(
       key: ValueKey('repertoire-volume-$letter'),
@@ -170,7 +191,12 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
               style: RepertoireType.body.copyWith(fontSize: 15),
             ),
           ),
-          Text('${letter}00–${letter}99', style: RepertoireType.count),
+          Text(
+            letter == _savedSection
+                ? '${_saved.length}'
+                : '${letter}00–${letter}99',
+            style: RepertoireType.count,
+          ),
           SizedBox.square(
             dimension: 44,
             child: Icon(
@@ -187,12 +213,18 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
   Widget _phoneRow(_Row row, bool cursor) {
     final item = row.suggestion!;
     final saved = _isSaved(item);
-    final ticked = saved || _selected.containsKey(item.id);
+    final ticked = _ticked(item);
+    final removing = _isRemoving(item);
+    final failed = _failedIds.contains(_repId(item));
     final path = item.hierarchyLabel.split(' › ');
     final title = path.last.isEmpty ? item.fullTitle : path.last;
     final after = repertoireAfterLine(item.movePath);
     final detail =
-        saved
+        failed
+            ? 'Not saved'
+            : removing
+            ? 'Will be removed'
+            : saved
             ? 'In Repertoire'
             : !item.isAggregate || (!item.isFamily && row.depth > 0)
             ? (after?.endsWith(title) ?? false)
@@ -214,13 +246,13 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
               child: DesktopTappable(
                 key: ValueKey('repertoire-opening-${item.id}'),
                 semanticsLabel: '${item.fullTitle}, ${item.codeLabel}',
-                onPress: saved ? null : () => _toggleSelected(item),
+                onPress: _canTick(item) ? () => _toggleSelected(item) : null,
                 child: Row(
                   children: [
                     FCheckbox(
                       key: ValueKey('repertoire-opening-check-${item.id}'),
                       value: ticked,
-                      enabled: !saved,
+                      enabled: _canTick(item),
                       onChange: (_) => _toggleSelected(item),
                       style:
                           (style) => style.copyWith(
@@ -237,12 +269,18 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                           _label(
                             title,
                             lead: !_searching || row.matched,
-                            saved: saved,
+                            saved: saved && !_editable,
+                            struck: removing,
                           ),
                           if (detail != null)
                             Text(
                               detail,
-                              style: RepertoireType.meta,
+                              style:
+                                  failed || removing
+                                      ? RepertoireType.meta.copyWith(
+                                        color: kRedColor,
+                                      )
+                                      : RepertoireType.meta,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -276,15 +314,17 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
 
   Widget _phoneMatch(
     OpeningSearchSuggestion item,
-    OpeningSearchSuggestion? chosen,
     ValueChanged<OpeningSearchSuggestion> choose,
   ) {
     final board = repertoireLineBoard(moves: item.movePath);
+    final saved = _isSaved(item);
+    final ticked = _ticked(item);
+    final status = _rowStatus(item);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DesktopTappable(
         key: ValueKey('repertoire-match-${item.id}'),
-        onPress: () => choose(item),
+        onPress: _canTick(item) ? () => choose(item) : null,
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
@@ -319,12 +359,11 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                       ].join(' · '),
                       style: RepertoireType.meta,
                     ),
-                    if (_isSaved(item))
-                      const Text('In Repertoire', style: RepertoireType.meta),
+                    if (status != null) status,
                   ],
                 ),
               ),
-              if (chosen?.id == item.id && !_isSaved(item))
+              if (ticked && (!saved || _editable))
                 const Icon(
                   Icons.check_rounded,
                   semanticLabel: 'Selected',
@@ -336,5 +375,66 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
         ),
       ),
     );
+  }
+
+  /// Above the save button: the last save's result with its Undo, the free
+  /// plan's limit, or what is ticked.
+  Widget? _phoneNote(bool over) {
+    final error = _error;
+    if (error != null) {
+      return Text(
+        error,
+        key: const ValueKey('repertoire-opening-error'),
+        textAlign: TextAlign.center,
+        style: RepertoireType.note.copyWith(color: kRedColor),
+      );
+    }
+    if (_roomFull || over) {
+      return Text(
+        'The free plan keeps $freeRepertoireEntries entries. Premium keeps any number.',
+        textAlign: TextAlign.center,
+        style: RepertoireType.note.copyWith(color: kRedColor),
+      );
+    }
+    final note = _note;
+    if (note != null) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(child: RepertoireAddedNote(note)),
+          if (_lastRemoved.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            DesktopDialogButton(
+              key: const ValueKey('repertoire-opening-undo'),
+              label: 'Undo',
+              tone: DesktopDialogButtonTone.ghost,
+              onPress: _saving ? null : _undoRemove,
+            ),
+          ],
+        ],
+      );
+    }
+    if (_editable && _pending) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              _pendingText,
+              textAlign: TextAlign.center,
+              style: RepertoireType.count,
+            ),
+          ),
+          const SizedBox(width: 8),
+          DesktopDialogButton(
+            key: const ValueKey('repertoire-opening-clear'),
+            label: 'Clear',
+            tone: DesktopDialogButtonTone.ghost,
+            onPress: _saving ? null : _clearPending,
+          ),
+        ],
+      );
+    }
+    return null;
   }
 }

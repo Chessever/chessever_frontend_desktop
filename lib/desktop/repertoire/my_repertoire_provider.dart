@@ -27,6 +27,28 @@ bool repertoireFull({required int openings, required int positions}) =>
 
 enum RepertoireSave { saved, duplicate, limit, unavailable }
 
+/// What one [MyRepertoireNotifier.applyEdits] did. [limited] are adds left
+/// out because a free reader's slots ran out, [unavailable] adds that name
+/// no ECO code; neither was saved. [failed]: the write failed and nothing
+/// changed.
+class RepertoireOpeningsEdit {
+  const RepertoireOpeningsEdit({
+    this.added = const [],
+    this.removed = const [],
+    this.duplicates = 0,
+    this.limited = const [],
+    this.unavailable = const [],
+    this.failed = false,
+  });
+
+  final List<RepertoireOpening> added;
+  final List<RepertoireOpening> removed;
+  final int duplicates;
+  final List<OpeningSearchSelection> limited;
+  final List<OpeningSearchSelection> unavailable;
+  final bool failed;
+}
+
 class RepertoireOpening {
   RepertoireOpening(OpeningSearchSelection selection)
     : selection = OpeningSearchSelection(
@@ -365,6 +387,90 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
     if (firstSave && firstFilters != null) _sync.filtersChanged(state);
     if (state.star != starBefore) _sync.starChanged(state.star);
     return RepertoireSave.saved;
+  }
+
+  /// Removes [removeIds] and adds [add] in one write, in their order, so a
+  /// picker session costs one device write and one sync push however many
+  /// openings it touched. Removals land first and free their slots; a free
+  /// reader's adds stop at the limit and the rest are returned in
+  /// [RepertoireOpeningsEdit.limited]. When the write fails nothing changes
+  /// ([RepertoireOpeningsEdit.failed]).
+  Future<RepertoireOpeningsEdit> applyEdits({
+    List<OpeningSearchSelection> add = const [],
+    Set<String> removeIds = const {},
+    required bool premium,
+  }) async {
+    final removed = [
+      for (final item in state.openings)
+        if (removeIds.contains(item.id)) item,
+    ];
+    final items = [
+      for (final item in state.openings)
+        if (!removeIds.contains(item.id)) item,
+    ];
+    final ids = {for (final item in items) item.id};
+    final positions = ref.read(repertoirePositionsProvider(arg)).length;
+    final added = <RepertoireOpening>[];
+    final limited = <OpeningSearchSelection>[];
+    final unavailable = <OpeningSearchSelection>[];
+    var duplicates = 0;
+    for (final selection in add) {
+      if (selection.filter.code == null) {
+        unavailable.add(selection);
+        continue;
+      }
+      final opening = RepertoireOpening(selection);
+      if (ids.contains(opening.id)) {
+        duplicates++;
+        continue;
+      }
+      if (limited.isNotEmpty ||
+          (!premium &&
+              repertoireFull(openings: items.length, positions: positions))) {
+        limited.add(selection);
+        continue;
+      }
+      ids.add(opening.id);
+      items.add(opening);
+      added.add(opening);
+    }
+    if (added.isEmpty && removed.isEmpty) {
+      return RepertoireOpeningsEdit(
+        duplicates: duplicates,
+        limited: limited,
+        unavailable: unavailable,
+      );
+    }
+    final starBefore = state.star;
+    final saved = await _write(
+      RepertoireState(
+        openings: items,
+        star: state.star,
+        filters: state.filters,
+      ),
+    );
+    if (!saved) {
+      return RepertoireOpeningsEdit(
+        duplicates: duplicates,
+        limited: limited,
+        unavailable: unavailable,
+        failed: true,
+      );
+    }
+    for (final opening in removed) {
+      _sync.openingRemoved(opening);
+    }
+    for (final opening in added) {
+      _sync.openingSaved(opening);
+    }
+    if (state.star != starBefore) _sync.starChanged(state.star);
+    return RepertoireOpeningsEdit(
+      added: added,
+      removed: removed,
+      duplicates: duplicates,
+      limited: limited,
+      unavailable: unavailable,
+    );
   }
 
   Future<bool> remove(String id) async {
