@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/widgets.dart';
 
 import 'package:chessever/theme/app_theme.dart';
@@ -83,7 +85,10 @@ class NewsCoverImage extends StatelessWidget {
 
     Widget picture(String address, {Widget Function()? onError}) => Image(
       image: ResizeImage(
-        CachedNetworkImageProvider(address),
+        CachedNetworkImageProvider(
+          address,
+          imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+        ),
         // Width only: the height follows the picture's own shape.
         width: pixelWidth,
         allowUpscaling: false,

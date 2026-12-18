@@ -12,6 +12,8 @@ library;
 import 'dart:async' show unawaited;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -1674,6 +1676,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                     ),
                 errorWidget:
                     (_, _, _) => const SizedBox(height: 150, width: 100),
+                imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
               )
             else
               const SizedBox(height: 150, width: 100),
@@ -1771,6 +1774,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   fit: BoxFit.cover,
                   errorWidget:
                       (_, _, _) => const SizedBox.square(dimension: 56),
+                  imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                 ),
               ),
             const SizedBox(width: 12),

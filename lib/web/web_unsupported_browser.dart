@@ -36,9 +36,8 @@ class _UnsupportedBrowserApp extends StatelessWidget {
                   ),
                   SizedBox(height: 12),
                   Text(
-                    'Open app.chessever.com in a current version of Chrome, '
-                    'Edge, Firefox or Safari, or download the desktop app '
-                    'from chessever.com.',
+                    'Update your browser, or open chessever.com in a '
+                    'current version of Chrome, Edge, Firefox or Safari.',
                     style: TextStyle(
                       color: Color(0xFFA6A6A6),
                       fontSize: 15,

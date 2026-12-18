@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'library_game_videos.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
@@ -33,7 +35,8 @@ Future<void> showLibraryBookDialog(
   required LibraryFolder folder,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'publish a book') || !context.mounted)) {
+      (!await requestWebAccount(context, 'publish a book') ||
+          !context.mounted)) {
     return;
   }
   // The picture slots take file drops of their own: the chess-file zones
@@ -1555,6 +1558,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               fit: BoxFit.cover,
               placeholder: (_, _) => const _Silhouette(),
               errorWidget: (_, _, _) => const _Silhouette(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
             )
             : const _Silhouette();
     return ImageDropZone(
@@ -1967,6 +1971,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               fit: BoxFit.cover,
               placeholder: (_, _) => const _Silhouette(),
               errorWidget: (_, _, _) => const _Silhouette(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
             )
             : const _Silhouette();
     return Padding(
@@ -2075,6 +2080,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               fit: BoxFit.cover,
               placeholder: (_, _) => const _StackedBoardsPlate(),
               errorWidget: (_, _, _) => const _StackedBoardsPlate(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
             )
             : const _StackedBoardsPlate();
     return Padding(
@@ -3771,6 +3777,7 @@ class _AuthorAvatar extends StatelessWidget {
                   fit: BoxFit.cover,
                   placeholder: (_, _) => const _Silhouette(),
                   errorWidget: (_, _, _) => const _Silhouette(),
+                  imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                 ),
       ),
     );
@@ -4176,6 +4183,7 @@ class _BookPreview extends StatelessWidget {
       fit: fit,
       placeholder: (_, _) => plate,
       errorWidget: (_, _, _) => plate,
+      imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
     );
   }
 
