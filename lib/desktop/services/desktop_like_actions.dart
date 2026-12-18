@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_like_tag_offer.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
@@ -35,14 +37,19 @@ Future<bool?> toggleDesktopGameLike({
       !listAtPress.isLoading &&
       !listAtPress.hasError;
   if (user == null || user.isAnonymous) {
-    final signedIn = await showDesktopAccountSignIn(
-      context,
-      surface: 'like_game',
-      title: 'Sign in to like games',
-      message:
-          'Liked games are saved to My Likes on every device and count '
-          'toward the community Likes ranking.',
-    );
+    // The web visitor sheet carries the catalog's Like copy; the native guest
+    // prompt keeps its own.
+    final signedIn =
+        kIsWeb
+            ? await requestVisitorGate(context, VisitorGateAction.likeGame)
+            : await showDesktopAccountSignIn(
+              context,
+              surface: 'like_game',
+              title: 'Sign in to like games',
+              message:
+                  'Liked games are saved to My Likes on every device and count '
+                  'toward the community Likes ranking.',
+            );
     if (!signedIn || !context.mounted) return null;
   }
   final likeId = game.likeId;

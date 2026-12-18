@@ -88,7 +88,10 @@ Future<bool?> toggleDesktopEventFavorite({
   required WidgetRef ref,
   required GroupEventCardModel event,
 }) async {
-  final allowed = await requestWebAccount(context, 'save favorite events');
+  final allowed = await requestVisitorGate(
+    context,
+    VisitorGateAction.favoriteEvent,
+  );
   if (!allowed || !context.mounted) return null;
 
   final favoritesCount =

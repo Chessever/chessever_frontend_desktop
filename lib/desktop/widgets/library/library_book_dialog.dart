@@ -33,7 +33,8 @@ Future<void> showLibraryBookDialog(
   required LibraryFolder folder,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'publish a book') || !context.mounted)) {
+      (!await requestVisitorGate(context, VisitorGateAction.publishBook) ||
+          !context.mounted)) {
     return;
   }
   // The picture slots take file drops of their own: the chess-file zones
