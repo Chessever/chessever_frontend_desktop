@@ -169,10 +169,17 @@ class _VisitorNudgeHostState extends ConsumerState<VisitorNudgeHost> {
     setState(() => _visible = false);
   }
 
-  void _create() {
+  Future<void> _create() async {
     WebEvent.visitorNudgeClick.track(WebPlacement.board);
+    final memory = ref.read(visitorNudgeMemoryProvider);
     setState(() => _visible = false);
-    unawaited(requestVisitorGate(context, VisitorGateAction.generic));
+    final signedIn = await requestVisitorGate(
+      context,
+      VisitorGateAction.generic,
+    );
+    // Declining the sheet is a close too, so Create then Not now cannot bring
+    // the card back every day without end.
+    if (!signedIn) memory.markDismissed();
   }
 
   @override
@@ -183,7 +190,11 @@ class _VisitorNudgeHostState extends ConsumerState<VisitorNudgeHost> {
 
   @override
   Widget build(BuildContext context) {
-    // Signing in mid-visit takes the card away at once.
+    // Signing in mid-visit takes the card away at once, and for good: a later
+    // sign-out does not bring this showing back.
+    ref.listen<bool>(webVisitorProvider, (_, visitor) {
+      if (!visitor && _visible) setState(() => _visible = false);
+    });
     final show = _visible && ref.watch(webVisitorProvider);
     return Stack(
       fit: StackFit.passthrough,
@@ -197,7 +208,10 @@ class _VisitorNudgeHostState extends ConsumerState<VisitorNudgeHost> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
-                child: VisitorNudgeCard(onCreate: _create, onDismiss: _dismiss),
+                child: VisitorNudgeCard(
+                  onCreate: () => unawaited(_create()),
+                  onDismiss: _dismiss,
+                ),
               ),
             ),
           ),

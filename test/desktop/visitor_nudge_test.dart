@@ -173,6 +173,19 @@ void main() {
       expect(find.text(kVisitorNudgeMessage), findsNothing);
       expect(hits, contains((WebEvent.visitorNudgeClick, WebPlacement.board)));
       expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
+      // Close the sheet so the next test can open one.
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('declining the sheet counts as a close', (tester) async {
+      await pump(tester, visitor: true, viewed: 3);
+      await tester.tap(find.text(kVisitorNudgeAction));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      final saved = jsonDecode(store[VisitorNudgeMemory.key]!) as Map;
+      expect(saved['d'], 1);
     });
 
     testWidgets('waits while a dialog covers the board', (tester) async {
