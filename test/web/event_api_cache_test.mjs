@@ -230,3 +230,11 @@ test('an entry the website already held keeps its age', async () => {
   assert.match(answer.headers.get('Server-Timing'), /desc="stale"/);
   assert.equal(Number(answer.headers.get('Age')), 11);
 });
+
+test('a caller that gave up still sees its own abort', async () => {
+  const controller = new AbortController();
+  const pending = cachedEventApi(new Request(CURRENT, { signal: controller.signal }),
+    site(() => new Promise(() => {})), context(), new MemoryCache());
+  controller.abort(new DOMException('gave up', 'TimeoutError'));
+  await assert.rejects(pending, { name: 'TimeoutError' });
+});
