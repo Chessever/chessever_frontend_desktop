@@ -79,16 +79,18 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PhoneWebHome(
-            openOnDiscovery: true,
-            space: const Text('Personal'),
-            discovery: const Text('Catalog'),
-            today: const Center(child: Text('Broadcasts')),
-            onTodayTop: () {},
-            onSearch: () {},
-            dockBuilder: (_) => const SizedBox.shrink(),
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: PhoneWebHome(
+              openOnDiscovery: true,
+              space: const Text('Personal'),
+              discovery: const Text('Catalog'),
+              today: const Center(child: Text('Broadcasts')),
+              onTodayTop: () {},
+              onSearch: () {},
+              dockBuilder: (_) => const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

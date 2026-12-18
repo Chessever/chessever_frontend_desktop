@@ -20,7 +20,7 @@ class DesktopFriendlyAction {
 
 /// A whole-pane state for when there is nothing to show yet or a read did
 /// not work: an icon tile, a title, a line or two of plain help, and up to
-/// three actions (the first accented). It never shows an exception; callers
+/// three neutral actions. It never shows an exception; callers
 /// report those through `ErrorReporter` and pass friendly copy here.
 ///
 /// It keeps phone-friendly side margins, caps its width for reading, wraps
@@ -105,7 +105,7 @@ class DesktopFriendlyState extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final (action, accented) in actions)
+                      for (final (action, _) in actions)
                         // A label wider than a phone shrinks rather than
                         // overflows.
                         FittedBox(
@@ -114,7 +114,9 @@ class DesktopFriendlyState extends StatelessWidget {
                             label: action.label,
                             icon: action.icon,
                             onPress: action.onPress,
-                            accented: accented,
+                            // The header button's accent is the alert red;
+                            // a calm state keeps every action neutral.
+                            accented: false,
                           ),
                         ),
                     ],
