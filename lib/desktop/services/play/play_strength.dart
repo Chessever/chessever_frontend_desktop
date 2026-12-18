@@ -152,6 +152,18 @@ String playStrengthControlCaption(BotEngineKind engine) {
   };
 }
 
+/// The strength caption in plain words, for readers who don't know engine
+/// settings (the phone layout of Play from here).
+String playStrengthPlainCaption(BotEngineKind engine, int value) {
+  return switch (engine) {
+    BotEngineKind.stockfish =>
+      'Plays like a ${normalizePlayStrength(engine, value)}-rated player.',
+    BotEngineKind.leela => 'Pick how hard the bot thinks before each move.',
+    BotEngineKind.maia =>
+      'Plays the moves real players at this rating tend to make.',
+  };
+}
+
 String playStrengthLabel(BotEngineKind engine, int value) {
   if (usesExactEloSlider(engine)) {
     return '${normalizePlayStrength(engine, value)} ELO';
