@@ -96,4 +96,23 @@ void main() {
       throwsA(isA<GiftCheckoutException>()),
     );
   });
+
+  test('a guest in the app is asked to sign in', () async {
+    await expectLater(
+      http.runWithClient(
+        () => createGiftCheckout(draft(sendNow: true)),
+        () => MockClient((request) async {
+          expect(request.headers.containsKey('authorization'), isFalse);
+          return http.Response('{"error":"sign_in_required"}', 401);
+        }),
+      ),
+      throwsA(
+        isA<GiftCheckoutException>().having(
+          (e) => e.message,
+          'message',
+          contains('Sign in to send a gift'),
+        ),
+      ),
+    );
+  });
 }
