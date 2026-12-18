@@ -7,6 +7,28 @@ const videoUnit = mixedUnit + '/chessever_rewarded_video_10min';
 let loading;
 let active = false;
 
+// Only check after an unsuccessful request. A script error alone cannot
+// distinguish an extension from DNS or connection trouble.
+function adFailure(fallback = 'load_failed') {
+  if (window.navigator?.onLine === false) return 'offline';
+  if (!document.body) return fallback;
+  const probe = document.createElement('div');
+  probe.className = 'adsbox ad-banner adsbygoogle';
+  probe.style.cssText = 'position:absolute;left:-10000px;width:1px;height:1px;pointer-events:none';
+  try {
+    document.body.append(probe);
+    const style = window.getComputedStyle(probe);
+    if (!probe.isConnected || style.display === 'none' || style.visibility === 'hidden') {
+      return 'blocked';
+    }
+  } catch {
+    // Failure to inspect the page is inconclusive.
+  } finally {
+    probe.remove();
+  }
+  return fallback;
+}
+
 function loadTag() {
   if (loading) return loading;
   if (window.googletag?.apiReady) throw new Error('Unexpected GPT configuration');
@@ -38,7 +60,7 @@ export async function watchRewarded(stillEligible, grant, prepare) {
     if (!stillEligible() || document.hidden) return 'closed';
     if (Date.now() >= deadline) return 'unavailable';
     const result = await requestSlot(mixedUnit, stillEligible, grant, deadline, prepare);
-    return result === 'empty' ? 'unavailable' : result;
+    return result === 'empty' ? adFailure('unavailable') : result;
   } finally {
     active = false;
   }
@@ -61,7 +83,9 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
       }
       if (slot) tag.destroySlots([slot]);
     };
-    const timeout = setTimeout(() => finish('unavailable'), Math.max(0, deadline - Date.now()));
+    const timeout = setTimeout(() => {
+      finish(preparing ? 'unavailable' : adFailure());
+    }, Math.max(0, deadline - Date.now()));
     function listen(name, fn) {
       handlers[name] = event => {
         if (!done && event.slot === slot) fn(event);
@@ -122,6 +146,6 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
       });
       if (!tag.pubadsReady) tag.enableServices();
       tag.display(slot);
-    }).catch(() => finish('unavailable'));
+    }).catch(() => finish(done || tag ? 'unavailable' : adFailure()));
   });
 }
