@@ -250,21 +250,16 @@ void main() {
         expect(requests, hasLength(3));
         requests.last.complete(http.Response('', 502));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 1550));
+        await tester.pump(const Duration(milliseconds: 450));
         expect(requests, hasLength(4));
         requests.last.complete(http.Response('', 503));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 4050));
-        expect(requests, hasLength(5));
-        expect(find.text('Event overview'), findsOneWidget);
-        requests.last.complete(http.Response('', 500));
         await tester.pumpAndSettle();
         expect(find.text('Event overview'), findsOneWidget);
         expect(find.textContaining('out of date'), findsOneWidget);
         await capture('stale');
         await tester.tap(find.text('Try again'));
         await tester.pump();
-        expect(requests, hasLength(6));
+        expect(requests, hasLength(5));
         expect(find.text('Event overview'), findsOneWidget);
         requests.last.complete(page(title: 'Updated event'));
         await tester.pumpAndSettle();
@@ -295,9 +290,7 @@ void main() {
         await tester.pump(const Duration(seconds: 49));
         await tester.pumpAndSettle();
         expect(find.text('Obsolete'), findsNothing);
-        expect(find.text('This event is taking a moment'), findsOneWidget);
-        expect(find.textContaining('Timeout'), findsNothing);
-        expect(find.text('Back to Events'), findsOneWidget);
+        expect(find.text('The event took too long to load.'), findsOneWidget);
         if (shots != null) {
           await capturePhoneShot(tester, shots, '$width-timeout');
         }
@@ -2304,9 +2297,7 @@ void main() {
     if (failCatalog) {
       catalog.complete(http.Response('', 503));
       await tester.pump();
-      // Both automatic retries (after 1.5s, then 4s) fail too.
-      await tester.pump(const Duration(milliseconds: 1550));
-      await tester.pump(const Duration(milliseconds: 4050));
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       expect(tester.element(gamesPane), same(mountedGames));
       expect(board.hitTestable(), findsOneWidget);

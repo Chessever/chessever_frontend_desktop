@@ -19,7 +19,8 @@ EventDetails _details({
   ],
   List<String>? coverage,
   List<Map<String, dynamic>> rounds = const [],
-}) => EventDetails({
+  bool forVisitor = true,
+}) => EventDetails(forVisitor: forVisitor, {
   'card': {'slug': slug, 'title': 'Sitges', 'state': state},
   'sections': sections,
   'initialSection': 'about',
@@ -58,6 +59,26 @@ void main() {
       final section = event.sectionFor(location);
       expect(section, EventSection.results);
       expect(event.activeTab(location, section), 'results');
+    });
+  });
+
+  group('Signed-in readers and the native app keep the old rules', () {
+    test('/results stays Results and standings are not remembered', () {
+      final games = _details(
+        coverage: ['standings', 'players'],
+        forVisitor: false,
+      );
+      expect(games.hasStandings, isTrue);
+      final players = _details(forVisitor: false);
+      expect(players.hasStandings, isFalse);
+      final results = _details(
+        rounds: [
+          {'id': 'r1'},
+        ],
+        forVisitor: false,
+      );
+      final location = _at('/events/sitges-2026/results');
+      expect(results.sectionFor(location), EventSection.results);
     });
   });
 

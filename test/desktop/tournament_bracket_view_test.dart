@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,37 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 void main() {
+  for (final visitor in [false, true]) {
+    testWidgets('clips the canvas for web visitors only ($visitor)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [webVisitorProvider.overrideWithValue(visitor)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: DesktopTournamentBracketViewport(
+                bracket: _bracket(),
+                cameraKey: 'tab::tour',
+                onOpenGame: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Cards panned above the pane must never paint over the event header.
+      expect(
+        tester
+            .widget<InteractiveViewer>(
+              find.byKey(const ValueKey('desktop-bracket-viewport')),
+            )
+            .clipBehavior,
+        visitor ? Clip.hardEdge : Clip.none,
+      );
+    });
+  }
+
   testWidgets(
     'hosts the bracket with controls and a responsive match inspector',
     (tester) async {
@@ -28,15 +60,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('bracket-fit-button')), findsOneWidget);
-      // Cards panned above the pane must never paint over the event header.
-      expect(
-        tester
-            .widget<InteractiveViewer>(
-              find.byKey(const ValueKey('desktop-bracket-viewport')),
-            )
-            .clipBehavior,
-        Clip.hardEdge,
-      );
       expect(
         find.byKey(const ValueKey('bracket-current-stage-button')),
         findsOneWidget,

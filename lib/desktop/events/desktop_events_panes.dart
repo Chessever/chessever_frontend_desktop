@@ -38,6 +38,7 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
@@ -574,7 +575,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       skipError: true,
       loading:
           () => pending(
-            _EventDetailLoading(key: ValueKey(request), onRetry: retry),
+            _EventDetailLoading(
+              key: ValueKey(request),
+              onRetry: retry,
+              skeleton: ref.watch(webVisitorProvider),
+            ),
             loading: true,
           ),
       error: (error, _) {
@@ -582,6 +587,16 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           ref
               .read(eventBoardTimingProvider)
               .detailFailed(tabId, timedOut: error is TimeoutException);
+        }
+        if (!ref.watch(webVisitorProvider)) {
+          return pending(
+            _EventsMessage(
+              error is TimeoutException
+                  ? 'The event took too long to load.'
+                  : 'Couldn’t load event details.',
+              onRetry: retry,
+            ),
+          );
         }
         final gamesTour = location.tour ?? preview?.primaryTour;
         return pending(
@@ -2509,8 +2524,15 @@ class _EventEntries extends StatelessWidget {
 }
 
 class _EventDetailLoading extends HookWidget {
-  const _EventDetailLoading({super.key, required this.onRetry});
+  const _EventDetailLoading({
+    super.key,
+    required this.onRetry,
+    this.skeleton = false,
+  });
   final VoidCallback onRetry;
+
+  /// Shows the page outline above the spinner (web visitors).
+  final bool skeleton;
 
   @override
   Widget build(BuildContext context) {
@@ -2542,11 +2564,13 @@ class _EventDetailLoading extends HookWidget {
           children: [
             // The outline of the page that is coming, so a slow read never
             // reads as an empty black screen.
-            const _EventDetailSkeleton(),
-            const SizedBox(height: 20),
-            const SizedBox.square(
-              dimension: 22,
-              child: CircularProgressIndicator(
+            if (skeleton) ...[
+              const _EventDetailSkeleton(),
+              const SizedBox(height: 20),
+            ],
+            SizedBox.square(
+              dimension: skeleton ? 22 : 28,
+              child: const CircularProgressIndicator(
                 semanticsLabel: 'Loading event details',
                 color: kPrimaryColor,
                 strokeWidth: 2.5,
