@@ -131,6 +131,8 @@ class GamebaseGameWithPgn with GamebaseGameWithPgnMappable {
     required this.timeControl,
     this.whitePlayerId,
     this.blackPlayerId,
+    this.whiteFideId,
+    this.blackFideId,
     this.data,
     this.pgn,
     this.eco,
@@ -150,6 +152,8 @@ class GamebaseGameWithPgn with GamebaseGameWithPgnMappable {
   final TimeControl timeControl;
   final String? whitePlayerId;
   final String? blackPlayerId;
+  final int? whiteFideId;
+  final int? blackFideId;
   final Map<String, dynamic>? data;
   final String? pgn;
   final String? eco;

@@ -168,6 +168,7 @@ import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
+import 'package:chessever/desktop/services/archive_board_player.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/e2e/e2e_ids.dart';
@@ -11760,8 +11761,6 @@ class _BoardArea extends ConsumerWidget {
     );
     final whiteName = whiteHeader.name;
     final blackName = blackHeader.name;
-    final whiteFed = whiteHeader.federation;
-    final blackFed = blackHeader.federation;
     final whiteTitle = whiteHeader.title;
     final blackTitle = blackHeader.title;
     // When an archive game's tags decided the titles, an empty one means
@@ -11771,8 +11770,6 @@ class _BoardArea extends ConsumerWidget {
         ChessTitleUtils.carriesTitles(pgnHeaders);
     final whiteRating = whiteHeader.rating;
     final blackRating = blackHeader.rating;
-    final whiteFideId = whiteHeader.fideId;
-    final blackFideId = blackHeader.fideId;
     final gameStatus = _resolveHeaderGameStatus(
       pgnResult: pgn('Result'),
       sourceGameStatus: sourceGame?.gameStatus,
@@ -11788,6 +11785,56 @@ class _BoardArea extends ConsumerWidget {
     );
     final whitePair = headerPairs.lookup(whiteName);
     final blackPair = headerPairs.lookup(blackName);
+    final archiveIds = boardArgs?.archivePlayerIds;
+    final isArchive =
+        sourceGame == null
+            ? archiveIds != null ||
+                boardArgs?.accessContext?.origin ==
+                    DesktopDiscoveryOrigin.gamebase
+            : sourceGame?.source == GameSource.gamebase ||
+                sourceGame?.source == GameSource.twic;
+    final allowLookup =
+        isArchive &&
+        !isPrivateDesktopVideoContext(
+          accessContext: boardArgs?.accessContext,
+          hasLibrarySaveOrigin: boardArgs?.librarySaveOrigin != null,
+          hasLocalOpeningTree: boardArgs?.localOpeningTreeIndex != null,
+        );
+    ({int? id, String fed}) identity(
+      BoardPlayerHeaderMetadata header,
+      String? linkedId,
+      bool isPair,
+    ) {
+      if (!allowLookup || isPair || (header.fideId ?? 0) > 0) {
+        return (id: header.fideId, fed: header.federation);
+      }
+      final player =
+          ref
+              .watch(
+                archiveBoardPlayerProvider((
+                  name: header.name,
+                  playerId: linkedId,
+                )),
+              )
+              .valueOrNull;
+      final id = int.tryParse(player?.fideId ?? '');
+      final fed = header.federation;
+      return (
+        id: (id ?? 0) > 0 ? id : null,
+        fed: fed.isEmpty || fed == '?' ? player?.fed ?? fed : fed,
+      );
+    }
+
+    final (id: whiteFideId, fed: whiteFed) = identity(
+      whiteHeader,
+      sourceWhite?.gamebasePlayerId ?? archiveIds?.white,
+      whitePair != null,
+    );
+    final (id: blackFideId, fed: blackFed) = identity(
+      blackHeader,
+      sourceBlack?.gamebasePlayerId ?? archiveIds?.black,
+      blackPair != null,
+    );
     final whiteClockDisplay = _firstClockDisplay(
       whiteClock,
       pgn('WhiteTimeDisplay'),
@@ -11850,6 +11897,7 @@ class _BoardArea extends ConsumerWidget {
         hasHeaders
             ? DesktopBoardPlayerHeader(
               name: topName,
+              allowNameFlagLookup: !allowLookup,
               federation: topFed,
               title: topTitle,
               rating: topRating,
@@ -11879,6 +11927,7 @@ class _BoardArea extends ConsumerWidget {
         hasHeaders
             ? DesktopBoardPlayerHeader(
               name: bottomName,
+              allowNameFlagLookup: !allowLookup,
               federation: bottomFed,
               title: bottomTitle,
               rating: bottomRating,
@@ -13011,6 +13060,7 @@ double? boardPlayerAwardedPoints({
 
 class DesktopBoardPlayerHeader extends HookConsumerWidget {
   const DesktopBoardPlayerHeader({
+    this.allowNameFlagLookup = true,
     super.key,
     required this.name,
     required this.federation,
@@ -13046,6 +13096,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
   /// [name]. [name] and [fideId] stay the side's identity, so every tap
   /// still opens the pair's score card. Null renders the bar as always.
   final ConsultationPair? consultationPair;
+  final bool allowNameFlagLookup;
   final DesktopBoardPlayerResult? result;
   final bool isWhite;
   final bool isToMove;
@@ -13405,7 +13456,8 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                   BackfilledFederationFlag(
                     federation: federation,
                     fideId: fideId,
-                    playerName: name,
+                    playerName:
+                        allowNameFlagLookup && (fideId ?? 0) <= 0 ? name : null,
                     width: compact ? 20 : 22,
                     height: compact ? 14 : 15,
                     borderRadius: BorderRadius.circular(2),

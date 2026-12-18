@@ -1288,6 +1288,12 @@ class DesktopDeepLinkRouter {
         blackName: black,
         whiteRating: game.whiteElo ?? 0,
         blackRating: game.blackElo ?? 0,
+        whiteFideId: game.whiteFideId,
+        blackFideId: game.blackFideId,
+        archivePlayerIds: (
+          white: game.whitePlayerId,
+          black: game.blackPlayerId,
+        ),
         tournamentTitle: game.event ?? '',
         accessContext: access,
         initialFen: link.fen,
