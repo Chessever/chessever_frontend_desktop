@@ -126,7 +126,7 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
     ].join('  •  ');
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Semantics(
         toggled: liked,
         value: showCount ? (likes == 1 ? '1 like' : '$likes likes') : null,
@@ -158,15 +158,21 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                   decoration: BoxDecoration(
                     color:
                         liked
-                            ? kRedColor.withValues(alpha: .10)
+                            ? context.chessColors.error.withValues(alpha: .10)
                             : _hovered
-                            ? const Color(0xFF30343A)
-                            : const Color(0xFF24262A),
+                            ? (context.chessColors.isLight
+                                ? context.chessColors.hover
+                                : const Color(0xFF30343A))
+                            : (context.chessColors.isLight
+                                ? context.chessColors.panel
+                                : const Color(0xFF24262A)),
                     border: Border.all(
                       color:
                           liked || _hovered
-                              ? kRedColor.withValues(alpha: .55)
-                              : const Color(0xFF35373E),
+                              ? context.chessColors.error.withValues(alpha: .55)
+                              : (context.chessColors.isLight
+                                  ? context.chessColors.divider
+                                  : const Color(0xFF35373E)),
                     ),
                     borderRadius: BorderRadius.circular(7),
                   ),
@@ -202,8 +208,10 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                                 size: countInside ? 30 : 19,
                                 color:
                                     liked || _hovered
-                                        ? kRedColor
-                                        : const Color(0xFFD8DCE2),
+                                        ? context.chessColors.error
+                                        : (context.chessColors.isLight
+                                            ? context.chessColors.secondary
+                                            : const Color(0xFFD8DCE2)),
                               ),
                               if (countInside)
                                 ExcludeSemantics(
@@ -214,8 +222,10 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                                       style: TextStyle(
                                         color:
                                             liked
-                                                ? kBackgroundColor
-                                                : kWhiteColor,
+                                                ? context.chessColors.background
+                                                : context
+                                                    .chessColors
+                                                    .foreground,
                                         fontSize: 10,
                                         height: 1,
                                         fontWeight: FontWeight.w800,
@@ -235,7 +245,9 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                         TweenAnimationBuilder<Color?>(
                           tween: ColorTween(
                             end:
-                                liked || _hovered ? kWhiteColor : kWhiteColor70,
+                                liked || _hovered
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary,
                           ),
                           duration: const Duration(milliseconds: 140),
                           curve: Curves.easeOut,
@@ -277,7 +289,8 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
         liked ? 'Liked. Tap to unlike' : 'Like this game',
         if (likes != null) likes == 1 ? '1 like' : '$likes likes',
       ].join('. '),
-      borderColor: liked ? kRedColor.withValues(alpha: 0.55) : null,
+      borderColor:
+          liked ? context.chessColors.error.withValues(alpha: 0.55) : null,
       icon: AnimatedOpacity(
         opacity: _busy ? .55 : 1,
         duration: const Duration(milliseconds: 120),
@@ -293,14 +306,14 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
               countLabel != null
                   ? PhoneLikeCountHeart(
                     label: countLabel,
-                    fill: liked ? kRedColor : null,
+                    fill: liked ? context.chessColors.error : null,
                   )
                   : Icon(
                     liked
                         ? Icons.favorite_rounded
                         : Icons.favorite_border_rounded,
                     size: 19,
-                    color: kRedColor,
+                    color: context.chessColors.error,
                   ),
         ),
       ),

@@ -89,7 +89,10 @@ class _ExpandableFilterDropdownState<T>
             duration: const Duration(milliseconds: 200),
             padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
             decoration: BoxDecoration(
-              color: _isExpanded ? kWhiteColor : kBlack2Color,
+              color:
+                  _isExpanded
+                      ? context.chessColors.foreground
+                      : context.chessColors.panel,
               borderRadius:
                   _isExpanded
                       ? BorderRadius.vertical(top: Radius.circular(12.br))
@@ -97,8 +100,8 @@ class _ExpandableFilterDropdownState<T>
               border: Border.all(
                 color:
                     _isExpanded
-                        ? kWhiteColor.withValues(alpha: 0.2)
-                        : kDividerColor,
+                        ? context.chessColors.foreground.withValues(alpha: 0.2)
+                        : context.chessColors.divider,
               ),
             ),
             child: Row(
@@ -125,7 +128,10 @@ class _ExpandableFilterDropdownState<T>
                   Icon(
                     widget.itemIcon!(widget.value),
                     size: 18.ic,
-                    color: _isExpanded ? kBlackColor : kWhiteColor,
+                    color:
+                        _isExpanded
+                            ? kBlackColor
+                            : context.chessColors.foreground,
                   ),
                   SizedBox(width: 8.w),
                 ],
@@ -134,7 +140,10 @@ class _ExpandableFilterDropdownState<T>
                   child: Text(
                     widget.itemLabel(widget.value),
                     style: AppTypography.textSmMedium.copyWith(
-                      color: _isExpanded ? kBlackColor : kWhiteColor,
+                      color:
+                          _isExpanded
+                              ? kBlackColor
+                              : context.chessColors.foreground,
                     ),
                   ),
                 ),
@@ -147,7 +156,7 @@ class _ExpandableFilterDropdownState<T>
                     color:
                         _isExpanded
                             ? kBlackColor.withValues(alpha: 0.7)
-                            : kSecondaryTextColor,
+                            : context.chessColors.hint,
                   ),
                 ),
               ],
@@ -161,14 +170,14 @@ class _ExpandableFilterDropdownState<T>
           axisAlignment: -1,
           child: Container(
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.vertical(
                 bottom: Radius.circular(12.br),
               ),
               border: Border(
-                left: BorderSide(color: kDividerColor),
-                right: BorderSide(color: kDividerColor),
-                bottom: BorderSide(color: kDividerColor),
+                left: BorderSide(color: context.chessColors.divider),
+                right: BorderSide(color: context.chessColors.divider),
+                bottom: BorderSide(color: context.chessColors.divider),
               ),
             ),
             child: Column(
@@ -216,13 +225,19 @@ class _ExpandableFilterDropdownState<T>
               SizedBox(width: 8.w),
             ] else if (hasIcon && iconData != null) ...[
               // Fallback to IconData
-              Icon(iconData, size: 18.ic, color: kWhiteColor),
+              Icon(
+                iconData,
+                size: 18.ic,
+                color: context.chessColors.foreground,
+              ),
               SizedBox(width: 8.w),
             ],
             Expanded(
               child: Text(
                 widget.itemLabel(item),
-                style: AppTypography.textSmMedium.copyWith(color: kWhiteColor),
+                style: AppTypography.textSmMedium.copyWith(
+                  color: context.chessColors.foreground,
+                ),
               ),
             ),
           ],

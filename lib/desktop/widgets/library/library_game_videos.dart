@@ -50,7 +50,10 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
   Widget _button(String label, VoidCallback onPress) => Align(
     alignment: Alignment.centerLeft,
     child: FButton(
-      style: desktopDialogButtonStyle(tone: DesktopDialogButtonTone.ghost),
+      style: desktopDialogButtonStyle(
+        context,
+        tone: DesktopDialogButtonTone.ghost,
+      ),
       onPress: widget.enabled ? onPress : null,
       child: Expanded(child: Text(label)),
     ),

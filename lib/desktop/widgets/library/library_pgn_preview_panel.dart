@@ -87,9 +87,9 @@ class LibraryPgnPreviewPanel extends HookConsumerWidget {
     }
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -330,14 +330,16 @@ class _Header extends StatelessWidget {
             height: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.10),
+              color: context.chessColors.accent.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.35),
+              ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.file_download_outlined,
               size: 18,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
           ),
           const SizedBox(width: 12),
@@ -346,10 +348,10 @@ class _Header extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Import preview',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -359,7 +361,10 @@ class _Header extends StatelessWidget {
                   '$gameCount '
                   '${gameCount == 1 ? 'game' : 'games'} from $source — '
                   'click a row to play through, save to add into a folder.',
-                  style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.muted,
+                    fontSize: 12,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -389,17 +394,24 @@ class _EmptyMatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.search_off_rounded, size: 28, color: kLightGreyColor),
+            Icon(
+              Icons.search_off_rounded,
+              size: 28,
+              color: context.chessColors.muted,
+            ),
             SizedBox(height: 12),
             Text(
               'No imported games match the search.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
           ],
         ),

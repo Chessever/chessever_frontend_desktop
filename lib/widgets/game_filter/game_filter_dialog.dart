@@ -129,7 +129,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
           color: kBlackColor,
           borderRadius: BorderRadius.circular(16.br),
           border: Border.all(
-            color: kDarkGreyColor.withValues(alpha: 0.3),
+            color: context.chessColors.raised.withValues(alpha: 0.3),
             width: 1,
           ),
         ),
@@ -252,13 +252,15 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
         children: [
           Text(
             'Filters',
-            style: AppTypography.textMdBold.copyWith(color: kWhiteColor),
+            style: AppTypography.textMdBold.copyWith(
+              color: context.chessColors.foreground,
+            ),
           ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
             icon: Icon(
               Icons.close_rounded,
-              color: kWhiteColor.withValues(alpha: 0.6),
+              color: context.chessColors.foreground.withValues(alpha: 0.6),
               size: 20.ic,
             ),
           ),
@@ -279,8 +281,8 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
               child: OutlinedButton(
                 onPressed: _resetFilters,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: kWhiteColor,
-                  backgroundColor: kBlack2Color,
+                  foregroundColor: context.chessColors.foreground,
+                  backgroundColor: context.chessColors.panel,
                   side: BorderSide.none,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10.br),
@@ -288,7 +290,9 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
                 ),
                 child: Text(
                   'Reset',
-                  style: AppTypography.textSmBold.copyWith(color: kWhiteColor),
+                  style: AppTypography.textSmBold.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
                 ),
               ),
             ),
@@ -301,7 +305,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
               child: ElevatedButton(
                 onPressed: _applyFilters,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: kWhiteColor,
+                  backgroundColor: context.chessColors.foreground,
                   foregroundColor: kBlackColor,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -347,7 +351,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
     return Text(
       text,
       style: AppTypography.textSmMedium.copyWith(
-        color: kWhiteColor,
+        color: context.chessColors.foreground,
         letterSpacing: 0.3,
       ),
     );

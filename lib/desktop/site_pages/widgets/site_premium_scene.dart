@@ -29,16 +29,25 @@ class SitePremiumScene extends StatelessWidget {
                         radius: .72,
                         colors: [
                           Color.alphaBlend(
-                            kPrimaryColor.withValues(alpha: .12),
-                            kBackgroundColor,
+                            context.chessColors.accent.withValues(alpha: .12),
+                            context.chessColors.background,
                           ),
-                          kBackgroundColor,
+                          context.chessColors.background,
                         ],
                       ),
                     ),
                   ),
         ),
       ),
+      // Keep the winter scene visible behind the dark light-mode heading.
+      if (winter && context.chessColors.isLight)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(
+              color: context.chessColors.background.withValues(alpha: .86),
+            ),
+          ),
+        ),
       child,
     ],
   );

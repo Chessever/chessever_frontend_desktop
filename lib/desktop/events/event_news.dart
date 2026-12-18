@@ -81,21 +81,27 @@ class EventNewsView extends StatelessWidget {
                         ? 'Partner coverage is temporarily unavailable.'
                         : 'No news has been published for this event.',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 14),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 14,
+                    ),
                   ),
                   if (partnerUnavailable) ...[
                     const SizedBox(height: 12),
                     DesktopRankingsButton(
                       outlined: true,
                       onPress: onRetry,
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: 20,
                           vertical: 12,
                         ),
                         child: Text(
                           'Retry',
-                          style: TextStyle(color: kPrimaryColor, fontSize: 14),
+                          style: TextStyle(
+                            color: context.chessColors.accent,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
                     ),
@@ -120,9 +126,12 @@ class EventNewsView extends StatelessWidget {
                 builder:
                     (hovered) => Container(
                       decoration: BoxDecoration(
-                        color: hovered ? kBlack3Color : kBlack2Color,
+                        color:
+                            hovered
+                                ? context.chessColors.hover
+                                : context.chessColors.panel,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: kDividerColor),
+                        border: Border.all(color: context.chessColors.divider),
                       ),
                       padding: const EdgeInsets.all(13),
                       child: Row(
@@ -137,8 +146,8 @@ class EventNewsView extends StatelessWidget {
                                   children: [
                                     Text(
                                       publisher.name,
-                                      style: const TextStyle(
-                                        color: kPrimaryColor,
+                                      style: TextStyle(
+                                        color: context.chessColors.accent,
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -146,8 +155,8 @@ class EventNewsView extends StatelessWidget {
                                     if (date != null)
                                       Text(
                                         formatNewsDate(date),
-                                        style: const TextStyle(
-                                          color: kWhiteColor70,
+                                        style: TextStyle(
+                                          color: context.chessColors.secondary,
                                           fontSize: 12,
                                         ),
                                       ),
@@ -157,7 +166,7 @@ class EventNewsView extends StatelessWidget {
                                 Text(
                                   story.title,
                                   style: TextStyle(
-                                    color: kWhiteColor,
+                                    color: context.chessColors.foreground,
                                     fontSize: phone ? 15 : 17,
                                     height: 1.35,
                                     fontWeight: FontWeight.w600,

@@ -171,7 +171,7 @@ class _DesktopModalShell extends StatelessWidget {
             // forui-feel dark chrome — same surface palette the rest of
             // the desktop shell uses so the modal sits in the design
             // system rather than next to it.
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             elevation: 12,
             shadowColor: Colors.black.withValues(alpha: 0.5),
             shape: shape,
@@ -201,16 +201,16 @@ class _ModalTitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
               ),

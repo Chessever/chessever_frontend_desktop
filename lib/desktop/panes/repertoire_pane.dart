@@ -376,7 +376,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
 
     if (entries.isEmpty) {
       return ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -451,7 +451,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     return Focus(
       onKeyEvent: _onKey,
       child: ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: CollapsingHeaderLayout(
           resetKey: (_page, shown?.id),
           collapsedBar: CollapsedHeaderBar(
@@ -478,9 +478,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                     Expanded(
                       child:
                           current == null
-                              ? const Text(
+                              ? Text(
                                 'Repertoire',
-                                style: RepertoireType.heading,
+                                style: RepertoireType.heading(context),
                               )
                               : Align(
                                 alignment: Alignment.centerLeft,
@@ -507,8 +507,8 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                 const SizedBox(height: 8),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: kBlack2Color,
-                    border: Border.all(color: kDividerColor),
+                    color: context.chessColors.panel,
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(1),
@@ -540,13 +540,16 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                             const SizedBox(height: 6),
                             if (games && shown != null) ...[
                               if (shown.caption.isNotEmpty)
-                                Text(shown.caption, style: RepertoireType.note),
+                                Text(
+                                  shown.caption,
+                                  style: RepertoireType.note(context),
+                                ),
                               if (shown.moves.isNotEmpty)
                                 RepertoireMoveLine(moves: shown.moves),
                             ] else ...[
-                              Text(counts, style: RepertoireType.note),
+                              Text(counts, style: RepertoireType.note(context)),
                               if (sync != null)
-                                Text(sync, style: RepertoireType.meta),
+                                Text(sync, style: RepertoireType.meta(context)),
                             ],
                           ],
                           search: _LineSearch(
@@ -560,9 +563,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                           gamesControls:
                               canFilter ? const GameViewModeToggle() : null,
                         ),
-                        const Divider(height: 1, color: kDividerColor),
+                        Divider(height: 1, color: context.chessColors.divider),
                         ColoredBox(
-                          color: kBackgroundColor,
+                          color: context.chessColors.background,
                           child: Wrap(
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
@@ -686,9 +689,9 @@ class _BoardStrip extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(5),
-                  color: kPrimaryColor.withValues(alpha: .08),
+                  color: context.chessColors.accent.withValues(alpha: .08),
                   border: Border.all(
-                    color: kPrimaryColor.withValues(alpha: .32),
+                    color: context.chessColors.accent.withValues(alpha: .32),
                   ),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -696,9 +699,9 @@ class _BoardStrip extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Text(
                     '+$remaining',
-                    style: RepertoireType.heading.copyWith(
-                      color: kPrimaryColor,
-                    ),
+                    style: RepertoireType.heading(
+                      context,
+                    ).copyWith(color: context.chessColors.accent),
                   ),
                 ),
               ),
@@ -756,9 +759,9 @@ class _LineSearch extends StatelessWidget {
           margin: const EdgeInsets.only(top: 4),
           constraints: const BoxConstraints(maxHeight: 310),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: const [
               BoxShadow(color: Color(0x44000000), blurRadius: 16),
             ],
@@ -778,14 +781,16 @@ class _LineSearch extends StatelessWidget {
               return DesktopTappable(
                 key: ValueKey('repertoire_suggestion:${entry.id}'),
                 onPress: () => choose(entry),
-                hoverColor: kWhiteColor.withValues(alpha: .05),
+                hoverColor: context.chessColors.foreground.withValues(
+                  alpha: .05,
+                ),
                 child: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(5),
                     color:
                         i == active
-                            ? kPrimaryColor.withValues(alpha: .1)
+                            ? context.chessColors.accent.withValues(alpha: .1)
                             : null,
                   ),
                   child: Row(
@@ -805,14 +810,14 @@ class _LineSearch extends StatelessWidget {
                               entry.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: RepertoireType.body,
+                              style: RepertoireType.body(context),
                             ),
                             if (entry.caption.isNotEmpty)
                               Text(
                                 entry.caption,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: RepertoireType.meta,
+                                style: RepertoireType.meta(context),
                               ),
                           ],
                         ),
@@ -949,16 +954,16 @@ class _EmptyRepertoire extends StatelessWidget {
                 radius: 8,
               ),
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 'Follow your openings',
-                style: RepertoireType.title,
+                style: RepertoireType.title(context),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Save an opening or a position. Every game that reaches it '
                 'gathers here, on every device you sign in to.',
-                style: RepertoireType.note,
+                style: RepertoireType.note(context),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
@@ -981,10 +986,10 @@ class _EmptyRepertoire extends StatelessWidget {
                     ),
               ),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'On any board, right-click and choose Save position to '
                 'Repertoire.',
-                style: RepertoireType.meta,
+                style: RepertoireType.meta(context),
                 textAlign: TextAlign.center,
               ),
             ],

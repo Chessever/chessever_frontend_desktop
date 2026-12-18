@@ -33,9 +33,9 @@ class _LikeTagsDialog extends ConsumerWidget {
         constraints: const BoxConstraints(maxWidth: 460),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
@@ -43,10 +43,10 @@ class _LikeTagsDialog extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                Text(
                   'Tags',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -115,7 +115,9 @@ class _LikeTagToggleState extends State<LikeTagToggle> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     final border =
-        selected ? kPrimaryColor.withValues(alpha: 0.35) : kDividerColor;
+        selected
+            ? context.chessColors.accent.withValues(alpha: 0.35)
+            : context.chessColors.divider;
     return Semantics(
       button: true,
       selected: selected,
@@ -139,12 +141,22 @@ class _LikeTagToggleState extends State<LikeTagToggle> {
                 final t = h.clamp(0.0, 1.0);
                 final background =
                     selected
-                        ? kPrimaryColor.withValues(alpha: 0.10 + 0.06 * t)
-                        : Color.lerp(Colors.transparent, kBlack3Color, t)!;
+                        ? context.chessColors.accent.withValues(
+                          alpha: 0.10 + 0.06 * t,
+                        )
+                        : Color.lerp(
+                          Colors.transparent,
+                          context.chessColors.hover,
+                          t,
+                        )!;
                 final foreground =
                     selected
-                        ? kPrimaryColor
-                        : Color.lerp(kWhiteColor70, kWhiteColor, t)!;
+                        ? context.chessColors.accent
+                        : Color.lerp(
+                          context.chessColors.secondary,
+                          context.chessColors.foreground,
+                          t,
+                        )!;
                 return Container(
                   constraints: const BoxConstraints(minHeight: 32),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -178,8 +190,8 @@ class _LikeTagToggleState extends State<LikeTagToggle> {
                         const SizedBox(width: 6),
                         Text(
                           '${widget.count}',
-                          style: const TextStyle(
-                            color: kLightGreyColor,
+                          style: TextStyle(
+                            color: context.chessColors.muted,
                             fontSize: 11.5,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),

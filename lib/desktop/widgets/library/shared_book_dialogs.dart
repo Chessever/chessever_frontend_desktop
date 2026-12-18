@@ -19,7 +19,8 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
-const _bodyStyle = TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.5);
+TextStyle _bodyStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 13, height: 1.5);
 
 /// Publish, copy or revoke the public link of a root database.
 Future<void> showShareDatabaseDialog(
@@ -74,7 +75,7 @@ class _ShareDatabaseBodyState extends ConsumerState<_ShareDatabaseBody> {
     final token = _token;
     final url = token == null ? null : sharedBookUrl(token);
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
         child: Column(
@@ -83,8 +84,8 @@ class _ShareDatabaseBodyState extends ConsumerState<_ShareDatabaseBody> {
           children: [
             Text(
               widget.folder.name,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
               ),
@@ -97,7 +98,7 @@ class _ShareDatabaseBodyState extends ConsumerState<_ShareDatabaseBody> {
                       'cannot change it.'
                   : 'Anyone with this link can add the database to their '
                       'library, read it and export it.',
-              style: _bodyStyle,
+              style: _bodyStyle(context),
             ),
             const SizedBox(height: 16),
             if (url != null) ...[
@@ -107,14 +108,17 @@ class _ShareDatabaseBodyState extends ConsumerState<_ShareDatabaseBody> {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
                 child: SelectableText(
                   url,
                   maxLines: 1,
-                  style: const TextStyle(color: kWhiteColor, fontSize: 13),
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 13,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -122,7 +126,10 @@ class _ShareDatabaseBodyState extends ConsumerState<_ShareDatabaseBody> {
             if (_error != null) ...[
               Text(
                 _error!,
-                style: const TextStyle(color: kRedColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 12,
+                ),
               ),
               const SizedBox(height: 12),
             ],
@@ -266,12 +273,12 @@ class _SharedBookPreviewBodyState
       sharedBookPreviewProvider(widget.shareToken),
     );
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
         child: previewAsync.when(
           loading:
-              () => const Padding(
+              () => Padding(
                 padding: EdgeInsets.symmetric(vertical: 18),
                 child: Row(
                   children: [
@@ -279,11 +286,11 @@ class _SharedBookPreviewBodyState
                       dimension: 14,
                       child: DesktopSpinner(
                         strokeWidth: 2,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                       ),
                     ),
                     SizedBox(width: 10),
-                    Text('Loading shared database', style: _bodyStyle),
+                    Text('Loading shared database', style: _bodyStyle(context)),
                   ],
                 ),
               ),
@@ -292,9 +299,9 @@ class _SharedBookPreviewBodyState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'Could not load this shared database.',
-                    style: _bodyStyle,
+                    style: _bodyStyle(context),
                   ),
                   const SizedBox(height: 16),
                   Align(
@@ -311,12 +318,12 @@ class _SharedBookPreviewBodyState
               ),
           data: (preview) {
             if (preview == null) {
-              return const Padding(
+              return Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   'This link is no longer shared. Ask the owner for a new '
                   'one.',
-                  style: _bodyStyle,
+                  style: _bodyStyle(context),
                 ),
               );
             }
@@ -327,8 +334,8 @@ class _SharedBookPreviewBodyState
               children: [
                 Text(
                   preview.name,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
@@ -340,23 +347,26 @@ class _SharedBookPreviewBodyState
                     '${preview.gameCount} '
                         '${preview.gameCount == 1 ? 'game' : 'games'}',
                   ].join('  ·  '),
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 13,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text(
+                Text(
                   'Adding it keeps it read-only in your library. You can '
                   'export its games at any time.',
-                  style: _bodyStyle,
+                  style: _bodyStyle(context),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(
                     _error!,
-                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 18),
@@ -394,7 +404,7 @@ Future<bool> confirmRemoveSharedBook(
     maxWidth: 440,
     builder:
         (modalContext) => FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
             child: Column(
@@ -404,7 +414,7 @@ Future<bool> confirmRemoveSharedBook(
                 Text(
                   '"${folder.name}" leaves your library. The owner keeps it, and '
                   'you can add it again from its link.',
-                  style: _bodyStyle,
+                  style: _bodyStyle(context),
                 ),
                 const SizedBox(height: 18),
                 Align(

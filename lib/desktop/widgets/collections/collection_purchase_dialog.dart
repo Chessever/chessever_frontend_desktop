@@ -118,7 +118,7 @@ Future<CollectionPurchaseOutcome> showCollectionPurchaseDialog(
     maxHeight: (MediaQuery.sizeOf(context).height * 0.92).clamp(0.0, 720.0),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: kDividerColor),
+      side: BorderSide(color: context.chessColors.divider),
     ),
     builder:
         (_) =>
@@ -229,8 +229,7 @@ Future<void> finishCollectionPurchase(
           surface: surface,
         )
       else ...{
-        'collection_id':
-            (target?.id.isEmpty ?? true) ? null : target!.id,
+        'collection_id': (target?.id.isEmpty ?? true) ? null : target!.id,
         'collection_slug': slug,
         'provider': kCollectionOffersStripe,
         'surface': surface,
@@ -463,10 +462,7 @@ class _CollectionPurchaseViewState
       _error = null;
       _note = null;
     });
-    desktopCollectionPurchaseAnalytics(
-      kCollectionPurchaseStarted,
-      _eventProps,
-    );
+    desktopCollectionPurchaseAnalytics(kCollectionPurchaseStarted, _eventProps);
     final leavesPage = ref.read(collectionCheckoutLeavesPageProvider);
     WebEvent.beginCheckout.track(WebPlacement.collection);
     try {
@@ -687,10 +683,14 @@ class _CollectionPurchaseViewState
         _close(const _PremiumIncluded());
         return;
       }
-      setState(() => _error = "Couldn't check your purchases. Please try again.");
+      setState(
+        () => _error = "Couldn't check your purchases. Please try again.",
+      );
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = "Couldn't check your purchases. Please try again.");
+      setState(
+        () => _error = "Couldn't check your purchases. Please try again.",
+      );
     } finally {
       if (mounted) setState(() => _restoring = false);
     }
@@ -746,7 +746,8 @@ class _CollectionPurchaseViewState
       CollectionMode.premiumOrPaid => 'Free with Premium',
       CollectionMode.paidDiscount when discount && _paysPremiumPrice =>
         'Your Premium price. ${_fullLabel!} without Premium.',
-      CollectionMode.paidDiscount when discount => '$_premiumLabel with Premium',
+      CollectionMode.paidDiscount when discount =>
+        '$_premiumLabel with Premium',
       _ => 'Yours to keep, on every device.',
     };
     final String? premiumPlate;
@@ -791,7 +792,9 @@ class _CollectionPurchaseViewState
         if (_phase == _Phase.waiting || _phase == _Phase.checking)
           _WaitingLine(
             onReopen:
-                _checkoutUrl == null ? null : () => unawaited(_reopenCheckout()),
+                _checkoutUrl == null
+                    ? null
+                    : () => unawaited(_reopenCheckout()),
           ),
         if (_note != null) _StatusText(_note!),
         if (_salesClosed)
@@ -878,8 +881,8 @@ class _PurchaseLayout extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 19,
                       height: 1.3,
                       fontWeight: FontWeight.w700,
@@ -894,8 +897,8 @@ class _PurchaseLayout extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.4,
                     ),
@@ -910,8 +913,8 @@ class _PurchaseLayout extends StatelessWidget {
                         Text(
                           headline!,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 21,
                             height: 1.25,
                             fontWeight: FontWeight.w600,
@@ -922,8 +925,8 @@ class _PurchaseLayout extends StatelessWidget {
                           price!,
                           key: const ValueKey('collection-purchase-price'),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 44,
                             height: 1.1,
                             fontWeight: FontWeight.w600,
@@ -935,10 +938,12 @@ class _PurchaseLayout extends StatelessWidget {
                         const SizedBox(height: 8),
                         Text(
                           premiumLine!,
-                          key: const ValueKey('collection-purchase-premium-line'),
+                          key: const ValueKey(
+                            'collection-purchase-premium-line',
+                          ),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 14,
                             height: 1.4,
                             fontFeatures: [FontFeature.tabularFigures()],
@@ -975,17 +980,21 @@ class _PurchaseLayout extends StatelessWidget {
                 ),
                 if (copyLine != null || footnote != null) ...[
                   const SizedBox(height: 12),
-                  const Divider(height: 1, thickness: 1, color: kDividerColor),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: context.chessColors.divider,
+                  ),
                   const SizedBox(height: 12),
                 ],
                 if (copyLine != null)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.content_copy_rounded,
                         size: 13,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -993,8 +1002,8 @@ class _PurchaseLayout extends StatelessWidget {
                           copyLine!,
                           key: const ValueKey('collection-purchase-copy-rule'),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             height: 1.4,
                           ),
@@ -1008,7 +1017,9 @@ class _PurchaseLayout extends StatelessWidget {
                     footnote!,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.5),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.5,
+                      ),
                       fontSize: 11.5,
                       height: 1.4,
                     ),
@@ -1044,7 +1055,7 @@ class _StatusText extends StatelessWidget {
     text,
     textAlign: TextAlign.center,
     style: TextStyle(
-      color: error ? kRedColor : kWhiteColor70,
+      color: error ? context.chessColors.error : context.chessColors.secondary,
       fontSize: 12.5,
       height: 1.4,
     ),
@@ -1062,27 +1073,27 @@ class _WaitingLine extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 14,
             height: 14,
             child: DesktopSpinner(
               strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+              valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
             ),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
               'Finish paying in your browser. This unlocks as soon as the payment arrives.',
               style: TextStyle(
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
                 fontSize: 12.5,
                 height: 1.4,
               ),

@@ -114,7 +114,7 @@ Future<Rect?> showCoverCropDialog(
   transitionDuration: const Duration(milliseconds: 140),
   pageBuilder:
       (ctx, _, _) => FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: Center(
           child: CoverCropCard(
             bytes: bytes,
@@ -252,9 +252,9 @@ class _CoverCropCardState extends State<CoverCropCard> {
             width: math.max(380, _frame.width + 40),
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.4),
@@ -269,8 +269,8 @@ class _CoverCropCardState extends State<CoverCropCard> {
               children: [
                 Text(
                   widget.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -278,8 +278,8 @@ class _CoverCropCardState extends State<CoverCropCard> {
                 const SizedBox(height: 4),
                 Text(
                   widget.instructions,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     height: 1.4,
                   ),
@@ -293,7 +293,9 @@ class _CoverCropCardState extends State<CoverCropCard> {
                       height: _frame.height,
                       foregroundDecoration: BoxDecoration(
                         border: Border.all(
-                          color: kWhiteColor.withValues(alpha: 0.5),
+                          color: context.chessColors.foreground.withValues(
+                            alpha: 0.5,
+                          ),
                         ),
                         borderRadius: BorderRadius.circular(4),
                       ),
@@ -322,17 +324,17 @@ class _CoverCropCardState extends State<CoverCropCard> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.photo_size_select_small,
                       size: 16,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                     Expanded(
                       child: SliderTheme(
                         data: SliderTheme.of(context).copyWith(
-                          activeTrackColor: kPrimaryColor,
-                          inactiveTrackColor: kDividerColor,
-                          thumbColor: kWhiteColor,
+                          activeTrackColor: context.chessColors.accent,
+                          inactiveTrackColor: context.chessColors.divider,
+                          thumbColor: context.chessColors.foreground,
                           overlayShape: SliderComponentShape.noOverlay,
                           trackHeight: 2,
                         ),
@@ -354,10 +356,10 @@ class _CoverCropCardState extends State<CoverCropCard> {
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.photo_size_select_large,
                       size: 16,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                   ],
                 ),

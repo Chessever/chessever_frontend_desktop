@@ -146,7 +146,7 @@ class _TournamentCategorySwitcherState
     }
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder:
@@ -172,8 +172,8 @@ class _TournamentCategorySwitcherState
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.1,
@@ -187,16 +187,16 @@ class _TournamentCategorySwitcherState
                     vertical: 1,
                   ),
                   decoration: BoxDecoration(
-                    color: kPrimaryColor.withValues(alpha: 0.16),
+                    color: context.chessColors.accent.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: kPrimaryColor.withValues(alpha: 0.4),
+                      color: context.chessColors.accent.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Text(
                     '${tours.length}',
-                    style: const TextStyle(
-                      color: kPrimaryColor,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -204,10 +204,10 @@ class _TournamentCategorySwitcherState
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(
+                Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 17,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                 ),
               ],
             ),
@@ -245,13 +245,16 @@ class _SwitcherTriggerState extends State<_SwitcherTrigger> {
             curve: Curves.easeOut,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : kBlack2Color,
+              color:
+                  _hovered
+                      ? context.chessColors.hover
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
                 color:
                     _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.45)
-                        : kDividerColor,
+                        ? context.chessColors.accent.withValues(alpha: 0.45)
+                        : context.chessColors.divider,
               ),
             ),
             child: widget.child,
@@ -327,9 +330,9 @@ class _CategoryMenuState extends State<_CategoryMenu> {
       constraints: BoxConstraints(maxHeight: maxHeight),
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -342,12 +345,12 @@ class _CategoryMenuState extends State<_CategoryMenu> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(10, 6, 10, 8),
             child: Text(
               'CATEGORY',
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.muted,
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.9,
@@ -445,17 +448,17 @@ class _CategoryRowState extends State<_CategoryRow> {
             decoration: BoxDecoration(
               color:
                   selected
-                      ? kPrimaryColor.withValues(alpha: 0.14)
+                      ? context.chessColors.accent.withValues(alpha: 0.14)
                       // Same-hue transparent rest, so the hover fade does
                       // not dip through translucent black.
                       : (_hovered
-                          ? kBlack3Color
-                          : kBlack3Color.withValues(alpha: 0)),
+                          ? context.chessColors.hover
+                          : context.chessColors.hover.withValues(alpha: 0)),
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
                 color:
                     selected
-                        ? kPrimaryColor.withValues(alpha: 0.45)
+                        ? context.chessColors.accent.withValues(alpha: 0.45)
                         : Colors.transparent,
               ),
             ),
@@ -471,7 +474,7 @@ class _CategoryRowState extends State<_CategoryRow> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight:
                               selected ? FontWeight.w800 : FontWeight.w600,
@@ -487,8 +490,8 @@ class _CategoryRowState extends State<_CategoryRow> {
                                 tour.info.tc!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kLightGreyColor,
+                                style: TextStyle(
+                                  color: context.chessColors.muted,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
                                 ),

@@ -101,7 +101,7 @@ class CountrymenPane extends HookConsumerWidget {
     // scrolls (Home's collapse); the bar keeps the country, the tabs, the
     // games toggles and a search button that brings the field back.
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: CollapsingHeaderLayout(
         resetKey: selectedMode,
         collapsedBar: _CountrymenCollapsedBar(
@@ -302,9 +302,9 @@ class _CountrymenCollapsedBar extends StatelessWidget {
       revealLabel: 'Show country header',
       leading:
           code.isEmpty
-              ? const Icon(
+              ? Icon(
                 Icons.public_outlined,
-                color: kLightGreyColor,
+                color: context.chessColors.metadata,
                 size: 18,
               )
               : FederationFlag(
@@ -779,13 +779,16 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
                 curve: Curves.easeOutCubic,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: _hovered ? kBlack3Color : kBlack2Color,
+                  color:
+                      _hovered
+                          ? context.chessColors.hover
+                          : context.chessColors.panel,
                   borderRadius: BorderRadius.circular(9),
                   border: Border.all(
                     color:
                         _hovered
-                            ? kPrimaryColor.withValues(alpha: 0.32)
-                            : kDividerColor,
+                            ? context.chessColors.accent.withValues(alpha: 0.32)
+                            : context.chessColors.divider,
                   ),
                 ),
                 child: Row(
@@ -794,16 +797,16 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
                       width: 54,
                       height: 54,
                       decoration: BoxDecoration(
-                        color: kBlack3Color,
+                        color: context.chessColors.hover,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: kDividerColor),
+                        border: Border.all(color: context.chessColors.divider),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         live
                             ? Icons.radio_button_checked_rounded
                             : Icons.emoji_events_outlined,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                         size: 24,
                       ),
                     ),
@@ -817,8 +820,8 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
                             event.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                             ),
@@ -834,7 +837,10 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
                                         ? Icons.circle
                                         : Icons.calendar_today_rounded,
                                 label: live ? 'Live' : event.dates,
-                                color: live ? kPrimaryColor : kWhiteColor70,
+                                color:
+                                    live
+                                        ? context.chessColors.accent
+                                        : context.chessColors.secondary,
                               ),
                               if (event.timeControl.isNotEmpty)
                                 _MiniChip(
@@ -861,10 +867,10 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
                       onTap: () => unawaited(_toggleFavorite()),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
                       size: 18,
-                      color: kLightGreyColor,
+                      color: context.chessColors.metadata,
                     ),
                   ],
                 ),
@@ -1167,13 +1173,16 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: _hovered ? kBlack3Color : kBlack2Color,
+                color:
+                    _hovered
+                        ? context.chessColors.hover
+                        : context.chessColors.panel,
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(
                   color:
                       _hovered
-                          ? kPrimaryColor.withValues(alpha: 0.32)
-                          : kDividerColor,
+                          ? context.chessColors.accent.withValues(alpha: 0.32)
+                          : context.chessColors.divider,
                 ),
               ),
               child: Row(
@@ -1200,8 +1209,8 @@ class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
                                 player.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -1282,7 +1291,7 @@ class _CountryPlayerAvatar extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(1.5),
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: FederationFlag(
@@ -1342,7 +1351,10 @@ class _FavoriteStarButtonState extends State<_FavoriteStarButton> {
                     ? Icons.favorite_rounded
                     : Icons.favorite_border_rounded,
                 size: 18,
-                color: widget.active ? kPrimaryColor : kWhiteColor70,
+                color:
+                    widget.active
+                        ? context.chessColors.accent
+                        : context.chessColors.secondary,
               ),
             ),
           ),
@@ -1362,19 +1374,25 @@ class _FavoritePlayersHeart extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
-        color: kRedColor.withValues(alpha: 0.12),
+        color: context.chessColors.error.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: kRedColor.withValues(alpha: 0.34)),
+        border: Border.all(
+          color: context.chessColors.error.withValues(alpha: 0.34),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.favorite_rounded, color: kRedColor, size: 13),
+          Icon(
+            Icons.favorite_rounded,
+            color: context.chessColors.error,
+            size: 13,
+          ),
           const SizedBox(width: 4),
           Text(
             '$count',
-            style: const TextStyle(
-              color: kRedColor,
+            style: TextStyle(
+              color: context.chessColors.error,
               fontSize: 10.5,
               fontWeight: FontWeight.w800,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -1387,26 +1405,22 @@ class _FavoritePlayersHeart extends StatelessWidget {
 }
 
 class _MiniChip extends StatelessWidget {
-  const _MiniChip({
-    required this.label,
-    this.icon,
-    this.flag,
-    this.color = kWhiteColor70,
-  });
+  const _MiniChip({required this.label, this.icon, this.flag, this.color});
 
   final String label;
   final IconData? icon;
   final String? flag;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? context.chessColors.secondary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1460,7 +1474,7 @@ class _InlineLoader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(vertical: 24),
       child: Center(
         child: SizedBox(
@@ -1468,7 +1482,7 @@ class _InlineLoader extends StatelessWidget {
           height: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -1494,7 +1508,8 @@ class _PaneStateMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = error ? kRedColor : kPrimaryColor;
+    final accent =
+        error ? context.chessColors.error : context.chessColors.accent;
     return Center(
       child: Cue.onMount(
         motion: const CueMotion.smooth(),
@@ -1519,8 +1534,8 @@ class _PaneStateMessage extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1529,7 +1544,10 @@ class _PaneStateMessage extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.metadata,
+                  fontSize: 12,
+                ),
               ),
               if (action != null) ...[const SizedBox(height: 16), action!],
             ],
@@ -1574,8 +1592,8 @@ class _CountrymenHero extends StatelessWidget {
     final code = countryCode == null ? '' : countryCode!.toUpperCase();
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -1604,8 +1622,8 @@ class _CountrymenHero extends StatelessWidget {
                       hasCountry ? countryName! : 'Set country in Settings',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.2,
@@ -1619,9 +1637,9 @@ class _CountrymenHero extends StatelessWidget {
                     acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.public_outlined,
-                          color: kLightGreyColor,
+                          color: context.chessColors.metadata,
                           size: 13,
                         ),
                         const SizedBox(width: 6),
@@ -1634,8 +1652,8 @@ class _CountrymenHero extends StatelessWidget {
                                 : 'Pick a country in Settings → Account.',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kLightGreyColor,
+                            style: TextStyle(
+                              color: context.chessColors.metadata,
                               fontSize: 12,
                               letterSpacing: 0.1,
                               fontFeatures: [FontFeature.tabularFigures()],
@@ -1738,13 +1756,13 @@ class _FlagBadgeState extends State<_FlagBadge> {
               width: w,
               height: h,
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color:
                       Color.lerp(
-                        kDividerColor,
-                        kPrimaryColor.withValues(alpha: 0.5),
+                        context.chessColors.divider,
+                        context.chessColors.accent.withValues(alpha: 0.5),
                         t,
                       )!,
                 ),
@@ -1779,9 +1797,9 @@ class _FlagBadgeState extends State<_FlagBadge> {
                     ),
                   ),
                 )
-                : const Icon(
+                : Icon(
                   Icons.public_outlined,
-                  color: kLightGreyColor,
+                  color: context.chessColors.metadata,
                   size: 22,
                 ),
       ),
@@ -1827,17 +1845,25 @@ class _StatChipState extends State<_StatChip> {
   Widget build(BuildContext context) {
     final (baseBorder, fg, dot) = switch (widget.tone) {
       _StatTone.live => (
-        kPrimaryColor.withValues(alpha: 0.5),
-        kPrimaryColor,
-        kPrimaryColor,
+        context.chessColors.accent.withValues(alpha: 0.5),
+        context.chessColors.accent,
+        context.chessColors.accent,
       ),
-      _StatTone.neutral => (kDividerColor, kWhiteColor, kPrimaryColor),
-      _StatTone.muted => (kDividerColor, kLightGreyColor, kLightGreyColor),
+      _StatTone.neutral => (
+        context.chessColors.divider,
+        context.chessColors.foreground,
+        context.chessColors.accent,
+      ),
+      _StatTone.muted => (
+        context.chessColors.divider,
+        context.chessColors.metadata,
+        context.chessColors.metadata,
+      ),
     };
     final accent = switch (widget.tone) {
-      _StatTone.live => kPrimaryColor,
-      _StatTone.neutral => kPrimaryColor,
-      _StatTone.muted => kLightGreyColor,
+      _StatTone.live => context.chessColors.accent,
+      _StatTone.neutral => context.chessColors.accent,
+      _StatTone.muted => context.chessColors.metadata,
     };
     final clickable = widget.onTap != null;
     final selected = widget.selected;
@@ -1852,8 +1878,8 @@ class _StatChipState extends State<_StatChip> {
         selected
             ? accent.withValues(alpha: 0.14)
             : _hovered && clickable
-            ? kBlack2Color.withValues(alpha: 0.85)
-            : kBlack2Color;
+            ? context.chessColors.panel.withValues(alpha: 0.85)
+            : context.chessColors.panel;
 
     final pill = AnimatedContainer(
       duration: const Duration(milliseconds: 140),
@@ -1908,8 +1934,8 @@ class _StatChipState extends State<_StatChip> {
             child: Text(
               '${widget.value}',
               key: ValueKey('chip-${widget.label}-${widget.value}'),
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -2129,12 +2155,12 @@ class _Loading extends StatelessWidget {
       child: Cue.onMount(
         motion: const CueMotion.smooth(),
         acts: const [Act.fadeIn()],
-        child: const SizedBox(
+        child: SizedBox(
           width: 22,
           height: 22,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -2157,7 +2183,7 @@ class _Error extends StatelessWidget {
           child: Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: kRedColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.error, fontSize: 12),
           ),
         ),
       ),
@@ -2184,15 +2210,15 @@ class _Empty extends StatelessWidget {
                   width: 56,
                   height: 56,
                   decoration: BoxDecoration(
-                    color: kBlack2Color,
+                    color: context.chessColors.panel,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(
+                  child: Icon(
                     Icons.public_off_outlined,
                     size: 26,
-                    color: kLightGreyColor,
+                    color: context.chessColors.metadata,
                   ),
                 ),
               ),
@@ -2200,10 +2226,10 @@ class _Empty extends StatelessWidget {
               Actor(
                 delay: const Duration(milliseconds: 100),
                 acts: const [Act.fadeIn(), Act.slideY(from: 0.18)],
-                child: const Text(
+                child: Text(
                   'No games for your country right now',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -2213,9 +2239,12 @@ class _Empty extends StatelessWidget {
               Actor(
                 delay: const Duration(milliseconds: 160),
                 acts: const [Act.fadeIn(), Act.slideY(from: 0.18)],
-                child: const Text(
+                child: Text(
                   'Set a country in Settings → Account.',
-                  style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.metadata,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],

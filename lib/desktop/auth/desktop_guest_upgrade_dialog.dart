@@ -156,7 +156,7 @@ class WebAccountSignInPane extends ConsumerWidget {
     if (!ref.watch(webVisitorProvider)) return child;
 
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Center(
         child: DesktopScrollHost(
           child: SingleChildScrollView(
@@ -165,8 +165,8 @@ class WebAccountSignInPane extends ConsumerWidget {
               constraints: const BoxConstraints(maxWidth: 380),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
-                  border: Border.all(color: kDividerColor),
+                  color: context.chessColors.panel,
+                  border: Border.all(color: context.chessColors.divider),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: _GuestAccountBody(
@@ -300,8 +300,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
         children: [
           Text(
             widget.title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w700,
               height: 1.25,
@@ -310,8 +310,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
           const SizedBox(height: 8),
           Text(
             widget.message,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 13,
               height: 1.45,
             ),
@@ -327,8 +327,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
                         : unsaved.length == 1
                         ? '1 board has unsaved analysis.'
                         : '${unsaved.length} boards have unsaved analysis.',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -380,8 +380,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
                 (_, false) => 'Finish signing in with Apple in your browser.',
                 (_, true) => 'Finish signing in with Apple.',
               },
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.45,
               ),
@@ -391,7 +391,7 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.error, fontSize: 12),
             ),
           ],
           if (widget.dismissLabel != null) ...[

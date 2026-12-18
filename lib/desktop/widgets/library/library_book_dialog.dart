@@ -33,7 +33,8 @@ Future<void> showLibraryBookDialog(
   required LibraryFolder folder,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'publish a book') || !context.mounted)) {
+      (!await requestWebAccount(context, 'publish a book') ||
+          !context.mounted)) {
     return;
   }
   // The picture slots take file drops of their own: the chess-file zones
@@ -78,7 +79,7 @@ Future<void> _showLibraryBookDialog(
   },
   pageBuilder:
       (_, _, _) => FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: LibraryBookDialog(folder: folder),
       ),
 );
@@ -524,15 +525,15 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -545,20 +546,20 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'Continue where you left off?',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'You have unsubmitted changes to this collection from '
                     'your last visit.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -1666,12 +1667,12 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 ),
               ),
               if (!row.hasLink && row.matched != null)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
                     'Matches an existing ChessEver author.',
                     style: TextStyle(
-                      color: kGreenColor2,
+                      color: context.chessColors.success,
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
@@ -1715,8 +1716,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                         liveRegion: true,
                         child: Text(
                           row.error!,
-                          style: const TextStyle(
-                            color: kRedColor,
+                          style: TextStyle(
+                            color: context.chessColors.error,
                             fontSize: 12,
                             height: 16 / 12,
                           ),
@@ -1765,7 +1766,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Author', style: _labelStyle),
+        Text('Author', style: _labelStyle(context)),
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
@@ -1858,8 +1859,10 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                         style: TextStyle(
                           color:
                               name.isEmpty
-                                  ? kWhiteColor.withValues(alpha: 0.4)
-                                  : kWhiteColor,
+                                  ? context.chessColors.foreground.withValues(
+                                    alpha: 0.4,
+                                  )
+                                  : context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -1878,9 +1881,12 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               const SizedBox(height: 10),
               Semantics(
                 liveRegion: true,
-                child: const Text(
+                child: Text(
                   'The saved author photo will be removed when you save.',
-                  style: TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],
@@ -1900,12 +1906,12 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
         if (showList)
           _suggestionList(_suggestions, _useSuggestion, enabled: !_busy),
         if (matched != null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(bottom: 14),
             child: Text(
               'Matches an existing ChessEver author.',
               style: TextStyle(
-                color: kGreenColor2,
+                color: context.chessColors.success,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
@@ -1925,7 +1931,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
       padding: const EdgeInsets.only(bottom: 14),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kWhiteColor.withValues(alpha: 0.035),
+          color: context.chessColors.foreground.withValues(alpha: 0.035),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Padding(
@@ -2287,11 +2293,14 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                       child: _header(stage),
                     ),
                     if (_loading)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.fromLTRB(28, 8, 28, 40),
                         child: Text(
                           'Loading collection details…',
-                          style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 13,
+                          ),
                         ),
                       )
                     else if (publication == null)
@@ -2302,8 +2311,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                           children: [
                             Text(
                               _error ?? 'Could not load this collection.',
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 13,
                                 height: 1.5,
                               ),
@@ -2365,11 +2374,11 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 LibraryBookStage.live => 'Edit collection',
                 LibraryBookStage.takenDown => 'Collection taken down',
               },
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 20,
                 height: 26 / 20,
                 fontWeight: FontWeight.w600,
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
               ),
             ),
             const SizedBox(height: 4),
@@ -2378,7 +2387,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.6),
+                color: context.chessColors.foreground.withValues(alpha: 0.6),
                 fontSize: 13,
                 height: 18 / 13,
               ),
@@ -2444,7 +2453,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             Text(
               'Submitting sends this folder and its nested games to ChessEver for review. Include only content you have permission to share. Up to 1,000 games and 10 MB of PGN.',
               style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.6),
+                color: context.chessColors.foreground.withValues(alpha: 0.6),
                 fontSize: 12,
                 height: 18 / 12,
               ),
@@ -2628,7 +2637,9 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
-          top: BorderSide(color: kWhiteColor.withValues(alpha: 0.06)),
+          top: BorderSide(
+            color: context.chessColors.foreground.withValues(alpha: 0.06),
+          ),
         ),
       ),
       child: Column(
@@ -2643,8 +2654,10 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 _busy
                     ? DesktopLinearProgress(
                       minHeight: 2,
-                      color: kPrimaryColor,
-                      backgroundColor: kPrimaryColor.withValues(alpha: 0.12),
+                      color: context.chessColors.accent,
+                      backgroundColor: context.chessColors.accent.withValues(
+                        alpha: 0.12,
+                      ),
                     )
                     : null,
           ),
@@ -2664,8 +2677,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                       style: TextStyle(
                         color:
                             !_busy && _error != null
-                                ? kRedColor
-                                : kWhiteColor70,
+                                ? context.chessColors.error
+                                : context.chessColors.secondary,
                         fontSize: 13,
                         height: 18 / 13,
                       ),
@@ -2694,9 +2707,13 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     spacing: 20,
     runSpacing: 12,
     children: [
-      const Text(
+      Text(
         'Remove this collection from Collections? Your private folder and its details are kept.',
-        style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 18 / 13),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 13,
+          height: 18 / 13,
+        ),
       ),
       Wrap(
         spacing: 8,
@@ -2780,7 +2797,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     return DecoratedBox(
       // The app's own ground: the collection is previewed on what it sits on.
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
@@ -2792,11 +2809,11 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Preview',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -2874,11 +2891,11 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Before you submit',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -2891,7 +2908,10 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                   ? '1 detail left'
                   : '$left details left',
               style: TextStyle(
-                color: left == 0 ? kGreenColor2 : kWhiteColor70,
+                color:
+                    left == 0
+                        ? context.chessColors.success
+                        : context.chessColors.secondary,
                 fontSize: 12,
               ),
             ),
@@ -3103,7 +3123,10 @@ class _DropPrompt extends StatelessWidget {
     return Text(
       dragging ? 'Drop to use this image' : rest,
       style: TextStyle(
-        color: dragging ? kPrimaryColor : kWhiteColor,
+        color:
+            dragging
+                ? context.chessColors.accent
+                : context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -3173,8 +3196,8 @@ class _PhotoButtonState extends State<_PhotoButton> {
                 tween: ColorTween(
                   end:
                       _focused
-                          ? kPrimaryColor
-                          : kWhiteColor.withValues(
+                          ? context.chessColors.accent
+                          : context.chessColors.foreground.withValues(
                             alpha: _hovered && enabled ? 0.45 : 0.14,
                           ),
                 ),
@@ -3237,12 +3260,12 @@ class _QuietActionState extends State<_QuietAction> {
     final enabled = widget.onPress != null;
     final color =
         widget.lit
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : !enabled
-            ? kWhiteColor.withValues(alpha: 0.35)
+            ? context.chessColors.foreground.withValues(alpha: 0.35)
             : _hovered || _focused
-            ? kWhiteColor
-            : kWhiteColor70;
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -3286,8 +3309,8 @@ class _QuietActionState extends State<_QuietAction> {
 
 /// Matches the weight forui gives a field label, so the hand-laid labels
 /// (Author, Cover, Author photo) sit level with Title and Description.
-const _labelStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _labelStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 14,
   fontWeight: FontWeight.w600,
 );
@@ -3424,7 +3447,10 @@ class _FadingScrollState extends State<_FadingScroll> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
+                      colors: [
+                        context.chessColors.panel,
+                        context.chessColors.panel.withValues(alpha: 0),
+                      ],
                     ),
                   ),
                 ),
@@ -3442,7 +3468,10 @@ class _FadingScrollState extends State<_FadingScroll> {
                     gradient: LinearGradient(
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
-                      colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
+                      colors: [
+                        context.chessColors.panel,
+                        context.chessColors.panel.withValues(alpha: 0),
+                      ],
                     ),
                   ),
                 ),
@@ -3465,7 +3494,7 @@ class _OptionalLabel extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.baseline,
     textBaseline: TextBaseline.alphabetic,
     children: [
-      Text(label, style: _labelStyle),
+      Text(label, style: _labelStyle(context)),
       const SizedBox(width: 6),
       const Text('Optional', style: _optionalStyle),
     ],
@@ -3479,10 +3508,13 @@ class _Uploading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: Colors.black.withValues(alpha: 0.45),
-    child: const Center(
+    child: Center(
       child: SizedBox.square(
         dimension: 18,
-        child: DesktopSpinner(strokeWidth: 2, color: kWhiteColor),
+        child: DesktopSpinner(
+          strokeWidth: 2,
+          color: context.chessColors.foreground,
+        ),
       ),
     ),
   );
@@ -3519,7 +3551,7 @@ class _Segmented extends StatelessWidget {
         opacity: enabled ? 1 : 0.5,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kWhiteColor.withValues(alpha: 0.045),
+            color: context.chessColors.foreground.withValues(alpha: 0.045),
             borderRadius: BorderRadius.circular(9),
           ),
           child: Padding(
@@ -3621,7 +3653,8 @@ class _SegmentState extends State<_Segment> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
-                color: _focused ? kPrimaryColor : Colors.transparent,
+                color:
+                    _focused ? context.chessColors.accent : Colors.transparent,
               ),
             ),
             child: Padding(
@@ -3637,8 +3670,8 @@ class _SegmentState extends State<_Segment> {
                     TextStyle(
                       color:
                           widget.selected
-                              ? kWhiteColor
-                              : kWhiteColor.withValues(
+                              ? context.chessColors.foreground
+                              : context.chessColors.foreground.withValues(
                                 alpha: _hovered && onTap != null ? 0.8 : 0.6,
                               ),
                       fontSize: 12,
@@ -3708,7 +3741,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: ColoredBox(
-            color: kWhiteColor.withValues(
+            color: context.chessColors.foreground.withValues(
               alpha: _focused ? 0.08 : (_hovered ? 0.05 : 0),
             ),
             child: Padding(
@@ -3725,8 +3758,8 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                           suggestion.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
                           ),
@@ -3787,14 +3820,14 @@ class _Silhouette extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack3Color,
+      color: context.chessColors.hover,
       child: LayoutBuilder(
         builder:
             (context, constraints) => Center(
               child: Icon(
                 Icons.person_rounded,
                 size: constraints.biggest.shortestSide * 0.56,
-                color: kWhiteColor.withValues(alpha: 0.34),
+                color: context.chessColors.foreground.withValues(alpha: 0.34),
               ),
             ),
       ),
@@ -3893,9 +3926,14 @@ class _StageBand extends StatelessWidget {
       ),
       LibraryBookStage.draft => ('', ''),
     };
-    const strong = TextStyle(color: kWhiteColor, fontWeight: FontWeight.w600);
+    final strong = TextStyle(
+      color: context.chessColors.foreground,
+      fontWeight: FontWeight.w600,
+    );
     final body = TextStyle(
-      color: kWhiteColor.withValues(alpha: warning ? 0.82 : 0.78),
+      color: context.chessColors.foreground.withValues(
+        alpha: warning ? 0.82 : 0.78,
+      ),
       fontSize: 13,
       height: 19 / 13,
     );
@@ -3906,8 +3944,8 @@ class _StageBand extends StatelessWidget {
         decoration: BoxDecoration(
           color:
               warning
-                  ? kRedColor.withValues(alpha: 0.08)
-                  : kWhiteColor.withValues(alpha: 0.035),
+                  ? context.chessColors.error.withValues(alpha: 0.08)
+                  : context.chessColors.foreground.withValues(alpha: 0.035),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Padding(
@@ -4015,7 +4053,9 @@ class _StageTrack extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: kWhiteColor.withValues(alpha: i <= at ? 0.5 : 0.14),
+                    color: context.chessColors.foreground.withValues(
+                      alpha: i <= at ? 0.5 : 0.14,
+                    ),
                     borderRadius: BorderRadius.circular(2),
                   ),
                   child: const SizedBox(width: 24, height: 2),
@@ -4026,7 +4066,9 @@ class _StageTrack extends StatelessWidget {
               color:
                   i == at
                       ? _stageColor(stage)
-                      : kWhiteColor.withValues(alpha: i < at ? 0.7 : 0.22),
+                      : context.chessColors.foreground.withValues(
+                        alpha: i < at ? 0.7 : 0.22,
+                      ),
             ),
             const SizedBox(width: 7),
             // A narrow dialog shortens the labels instead of overflowing.
@@ -4038,8 +4080,10 @@ class _StageTrack extends StatelessWidget {
                 style: TextStyle(
                   color:
                       i == at
-                          ? kWhiteColor
-                          : kWhiteColor.withValues(alpha: i < at ? 0.7 : 0.55),
+                          ? context.chessColors.foreground
+                          : context.chessColors.foreground.withValues(
+                            alpha: i < at ? 0.7 : 0.55,
+                          ),
                   fontSize: 12,
                   height: 16 / 12,
                   fontWeight: i == at ? FontWeight.w600 : FontWeight.w400,
@@ -4077,16 +4121,18 @@ class _RequirementRow extends StatelessWidget {
             child: Center(
               child:
                   done
-                      ? const Icon(
+                      ? Icon(
                         Icons.check_rounded,
                         size: 16,
-                        color: kGreenColor2,
+                        color: context.chessColors.success,
                       )
                       : DecoratedBox(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: kWhiteColor.withValues(alpha: 0.4),
+                            color: context.chessColors.foreground.withValues(
+                              alpha: 0.4,
+                            ),
                             width: 1.5,
                           ),
                         ),
@@ -4099,7 +4145,10 @@ class _RequirementRow extends StatelessWidget {
             child: Text(
               label,
               style: TextStyle(
-                color: done ? kWhiteColor.withValues(alpha: 0.7) : kWhiteColor,
+                color:
+                    done
+                        ? context.chessColors.foreground.withValues(alpha: 0.7)
+                        : context.chessColors.foreground,
                 fontSize: 13,
                 height: 18 / 13,
               ),
@@ -4189,14 +4238,14 @@ class _BookPreview extends StatelessWidget {
               : const Duration(milliseconds: 220),
       curve: _easeOut,
       alignment: Alignment.topCenter,
-      child: page ? _pageView() : _listView(),
+      child: page ? _pageView(context) : _listView(context),
     );
   }
 
   /// The Collections list row. A collection's row credits its author; the
   /// subtitle takes that place only when no author is set, so say so when
   /// both are.
-  Widget _listView() {
+  Widget _listView(BuildContext context) {
     final shownTitle = title.isEmpty ? 'Collection title' : title;
     final meta =
         author.isNotEmpty
@@ -4215,7 +4264,7 @@ class _BookPreview extends StatelessWidget {
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Padding(
@@ -4251,7 +4300,10 @@ class _BookPreview extends StatelessWidget {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: title.isEmpty ? _ghost : kWhiteColor,
+                              color:
+                                  title.isEmpty
+                                      ? _ghost
+                                      : context.chessColors.foreground,
                               fontSize: 16,
                               height: 1.2,
                               fontWeight: FontWeight.w600,
@@ -4267,7 +4319,10 @@ class _BookPreview extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: meta == null ? _ghost : kWhiteColor70,
+                                color:
+                                    meta == null
+                                        ? _ghost
+                                        : context.chessColors.secondary,
                                 fontSize: 12,
                                 height: 16 / 12,
                                 fontWeight: FontWeight.w500,
@@ -4280,7 +4335,9 @@ class _BookPreview extends StatelessWidget {
                           Text(
                             _plural(gameCount, 'game'),
                             style: TextStyle(
-                              color: kWhiteColor.withValues(alpha: 0.55),
+                              color: context.chessColors.foreground.withValues(
+                                alpha: 0.55,
+                              ),
                               fontSize: 12,
                               height: 16 / 12,
                               fontFeatures: const [
@@ -4300,7 +4357,9 @@ class _BookPreview extends StatelessWidget {
                     child: Icon(
                       Icons.star_border_rounded,
                       size: 20,
-                      color: kWhiteColor.withValues(alpha: 0.6),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.6,
+                      ),
                     ),
                   ),
                 ),
@@ -4317,9 +4376,9 @@ class _BookPreview extends StatelessWidget {
   }
 
   /// The top of the collection's About page.
-  Widget _pageView() {
-    const secondary = TextStyle(
-      color: kWhiteColor70,
+  Widget _pageView(BuildContext context) {
+    final secondary = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 14,
       height: 20 / 14,
     );
@@ -4363,7 +4422,10 @@ class _BookPreview extends StatelessWidget {
                       child: Text(
                         title.isEmpty ? 'Collection title' : title,
                         style: TextStyle(
-                          color: title.isEmpty ? _ghost : kWhiteColor,
+                          color:
+                              title.isEmpty
+                                  ? _ghost
+                                  : context.chessColors.foreground,
                           fontSize: 20,
                           height: 26 / 20,
                           fontWeight: FontWeight.w700,
@@ -4381,8 +4443,8 @@ class _BookPreview extends StatelessWidget {
                       field: _Field.author,
                       value: author.isEmpty ? '' : 'by $author',
                       ghost: 'by Author',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         height: 20 / 14,
                         fontWeight: FontWeight.w600,
@@ -4408,7 +4470,7 @@ class _BookPreview extends StatelessWidget {
           Text(
             'About this collection',
             style: TextStyle(
-              color: about.isEmpty ? _ghost : kWhiteColor,
+              color: about.isEmpty ? _ghost : context.chessColors.foreground,
               fontSize: 15,
               height: 20 / 15,
               fontWeight: FontWeight.w600,
@@ -4422,7 +4484,7 @@ class _BookPreview extends StatelessWidget {
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: about.isEmpty ? _ghost : kWhiteColor,
+                color: about.isEmpty ? _ghost : context.chessColors.foreground,
                 fontSize: 15,
                 height: 22 / 15,
               ),
@@ -4477,7 +4539,7 @@ class _Spot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = kPrimaryColor;
+    final accent = context.chessColors.accent;
     return AnimatedContainer(
       duration:
           MediaQuery.disableAnimationsOf(context)

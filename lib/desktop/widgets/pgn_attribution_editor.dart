@@ -100,7 +100,9 @@ class _PgnAttributionDialogState extends State<_PgnAttributionDialog> {
     constraints: const BoxConstraints(maxWidth: 460),
     style:
         (style) => style.copyWith(
-          decoration: style.decoration.copyWith(color: kBlack2Color),
+          decoration: style.decoration.copyWith(
+            color: context.chessColors.panel,
+          ),
         ),
     builder:
         (_, _) => DesktopScrollHost(
@@ -111,10 +113,10 @@ class _PgnAttributionDialogState extends State<_PgnAttributionDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'Save PGN to file',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
@@ -173,8 +175,8 @@ class _PgnAttributionEditorState extends State<PgnAttributionEditor> {
     children: [
       Text(
         PgnAttributionController.labels[tag]!,
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color: context.chessColors.muted,
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
         ),

@@ -23,7 +23,7 @@ Future<String?> showCreateCollectionDialog(BuildContext context) =>
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder:
           (_, _, _) => FTheme(
-            data: FThemes.zinc.dark,
+            data: context.chessColors.forui,
             child: const _CreateCollectionDialog(),
           ),
     );
@@ -143,25 +143,25 @@ class _CreateCollectionDialogState
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.fromLTRB(28, 22, 28, 4),
                       child: Text(
                         'New collection',
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 20,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.fromLTRB(28, 0, 28, 8),
                       child: Text(
                         'An empty draft. Add games, a cover, pricing and '
                         'copy rules in the editor, then submit it for '
                         'ChessEver approval.',
                         style: TextStyle(
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.5,
                         ),
@@ -211,8 +211,8 @@ class _CreateCollectionDialogState
                         padding: const EdgeInsets.fromLTRB(28, 0, 28, 4),
                         child: Text(
                           _error!,
-                          style: const TextStyle(
-                            color: kRedColor,
+                          style: TextStyle(
+                            color: context.chessColors.error,
                             fontSize: 13,
                             height: 18 / 13,
                           ),
@@ -267,9 +267,12 @@ class _CreateCollectionDialogState
             Text(label),
             if (optional) ...[
               const SizedBox(width: 6),
-              const Text(
+              Text(
                 'Optional',
-                style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ],
           ],

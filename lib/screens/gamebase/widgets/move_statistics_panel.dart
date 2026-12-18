@@ -62,8 +62,11 @@ class MoveStatisticsPanel extends ConsumerWidget {
         state.currentMoveNumber >= kFreeExplorerMoveNumberLimit;
 
     if (state.isLoading && !hasStaleData && !showGate) {
-      return const Center(
-        child: CircularProgressIndicator(color: kWhiteColor, strokeWidth: 2),
+      return Center(
+        child: CircularProgressIndicator(
+          color: context.chessColors.foreground,
+          strokeWidth: 2,
+        ),
       );
     }
 
@@ -73,7 +76,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
           padding: EdgeInsets.all(16.sp),
           child: Text(
             state.error!,
-            style: TextStyle(color: kRedColor, fontSize: 14.f),
+            style: TextStyle(color: context.chessColors.error, fontSize: 14.f),
             textAlign: TextAlign.center,
           ),
         ),
@@ -86,7 +89,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
           padding: EdgeInsets.all(16.sp),
           child: Text(
             'No games found for this position',
-            style: TextStyle(color: kSecondaryTextColor, fontSize: 14.f),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 14.f),
             textAlign: TextAlign.center,
           ),
         ),
@@ -97,9 +100,9 @@ class MoveStatisticsPanel extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (state.isLoading)
-          const LinearProgressIndicator(
+          LinearProgressIndicator(
             minHeight: 2,
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             backgroundColor: Colors.transparent,
           ),
         Padding(
@@ -111,7 +114,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
                 child: Text(
                   'Move',
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 11.f,
                     fontWeight: FontWeight.w600,
                   ),
@@ -123,7 +126,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
                   'Score',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 11.f,
                     fontWeight: FontWeight.w600,
                   ),
@@ -136,7 +139,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
                   'Games',
                   textAlign: TextAlign.right,
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 11.f,
                     fontWeight: FontWeight.w600,
                   ),
@@ -149,7 +152,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
                   'Last',
                   textAlign: TextAlign.right,
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 11.f,
                     fontWeight: FontWeight.w600,
                   ),
@@ -158,7 +161,7 @@ class MoveStatisticsPanel extends ConsumerWidget {
             ],
           ),
         ),
-        Divider(color: kDividerColor, height: 1),
+        Divider(color: context.chessColors.divider, height: 1),
         // Move list
         Expanded(
           child: ListView.separated(
@@ -168,8 +171,11 @@ class MoveStatisticsPanel extends ConsumerWidget {
                     ? 5
                     : state.moveAggregates.length,
             separatorBuilder:
-                (_, __) =>
-                    Divider(color: kDividerColor, height: 1, indent: 12.sp),
+                (_, __) => Divider(
+                  color: context.chessColors.divider,
+                  height: 1,
+                  indent: 12.sp,
+                ),
             itemBuilder: (context, index) {
               if (state.moveAggregates.isEmpty && showGate) {
                 return const _MoveStatisticsPlaceholderRow();
@@ -249,7 +255,7 @@ class _MoveStatisticsPlaceholderRow extends StatelessWidget {
                   width: 20.w,
                   height: 12.h,
                   decoration: BoxDecoration(
-                    color: kSecondaryTextColor.withValues(alpha: 0.15),
+                    color: context.chessColors.hint.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(2.br),
                   ),
                 ),
@@ -258,7 +264,7 @@ class _MoveStatisticsPlaceholderRow extends StatelessWidget {
                   width: 30.w,
                   height: 14.h,
                   decoration: BoxDecoration(
-                    color: kSecondaryTextColor.withValues(alpha: 0.25),
+                    color: context.chessColors.hint.withValues(alpha: 0.25),
                     borderRadius: BorderRadius.circular(2.br),
                   ),
                 ),
@@ -270,7 +276,7 @@ class _MoveStatisticsPlaceholderRow extends StatelessWidget {
             child: Container(
               height: 14.h,
               decoration: BoxDecoration(
-                color: kSecondaryTextColor.withValues(alpha: 0.1),
+                color: context.chessColors.hint.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(16.br),
               ),
             ),
@@ -280,7 +286,7 @@ class _MoveStatisticsPlaceholderRow extends StatelessWidget {
             width: _kGamesColumnWidth.w,
             height: 12.h,
             decoration: BoxDecoration(
-              color: kSecondaryTextColor.withValues(alpha: 0.15),
+              color: context.chessColors.hint.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(2.br),
             ),
           ),
@@ -289,7 +295,7 @@ class _MoveStatisticsPlaceholderRow extends StatelessWidget {
             width: _kLastColumnWidth.w,
             height: 12.h,
             decoration: BoxDecoration(
-              color: kSecondaryTextColor.withValues(alpha: 0.15),
+              color: context.chessColors.hint.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(2.br),
             ),
           ),
@@ -337,7 +343,7 @@ class _MoveStatisticsRow extends ConsumerWidget {
     );
 
     final moveStyle = TextStyle(
-      color: kWhiteColor,
+      color: context.chessColors.foreground,
       fontSize: 14.f,
       fontWeight: FontWeight.w500,
     );
@@ -356,7 +362,7 @@ class _MoveStatisticsRow extends ConsumerWidget {
                   Text(
                     moveNumberLabel,
                     style: TextStyle(
-                      color: kSecondaryTextColor,
+                      color: context.chessColors.hint,
                       fontSize: 12.f,
                       fontWeight: FontWeight.w500,
                     ),
@@ -406,7 +412,7 @@ class _MoveStatisticsRow extends ConsumerWidget {
                       aggregate.formattedTotal,
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        color: kSecondaryTextColor,
+                        color: context.chessColors.hint,
                         fontSize: 12.f,
                       ),
                     ),
@@ -421,7 +427,7 @@ class _MoveStatisticsRow extends ConsumerWidget {
                     ),
                     icon: Icon(
                       Icons.list_alt_rounded,
-                      color: kSecondaryTextColor,
+                      color: context.chessColors.hint,
                       size: 15.ic,
                     ),
                     tooltip: 'Games',
@@ -452,7 +458,10 @@ class _MoveStatisticsRow extends ConsumerWidget {
               child: Text(
                 _formatLastPlayed(aggregate.lastPlayed),
                 textAlign: TextAlign.right,
-                style: TextStyle(color: kSecondaryTextColor, fontSize: 12.f),
+                style: TextStyle(
+                  color: context.chessColors.hint,
+                  fontSize: 12.f,
+                ),
               ),
             ),
           ],
@@ -619,12 +628,12 @@ class _ExplorerPremiumGate extends ConsumerWidget {
               width: 56.w,
               height: 56.h,
               decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.12),
+                color: context.chessColors.accent.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 Icons.auto_stories_rounded,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 size: 28.ic,
               ),
             ),
@@ -632,7 +641,9 @@ class _ExplorerPremiumGate extends ConsumerWidget {
             Text(
               'Theory ends here. Prep doesn’t.',
               textAlign: TextAlign.center,
-              style: AppTypography.textLgBold.copyWith(color: kWhiteColor),
+              style: AppTypography.textLgBold.copyWith(
+                color: context.chessColors.foreground,
+              ),
             ),
             SizedBox(height: 8.h),
             Text(
@@ -642,7 +653,7 @@ class _ExplorerPremiumGate extends ConsumerWidget {
               'beyond move 10.',
               textAlign: TextAlign.center,
               style: AppTypography.textSmMedium.copyWith(
-                color: kSecondaryTextColor,
+                color: context.chessColors.hint,
                 height: 1.35,
               ),
             ),
@@ -654,7 +665,7 @@ class _ExplorerPremiumGate extends ConsumerWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12.br),
                   gradient: LinearGradient(
-                    colors: [kPrimaryColor, kDarkBlue],
+                    colors: [context.chessColors.accent, kDarkBlue],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),

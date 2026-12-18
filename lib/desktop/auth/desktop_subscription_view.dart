@@ -103,7 +103,7 @@ class _DesktopSubscriptionViewState
     final visibleError = _error ?? subscriptionError;
 
     return forui.FTheme(
-      data: forui.FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -526,13 +526,19 @@ class _NoticeBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.26)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.26),
+        ),
       ),
       child: Text(
         message,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 12,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -557,9 +563,11 @@ class _PendingTrialConfirm extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.08),
+        color: context.chessColors.accent.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.26)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.26),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -575,11 +583,11 @@ class _PendingTrialConfirm extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Continuing starts your subscription today at the price shown above.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               fontSize: 12.5,
               height: 1.35,
             ),
@@ -619,23 +627,32 @@ class _CheckoutStatus extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.28)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.28),
+        ),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: 16,
             height: 16,
-            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.accent,
+            ),
           ),
           SizedBox(width: 10),
           Expanded(
             child: Text(
               'Finish checkout in your browser. This screen unlocks as soon as Stripe confirms the subscription or the browser returns here.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+                height: 1.4,
+              ),
             ),
           ),
         ],
@@ -656,7 +673,7 @@ class _Header extends StatelessWidget {
         Text(
           'ChessEver Premium',
           style: TextStyle(
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             letterSpacing: 2.0,
@@ -713,7 +730,11 @@ class _FeatureList extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.check_circle, size: 16, color: kPrimaryColor),
+                Icon(
+                  Icons.check_circle,
+                  size: 16,
+                  color: context.chessColors.accent,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -793,10 +814,13 @@ class _PriceLinePlaceholder extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        const SizedBox(
+        SizedBox(
           width: 16,
           height: 16,
-          child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          child: DesktopSpinner(
+            strokeWidth: 2,
+            color: context.chessColors.accent,
+          ),
         ),
       ],
     );
@@ -842,7 +866,7 @@ class _PriceLine extends StatelessWidget {
           Text(
             'Just ${DesktopPricing.formatUsd(monthlyEquiv)}/mo',
             style: TextStyle(
-              color: kPrimaryColor.withValues(alpha: 0.85),
+              color: context.chessColors.accent.withValues(alpha: 0.85),
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),

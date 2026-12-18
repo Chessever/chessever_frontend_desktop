@@ -102,7 +102,7 @@ class NewsCoverImage extends StatelessWidget {
                   : SizedBox(
                     width: width,
                     height: height,
-                    child: const ColoredBox(color: kBlack3Color),
+                    child: ColoredBox(color: context.chessColors.hover),
                   ),
       errorBuilder: (_, _, _) => onError?.call() ?? fallback,
     );

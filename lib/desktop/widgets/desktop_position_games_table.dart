@@ -455,16 +455,17 @@ class _DesktopPositionGamesTableState
     'mode': 70,
   };
 
-  static final _compactLazyColumnWidths =
-      Map<String, double>.unmodifiable(<String, double>{
-        ..._lazyColumnWidths,
-        'white': 98,
-        'whiteElo': 54,
-        'black': 98,
-        'blackElo': 54,
-        // Leave room for the full label and its active sort arrow.
-        'year': 64,
-      });
+  static final _compactLazyColumnWidths = Map<String, double>.unmodifiable(
+    <String, double>{
+      ..._lazyColumnWidths,
+      'white': 98,
+      'whiteElo': 54,
+      'black': 98,
+      'blackElo': 54,
+      // Leave room for the full label and its active sort arrow.
+      'year': 64,
+    },
+  );
 
   Map<String, double> get _scaledLazyColumnWidths {
     final widths =
@@ -1252,7 +1253,8 @@ class _DesktopPositionGamesTableState
   }
 
   String? _scopedTreePlayerId(GamebaseFilters filters) {
-    if (!widget.waitForPlayerOpeningTree || widget.localOpeningTreeIndex != null) {
+    if (!widget.waitForPlayerOpeningTree ||
+        widget.localOpeningTreeIndex != null) {
       return null;
     }
     final scopedId = widget.playerOpeningTreePlayerId?.trim();
@@ -2089,7 +2091,8 @@ class _DesktopPositionGamesTableState
             ? ref.watch(playerOpeningTreeProvider(scopedTreePlayerId))
             : null;
     final playerId = scopedTreePlayerId ?? filters.requestPlayerId?.trim();
-    if (widget.active && widget.localOpeningTreeIndex == null &&
+    if (widget.active &&
+        widget.localOpeningTreeIndex == null &&
         playerId != null &&
         playerId.isNotEmpty) {
       ref.listen<PlayerOpeningTreeState>(playerOpeningTreeProvider(playerId), (
@@ -2122,9 +2125,9 @@ class _DesktopPositionGamesTableState
     final bodyWrapper =
         widget.useFixedRowAlignment ? body : Expanded(child: body);
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: ColoredBox(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize:
@@ -2156,19 +2159,23 @@ class _DesktopPositionGamesTableState
         title: "Couldn't load matching games",
         message: 'The opening tree is still available.',
         actionLabel: 'Retry',
-        onAction: () => ref
-            .read(playerOpeningTreeProvider(scopedTreePlayerId).notifier)
-            .retryGamesDownload(),
+        onAction:
+            () =>
+                ref
+                    .read(
+                      playerOpeningTreeProvider(scopedTreePlayerId).notifier,
+                    )
+                    .retryGamesDownload(),
       );
     }
     if (_isInitialLoading && _rows.isEmpty && playerTree == null) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 18,
           height: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -2295,18 +2302,27 @@ class _DesktopPositionGamesTableState
                 final rowId = (row['id']?.toString().trim() ?? '');
                 if (rowId == selectedRowId) {
                   return BoxDecoration(
-                    color: kPrimaryColor.withValues(alpha: 0.18),
-                    border: const Border(
-                      left: BorderSide(color: kPrimaryColor, width: 2),
-                      bottom: BorderSide(color: kDividerColor, width: 0.5),
+                    color: context.chessColors.accent.withValues(alpha: 0.18),
+                    border: Border(
+                      left: BorderSide(
+                        color: context.chessColors.accent,
+                        width: 2,
+                      ),
+                      bottom: BorderSide(
+                        color: context.chessColors.divider,
+                        width: 0.5,
+                      ),
                     ),
                   );
                 }
                 if (hovered) {
-                  return const BoxDecoration(
-                    color: kBlack3Color,
+                  return BoxDecoration(
+                    color: context.chessColors.hover,
                     border: Border(
-                      bottom: BorderSide(color: kDividerColor, width: 0.5),
+                      bottom: BorderSide(
+                        color: context.chessColors.divider,
+                        width: 0.5,
+                      ),
                     ),
                   );
                 }
@@ -2329,7 +2345,7 @@ class _DesktopPositionGamesTableState
           // spinner still ticks, keeping the entire board screen rendering
           // while idle. Only animate during an actual pagination request.
           _hasMore && _isLoadingMore
-              ? const RepaintBoundary(
+              ? RepaintBoundary(
                 child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 14),
                   child: Center(
@@ -2338,7 +2354,9 @@ class _DesktopPositionGamesTableState
                       height: 14,
                       child: DesktopSpinner(
                         strokeWidth: 1.6,
-                        valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
                       ),
                     ),
                   ),
@@ -2372,14 +2390,14 @@ class _DesktopPositionGamesTableState
     return Stack(
       children: [
         table,
-        const Positioned(
+        Positioned(
           left: 0,
           right: 0,
           top: 0,
           child: DesktopLinearProgress(
             minHeight: 1,
             backgroundColor: Colors.transparent,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ],
@@ -2505,8 +2523,8 @@ class _DesktopPositionGamesTableState
             date == null ? '' : _formatDate(date),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -2521,7 +2539,7 @@ class _DesktopPositionGamesTableState
             (_, row) => _TextCell(
               value: _rowText(row, const ['eco']),
               maxWidth: 38,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
       ),
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2532,7 +2550,7 @@ class _DesktopPositionGamesTableState
             (_, row) => _TextCell(
               value: _rowText(row, const ['opening']),
               maxWidth: widget.referenceLayout ? 160 : 220,
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
             ),
       ),
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2543,7 +2561,7 @@ class _DesktopPositionGamesTableState
             (_, row) => _TextCell(
               value: _rowText(row, const ['variation']),
               maxWidth: widget.referenceLayout ? 120 : 170,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
       ),
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2554,7 +2572,7 @@ class _DesktopPositionGamesTableState
             (_, row) => _TextCell(
               value: _displayEventForRow(row),
               maxWidth: widget.referenceLayout ? 150 : 210,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
       ),
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2565,7 +2583,7 @@ class _DesktopPositionGamesTableState
             (_, row) => _TextCell(
               value: _rowText(row, const ['site']),
               maxWidth: widget.referenceLayout ? 130 : 180,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
       ),
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2673,8 +2691,8 @@ class _CompactPlayerName extends StatelessWidget {
       compactName,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w600,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -2697,8 +2715,8 @@ class _CompactPlayerName extends StatelessWidget {
           if (showTitle && title.isNotEmpty) ...[
             Text(
               title,
-              style: const TextStyle(
-                color: kLightYellowColor,
+              style: TextStyle(
+                color: context.chessColors.highlight,
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
               ),
@@ -2713,18 +2731,15 @@ class _CompactPlayerName extends StatelessWidget {
 }
 
 class _TextCell extends StatelessWidget {
-  const _TextCell({
-    required this.value,
-    required this.maxWidth,
-    this.color = kWhiteColor70,
-  });
+  const _TextCell({required this.value, required this.maxWidth, this.color});
 
   final String value;
   final double maxWidth;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? context.chessColors.secondary;
     final displayValue = desktopTableDisplayValue(value);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -2733,7 +2748,7 @@ class _TextCell extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: displayValue.isEmpty ? kLightGreyColor : color,
+          color: displayValue.isEmpty ? context.chessColors.muted : color,
           fontSize: 11,
           fontWeight: FontWeight.w500,
         ),
@@ -2762,7 +2777,10 @@ class _TimeControlCell extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.clip,
       style: TextStyle(
-        color: label.isEmpty ? kLightGreyColor : kWhiteColor70,
+        color:
+            label.isEmpty
+                ? context.chessColors.muted
+                : context.chessColors.secondary,
         fontSize: 10,
         fontWeight: FontWeight.w700,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -2788,7 +2806,10 @@ class _ModeCell extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.clip,
       style: TextStyle(
-        color: value == null ? kLightGreyColor : kWhiteColor70,
+        color:
+            value == null
+                ? context.chessColors.muted
+                : context.chessColors.secondary,
         fontSize: 10,
         fontWeight: FontWeight.w700,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -2808,8 +2829,8 @@ class _Numeric extends StatelessWidget {
       value > 0 ? '$value' : '',
       maxLines: 1,
       overflow: TextOverflow.clip,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 11,
         fontFeatures: [FontFeature.tabularFigures()],
       ),
@@ -2908,8 +2929,8 @@ class _NotationCellState extends State<_NotationCell> {
   Widget _buildNotation() {
     final sanTokens = _sanTokens;
     final height = MediaQuery.textScalerOf(context).scale(22);
-    const style = TextStyle(
-      color: kWhiteColor,
+    final style = TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 11.5,
       height: 1.1,
       fontWeight: FontWeight.w600,
@@ -2978,7 +2999,7 @@ class _NotationCellState extends State<_NotationCell> {
           ),
           // Soft right-edge fade painted directly with a foreground gradient
           // instead of a ShaderMask saveLayer per visible row.
-          const Positioned(
+          Positioned(
             top: 0,
             bottom: 0,
             right: 0,
@@ -2989,7 +3010,7 @@ class _NotationCellState extends State<_NotationCell> {
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
-                    colors: [Color(0x00141416), kBackgroundColor],
+                    colors: [Color(0x00141416), context.chessColors.background],
                   ),
                 ),
               ),
@@ -3042,11 +3063,14 @@ class _NotationHoverTokenState extends State<_NotationHoverToken> {
     final tokenStyle =
         widget.active
             ? widget.style.copyWith(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w800,
             )
             : widget.style.copyWith(
-              color: _hovered ? kWhiteColor : widget.style.color ?? kWhiteColor,
+              color:
+                  _hovered
+                      ? context.chessColors.foreground
+                      : widget.style.color ?? context.chessColors.foreground,
             );
     Widget buildToken(TextStyle style) =>
         widget.useFigurine
@@ -3087,17 +3111,17 @@ class _NotationHoverTokenState extends State<_NotationHoverToken> {
       decoration: BoxDecoration(
         color:
             widget.active
-                ? kPrimaryColor.withValues(alpha: 0.24)
+                ? context.chessColors.accent.withValues(alpha: 0.24)
                 : (_hovered
-                    ? kWhiteColor.withValues(alpha: 0.06)
+                    ? context.chessColors.foreground.withValues(alpha: 0.06)
                     : Colors.transparent),
         borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color:
               widget.active
-                  ? kPrimaryColor.withValues(alpha: 0.84)
+                  ? context.chessColors.accent.withValues(alpha: 0.84)
                   : (_hovered
-                      ? kWhiteColor.withValues(alpha: 0.20)
+                      ? context.chessColors.foreground.withValues(alpha: 0.20)
                       : Colors.transparent),
           width: 0.8,
         ),
@@ -3115,8 +3139,10 @@ class _NotationHoverTokenState extends State<_NotationHoverToken> {
                 decoration: BoxDecoration(
                   color:
                       widget.autoplaying
-                          ? kWhiteColor.withValues(alpha: 0.90)
-                          : kPrimaryColor,
+                          ? context.chessColors.foreground.withValues(
+                            alpha: 0.90,
+                          )
+                          : context.chessColors.accent,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: const SizedBox(height: 2),
@@ -3239,18 +3265,20 @@ class _ResultCell extends StatelessWidget {
       height: 1.0,
     );
     final strong = base.copyWith(
-      color: kWhiteColor,
+      color: context.chessColors.foreground,
       fontWeight: FontWeight.w700,
     );
     final weak = base.copyWith(
-      color: kWhiteColor.withValues(alpha: 0.32),
+      color: context.chessColors.foreground.withValues(alpha: 0.32),
       fontWeight: FontWeight.w500,
     );
     final neutral = base.copyWith(
-      color: kWhiteColor.withValues(alpha: 0.62),
+      color: context.chessColors.foreground.withValues(alpha: 0.62),
       fontWeight: FontWeight.w600,
     );
-    final sep = base.copyWith(color: kWhiteColor.withValues(alpha: 0.28));
+    final sep = base.copyWith(
+      color: context.chessColors.foreground.withValues(alpha: 0.28),
+    );
     final whiteStyle = switch (outcome) {
       _ResultOutcome.white => strong,
       _ResultOutcome.black => weak,
@@ -3305,7 +3333,7 @@ class _SavedCopyNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
       child: Row(
         children: [
@@ -3314,7 +3342,7 @@ class _SavedCopyNotice extends StatelessWidget {
               'Saved ${_age(savedAt)}. Couldn’t refresh.',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(color: context.chessColors.muted, fontSize: 11),
             ),
           ),
           const SizedBox(width: 8),
@@ -3352,7 +3380,12 @@ class _NoticeActionState extends State<_NoticeAction> {
             child: TweenAnimationBuilder<Color?>(
               duration: const Duration(milliseconds: 140),
               curve: Curves.easeOutCubic,
-              tween: ColorTween(end: _hovered ? kWhiteColor : kWhiteColor70),
+              tween: ColorTween(
+                end:
+                    _hovered
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
+              ),
               builder:
                   (context, color, _) => Text(
                     widget.label,
@@ -3402,13 +3435,13 @@ class _Empty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: kLightGreyColor),
+            Icon(icon, size: 22, color: context.chessColors.muted),
             const SizedBox(height: 10),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -3417,7 +3450,7 @@ class _Empty extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(color: context.chessColors.muted, fontSize: 11),
             ),
             if (hasAction) ...[
               const SizedBox(height: 12),

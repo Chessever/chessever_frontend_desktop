@@ -37,8 +37,8 @@ class WebPremiumPaywall extends StatelessWidget {
             begin: Alignment.topLeft,
             end: const Alignment(.15, -.38),
             colors: [
-              kPrimaryColor.withValues(alpha: .105),
-              kPrimaryColor.withValues(alpha: 0),
+              context.chessColors.accent.withValues(alpha: .105),
+              context.chessColors.accent.withValues(alpha: 0),
             ],
           ),
         ),
@@ -57,11 +57,11 @@ class WebPremiumPaywall extends StatelessWidget {
                     excludeFromSemantics: true,
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'ChessEver Premium',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         height: 1.2,
@@ -88,7 +88,7 @@ class WebPremiumPaywall extends StatelessWidget {
                         child: Text(
                           headline,
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontSize: narrow ? 23 : 27,
                             height: 1.18,
                             letterSpacing: -.65,
@@ -100,8 +100,8 @@ class WebPremiumPaywall extends StatelessWidget {
                         const SizedBox(height: 7),
                         Text(
                           detail!,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                             height: 1.4,
                           ),
@@ -140,13 +140,17 @@ class PremiumPlanBenefit extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.check_rounded, size: 16, color: kWhiteColor70),
+        Icon(
+          Icons.check_rounded,
+          size: 16,
+          color: context.chessColors.secondary,
+        ),
         const SizedBox(width: 9),
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 12,
               height: 1.4,
             ),
@@ -209,7 +213,10 @@ class WebPremiumPlans extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             '${DesktopPricing.trialDays} days free before your first payment.',
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
         ],
       ],
@@ -249,8 +256,8 @@ class _PlanChoice extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
                 height: 1.3,
@@ -259,7 +266,7 @@ class _PlanChoice extends StatelessWidget {
             if (savings > 0)
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: kPositiveColor.withValues(alpha: .14),
+                  color: context.chessColors.positive.withValues(alpha: .14),
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Padding(
@@ -269,8 +276,8 @@ class _PlanChoice extends StatelessWidget {
                   ),
                   child: Text(
                     'Save $savings%',
-                    style: const TextStyle(
-                      color: kPositiveColor,
+                    style: TextStyle(
+                      color: context.chessColors.positive,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       height: 1.25,
@@ -284,8 +291,8 @@ class _PlanChoice extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             detail!,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 12.5,
               height: 1.35,
             ),
@@ -296,22 +303,24 @@ class _PlanChoice extends StatelessWidget {
     BoxDecoration frame({bool hover = false}) => BoxDecoration(
       color:
           selected
-              ? kPrimaryColor.withValues(alpha: hover ? .16 : .10)
+              ? context.chessColors.accent.withValues(alpha: hover ? .16 : .10)
               : hover
-              ? kBlack3Color
-              : kBackgroundColor,
+              ? context.chessColors.hover
+              : context.chessColors.background,
       borderRadius: BorderRadius.circular(11),
       border: Border.all(
         color:
             selected
-                ? kPrimaryColor
-                : kWhiteColor.withValues(alpha: hover ? .40 : .14),
+                ? context.chessColors.accent
+                : context.chessColors.foreground.withValues(
+                  alpha: hover ? .40 : .14,
+                ),
         width: selected ? 1.5 : 1,
       ),
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Semantics(
         selected: selected,
         inMutuallyExclusiveGroup: true,
@@ -334,7 +343,10 @@ class _PlanChoice extends StatelessWidget {
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_unchecked_rounded,
                   size: 20,
-                  color: selected ? kPrimaryColor : kSubtleIconColor,
+                  color:
+                      selected
+                          ? context.chessColors.accent
+                          : context.chessColors.hint,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -343,7 +355,7 @@ class _PlanChoice extends StatelessWidget {
                       final scale =
                           MediaQuery.textScalerOf(context).scale(14) / 14;
                       final stacked = bounds.maxWidth < 216 * scale;
-                      final amount = _charge(stacked);
+                      final amount = _charge(context, stacked);
                       return stacked
                           ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,15 +383,15 @@ class _PlanChoice extends StatelessWidget {
     );
   }
 
-  Widget _charge(bool stacked) => Column(
+  Widget _charge(BuildContext context, bool stacked) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment:
         stacked ? CrossAxisAlignment.start : CrossAxisAlignment.end,
     children: [
       Text(
         price,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 22,
           fontWeight: FontWeight.w600,
           height: 1.2,
@@ -390,7 +402,11 @@ class _PlanChoice extends StatelessWidget {
       const SizedBox(height: 2),
       Text(
         unit,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.3),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 12,
+          height: 1.3,
+        ),
       ),
     ],
   );
@@ -412,11 +428,12 @@ class WebPremiumAdOffer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: Padding(
       padding: const EdgeInsets.only(top: 8),
       child: FButton.raw(
         style: desktopDialogButtonStyle(
+          context,
           tone: DesktopDialogButtonTone.secondary,
           radius: 11,
         ),
@@ -425,10 +442,10 @@ class WebPremiumAdOffer extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.play_circle_outline_rounded,
                 size: 24,
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -437,8 +454,8 @@ class WebPremiumAdOffer extends StatelessWidget {
                   children: [
                     Text(
                       label,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         height: 1.3,
                         fontWeight: FontWeight.w600,
@@ -449,8 +466,8 @@ class WebPremiumAdOffer extends StatelessWidget {
                       liveRegion: true,
                       child: Text(
                         message ?? '10 min on eligible tools · Ends on reload',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.35,
                         ),
@@ -460,10 +477,10 @@ class WebPremiumAdOffer extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 size: 18,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             ],
           ),
@@ -488,7 +505,7 @@ class WebPremiumRefresh extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: Wrap(
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -499,8 +516,8 @@ class WebPremiumRefresh extends StatelessWidget {
               ? DesktopPricing.premiumAssuranceLabel(showsTrial: true)
               : 'Cancel anytime',
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12.5,
             height: 1.4,
           ),
@@ -508,12 +525,13 @@ class WebPremiumRefresh extends StatelessWidget {
         FButton(
           onPress: onPress,
           mainAxisSize: MainAxisSize.min,
-          prefix: const Icon(
+          prefix: Icon(
             Icons.refresh_rounded,
             size: 16,
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
           ),
           style: desktopDialogButtonStyle(
+            context,
             tone: DesktopDialogButtonTone.ghost,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
           ),
@@ -521,8 +539,8 @@ class WebPremiumRefresh extends StatelessWidget {
             child: Text(
               refreshing ? 'Refreshing…' : 'Refresh membership',
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 12.5,
                 height: 1.4,
                 fontWeight: FontWeight.w500,
@@ -550,34 +568,41 @@ class WebPremiumCheckoutButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: FButton(
       onPress: onPress,
       autofocus: autofocus,
       suffix:
           isPlanAction && onPress != null
-              ? const Icon(
+              ? Icon(
                 Icons.arrow_forward_rounded,
                 size: 18,
-                color: kBackgroundColor,
+                color: context.chessColors.background,
               )
               : null,
       style: FButtonStyle.primary(
         (style) => style.copyWith(
           decoration: FWidgetStateMap({
             WidgetState.disabled: BoxDecoration(
-              color: kBlack3Color,
+              color: context.chessColors.hover,
               borderRadius: BorderRadius.circular(8),
             ),
             WidgetState.hovered | WidgetState.focused: BoxDecoration(
               color:
                   isPlanAction
-                      ? Color.lerp(kPrimaryColor, kWhiteColor, .22)
-                      : kWhiteColor.withValues(alpha: 0.9),
+                      ? Color.lerp(
+                        context.chessColors.accent,
+                        context.chessColors.foreground,
+                        .22,
+                      )
+                      : context.chessColors.foreground.withValues(alpha: 0.9),
               borderRadius: BorderRadius.circular(8),
             ),
             WidgetState.any: BoxDecoration(
-              color: isPlanAction ? kPrimaryColor : kWhiteColor,
+              color:
+                  isPlanAction
+                      ? context.chessColors.accent
+                      : context.chessColors.foreground,
               borderRadius: BorderRadius.circular(8),
             ),
           }),
@@ -595,7 +620,10 @@ class WebPremiumCheckoutButton extends StatelessWidget {
           label,
           textAlign: TextAlign.center,
           style: TextStyle(
-            color: onPress == null ? kWhiteColor70 : kBackgroundColor,
+            color:
+                onPress == null
+                    ? context.chessColors.secondary
+                    : context.chessColors.background,
             fontSize: isPlanAction ? 15 : 14,
             fontWeight: FontWeight.w600,
           ),

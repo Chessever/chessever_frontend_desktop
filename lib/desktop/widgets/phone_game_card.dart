@@ -165,7 +165,7 @@ class _PhoneBoard extends StatelessWidget {
                                 selected
                                     ? BoxDecoration(
                                       border: Border.all(
-                                        color: kPrimaryColor,
+                                        color: context.chessColors.accent,
                                         width: 2,
                                       ),
                                     )
@@ -301,8 +301,8 @@ class _PhonePairing extends StatelessWidget {
                     if (title.isNotEmpty) title,
                     if (rating > 0) '$rating',
                   ].join(' '),
-                  style: const TextStyle(
-                    color: kBlack2Color,
+                  style: TextStyle(
+                    color: context.chessColors.panel,
                     fontSize: 11,
                     height: 1.16,
                     fontWeight: FontWeight.w500,
@@ -316,10 +316,10 @@ class _PhonePairing extends StatelessWidget {
     );
   }
 
-  Widget _score(bool left) {
+  Widget _score(BuildContext context, bool left) {
     if (lockedReason != null) {
       return ColoredBox(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: DesktopLockGlyph(reason: lockedReason!),
       );
     }
@@ -389,15 +389,18 @@ class _PhonePairing extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.2,
       child: Container(
-        decoration: const BoxDecoration(
-          color: kBlack2Color,
+        decoration: BoxDecoration(
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.all(radius),
         ),
         foregroundDecoration:
             selected
                 ? BoxDecoration(
                   borderRadius: const BorderRadius.all(radius),
-                  border: Border.all(color: kPrimaryColor, width: 2),
+                  border: Border.all(
+                    color: context.chessColors.accent,
+                    width: 2,
+                  ),
                 )
                 : null,
         child: DesktopDesaturated(
@@ -407,8 +410,8 @@ class _PhonePairing extends StatelessWidget {
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: const BoxDecoration(
-                    color: kWhiteColor70,
+                  decoration: BoxDecoration(
+                    color: context.chessColors.secondary,
                     borderRadius: BorderRadius.vertical(top: radius),
                   ),
                   child: Row(
@@ -419,7 +422,7 @@ class _PhonePairing extends StatelessWidget {
                         child: Center(
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: _score(left),
+                            child: _score(context, left),
                           ),
                         ),
                       ),
@@ -442,8 +445,8 @@ class _PhonePairing extends StatelessWidget {
                             textAlign: TextAlign.center,
                             overflow: TextOverflow.ellipsis,
                             maxLines: 1,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
                             ),

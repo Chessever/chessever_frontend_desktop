@@ -6,6 +6,7 @@ import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
 import 'package:chessever/desktop/web_picture_in_picture_host.dart';
 import 'package:chessever/web/browser_picture_in_picture_window.dart';
@@ -136,6 +137,26 @@ void main() {
     );
     expect(h.controller.isOpen, isTrue);
     session.container.dispose();
+  });
+
+  test('PiP follows appearance without replacing the open board', () async {
+    final h = _Harness();
+    addTearDown(h.mainContainer.dispose);
+    final mode = h.mainContainer.read(themeModeProvider.notifier);
+    mode.mirror(ThemeMode.system);
+    await h.controller.showOrReplace(_pipPayload('live-1'));
+    final session = h.controller.session.value!;
+    addTearDown(session.container.dispose);
+    expect(session.container.read(themeModeProvider), ThemeMode.system);
+    mode.mirror(ThemeMode.dark);
+    expect(session.container.read(themeModeProvider), ThemeMode.dark);
+    expect(h.controller.session.value, same(session));
+    expect(
+      session.container
+          .read(boardTabGameArgsByTabIdProvider)[session.tabId]
+          ?.gameId,
+      'live-1',
+    );
   });
 
   test('a second game replaces the open window board in place', () async {

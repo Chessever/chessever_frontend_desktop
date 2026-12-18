@@ -146,11 +146,11 @@ class _CollectionCelebrationState extends State<CollectionCelebration>
                     ),
                   ),
                   const SizedBox(height: 36),
-                  const Text(
+                  Text(
                     "It's yours.",
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 28,
                       height: 1.15,
                       fontWeight: FontWeight.w700,
@@ -162,19 +162,19 @@ class _CollectionCelebrationState extends State<CollectionCelebration>
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       height: 1.35,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'On your phone, desktop and the web.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.4,
                     ),
@@ -354,7 +354,7 @@ class _CoverArt extends StatelessWidget {
     final plate = Container(
       width: width,
       height: height,
-      color: kBlack3Color,
+      color: context.chessColors.hover,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(18),
       child: Text(
@@ -362,8 +362,8 @@ class _CoverArt extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 6,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 17,
           height: 1.3,
           fontWeight: FontWeight.w600,

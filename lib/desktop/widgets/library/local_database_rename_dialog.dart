@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -63,9 +64,17 @@ class _LocalDatabaseRenameDialogState extends State<LocalDatabaseRenameDialog> {
         width: 440,
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: const Color(0xFF18181B),
+          color:
+              (context.chessColors.isLight
+                  ? context.chessColors.panel
+                  : const Color(0xFF18181B)),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF3F3F46)),
+          border: Border.all(
+            color:
+                (context.chessColors.isLight
+                    ? context.chessColors.divider
+                    : const Color(0xFF3F3F46)),
+          ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

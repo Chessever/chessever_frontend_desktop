@@ -17,10 +17,12 @@ class PlayEventsPane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final eventsAsync = ref.watch(playedTournamentEventsProvider);
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: eventsAsync.when(
         loading:
-            () => const Center(child: DesktopSpinner(color: kPrimaryColor)),
+            () => Center(
+              child: DesktopSpinner(color: context.chessColors.accent),
+            ),
         error:
             (error, _) => _EventsError(
               message: 'Events could not load: $error',
@@ -64,7 +66,7 @@ class _EmptyEvents extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(32),
         child: Column(
@@ -72,14 +74,14 @@ class _EmptyEvents extends StatelessWidget {
           children: [
             Icon(
               Icons.event_available_outlined,
-              color: kSecondaryTextColor,
+              color: context.chessColors.hint,
               size: 56,
             ),
             SizedBox(height: 14),
             Text(
               'No events played yet',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
               ),
@@ -89,7 +91,7 @@ class _EmptyEvents extends StatelessWidget {
               'Created tournaments will appear here with their local event records.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kSecondaryTextColor,
+                color: context.chessColors.hint,
                 fontSize: 13,
                 height: 1.45,
               ),
@@ -113,15 +115,15 @@ class _EventsError extends StatelessWidget {
       child: Container(
         width: 420,
         padding: const EdgeInsets.all(18),
-        decoration: _panelDecoration(),
+        decoration: _panelDecoration(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(message, style: const TextStyle(color: kRedColor)),
+            Text(message, style: TextStyle(color: context.chessColors.error)),
             const SizedBox(height: 14),
             FButton(
-              style: playPrimaryActionButtonStyle(),
+              style: playPrimaryActionButtonStyle(context),
               prefix: const Icon(Icons.refresh_rounded),
               onPress: onRetry,
               child: const Text('Retry'),
@@ -141,14 +143,14 @@ class _EventCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final statusColor = switch (event.status) {
-      PlayedTournamentStatus.running => kPrimaryColor,
-      PlayedTournamentStatus.stopped => kLightGreyColor,
-      PlayedTournamentStatus.aborted => kRedColor,
-      PlayedTournamentStatus.completed => kWhiteColor70,
+      PlayedTournamentStatus.running => context.chessColors.accent,
+      PlayedTournamentStatus.stopped => context.chessColors.muted,
+      PlayedTournamentStatus.aborted => context.chessColors.error,
+      PlayedTournamentStatus.completed => context.chessColors.secondary,
     };
     return FButton.raw(
       onPress: () => _showEventDetails(context, event),
-      style: _eventCardButtonStyle(statusColor),
+      style: _eventCardButtonStyle(context, statusColor),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -174,8 +176,8 @@ class _EventCard extends StatelessWidget {
                         child: Text(
                           event.title,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 15,
                             fontWeight: FontWeight.w900,
                           ),
@@ -197,8 +199,8 @@ class _EventCard extends StatelessWidget {
                       _formatDate(event.updatedAt),
                     ].join(' · '),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 12,
                     ),
                   ),
@@ -208,9 +210,9 @@ class _EventCard extends StatelessWidget {
             const SizedBox(width: 16),
             _EventScore(event: event),
             const SizedBox(width: 8),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
-              color: kSecondaryTextColor,
+              color: context.chessColors.hint,
               size: 20,
             ),
           ],
@@ -225,10 +227,10 @@ Future<void> _showEventDetails(
   PlayedTournamentEvent event,
 ) {
   final statusColor = switch (event.status) {
-    PlayedTournamentStatus.running => kPrimaryColor,
-    PlayedTournamentStatus.stopped => kLightGreyColor,
-    PlayedTournamentStatus.aborted => kRedColor,
-    PlayedTournamentStatus.completed => kWhiteColor70,
+    PlayedTournamentStatus.running => context.chessColors.accent,
+    PlayedTournamentStatus.stopped => context.chessColors.muted,
+    PlayedTournamentStatus.aborted => context.chessColors.error,
+    PlayedTournamentStatus.completed => context.chessColors.secondary,
   };
   return showFDialog<void>(
     context: context,
@@ -260,7 +262,7 @@ Future<void> _showEventDetails(
           ),
           actions: [
             FButton(
-              style: playPrimaryActionButtonStyle(),
+              style: playPrimaryActionButtonStyle(context),
               prefix: const Icon(Icons.check_rounded),
               onPress: () => Navigator.of(ctx).pop(),
               child: const Text('Done'),
@@ -286,15 +288,15 @@ class _EventDetailRow extends StatelessWidget {
             width: 92,
             child: Text(
               label,
-              style: const TextStyle(color: kSecondaryTextColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.hint, fontSize: 12),
             ),
           ),
           Expanded(
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
               ),
@@ -341,12 +343,12 @@ class _EventScore extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!event.hasUserGames) {
-      return const SizedBox(
+      return SizedBox(
         width: 110,
         child: Text(
           'Spectated',
           textAlign: TextAlign.right,
-          style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
+          style: TextStyle(color: context.chessColors.hint, fontSize: 12),
         ),
       );
     }
@@ -359,8 +361,8 @@ class _EventScore extends StatelessWidget {
             event.userScore.toStringAsFixed(
               event.userScore == event.userScore.truncate() ? 0 : 1,
             ),
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w900,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -369,7 +371,7 @@ class _EventScore extends StatelessWidget {
           const SizedBox(height: 1),
           Text(
             '${event.userFinishedGameCount}/${event.userGameCount} played',
-            style: const TextStyle(color: kSecondaryTextColor, fontSize: 11),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 11),
           ),
         ],
       ),
@@ -377,26 +379,27 @@ class _EventScore extends StatelessWidget {
   }
 }
 
-BoxDecoration _panelDecoration() {
+BoxDecoration _panelDecoration(BuildContext context) {
   return BoxDecoration(
-    color: kBlack2Color,
-    border: Border.all(color: kDividerColor),
+    color: context.chessColors.panel,
+    border: Border.all(color: context.chessColors.divider),
     borderRadius: BorderRadius.circular(8),
   );
 }
 
 FBaseButtonStyle Function(FButtonStyle style) _eventCardButtonStyle(
+  BuildContext context,
   Color accent,
 ) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           border: Border.all(color: accent.withValues(alpha: 0.58)),
           borderRadius: BorderRadius.circular(8),
         ),
-        WidgetState.any: _panelDecoration(),
+        WidgetState.any: _panelDecoration(context),
       }),
       contentStyle: (content) => content.copyWith(padding: EdgeInsets.zero),
     ),

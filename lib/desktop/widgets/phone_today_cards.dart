@@ -3,6 +3,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/desktop_collection_cards.dart'
+    show DesktopCountryFlagBackground;
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
     show FavoritePlayersGridBackground, FlagFullBackground;
@@ -24,17 +27,25 @@ class PhoneTodayCards extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: colors.forui,
       child: Row(
         children: [
           Expanded(
             child: _TodayTile(
               title: 'Favorites',
               onPress: readOnly ? null : onFavorites,
-              artwork: FavoritePlayersGridBackground(
-                readOnlyPresentation: readOnly,
-              ),
+              artwork:
+                  colors.isLight
+                      ? DesktopFavoritesMosaic(
+                        useFavorites: !readOnly,
+                        animate: false,
+                        featherColor: colors.navigationSurface,
+                      )
+                      : FavoritePlayersGridBackground(
+                        readOnlyPresentation: readOnly,
+                      ),
             ),
           ),
           const SizedBox(width: 12),
@@ -42,7 +53,12 @@ class PhoneTodayCards extends StatelessWidget {
             child: _TodayTile(
               title: 'Countrymen',
               onPress: readOnly ? null : onCountrymen,
-              artwork: FlagFullBackground(readOnlyPresentation: readOnly),
+              artwork:
+                  colors.isLight
+                      ? DesktopCountryFlagBackground(
+                        readOnlyPresentation: readOnly,
+                      )
+                      : FlagFullBackground(readOnlyPresentation: readOnly),
             ),
           ),
         ],
@@ -71,6 +87,7 @@ class _TodayTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return FTappable.static(
       semanticsLabel: title,
@@ -94,9 +111,12 @@ class _TodayTile extends StatelessWidget {
         // A minimum lets larger accessibility type grow the row.
         constraints: const BoxConstraints(minHeight: 108),
         decoration: BoxDecoration(
-          color: const Color(0xFF0C0C0E),
+          color:
+              colors.isLight
+                  ? colors.navigationSurface
+                  : const Color(0xFF0C0C0E),
           borderRadius: _radius,
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: colors.navigationEdge),
         ),
         child: ClipRRect(
           borderRadius: _radius,
@@ -104,21 +124,39 @@ class _TodayTile extends StatelessWidget {
             alignment: Alignment.bottomLeft,
             children: [
               Positioned.fill(child: artwork),
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x00000000),
-                        Color(0x99000000),
-                        Color(0xF2000000),
-                      ],
+              if (colors.isLight)
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
+                        colors: [
+                          const Color(0xFFF6FBFF),
+                          colors.navigationSurface,
+                          colors.navigationSurface.withAlpha(0),
+                        ],
+                        stops: const [0, .48, .85],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x00000000),
+                          Color(0x99000000),
+                          Color(0xF2000000),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
@@ -129,19 +167,25 @@ class _TodayTile extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color:
+                            colors.isLight
+                                ? colors.navigationTitle
+                                : kWhiteColor,
                         fontSize: 16,
                         height: 24 / 16,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.3,
-                        shadows: [
-                          Shadow(
-                            color: Color(0x73000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 1),
-                          ),
-                        ],
+                        shadows:
+                            colors.isLight
+                                ? null
+                                : const [
+                                  Shadow(
+                                    color: Color(0x73000000),
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -151,21 +195,41 @@ class _TodayTile extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
+                          Text(
                             'Tap to view',
                             maxLines: 1,
                             style: TextStyle(
-                              color: Color(0xD9FFFFFF),
+                              color:
+                                  colors.isLight
+                                      ? colors.navigationLabel
+                                      : const Color(0xD9FFFFFF),
                               fontSize: 12,
                               height: 20 / 12,
                               fontWeight: FontWeight.w400,
-                              shadows: [
-                                Shadow(color: Color(0x66000000), blurRadius: 3),
-                              ],
+                              shadows:
+                                  colors.isLight
+                                      ? null
+                                      : const [
+                                        Shadow(
+                                          color: Color(0x66000000),
+                                          blurRadius: 3,
+                                        ),
+                                      ],
                             ),
                           ),
                           const SizedBox(width: 4),
-                          SvgPicture.string(_arrow, width: 10, height: 10),
+                          SvgPicture.string(
+                            _arrow,
+                            width: 10,
+                            height: 10,
+                            colorFilter:
+                                colors.isLight
+                                    ? ColorFilter.mode(
+                                      colors.navigationLabel,
+                                      BlendMode.srcIn,
+                                    )
+                                    : null,
+                          ),
                         ],
                       ),
                     ),

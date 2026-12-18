@@ -158,7 +158,9 @@ class _EventNavigationButton extends StatelessWidget {
       decoration: BoxDecoration(
         color: kBlackColor.withValues(alpha: 0.76),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.12),
+        ),
         boxShadow: const [
           BoxShadow(
             color: Colors.black38,

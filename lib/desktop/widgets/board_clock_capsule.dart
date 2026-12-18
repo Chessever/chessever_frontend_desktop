@@ -44,22 +44,43 @@ class BoardClockCapsule extends StatelessWidget {
         builder: (context, t, _) {
           final activeFill =
               urgent
-                  ? kRedColor.withValues(alpha: 0.22)
-                  : const Color(0xFF153A46);
-          final activeInk = urgent ? kRedColor : const Color(0xFF9BEAFF);
-          final bg = Color.lerp(const Color(0xFF24262A), activeFill, t);
+                  ? context.chessColors.error.withValues(alpha: 0.22)
+                  : (context.chessColors.isLight
+                      ? context.chessColors.accent.withAlpha(30)
+                      : const Color(0xFF153A46));
+          final activeInk =
+              urgent
+                  ? context.chessColors.error
+                  : (context.chessColors.isLight
+                      ? context.chessColors.accent
+                      : const Color(0xFF9BEAFF));
+          final bg = Color.lerp(
+            (context.chessColors.isLight
+                ? context.chessColors.panel
+                : const Color(0xFF24262A)),
+            activeFill,
+            t,
+          );
           final borderColor =
               result == null
                   ? Color.lerp(
-                    kDividerColor,
-                    urgent ? kRedColor : kPrimaryColor,
+                    context.chessColors.divider,
+                    urgent
+                        ? context.chessColors.error
+                        : context.chessColors.accent,
                     t,
                   )!
-                  : kDividerColor;
+                  : context.chessColors.divider;
           final textColor =
               result != null
-                  ? kWhiteColor.withValues(alpha: 0.92)
-                  : Color.lerp(const Color(0xFFC7CBD3), activeInk, t);
+                  ? context.chessColors.foreground.withValues(alpha: 0.92)
+                  : Color.lerp(
+                    (context.chessColors.isLight
+                        ? context.chessColors.secondary
+                        : const Color(0xFFC7CBD3)),
+                    activeInk,
+                    t,
+                  );
           final textStyle = TextStyle(
             color: textColor,
             fontSize: compact ? 14 : 18,
@@ -88,7 +109,7 @@ class BoardClockCapsule extends StatelessWidget {
                     child: Text(
                       result.label,
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: compact ? 10 : 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.15,

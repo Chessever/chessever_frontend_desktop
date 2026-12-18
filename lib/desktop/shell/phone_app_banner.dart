@@ -447,10 +447,14 @@ class PhoneAppBanner extends StatelessWidget {
               onPress: onClose,
               semanticsLabel: 'Dismiss app suggestion',
               borderRadius: BorderRadius.circular(22),
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 44,
                 child: Center(
-                  child: Icon(FIcons.x, size: 18, color: kWhiteColor70),
+                  child: Icon(
+                    FIcons.x,
+                    size: 18,
+                    color: context.chessColors.secondary,
+                  ),
                 ),
               ),
             );
@@ -500,7 +504,7 @@ class PhoneAppBanner extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text.rich(
+                                  Text.rich(
                                     TextSpan(
                                       text: 'Chess',
                                       children: [
@@ -518,7 +522,7 @@ class PhoneAppBanner extends StatelessWidget {
                                       fontSize: 17,
                                       letterSpacing: -.6,
                                       height: 1.16,
-                                      color: kWhiteColor,
+                                      color: context.chessColors.foreground,
                                     ),
                                   ),
                                   const SizedBox(height: 3),
@@ -583,8 +587,8 @@ class _Rating extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               value,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontFamily: 'Geist',
                 fontSize: 12,
                 height: 1.15,

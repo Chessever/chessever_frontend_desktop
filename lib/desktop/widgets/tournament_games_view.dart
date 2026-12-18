@@ -1686,15 +1686,18 @@ class _NoSearchResults extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.search_off_rounded,
               size: 28,
-              color: kLightGreyColor,
+              color: context.chessColors.metadata,
             ),
             const SizedBox(height: 12),
             Text(
               'No games match "$query"',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
           ],
         ),
@@ -1819,24 +1822,24 @@ class TournamentGamesCountLabel extends ConsumerWidget {
     final grouped = ref.watch(gamesTourGroupedProvider);
     final totalGames = grouped.allGames.length;
     if (grouped.loadError != null) {
-      return const Text(
+      return Text(
         'Games unavailable',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
       );
     }
     if (grouped.isLoading) {
-      return const Text(
+      return Text(
         'Loading games…',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
@@ -1849,8 +1852,8 @@ class TournamentGamesCountLabel extends ConsumerWidget {
       totalGames == 1 ? '1 game' : '$totalGames games',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
@@ -2115,12 +2118,12 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!centerSparseRow || games.isEmpty || games.length >= columns) {
-      return _buildGrid(crossAxisCount: columns);
+      return _buildGrid(context, crossAxisCount: columns);
     }
 
     if (isCompactWebLayout(context)) {
       // Centre sparse groups with the same tile width as a full phone row.
-      return _buildGrid(crossAxisCount: games.length);
+      return _buildGrid(context, crossAxisCount: games.length);
     }
 
     // Build the grid and child delegate once outside SliverLayoutBuilder so
@@ -2130,7 +2133,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       itemCount: games.length,
       columns: columns,
     );
-    final grid = _buildGrid(crossAxisCount: sparseColumns);
+    final grid = _buildGrid(context, crossAxisCount: sparseColumns);
     final spacing = DesktopGameCardsFlow.metricsFor(layout).spacing;
     return SliverLayoutBuilder(
       builder: (context, constraints) {
@@ -2148,7 +2151,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
     );
   }
 
-  Widget _buildGrid({required int crossAxisCount}) {
+  Widget _buildGrid(BuildContext context, {required int crossAxisCount}) {
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
     final gridDelegate =
         layout == DesktopCardLayout.grid
@@ -2236,7 +2239,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       // List view: one panel per round holds every row (Home v3).
       return DesktopGameListPanelScope(
         child: DecoratedSliver(
-          decoration: kDesktopGameListPanelDecoration,
+          decoration: desktopGameListPanelDecoration(context),
           sliver: SliverPadding(
             padding: const EdgeInsets.symmetric(
               vertical: kGameListPanelPadding,
@@ -2306,7 +2309,7 @@ class _GameRowSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      listRow ? desktopGameListRowDivider(index, child) : child;
+      listRow ? desktopGameListRowDivider(context, index, child) : child;
 }
 
 class _TeamMatchHeader extends StatelessWidget {
@@ -2321,23 +2324,23 @@ class _TeamMatchHeader extends StatelessWidget {
     final rightScore = formatDesktopTeamMatchScore(score.right);
     final leftColor =
         score.isDraw
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : score.left > score.right
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
     final rightColor =
         score.isDraw
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : score.right > score.left
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         children: [
@@ -2365,10 +2368,10 @@ class _TeamMatchHeader extends StatelessWidget {
           const SizedBox(width: 12),
           _TeamScoreText(label: leftScore, color: leftColor),
           const SizedBox(width: 10),
-          const Text(
+          Text(
             'VS',
             style: TextStyle(
-              color: kLightGreyColor,
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.7,
@@ -2440,8 +2443,8 @@ class _TeamMatchSideLabel extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         textAlign: isRight ? TextAlign.start : TextAlign.end,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 14,
           fontWeight: FontWeight.w700,
         ),
@@ -2748,25 +2751,25 @@ class _TotalChessDayHeader extends StatelessWidget {
                         style: TextStyle(
                           color:
                               points!.player1Score == points!.player2Score
-                                  ? kWhiteColor
+                                  ? context.chessColors.foreground
                                   : points!.player1Score > points!.player2Score
-                                  ? kPrimaryColor
-                                  : kRedColor,
+                                  ? context.chessColors.accent
+                                  : context.chessColors.error,
                         ),
                       ),
-                      const TextSpan(
+                      TextSpan(
                         text: '–',
-                        style: TextStyle(color: kWhiteColor70),
+                        style: TextStyle(color: context.chessColors.secondary),
                       ),
                       TextSpan(
                         text: score!.split('–').last,
                         style: TextStyle(
                           color:
                               points!.player1Score == points!.player2Score
-                                  ? kWhiteColor
+                                  ? context.chessColors.foreground
                                   : points!.player2Score > points!.player1Score
-                                  ? kPrimaryColor
-                                  : kRedColor,
+                                  ? context.chessColors.accent
+                                  : context.chessColors.error,
                         ),
                       ),
                     ],
@@ -2783,7 +2786,7 @@ class _TotalChessDayHeader extends StatelessWidget {
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_right_rounded,
                 size: 18,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             ],
           ),
@@ -2862,13 +2865,16 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : kBlack2Color,
+              color:
+                  _hovered
+                      ? context.chessColors.hover
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color:
                     _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.3)
-                        : kDividerColor,
+                        ? context.chessColors.accent.withValues(alpha: 0.3)
+                        : context.chessColors.divider,
               ),
             ),
             child: Row(
@@ -2931,7 +2937,7 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
                       ? Icons.keyboard_arrow_down_rounded
                       : Icons.keyboard_arrow_right_rounded,
                   size: _chevronSize,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                 ),
               ],
             ),
@@ -3037,7 +3043,9 @@ class _MatchScoreSlot extends StatelessWidget {
                         child: Text(
                           '–',
                           style: _dashStyle.copyWith(
-                            color: kWhiteColor.withValues(alpha: 0.42),
+                            color: context.chessColors.foreground.withValues(
+                              alpha: 0.42,
+                            ),
                           ),
                         ),
                       ),
@@ -3051,7 +3059,9 @@ class _MatchScoreSlot extends StatelessWidget {
                     'vs',
                     key: const ValueKey<String>('pairing'),
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.42),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.42,
+                      ),
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -3081,7 +3091,7 @@ class _MatchHeaderCaption extends StatelessWidget {
           Icon(
             Icons.schedule_rounded,
             size: 12,
-            color: kWhiteColor.withValues(alpha: 0.36),
+            color: context.chessColors.metadata,
           ),
           const SizedBox(width: 5),
           Flexible(
@@ -3091,7 +3101,7 @@ class _MatchHeaderCaption extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               softWrap: false,
               style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.46),
+                color: context.chessColors.metadata,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -3104,7 +3114,7 @@ class _MatchHeaderCaption extends StatelessWidget {
           '$gameCount game${gameCount == 1 ? '' : 's'}',
           maxLines: 1,
           softWrap: false,
-          style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+          style: TextStyle(color: context.chessColors.metadata, fontSize: 11),
         ),
       ],
     );
@@ -3157,8 +3167,8 @@ class _MatchPlayerIdentity extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 softWrap: false,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   height: 1.15,
@@ -3170,7 +3180,7 @@ class _MatchPlayerIdentity extends StatelessWidget {
               Text(
                 '(${player.rating})',
                 style: TextStyle(
-                  color: kWhiteColor.withValues(alpha: 0.48),
+                  color: context.chessColors.metadata,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -3193,9 +3203,9 @@ class _MatchScoreText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (tone) {
-      MatchPlayerResultTone.leading => kPrimaryColor,
-      MatchPlayerResultTone.trailing => kRedColor,
-      MatchPlayerResultTone.neutral => kWhiteColor,
+      MatchPlayerResultTone.leading => context.chessColors.accent,
+      MatchPlayerResultTone.trailing => context.chessColors.error,
+      MatchPlayerResultTone.neutral => context.chessColors.foreground,
     };
     return Text(label, style: textStyle.copyWith(color: color));
   }
@@ -3224,16 +3234,18 @@ class _MatchHeaderBanner extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.3)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.3),
+          ),
         ),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               Icons.sports_kabaddi_outlined,
               size: 18,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -3242,8 +3254,8 @@ class _MatchHeaderBanner extends StatelessWidget {
                 children: [
                   Text(
                     match.matchTitle,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
@@ -3251,8 +3263,8 @@ class _MatchHeaderBanner extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${match.games.length} games · $status',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.metadata,
                       fontSize: 12,
                     ),
                   ),
@@ -3262,14 +3274,14 @@ class _MatchHeaderBanner extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: kBackgroundColor,
+                color: context.chessColors.background,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child: Text(
                 match.scoreDisplay,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -4798,13 +4810,13 @@ class _LoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 18,
         height: 18,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -4825,24 +4837,27 @@ class TournamentGamesLoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.cloud_off_outlined,
               size: 32,
-              color: kLightGreyColor,
+              color: context.chessColors.metadata,
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Could not load games',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'The tournament feed did not respond. Check your connection and try again.',
-              style: TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 12,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
@@ -4900,12 +4915,12 @@ class TournamentGamesEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 32, color: kLightGreyColor),
+            Icon(icon, size: 32, color: context.chessColors.metadata),
             const SizedBox(height: 12),
             Text(
               title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -4913,7 +4928,10 @@ class TournamentGamesEmptyState extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               message,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 12,
+              ),
               textAlign: TextAlign.center,
             ),
           ],

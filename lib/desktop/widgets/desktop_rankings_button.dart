@@ -27,8 +27,12 @@ class DesktopRankingsButton extends StatelessWidget {
         decoration: FWidgetStateMap({
           WidgetState.hovered | WidgetState.focused: BoxDecoration(
             color:
-                selected ? kPrimaryColor.withValues(alpha: .16) : kBlack3Color,
-            border: Border.all(color: kPrimaryColor.withValues(alpha: .35)),
+                selected
+                    ? context.chessColors.accent.withValues(alpha: .16)
+                    : context.chessColors.hover,
+            border: Border.all(
+              color: context.chessColors.accent.withValues(alpha: .35),
+            ),
             borderRadius:
                 borderRadius ??
                 BorderRadius.circular(desktopToolbarControlRadius),
@@ -36,17 +40,19 @@ class DesktopRankingsButton extends StatelessWidget {
           WidgetState.any: BoxDecoration(
             color:
                 selected
-                    ? kPrimaryColor.withValues(alpha: .10)
+                    ? context.chessColors.accent.withValues(alpha: .10)
                     : outlined
-                    ? kBlack2Color
+                    ? context.chessColors.panel
                     : const Color(0x00000000),
             border:
                 outlined
                     ? Border.all(
                       color:
                           selected
-                              ? kPrimaryColor.withValues(alpha: .50)
-                              : kDividerColor,
+                              ? context.chessColors.accent.withValues(
+                                alpha: .50,
+                              )
+                              : context.chessColors.divider,
                     )
                     : null,
             borderRadius:
@@ -79,8 +85,8 @@ class DesktopRankingsTab extends StatelessWidget {
     style: FButtonStyle.ghost(
       (style) => style.copyWith(
         decoration: FWidgetStateMap({
-          WidgetState.hovered | WidgetState.focused: const BoxDecoration(
-            color: kBlack3Color,
+          WidgetState.hovered | WidgetState.focused: BoxDecoration(
+            color: context.chessColors.hover,
             borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
           ),
           WidgetState.any: const BoxDecoration(),
@@ -91,7 +97,8 @@ class DesktopRankingsTab extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: selected ? kPrimaryColor : const Color(0x00000000),
+            color:
+                selected ? context.chessColors.accent : const Color(0x00000000),
             width: 2,
           ),
         ),
@@ -101,7 +108,10 @@ class DesktopRankingsTab extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? kPrimaryColor : kWhiteColor70,
+            color:
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.secondary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),

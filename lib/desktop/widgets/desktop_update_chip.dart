@@ -86,7 +86,7 @@ class _DesktopUpdateChipState extends ConsumerState<DesktopUpdateChip>
     }
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverAnchor: Alignment.topLeft,
@@ -155,9 +155,9 @@ class _PopoverBody extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           decoration: BoxDecoration(
-            color: kPopUpColor,
+            color: context.chessColors.popup,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: kDividerColor, width: 1),
+            border: Border.all(color: context.chessColors.divider, width: 1),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.45),
@@ -172,10 +172,10 @@ class _PopoverBody extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.arrow_circle_up_rounded,
                     size: 16,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -183,8 +183,8 @@ class _PopoverBody extends StatelessWidget {
                       state.requiresManualDownload
                           ? 'Manual update required'
                           : 'Update available',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         height: 1.2,
@@ -200,8 +200,8 @@ class _PopoverBody extends StatelessWidget {
                     : byReload
                     ? 'Reload the page to apply the latest update.'
                     : 'Restart ChessEver to apply the latest update.',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.45,
                 ),
@@ -273,6 +273,7 @@ class _UpdateButtonState extends State<_UpdateButton>
         builder:
             (context, hover, _) => FButton(
               style: _updateStyle(
+                context,
                 hover: hover.clamp(0.0, 1.0),
                 compact: widget.compact,
               ),
@@ -287,21 +288,27 @@ class _UpdateButtonState extends State<_UpdateButton>
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _updateStyle({
+FBaseButtonStyle Function(FButtonStyle style) _updateStyle(
+  BuildContext context, {
   required double hover,
   required bool compact,
 }) {
-  final foreground = compact ? kPrimaryColor : kBackgroundColor;
+  final foreground =
+      compact ? context.chessColors.accent : context.chessColors.background;
   BoxDecoration decoration(bool hovered) => BoxDecoration(
     color:
         compact
-            ? kPrimaryColor.withValues(alpha: hovered ? 0.16 : 0.10)
+            ? context.chessColors.accent.withValues(
+              alpha: hovered ? 0.16 : 0.10,
+            )
             : hovered
             ? const Color(0xFF22C4F4)
-            : kPrimaryColor,
+            : context.chessColors.accent,
     borderRadius: BorderRadius.circular(8),
     border: Border.all(
-      color: kPrimaryColor.withValues(alpha: hovered ? 0.55 : 0.35),
+      color: context.chessColors.accent.withValues(
+        alpha: hovered ? 0.55 : 0.35,
+      ),
     ),
   );
   final rest = decoration(false);
@@ -310,9 +317,11 @@ FBaseButtonStyle Function(FButtonStyle style) _updateStyle({
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.disabled: BoxDecoration(
-          color: kPrimaryColor.withValues(alpha: 0.24),
+          color: context.chessColors.accent.withValues(alpha: 0.24),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.18)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.18),
+          ),
         ),
         // Keyboard presses (no pointer hover) still show the full hover look.
         WidgetState.pressed: hovered,

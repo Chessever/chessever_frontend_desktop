@@ -28,6 +28,7 @@ typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
 /// The marketing pages use the website's section layouts. Their copy and
 /// links still come from the same documents as the other site pages.
 List<SiteMarketingSection> siteMarketingSections(
+  BuildContext context,
   SitePageDocument document,
   SiteHrefHandler onLink, {
   required WidgetBuilder premiumPlans,
@@ -55,6 +56,7 @@ List<SiteMarketingSection> siteMarketingSections(
       ],
     ) =>
       layout.premium(
+        context,
         plans,
         features,
         benefits,
@@ -67,9 +69,9 @@ List<SiteMarketingSection> siteMarketingSections(
       SitePage.mobile,
       [final hero, final boards, final events, final analysis],
     ) =>
-      layout.mobileShowcase(hero, boards, events, analysis),
+      layout.mobileShowcase(context, hero, boards, events, analysis),
     (SitePage.desktop, [final hero, final report, final prep, final install]) =>
-      layout.desktopShowcase(hero, report, prep, install),
+      layout.desktopShowcase(context, hero, report, prep, install),
     (
       SitePage.apps,
       [
@@ -81,7 +83,7 @@ List<SiteMarketingSection> siteMarketingSections(
         final closing,
       ],
     ) =>
-      layout.apps(hero, workspace, mobile, desktop, faq, closing),
+      layout.apps(context, hero, workspace, mobile, desktop, faq, closing),
     (
       SitePage.chessbaseAlternative,
       [
@@ -93,7 +95,15 @@ List<SiteMarketingSection> siteMarketingSections(
         final closing,
       ],
     ) =>
-      layout.chessbase(hero, essentials, sources, workflow, faq, closing),
+      layout.chessbase(
+        context,
+        hero,
+        essentials,
+        sources,
+        workflow,
+        faq,
+        closing,
+      ),
     (
       SitePage.followchessAlternative,
       [
@@ -105,7 +115,13 @@ List<SiteMarketingSection> siteMarketingSections(
         final related,
       ],
     ) =>
-      layout.followchess(hero, [calendar, mobile, discovery], faq, related),
+      layout.followchess(
+        context,
+        hero,
+        [calendar, mobile, discovery],
+        faq,
+        related,
+      ),
     _ => const [],
   };
 }
@@ -126,6 +142,7 @@ class _MarketingLayout {
   final SiteHrefHandler onLink;
 
   List<SiteMarketingSection> followchess(
+    BuildContext context,
     _Copy hero,
     List<_Copy> features,
     _Copy faq,
@@ -143,12 +160,15 @@ class _MarketingLayout {
                 SiteSpan('  ›  ${document.title}'),
               ],
               onLink: onLink,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+              ),
             ),
-            _label('Followchess alternative'),
-            _title(document.title, _heroSize(width)),
-            _body(document.description, size: 16),
-            _actions(hero.of<SiteCallToAction>()),
+            _label(context, 'Followchess alternative'),
+            _title(context, document.title, _heroSize(width)),
+            _body(context, document.description, size: 16),
+            _actions(context, hero.of<SiteCallToAction>()),
           ]),
           Center(
             child: ConstrainedBox(
@@ -168,14 +188,15 @@ class _MarketingLayout {
       (width) => _grid(width, [
         for (final (index, feature) in features.indexed)
           _panel(
+            context,
             _stack([
               Icon(
                 const [FIcons.trophy, FIcons.bell, FIcons.search][index],
                 size: 20,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
               ),
-              _cardTitle(feature.title),
-              _paragraph(feature.of<SiteParagraph>().single),
+              _cardTitle(context, feature.title),
+              _paragraph(context, feature.of<SiteParagraph>().single),
             ], gap: 12),
           ),
       ], count: 3),
@@ -183,23 +204,24 @@ class _MarketingLayout {
     _section(
       faq,
       (width) => _stack([
-        _title(faq.title, _sectionSize(width)),
-        _faqGrid(width, faq, count: 2),
+        _title(context, faq.title, _sectionSize(width)),
+        _faqGrid(context, width, faq, count: 2),
       ]),
     ),
     _section(
       related,
       (width) => _stack([
-        _title(related.title, _sectionSize(width)),
+        _title(context, related.title, _sectionSize(width)),
         _grid(width, [
           for (final link in related.of<SiteLinks>().single.items)
-            _linkPanel(link),
+            _linkPanel(context, link),
         ], count: 3),
       ]),
     ),
   ];
 
   List<SiteMarketingSection> chessbase(
+    BuildContext context,
     _Copy hero,
     _Copy essentials,
     _Copy sources,
@@ -213,10 +235,10 @@ class _MarketingLayout {
         width,
         [
           _stack([
-            _label('ChessEver Desktop'),
-            _title(document.title, _heroSize(width)),
-            _body(document.description),
-            _actions(hero.of<SiteCallToAction>()),
+            _label(context, 'ChessEver Desktop'),
+            _title(context, document.title, _heroSize(width)),
+            _body(context, document.description),
+            _actions(context, hero.of<SiteCallToAction>()),
           ], gap: 24),
           const _Screenshot(_opening, frame: 'Opening preparation'),
         ],
@@ -232,10 +254,11 @@ class _MarketingLayout {
         width,
         [
           _stack([
-            _label('The essentials'),
-            _title(essentials.title, _sectionSize(width)),
+            _label(context, 'The essentials'),
+            _title(context, essentials.title, _sectionSize(width)),
           ]),
           _featureGrid(
+            context,
             width,
             essentials,
             icons: const [FIcons.database, FIcons.gitBranch, FIcons.search],
@@ -253,19 +276,19 @@ class _MarketingLayout {
         [
           const _Screenshot(_preparation, frame: 'Player sources + Build Tree'),
           _stack([
-            _label('One preparation library'),
-            _title(sources.title, _sectionSize(width)),
-            _paragraph(sources.of<SiteParagraph>().single),
+            _label(context, 'One preparation library'),
+            _title(context, sources.title, _sectionSize(width)),
+            _paragraph(context, sources.of<SiteParagraph>().single),
             for (final item in sources.of<SiteList>().single.items)
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     FIcons.squareCheck,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     size: 20,
                   ),
                   const SizedBox(width: 12),
-                  Expanded(child: _paragraph(SiteParagraph(item))),
+                  Expanded(child: _paragraph(context, SiteParagraph(item))),
                 ],
               ),
           ]),
@@ -281,13 +304,19 @@ class _MarketingLayout {
         width,
         [
           _stack([
-            const Icon(FIcons.radio, color: kPrimaryColor, size: 24),
-            _title(workflow.title, _sectionSize(width)),
-            _paragraph(workflow.of<SiteParagraph>().single),
+            Icon(FIcons.radio, color: context.chessColors.accent, size: 24),
+            _title(context, workflow.title, _sectionSize(width)),
+            _paragraph(context, workflow.of<SiteParagraph>().single),
           ]),
           _grid(width, [
             for (final fact in workflow.of<SiteFacts>().single.items)
-              _panel(_stack([_label(fact.label), _body(fact.value)])),
+              _panel(
+                context,
+                _stack([
+                  _label(context, fact.label),
+                  _body(context, fact.value),
+                ]),
+              ),
           ], count: 2),
         ],
         breakpoint: 1024,
@@ -297,24 +326,30 @@ class _MarketingLayout {
     _section(
       faq,
       (width) => _stack([
-        _label('Practical questions'),
-        _title(faq.title, _sectionSize(width)),
-        _faqGrid(width, faq, count: 3, bordered: true),
+        _label(context, 'Practical questions'),
+        _title(context, faq.title, _sectionSize(width)),
+        _faqGrid(context, width, faq, count: 3, bordered: true),
       ]),
     ),
     _section(
       closing,
       (width) => _stack([
-        _label('ChessEver Desktop'),
-        _title(closing.title, _sectionSize(width), alignment: TextAlign.center),
-        _paragraph(closing.of<SiteParagraph>().single),
-        _actions(closing.of<SiteCallToAction>()),
+        _label(context, 'ChessEver Desktop'),
+        _title(
+          context,
+          closing.title,
+          _sectionSize(width),
+          alignment: TextAlign.center,
+        ),
+        _paragraph(context, closing.of<SiteParagraph>().single),
+        _actions(context, closing.of<SiteCallToAction>()),
       ], alignment: CrossAxisAlignment.center),
       measure: 880,
     ),
   ];
 
   List<SiteMarketingSection> apps(
+    BuildContext context,
     _Copy hero,
     _Copy workspace,
     _Copy mobile,
@@ -335,11 +370,13 @@ class _MarketingLayout {
             [
               _stack([
                 _label(
+                  context,
                   phone
                       ? 'Following chess, your way'
                       : 'The full ChessEver workspace',
                 ),
                 _appTitle(
+                  context,
                   phone ? 'Follow live chess.' : 'Your chess workspace.',
                   phone ? 'Wherever you are.' : 'Right in your browser.',
                   _heroSize(width),
@@ -347,11 +384,12 @@ class _MarketingLayout {
               ]),
               _stack([
                 _body(
+                  context,
                   phone
                       ? 'Keep up with tournaments and players right here on the website. No download needed.'
                       : document.description,
                 ),
-                _actions([
+                _actions(context, [
                   if (phone)
                     const SiteCallToAction(
                       label: 'Follow live games',
@@ -396,8 +434,9 @@ class _MarketingLayout {
             width,
             [
               _stack([
-                _label('One workspace. More ways to explore.'),
+                _label(context, 'One workspace. More ways to explore.'),
                 _appTitle(
+                  context,
                   'From the live game',
                   'your next idea.',
                   _sectionSize(width),
@@ -405,16 +444,17 @@ class _MarketingLayout {
                 ),
               ]),
               if (width >= 768)
-                _paragraph(intro)
+                _paragraph(context, intro)
               else
                 _body(
+                  context,
                   'For analysis and preparation, open the full workspace on your computer—in your browser or as an installed app.',
                 ),
             ],
             alignment: CrossAxisAlignment.end,
             gap: 60,
           ),
-          _featureGrid(width, workspace),
+          _featureGrid(context, width, workspace),
           _grid(
             width,
             [
@@ -442,19 +482,26 @@ class _MarketingLayout {
           width,
           [
             _stack([
-              _label('ChessEver for iOS & Android'),
-              _appTitle('Take the game', 'with you.', _sectionSize(width)),
-              _paragraph(mobileIntro.first),
+              _label(context, 'ChessEver for iOS & Android'),
+              _appTitle(
+                context,
+                'Take the game',
+                'with you.',
+                _sectionSize(width),
+              ),
+              _paragraph(context, mobileIntro.first),
               for (final item in mobile.of<SiteList>().single.items)
                 DecoratedBox(
-                  decoration: const BoxDecoration(
-                    border: Border(left: BorderSide(color: kDividerColor)),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: context.chessColors.divider),
+                    ),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.only(left: 16),
                     child: _stack([
-                      _title(item.first.text, 14),
-                      _body(item.last.text.trim(), size: 12),
+                      _title(context, item.first.text, 14),
+                      _body(context, item.last.text.trim(), size: 12),
                     ], gap: 4),
                   ),
                 ),
@@ -465,6 +512,7 @@ class _MarketingLayout {
                   for (final (index, store)
                       in mobile.of<SiteLinks>().first.items.indexed)
                     _button(
+                      context,
                       store.label,
                       () => onLink(store.href),
                       filled: index == 0,
@@ -522,14 +570,15 @@ class _MarketingLayout {
         (width) => _columns(
           width,
           [
-            _label('From the chess community'),
+            _label(context, 'From the chess community'),
             _stack([
               _body(
+                context,
                 '“${mobileIntro[1].spans.single.text}”',
                 size: 20,
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
               ),
-              _paragraph(mobileIntro[2], size: 12),
+              _paragraph(context, mobileIntro[2], size: 12),
             ]),
           ],
           weights: const [1, 4],
@@ -544,9 +593,14 @@ class _MarketingLayout {
           width,
           [
             _stack([
-              _label('The installed app'),
-              _appTitle('Prefer an', 'installed app?', _sectionSize(width)),
-              _paragraph(copy.first),
+              _label(context, 'The installed app'),
+              _appTitle(
+                context,
+                'Prefer an',
+                'installed app?',
+                _sectionSize(width),
+              ),
+              _paragraph(context, copy.first),
             ]),
             _stack([
               _grid(
@@ -555,6 +609,7 @@ class _MarketingLayout {
                   Builder(
                     builder:
                         (context) => _download(
+                          context,
                           'macOS',
                           FIcons.apple,
                           () => _macChooser(context, mac, copy.last),
@@ -562,6 +617,7 @@ class _MarketingLayout {
                   ),
                   for (final (i, link) in downloads.last.items.indexed)
                     _download(
+                      context,
                       link.label,
                       i == 0 ? FIcons.panelsTopLeft : FIcons.terminal,
                       () => onLink(link.href),
@@ -570,7 +626,7 @@ class _MarketingLayout {
                 count: 3,
                 breakpoint: 480,
               ),
-              Center(child: _paragraph(copy[1], size: 11)),
+              Center(child: _paragraph(context, copy[1], size: 11)),
             ]),
           ],
           weights: const [4, 5],
@@ -583,10 +639,15 @@ class _MarketingLayout {
           width,
           [
             _stack([
-              _label('Before your first move'),
-              _appTitle('One ChessEver.', 'Your way in.', _sectionSize(width)),
+              _label(context, 'Before your first move'),
+              _appTitle(
+                context,
+                'One ChessEver.',
+                'Your way in.',
+                _sectionSize(width),
+              ),
               for (final paragraph in faq.of<SiteParagraph>())
-                _paragraph(paragraph),
+                _paragraph(context, paragraph),
             ]),
             _stack([
               for (final item in faq.of<SiteFaqs>().single.items)
@@ -603,8 +664,9 @@ class _MarketingLayout {
           width,
           [
             _stack([
-              _label('Your next move is here.'),
+              _label(context, 'Your next move is here.'),
               _appTitle(
+                context,
                 'Follow chess',
                 'better.',
                 _sectionSize(width),
@@ -612,6 +674,7 @@ class _MarketingLayout {
               ),
             ]),
             _actions(
+              context,
               width < 768
                   ? const [
                     SiteCallToAction(
@@ -672,8 +735,8 @@ class _MarketingLayout {
                       child: content,
                     ),
                   ),
-                  const ColoredBox(
-                    color: kDividerColor,
+                  ColoredBox(
+                    color: context.chessColors.divider,
                     child: SizedBox(height: 1),
                   ),
                 ],
@@ -684,6 +747,7 @@ class _MarketingLayout {
   );
 
   Widget _featureGrid(
+    BuildContext context,
     double width,
     _Copy copy, {
     List<IconData> icons = const [],
@@ -696,11 +760,13 @@ class _MarketingLayout {
       [
         for (var i = 0; i < titles.length; i++)
           _panel(
+            context,
             _stack([
               if (icons.isNotEmpty)
-                Icon(icons[i], size: 21, color: kPrimaryColor),
-              _cardTitle(titles[i].text),
+                Icon(icons[i], size: 21, color: context.chessColors.accent),
+              _cardTitle(context, titles[i].text),
               _paragraph(
+                context,
                 paragraphs[paragraphs.length - titles.length + i],
                 size: 14,
               ),
@@ -715,6 +781,7 @@ class _MarketingLayout {
   }
 
   Widget _faqGrid(
+    BuildContext context,
     double width,
     _Copy copy, {
     required int count,
@@ -724,12 +791,13 @@ class _MarketingLayout {
     [
       for (final faq in copy.of<SiteFaqs>().single.items)
         _panel(
+          context,
           _stack([
-            _cardTitle(faq.question, size: 16),
+            _cardTitle(context, faq.question, size: 16),
             SiteRichText(
               spans: faq.answer,
               onLink: onLink,
-              style: _bodyStyle(14),
+              style: _bodyStyle(context, 14),
             ),
           ], gap: 10),
         ),
@@ -738,61 +806,73 @@ class _MarketingLayout {
     equalHeight: true,
   );
 
-  Widget _linkPanel(SiteLink link) => DesktopKeyboardAction(
-    onPress: () => onLink(link.href),
-    label: link.label,
-    focusRingRadius: 8,
-    child: _panel(
-      _stack([
-        _cardTitle(link.label, size: 16),
-        _body(link.description!, size: 14),
-      ], gap: 8),
-    ),
-  );
-
-  Widget _paragraph(SiteParagraph paragraph, {double size = 15}) =>
-      SiteRichText(
-        spans: paragraph.spans,
-        onLink: onLink,
-        style: _bodyStyle(size),
-      );
-
-  Widget _actions(Iterable<SiteCallToAction> actions) => Wrap(
-    spacing: PageGrid.space3,
-    runSpacing: PageGrid.space3,
-    children: [
-      for (final (index, action) in actions.indexed)
-        _button(
-          action.label,
-          () => onLink(action.href),
-          filled: index == 0,
-          icon:
-              action.href.startsWith('#')
-                  ? FIcons.arrowDown
-                  : FIcons.arrowRight,
-        ),
-    ],
-  );
-
-  Widget _download(String label, IconData icon, VoidCallback onPress) =>
+  Widget _linkPanel(BuildContext context, SiteLink link) =>
       DesktopKeyboardAction(
-        onPress: onPress,
-        label: label,
+        onPress: () => onLink(link.href),
+        label: link.label,
         focusRingRadius: 8,
         child: _panel(
-          SizedBox(
-            height: 68,
-            child: _stack(
-              [
-                _platformIcon(icon, 24, kWhiteColor),
-                _cardTitle(label, size: 16),
-              ],
-              gap: 10,
-              alignment: CrossAxisAlignment.center,
-            ),
-          ),
+          context,
+          _stack([
+            _cardTitle(context, link.label, size: 16),
+            _body(context, link.description!, size: 14),
+          ], gap: 8),
         ),
       );
+
+  Widget _paragraph(
+    BuildContext context,
+    SiteParagraph paragraph, {
+    double size = 15,
+  }) => SiteRichText(
+    spans: paragraph.spans,
+    onLink: onLink,
+    style: _bodyStyle(context, size),
+  );
+
+  Widget _actions(BuildContext context, Iterable<SiteCallToAction> actions) =>
+      Wrap(
+        spacing: PageGrid.space3,
+        runSpacing: PageGrid.space3,
+        children: [
+          for (final (index, action) in actions.indexed)
+            _button(
+              context,
+              action.label,
+              () => onLink(action.href),
+              filled: index == 0,
+              icon:
+                  action.href.startsWith('#')
+                      ? FIcons.arrowDown
+                      : FIcons.arrowRight,
+            ),
+        ],
+      );
+
+  Widget _download(
+    BuildContext context,
+    String label,
+    IconData icon,
+    VoidCallback onPress,
+  ) => DesktopKeyboardAction(
+    onPress: onPress,
+    label: label,
+    focusRingRadius: 8,
+    child: _panel(
+      context,
+      SizedBox(
+        height: 68,
+        child: _stack(
+          [
+            _platformIcon(icon, 24, context.chessColors.foreground),
+            _cardTitle(context, label, size: 16),
+          ],
+          gap: 10,
+          alignment: CrossAxisAlignment.center,
+        ),
+      ),
+    ),
+  );
 
   void _macChooser(
     BuildContext context,
@@ -806,18 +886,20 @@ class _MarketingLayout {
           (context) => Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: kBlack2Color,
-              border: Border.all(color: kDividerColor),
+              color: context.chessColors.panel,
+              border: Border.all(color: context.chessColors.divider),
               borderRadius: BorderRadius.circular(12),
             ),
             child: _stack([
-              _title('Choose your Mac', 24),
+              _title(context, 'Choose your Mac', 24),
               _body(
+                context,
                 'Each package ships the engine built for that chip.',
                 size: 13,
               ),
               for (final choice in choices)
                 _button(
+                  context,
                   choice.label,
                   () {
                     Navigator.of(context).pop();
@@ -827,7 +909,7 @@ class _MarketingLayout {
                   subtitle: choice.description,
                   icon: FIcons.download,
                 ),
-              _paragraph(help, size: 13),
+              _paragraph(context, help, size: 13),
               DesktopDialogButton(
                 label: 'Close',
                 tone: DesktopDialogButtonTone.ghost,
@@ -848,14 +930,14 @@ double _heroSize(double width) => width >= 768 ? 44 : 32;
 /// Section titles under a hero.
 double _sectionSize(double width) => width >= 768 ? 30 : 24;
 
-Widget _panel(Widget child, {bool plain = false}) =>
+Widget _panel(BuildContext context, Widget child, {bool plain = false}) =>
     plain
         ? child
         : Container(
           padding: const EdgeInsets.all(PageGrid.space5),
           decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
+            color: context.chessColors.panel,
+            border: Border.all(color: context.chessColors.divider),
             borderRadius: BorderRadius.circular(8),
           ),
           child: child,
@@ -940,42 +1022,64 @@ Widget _grid(
   },
 );
 
-TextStyle _bodyStyle(double size) =>
-    TextStyle(fontSize: size, height: 1.55, color: kWhiteColor70);
+TextStyle _bodyStyle(BuildContext context, double size) => TextStyle(
+  fontSize: size,
+  height: 1.55,
+  color: context.chessColors.secondary,
+);
 
-Widget _body(String text, {double size = 15, Color color = kWhiteColor70}) =>
-    Text(text, style: _bodyStyle(size).copyWith(color: color));
+Widget _body(
+  BuildContext context,
+  String text, {
+  double size = 15,
+  Color? color,
+}) => Text(text, style: _bodyStyle(context, size).copyWith(color: color));
 
 /// The eyebrow above a title.
-Widget _label(String text, {double size = 12}) => Text(
+Widget _label(BuildContext context, String text, {double size = 12}) => Text(
   text.toUpperCase(),
   style: TextStyle(
     fontSize: size,
-    color: kPrimaryColor,
+    color: context.chessColors.accent,
     fontWeight: FontWeight.w600,
     letterSpacing: 1.2,
     height: 1.5,
   ),
 );
 
-TextStyle _titleStyle(double size) => PageTitleRow.titleStyle.copyWith(
-  fontSize: size,
-  height: size >= 30 ? 1.12 : 1.2,
-  letterSpacing: size >= 30 ? -size * 0.015 : -0.2,
-);
+TextStyle _titleStyle(BuildContext context, double size) => PageTitleRow
+    .titleStyle
+    .copyWith(color: context.chessColors.foreground)
+    .copyWith(
+      fontSize: size,
+      height: size >= 30 ? 1.12 : 1.2,
+      letterSpacing: size >= 30 ? -size * 0.015 : -0.2,
+    );
 
-Widget _title(String title, double size, {TextAlign? alignment}) => Semantics(
+Widget _title(
+  BuildContext context,
+  String title,
+  double size, {
+  TextAlign? alignment,
+}) => Semantics(
   header: true,
-  child: Text(title, textAlign: alignment, style: _titleStyle(size)),
+  child: Text(title, textAlign: alignment, style: _titleStyle(context, size)),
 );
 
 /// A card's heading: the app's section style.
-Widget _cardTitle(String title, {double size = 17}) => Semantics(
-  header: true,
-  child: Text(title, style: PageTitleRow.sectionStyle.copyWith(fontSize: size)),
-);
+Widget _cardTitle(BuildContext context, String title, {double size = 17}) =>
+    Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: PageTitleRow.sectionStyle
+            .copyWith(color: context.chessColors.foreground)
+            .copyWith(fontSize: size),
+      ),
+    );
 
 Widget _appTitle(
+  BuildContext context,
   String first,
   String second,
   double size, {
@@ -987,10 +1091,13 @@ Widget _appTitle(
     TextSpan(
       text: inline ? '$first $secondPrefix' : '$first\n$secondPrefix',
       children: [
-        TextSpan(text: second, style: const TextStyle(color: kPrimaryColor)),
+        TextSpan(
+          text: second,
+          style: TextStyle(color: context.chessColors.accent),
+        ),
       ],
     ),
-    style: _titleStyle(size),
+    style: _titleStyle(context, size),
   ),
 );
 
@@ -1020,6 +1127,7 @@ Widget _platformIcon(IconData icon, double size, Color color) {
 /// action, a [kBlack2Color] one with a [kDividerColor] edge for the rest,
 /// rounded 8. [subtitle] adds the store line above the label.
 Widget _button(
+  BuildContext context,
   String label,
   VoidCallback onPress, {
   required bool filled,
@@ -1058,7 +1166,10 @@ class _MarketingButtonState extends State<_MarketingButton> {
   @override
   Widget build(BuildContext context) {
     final filled = widget.filled;
-    final foreground = filled ? kBackgroundColor : kWhiteColor;
+    final foreground =
+        filled
+            ? context.chessColors.background
+            : context.chessColors.foreground;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1073,15 +1184,19 @@ class _MarketingButtonState extends State<_MarketingButton> {
           decoration: BoxDecoration(
             color:
                 filled
-                    ? kPrimaryColor.withValues(alpha: _hovered ? 1 : 0.92)
-                    : (_hovered ? kBlack3Color : kBlack2Color),
+                    ? context.chessColors.accent.withValues(
+                      alpha: _hovered ? 1 : 0.92,
+                    )
+                    : (_hovered
+                        ? context.chessColors.hover
+                        : context.chessColors.panel),
             border: Border.all(
               color:
                   filled
-                      ? kPrimaryColor.withValues(alpha: 0.5)
+                      ? context.chessColors.accent.withValues(alpha: 0.5)
                       : (_hovered
-                          ? kPrimaryColor.withValues(alpha: 0.42)
-                          : kDividerColor),
+                          ? context.chessColors.accent.withValues(alpha: 0.42)
+                          : context.chessColors.divider),
             ),
             borderRadius: BorderRadius.circular(8),
           ),
@@ -1104,8 +1219,10 @@ class _MarketingButtonState extends State<_MarketingButton> {
                         fontSize: 11,
                         color:
                             filled
-                                ? kBackgroundColor.withValues(alpha: 0.8)
-                                : kWhiteColor70,
+                                ? context.chessColors.background.withValues(
+                                  alpha: 0.8,
+                                )
+                                : context.chessColors.secondary,
                       ),
                     ),
                   Text(
@@ -1213,7 +1330,7 @@ class _Screenshot extends StatelessWidget {
       ),
       builder:
           (context) => ColoredBox(
-            color: kBackgroundColor,
+            color: context.chessColors.background,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: _stack(
@@ -1250,7 +1367,7 @@ class _Screenshot extends StatelessWidget {
         DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             borderRadius: borderRadius,
           ),
           child: ClipRRect(
@@ -1258,7 +1375,7 @@ class _Screenshot extends StatelessWidget {
             child: _stack([
               if (frame case final label?)
                 ColoredBox(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -1266,13 +1383,16 @@ class _Screenshot extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           FIcons.ellipsis,
-                          color: kPrimaryColor,
+                          color: context.chessColors.accent,
                           size: 20,
                         ),
                         const Spacer(),
-                        Flexible(flex: 5, child: _label(label, size: 10)),
+                        Flexible(
+                          flex: 5,
+                          child: _label(context, label, size: 10),
+                        ),
                       ],
                     ),
                   ),
@@ -1286,18 +1406,18 @@ class _Screenshot extends StatelessWidget {
                     alignment: Alignment.bottomRight,
                     children: [
                       picture,
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.all(8),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: kBackgroundColor,
+                            color: context.chessColors.background,
                             borderRadius: BorderRadius.all(Radius.circular(6)),
                           ),
                           child: Padding(
                             padding: EdgeInsets.all(5),
                             child: Icon(
                               FIcons.zoomIn,
-                              color: kWhiteColor,
+                              color: context.chessColors.foreground,
                               size: 16,
                             ),
                           ),
@@ -1317,8 +1437,9 @@ class _Screenshot extends StatelessWidget {
             spacing: 14,
             runSpacing: 4,
             children: [
-              _body(text, size: 11),
-              if (detail case final secondary?) _body(secondary, size: 11),
+              _body(context, text, size: 11),
+              if (detail case final secondary?)
+                _body(context, secondary, size: 11),
             ],
           ),
       ],

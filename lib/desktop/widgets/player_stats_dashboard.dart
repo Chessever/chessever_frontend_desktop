@@ -413,12 +413,12 @@ class _PrepToolbar extends StatelessWidget {
                 const _Eyebrow('Source'),
                 const SizedBox(width: 8),
                 if (loading)
-                  const SizedBox(
+                  SizedBox(
                     width: 11,
                     height: 11,
                     child: DesktopSpinner(
                       strokeWidth: 1.6,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     ),
                   ),
               ],
@@ -722,7 +722,7 @@ class _HeroStripe extends StatelessWidget {
     final cards = <Widget>[
       _StatCard(
         icon: Icons.sports_score_outlined,
-        accent: kPrimaryColor,
+        accent: context.chessColors.accent,
         value: _formatInt(snapshot.games),
         label: 'Games analyzed',
         sub:
@@ -730,7 +730,7 @@ class _HeroStripe extends StatelessWidget {
       ),
       _StatCard(
         icon: Icons.emoji_events_outlined,
-        accent: _scoreColor(winRate),
+        accent: _scoreColor(context, winRate),
         value: winRate == null ? '—' : '${winRate.round()}%',
         label: 'Score',
         subWidget: _ResultBreakdownChips(
@@ -800,8 +800,8 @@ class _StatCard extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 22,
               fontWeight: FontWeight.w900,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -812,8 +812,8 @@ class _StatCard extends StatelessWidget {
             label.toUpperCase(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 10,
               fontWeight: FontWeight.w900,
               letterSpacing: 1,
@@ -828,8 +828,8 @@ class _StatCard extends StatelessWidget {
               sub!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -878,7 +878,7 @@ class _ScorePanel extends StatelessWidget {
                   child: Text(
                     'Filtered · ${_outcomeLabel(outcome)}',
                     style: TextStyle(
-                      color: kPrimaryColor.withValues(alpha: 0.9),
+                      color: context.chessColors.accent.withValues(alpha: 0.9),
                       fontSize: 10,
                       fontWeight: FontWeight.w800,
                     ),
@@ -920,8 +920,8 @@ class _ScorePanel extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 4, top: 6),
                   child: Text(
                     '${snapshot.decisiveRate!.round()}% decisive',
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -985,7 +985,7 @@ class _RecordChunk extends StatelessWidget {
                 Text(
                   _formatInt(count),
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w900,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -995,7 +995,11 @@ class _RecordChunk extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    color: Color.lerp(kSecondaryTextColor, kWhiteColor, t),
+                    color: Color.lerp(
+                      context.chessColors.hint,
+                      context.chessColors.foreground,
+                      t,
+                    ),
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1033,7 +1037,7 @@ class _ScoreBar extends StatelessWidget {
     if (tally.games == 0) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(999),
-        child: Container(height: height, color: kDividerColor),
+        child: Container(height: height, color: context.chessColors.divider),
       );
     }
     return ClipRRect(
@@ -1087,7 +1091,7 @@ class _RatingSection extends StatelessWidget {
             ? 'Rating progression'
             : '${_titleCase(timeControlCategory!)} rating progression';
     return _Panel(
-      accent: kPrimaryColor,
+      accent: context.chessColors.accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1097,8 +1101,8 @@ class _RatingSection extends StatelessWidget {
               const Spacer(),
               Text(
                 '$latest',
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -1107,8 +1111,8 @@ class _RatingSection extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 'peak $peak',
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1120,7 +1124,7 @@ class _RatingSection extends StatelessWidget {
           // chart plots the full (already-scoped) series.
           PlayRatingChart(
             points: points,
-            accent: kPrimaryColor,
+            accent: context.chessColors.accent,
             range: PlayRatingChartRange.allTime,
           ),
         ],
@@ -1223,13 +1227,13 @@ class _ColorCard extends StatelessWidget {
       builder:
           (context, t, _) => Container(
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color:
                     Color.lerp(
-                      kDividerColor,
-                      kPrimaryColor.withValues(alpha: 0.65),
+                      context.chessColors.divider,
+                      context.chessColors.accent.withValues(alpha: 0.65),
                       t,
                     )!,
                 width: 1 + 0.4 * t,
@@ -1246,15 +1250,19 @@ class _ColorCard extends StatelessWidget {
                     Icon(
                       icon,
                       size: 14,
-                      color: Color.lerp(kWhiteColor70, kPrimaryColor, t),
+                      color: Color.lerp(
+                        context.chessColors.secondary,
+                        context.chessColors.accent,
+                        t,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       label.toUpperCase(),
                       style: TextStyle(
                         color: Color.lerp(
-                          kSecondaryTextColor,
-                          kPrimaryColor,
+                          context.chessColors.hint,
+                          context.chessColors.accent,
                           t,
                         ),
                         fontSize: 10,
@@ -1266,7 +1274,7 @@ class _ColorCard extends StatelessWidget {
                     Text(
                       score == null ? '—' : '${score.round()}%',
                       style: TextStyle(
-                        color: _scoreColor(score),
+                        color: _scoreColor(context, score),
                         fontSize: 15,
                         fontWeight: FontWeight.w900,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -1284,8 +1292,8 @@ class _ColorCard extends StatelessWidget {
                   children: [
                     Text(
                       '${_formatInt(tally.games)} games',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -1334,7 +1342,7 @@ class _OpeningsPanel extends StatelessWidget {
           const _Eyebrow('Top openings'),
           const SizedBox(height: 12),
           for (var i = 0; i < openings.length; i++) ...[
-            if (i > 0) const Divider(height: 14, color: kDividerColor),
+            if (i > 0) Divider(height: 14, color: context.chessColors.divider),
             _OpeningRow(
               opening: openings[i],
               onTap:
@@ -1367,8 +1375,8 @@ class _OpeningRow extends StatelessWidget {
                 _openingTitle(opening),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1385,7 +1393,7 @@ class _OpeningRow extends StatelessWidget {
           Icon(
             Icons.chevron_right_rounded,
             size: 18,
-            color: kWhiteColor.withValues(alpha: 0.35),
+            color: context.chessColors.foreground.withValues(alpha: 0.35),
           ),
         ],
       ],
@@ -1399,7 +1407,7 @@ class _OpeningRow extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(8),
-            hoverColor: kWhiteColor.withValues(alpha: 0.04),
+            hoverColor: context.chessColors.foreground.withValues(alpha: 0.04),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
               child: row,
@@ -1437,7 +1445,7 @@ class _OpponentsPanel extends StatelessWidget {
           const _Eyebrow('Most-played opponents'),
           const SizedBox(height: 12),
           for (var i = 0; i < opponents.length; i++) ...[
-            if (i > 0) const Divider(height: 14, color: kDividerColor),
+            if (i > 0) Divider(height: 14, color: context.chessColors.divider),
             _OpponentRow(
               opponent: opponents[i],
               onTap:
@@ -1475,8 +1483,8 @@ class _OpponentRow extends StatelessWidget {
                       _shortName(opponent.name),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1493,8 +1501,8 @@ class _OpponentRow extends StatelessWidget {
                     : '${_formatInt(opponent.tally.games)} games · avg ${opponent.averageRating}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -1508,7 +1516,7 @@ class _OpponentRow extends StatelessWidget {
           Icon(
             Icons.chevron_right_rounded,
             size: 18,
-            color: kWhiteColor.withValues(alpha: 0.35),
+            color: context.chessColors.foreground.withValues(alpha: 0.35),
           ),
         ],
         const SizedBox(width: 4),
@@ -1524,7 +1532,7 @@ class _OpponentRow extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(8),
-            hoverColor: kWhiteColor.withValues(alpha: 0.04),
+            hoverColor: context.chessColors.foreground.withValues(alpha: 0.04),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
               child: row,
@@ -1609,7 +1617,7 @@ class _ResultScoreChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _scoreColor(score);
+    final color = _scoreColor(context, score);
     return Container(
       height: 19,
       padding: const EdgeInsets.symmetric(horizontal: 7),
@@ -1699,7 +1707,7 @@ class _YearsPanelState extends State<_YearsPanel> {
     }
 
     return _Panel(
-      accent: kPrimaryColor,
+      accent: context.chessColors.accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1709,8 +1717,8 @@ class _YearsPanelState extends State<_YearsPanel> {
               const Spacer(),
               Text(
                 '${_formatInt(totalGames)} total',
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -1831,6 +1839,7 @@ class _YearsPanelState extends State<_YearsPanel> {
                                       },
                                       child: CustomPaint(
                                         painter: _GamesByYearChartPainter(
+                                          palette: context.chessColors,
                                           series: series,
                                           axisMax: axisMax,
                                           ticks: ticks,
@@ -1840,9 +1849,11 @@ class _YearsPanelState extends State<_YearsPanel> {
                                           drawColor: _kDraw,
                                           lossColor: _kLoss,
                                           unclassifiedColor: _kUnclassified,
-                                          gridColor: kDividerColor,
-                                          labelColor: kSecondaryTextColor,
-                                          hoverLabelColor: kWhiteColor,
+                                          gridColor:
+                                              context.chessColors.divider,
+                                          labelColor: context.chessColors.hint,
+                                          hoverLabelColor:
+                                              context.chessColors.foreground,
                                         ),
                                         size: Size(
                                           width,
@@ -1930,8 +1941,8 @@ class _LegendDot extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 10,
             fontWeight: FontWeight.w800,
           ),
@@ -2012,7 +2023,7 @@ class _TimeControlChip extends StatelessWidget {
           Text(
             '$pct%',
             style: TextStyle(
-              color: kWhiteColor.withValues(alpha: 0.72),
+              color: context.chessColors.foreground.withValues(alpha: 0.72),
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -2096,7 +2107,9 @@ class _YearAxisLabels extends StatelessWidget {
                     _formatInt(tick),
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.42),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.42,
+                      ),
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -2114,7 +2127,9 @@ class _YearAxisLabels extends StatelessWidget {
 /// Paints grid, stacked W/D/L bars, and year labels in one pass so geometry
 /// cannot drift between separate layout widgets.
 class _GamesByYearChartPainter extends CustomPainter {
+  final ChessColors palette;
   _GamesByYearChartPainter({
+    required this.palette,
     required this.series,
     required this.axisMax,
     required this.ticks,
@@ -2228,7 +2243,7 @@ class _GamesByYearChartPainter extends CustomPainter {
           canvas.drawRRect(
             barRect,
             Paint()
-              ..color = kWhiteColor.withValues(alpha: 0.22)
+              ..color = palette.foreground.withValues(alpha: 0.22)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.2,
           );
@@ -2265,6 +2280,7 @@ class _GamesByYearChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GamesByYearChartPainter oldDelegate) {
+    if (oldDelegate.palette != palette) return true;
     return oldDelegate.axisMax != axisMax ||
         oldDelegate.hoveredYear != hoveredYear ||
         oldDelegate.labelBand != labelBand ||
@@ -2287,9 +2303,11 @@ class _YearHoverOverlay extends StatelessWidget {
       key: const ValueKey<String>('player-games-by-year-hover-overlay'),
       padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
       decoration: BoxDecoration(
-        color: kBlack2Color.withValues(alpha: 0.97),
+        color: context.chessColors.panel.withValues(alpha: 0.97),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.16)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.16),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -2306,8 +2324,8 @@ class _YearHoverOverlay extends StatelessWidget {
             children: [
               Text(
                 '${point.year}',
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w900,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -2316,8 +2334,8 @@ class _YearHoverOverlay extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 '${_formatInt(point.games)} games',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -2376,8 +2394,8 @@ class _HoverDetailLine extends StatelessWidget {
           width: 48,
           child: Text(
             label,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
             ),
@@ -2389,8 +2407,8 @@ class _HoverDetailLine extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -2489,8 +2507,8 @@ class _HistogramBar extends StatelessWidget {
         children: [
           Text(
             _formatInt(bucket.count),
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w800,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -2508,8 +2526,8 @@ class _HistogramBar extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        kPrimaryColor.withValues(alpha: 0.9),
-                        kPrimaryColor.withValues(alpha: 0.45),
+                        context.chessColors.accent.withValues(alpha: 0.9),
+                        context.chessColors.accent.withValues(alpha: 0.45),
                       ],
                     ),
                     borderRadius: BorderRadius.circular(4),
@@ -2521,8 +2539,8 @@ class _HistogramBar extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             bucket.label,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 10,
               fontWeight: FontWeight.w700,
             ),
@@ -2548,11 +2566,13 @@ class _Panel extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color:
-              accent == null ? kDividerColor : accent!.withValues(alpha: 0.45),
+              accent == null
+                  ? context.chessColors.divider
+                  : accent!.withValues(alpha: 0.45),
         ),
       ),
       child: Padding(
@@ -2572,8 +2592,8 @@ class _Eyebrow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text.toUpperCase(),
-      style: const TextStyle(
-        color: kSecondaryTextColor,
+      style: TextStyle(
+        color: context.chessColors.hint,
         fontSize: 11,
         fontWeight: FontWeight.w900,
         letterSpacing: 1.2,
@@ -2628,11 +2648,14 @@ class _StatsMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (spinner) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 22,
           height: 22,
-          child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          child: DesktopSpinner(
+            strokeWidth: 2,
+            color: context.chessColors.accent,
+          ),
         ),
       );
     }
@@ -2649,20 +2672,20 @@ class _StatsMessage extends StatelessWidget {
                 height: 52,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: kPrimaryColor.withValues(alpha: 0.12),
+                  color: context.chessColors.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: kPrimaryColor.withValues(alpha: 0.30),
+                    color: context.chessColors.accent.withValues(alpha: 0.30),
                   ),
                 ),
-                child: Icon(icon, color: kPrimaryColor, size: 24),
+                child: Icon(icon, color: context.chessColors.accent, size: 24),
               ),
               const SizedBox(height: 14),
               Text(
                 title ?? '',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                 ),
@@ -2672,8 +2695,8 @@ class _StatsMessage extends StatelessWidget {
                 Text(
                   subtitle!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12.5,
                     height: 1.4,
                   ),
@@ -2691,16 +2714,20 @@ class _StatsMessage extends StatelessWidget {
                         vertical: 9,
                       ),
                       decoration: BoxDecoration(
-                        color: kPrimaryColor.withValues(alpha: 0.16),
+                        color: context.chessColors.accent.withValues(
+                          alpha: 0.16,
+                        ),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: kPrimaryColor.withValues(alpha: 0.55),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.55,
+                          ),
                         ),
                       ),
                       child: Text(
                         actionLabel!,
-                        style: const TextStyle(
-                          color: kPrimaryColor,
+                        style: TextStyle(
+                          color: context.chessColors.accent,
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                         ),
@@ -2720,11 +2747,14 @@ class _StatsMessage extends StatelessWidget {
                       secondaryActionLabel!,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: kWhiteColor.withValues(alpha: 0.72),
+                        color: context.chessColors.foreground.withValues(
+                          alpha: 0.72,
+                        ),
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         decoration: TextDecoration.underline,
-                        decorationColor: kWhiteColor.withValues(alpha: 0.35),
+                        decorationColor: context.chessColors.foreground
+                            .withValues(alpha: 0.35),
                       ),
                     ),
                   ),
@@ -2742,11 +2772,11 @@ class _StatsMessage extends StatelessWidget {
 // Formatting
 // ---------------------------------------------------------------------------
 
-Color _scoreColor(double? percent) {
-  if (percent == null) return kWhiteColor;
-  if (percent >= 55) return kPrimaryColor;
-  if (percent < 45) return kRedColor;
-  return kWhiteColor;
+Color _scoreColor(BuildContext context, double? percent) {
+  if (percent == null) return context.chessColors.foreground;
+  if (percent >= 55) return context.chessColors.accent;
+  if (percent < 45) return context.chessColors.error;
+  return context.chessColors.foreground;
 }
 
 String _shortName(String name) {

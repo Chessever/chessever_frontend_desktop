@@ -1424,15 +1424,15 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
         _isSaving || _isUpdatingOriginal || _isDeletingLocalDestination;
 
     final content = FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
           child: Container(
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.4),
@@ -1596,7 +1596,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                         );
                       },
                       loading:
-                          () => const Padding(
+                          () => Padding(
                             padding: EdgeInsets.all(40),
                             child: Center(
                               child: SizedBox(
@@ -1605,7 +1605,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                                 child: DesktopSpinner(
                                   strokeWidth: 2,
                                   valueColor: AlwaysStoppedAnimation(
-                                    kPrimaryColor,
+                                    context.chessColors.accent,
                                   ),
                                 ),
                               ),
@@ -1618,10 +1618,10 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'Could not load folders.',
                                   style: TextStyle(
-                                    color: kRedColor,
+                                    color: context.chessColors.error,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -1656,10 +1656,9 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                                         1.0,
                                       ),
                               minHeight: 6,
-                              color: kPrimaryColor,
-                              backgroundColor: kWhiteColor.withValues(
-                                alpha: 0.06,
-                              ),
+                              color: context.chessColors.accent,
+                              backgroundColor: context.chessColors.foreground
+                                  .withValues(alpha: 0.06),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -1670,8 +1669,8 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                               localDone: _localWritten,
                               localTotal: localFilesTarget,
                             ),
-                            style: const TextStyle(
-                              color: kLightGreyColor,
+                            style: TextStyle(
+                              color: context.chessColors.muted,
                               fontSize: 11,
                             ),
                           ),
@@ -1718,13 +1717,13 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                               tone: DesktopDialogButtonTone.primary,
                               prefix:
                                   _isSaving
-                                      ? const SizedBox(
+                                      ? SizedBox(
                                         width: 14,
                                         height: 14,
                                         child: DesktopSpinner(
                                           strokeWidth: 2,
                                           valueColor: AlwaysStoppedAnimation(
-                                            kWhiteColor,
+                                            context.chessColors.foreground,
                                           ),
                                         ),
                                       )
@@ -1833,9 +1832,11 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
 
     return Container(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.35),
+        color: context.chessColors.hover.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.6)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.6),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1870,7 +1871,10 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 Text(
                   hint,
                   style: TextStyle(
-                    color: hintIsProblem ? kRedColor : kLightGreyColor,
+                    color:
+                        hintIsProblem
+                            ? context.chessColors.error
+                            : context.chessColors.muted,
                     fontSize: 11,
                   ),
                 ),
@@ -1885,9 +1889,11 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
   Widget _buildGameDetailsSection() {
     return Container(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.35),
+        color: context.chessColors.hover.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.6)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.6),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2101,8 +2107,8 @@ class _Header extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -2110,7 +2116,10 @@ class _Header extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.muted,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -2144,32 +2153,36 @@ class _UpdateOriginalTile extends StatelessWidget {
     final enabled = !busy && !disabled;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.12),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.45)),
+        color: context.chessColors.accent.withValues(alpha: 0.12),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.45),
+        ),
         borderRadius: BorderRadius.circular(10),
       ),
       child: DesktopTappable(
         onPress: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(10),
-        hoverColor: kWhiteColor.withValues(alpha: 0.04),
+        hoverColor: context.chessColors.foreground.withValues(alpha: 0.04),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
               if (busy)
-                const SizedBox(
+                SizedBox(
                   width: 18,
                   height: 18,
                   child: DesktopSpinner(
                     strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                    valueColor: AlwaysStoppedAnimation(
+                      context.chessColors.accent,
+                    ),
                   ),
                 )
               else
-                const Icon(
+                Icon(
                   Icons.save_as_outlined,
                   size: 18,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                 ),
               const SizedBox(width: 10),
               Expanded(
@@ -2178,8 +2191,8 @@ class _UpdateOriginalTile extends StatelessWidget {
                   children: [
                     Text(
                       busy ? 'Updating existing game…' : 'Update existing game',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2189,8 +2202,8 @@ class _UpdateOriginalTile extends StatelessWidget {
                       '${target.title} · ${target.subtitle}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kLightGreyColor,
+                      style: TextStyle(
+                        color: context.chessColors.muted,
                         fontSize: 11,
                       ),
                     ),
@@ -2198,7 +2211,10 @@ class _UpdateOriginalTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.chevron_right_rounded, color: kLightGreyColor),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: context.chessColors.muted,
+              ),
             ],
           ),
         ),
@@ -2219,10 +2235,10 @@ class _EmptyHint extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.folder_off_outlined,
             size: 28,
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
           ),
           const SizedBox(height: 12),
           Text(
@@ -2238,7 +2254,10 @@ class _EmptyHint extends StatelessWidget {
                     'computer to keep games locally.',
               (false, false) => 'No destinations available yet.',
             },
-            style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+            ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
@@ -2287,7 +2306,10 @@ class _AddLocalFolderTileState extends State<_AddLocalFolderTile>
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
-    final fg = enabled ? kWhiteColor70 : kLightGreyColor.withValues(alpha: 0.5);
+    final fg =
+        enabled
+            ? context.chessColors.secondary
+            : context.chessColors.muted.withValues(alpha: 0.5);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: ClickCursor(
@@ -2310,10 +2332,11 @@ class _AddLocalFolderTileState extends State<_AddLocalFolderTile>
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               decoration: BoxDecoration(
-                color: _hovered ? kBlack3Color : Colors.transparent,
+                color:
+                    _hovered ? context.chessColors.hover : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: kDividerColor.withValues(alpha: 0.7),
+                  color: context.chessColors.divider.withValues(alpha: 0.7),
                   style: BorderStyle.solid,
                 ),
               ),
@@ -2369,11 +2392,13 @@ class _LocalFolderRowState extends State<_LocalFolderRow>
   @override
   Widget build(BuildContext context) {
     final fg =
-        widget.disabled ? kLightGreyColor.withValues(alpha: 0.5) : kWhiteColor;
+        widget.disabled
+            ? context.chessColors.muted.withValues(alpha: 0.5)
+            : context.chessColors.foreground;
     final bg =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.10)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.10)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final isPgnFile = p.extension(widget.entry.path).toLowerCase() == '.pgn';
 
     return Padding(
@@ -2396,7 +2421,7 @@ class _LocalFolderRowState extends State<_LocalFolderRow>
                 border: Border.all(
                   color:
                       widget.selected
-                          ? kPrimaryColor.withValues(alpha: 0.45)
+                          ? context.chessColors.accent.withValues(alpha: 0.45)
                           : Colors.transparent,
                 ),
               ),
@@ -2406,7 +2431,10 @@ class _LocalFolderRowState extends State<_LocalFolderRow>
                     widget.selected
                         ? Icons.check_box_rounded
                         : Icons.check_box_outline_blank_rounded,
-                    color: widget.selected ? kPrimaryColor : kLightGreyColor,
+                    color:
+                        widget.selected
+                            ? context.chessColors.accent
+                            : context.chessColors.muted,
                     size: 16,
                   ),
                   const SizedBox(width: 10),
@@ -2415,7 +2443,7 @@ class _LocalFolderRowState extends State<_LocalFolderRow>
                         ? Icons.description_outlined
                         : Icons.folder_special_outlined,
                     size: 16,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -2435,8 +2463,8 @@ class _LocalFolderRowState extends State<_LocalFolderRow>
                         const SizedBox(height: 2),
                         Text(
                           widget.entry.path,
-                          style: const TextStyle(
-                            color: kLightGreyColor,
+                          style: TextStyle(
+                            color: context.chessColors.muted,
                             fontSize: 10.5,
                           ),
                           maxLines: 1,
@@ -2615,8 +2643,8 @@ class _FieldLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 10.5,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.5,
@@ -2773,11 +2801,13 @@ class _FolderRowState extends State<_FolderRow>
   Widget build(BuildContext context) {
     final indent = widget.folder.parentId == null ? 0.0 : 18.0;
     final fg =
-        widget.disabled ? kLightGreyColor.withValues(alpha: 0.5) : kWhiteColor;
+        widget.disabled
+            ? context.chessColors.muted.withValues(alpha: 0.5)
+            : context.chessColors.foreground;
     final bg =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.10)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.10)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -2799,7 +2829,7 @@ class _FolderRowState extends State<_FolderRow>
                 border: Border.all(
                   color:
                       widget.selected
-                          ? kPrimaryColor.withValues(alpha: 0.45)
+                          ? context.chessColors.accent.withValues(alpha: 0.45)
                           : Colors.transparent,
                 ),
               ),
@@ -2809,15 +2839,18 @@ class _FolderRowState extends State<_FolderRow>
                     widget.selected
                         ? Icons.check_box_rounded
                         : Icons.check_box_outline_blank_rounded,
-                    color: widget.selected ? kPrimaryColor : kLightGreyColor,
+                    color:
+                        widget.selected
+                            ? context.chessColors.accent
+                            : context.chessColors.muted,
                     size: 16,
                   ),
                   const SizedBox(width: 10),
                   if (widget.folder.parentId != null)
-                    const Icon(
+                    Icon(
                       Icons.subdirectory_arrow_right_rounded,
                       size: 14,
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                     ),
                   if (widget.folder.parentId != null) const SizedBox(width: 4),
                   Icon(
@@ -2825,7 +2858,7 @@ class _FolderRowState extends State<_FolderRow>
                         ? Icons.folder_rounded
                         : Icons.folder_outlined,
                     size: 16,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(

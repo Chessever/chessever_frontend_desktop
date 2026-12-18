@@ -24,14 +24,14 @@ class SiteGiftPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: LayoutBuilder(
       builder: (context, page) {
         final inset = PageGrid.inset(page.maxWidth);
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, PageGrid.headerTop, inset, 64),
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: kWhiteColor),
+            style: TextStyle(color: context.chessColors.foreground),
             child: LayoutBuilder(
               key: kSiteSectionBodyKey,
               builder: (context, constraints) {
@@ -58,25 +58,27 @@ class SiteGiftPage extends StatelessWidget {
                       header: true,
                       child: Text(
                         kGiftPage.title,
-                        style: PageTitleRow.titleStyle.copyWith(
-                          fontSize: titleSize,
-                          height: 1.12,
-                          letterSpacing: -titleSize * 0.015,
-                        ),
+                        style: PageTitleRow.titleStyle
+                            .copyWith(color: context.chessColors.foreground)
+                            .copyWith(
+                              fontSize: titleSize,
+                              height: 1.12,
+                              letterSpacing: -titleSize * 0.015,
+                            ),
                       ),
                     ),
                     Text(
                       kGiftPage.description,
-                      style: _description.copyWith(fontSize: 16),
+                      style: _description(context).copyWith(fontSize: 16),
                     ),
                     if (isMacAppStore)
-                      const Text(
+                      Text(
                         'Gift checkout is available in the web app and direct-download editions.',
-                        style: _description,
+                        style: _description(context),
                       )
                     else
                       FTheme(
-                        data: FThemes.zinc.dark,
+                        data: context.chessColors.forui,
                         child: _GiftComposer(wide: wide),
                       ),
                     const _DividerLine(),
@@ -92,7 +94,8 @@ class SiteGiftPage extends StatelessWidget {
   );
 }
 
-const _description = TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.5);
+TextStyle _description(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 14, height: 1.5);
 
 class _GiftComposer extends HookWidget {
   const _GiftComposer({required this.wide});
@@ -208,7 +211,7 @@ class _GiftComposer extends HookWidget {
               alignment: Alignment.centerRight,
               child: Text(
                 '${message.text.length}/$giftMessageMaxLength',
-                style: _description,
+                style: _description(context),
               ),
             ),
             FTextField(
@@ -273,15 +276,20 @@ class _GiftComposer extends HookWidget {
               ),
             ],
             const _DividerLine(),
-            const Text(
+            Text(
               'A year of ChessEver Premium',
-              style: PageTitleRow.sectionStyle,
+              style: PageTitleRow.sectionStyle.copyWith(
+                color: context.chessColors.foreground,
+              ),
             ),
-            const Text('One payment, it never renews.', style: _description),
+            Text('One payment, it never renews.', style: _description(context)),
             if (error.value case final failure?)
               Semantics(
                 liveRegion: true,
-                child: Text(failure, style: const TextStyle(color: kRedColor)),
+                child: Text(
+                  failure,
+                  style: TextStyle(color: context.chessColors.error),
+                ),
               ),
             DesktopDialogButton(
               label:
@@ -292,9 +300,9 @@ class _GiftComposer extends HookWidget {
               icon: FIcons.gift,
               onPress: submitting.value ? null : checkout,
             ),
-            const Text(
+            Text(
               'Secure checkout by Stripe. You get a receipt, a link and a code to give by hand.',
-              style: _description,
+              style: _description(context),
             ),
           ],
         ),
@@ -327,12 +335,14 @@ class _GiftPreview extends StatelessWidget {
         children: [
           Text(
             'What ${recipient.isEmpty ? 'they' : recipient} will open',
-            style: PageTitleRow.sectionStyle,
+            style: PageTitleRow.sectionStyle.copyWith(
+              color: context.chessColors.foreground,
+            ),
           ),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: kBackgroundColor,
-              border: Border.all(color: kDividerColor),
+              color: context.chessColors.background,
+              border: Border.all(color: context.chessColors.divider),
               borderRadius: BorderRadius.circular(8),
             ),
             child: ClipRRect(
@@ -363,14 +373,17 @@ class _GiftPreview extends StatelessWidget {
                         ),
                         Text(
                           '${sender.isEmpty ? 'You' : sender} gave you a year of ChessEver Premium.',
-                          style: _description,
+                          style: _description(context),
                         ),
                         if (draft.message.trim().isNotEmpty)
-                          Text(draft.message.trim(), style: _description),
-                        const Text(
+                          Text(
+                            draft.message.trim(),
+                            style: _description(context),
+                          ),
+                        Text(
                           'Open your gift',
                           style: TextStyle(
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -381,7 +394,7 @@ class _GiftPreview extends StatelessWidget {
               ),
             ),
           ),
-          Text(arrival, style: _description),
+          Text(arrival, style: _description(context)),
         ],
       ),
     );
@@ -420,8 +433,8 @@ class _GiftPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: kBlack2Color,
-      border: Border.all(color: kDividerColor),
+      color: context.chessColors.panel,
+      border: Border.all(color: context.chessColors.divider),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Padding(
@@ -435,6 +448,8 @@ class _DividerLine extends StatelessWidget {
   const _DividerLine();
 
   @override
-  Widget build(BuildContext context) =>
-      const SizedBox(height: 1, child: ColoredBox(color: kDividerColor));
+  Widget build(BuildContext context) => SizedBox(
+    height: 1,
+    child: ColoredBox(color: context.chessColors.divider),
+  );
 }

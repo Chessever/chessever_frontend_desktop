@@ -171,7 +171,7 @@ class _BoardPositionSetupDialogState
               children: [
                 Expanded(
                   child: ColoredBox(
-                    color: kBlack3Color,
+                    color: context.chessColors.hover,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
                       child: Center(
@@ -184,7 +184,7 @@ class _BoardPositionSetupDialogState
                     ),
                   ),
                 ),
-                const VerticalDivider(width: 1, color: kDividerColor),
+                VerticalDivider(width: 1, color: context.chessColors.divider),
                 SizedBox(
                   width: 102,
                   child: _PositionSetupPieceRail(
@@ -202,7 +202,7 @@ class _BoardPositionSetupDialogState
                                 .toggleDeleteMode(),
                   ),
                 ),
-                const VerticalDivider(width: 1, color: kDividerColor),
+                VerticalDivider(width: 1, color: context.chessColors.divider),
                 SizedBox(
                   width: 300,
                   child: _PositionSetupModalInspector(
@@ -265,8 +265,8 @@ class _BoardPositionSetupDialogState
                       validationError,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kRedColor,
+                      style: TextStyle(
+                        color: context.chessColors.error,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -628,9 +628,9 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
             sourceLabel: 'Dropped Board Editor files',
           ),
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: ColoredBox(
-          color: kBackgroundColor,
+          color: context.chessColors.background,
           child: ResizableSplitView(
             axis: Axis.horizontal,
             storageKey: 'board_editor.main',
@@ -821,10 +821,10 @@ class _WorkspaceHeader extends StatelessWidget {
             children: [
               _StatusDot(isValid: isValid),
               const SizedBox(width: 10),
-              const Text(
+              Text(
                 'Board Editor',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0,
@@ -834,8 +834,8 @@ class _WorkspaceHeader extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   sideLabel,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1142,7 +1142,7 @@ class _PositionSetupModalInspector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         child: DesktopScrollHost(
@@ -1265,9 +1265,11 @@ class _CompactInspectorSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.38),
+        color: context.chessColors.hover.withValues(alpha: 0.38),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.8)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.8),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
@@ -1276,8 +1278,8 @@ class _CompactInspectorSection extends StatelessWidget {
           children: [
             Text(
               title.toUpperCase(),
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.55,
@@ -1315,8 +1317,10 @@ class _SideGlyph extends StatelessWidget {
               border: Border.all(
                 color:
                     isWhite
-                        ? kBlack2Color.withValues(alpha: 0.65)
-                        : kWhiteColor.withValues(alpha: 0.36),
+                        ? context.chessColors.panel.withValues(alpha: 0.65)
+                        : context.chessColors.foreground.withValues(
+                          alpha: 0.36,
+                        ),
                 width: 1.2,
               ),
             ),
@@ -1362,14 +1366,16 @@ class _CastlingSymbolButton extends StatelessWidget {
               decoration: BoxDecoration(
                 color:
                     value
-                        ? kPrimaryColor.withValues(alpha: 0.15)
-                        : kBackgroundColor.withValues(alpha: 0.45),
+                        ? context.chessColors.accent.withValues(alpha: 0.15)
+                        : context.chessColors.background.withValues(
+                          alpha: 0.45,
+                        ),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color:
                       value
-                          ? kPrimaryColor.withValues(alpha: 0.72)
-                          : kDividerColor,
+                          ? context.chessColors.accent.withValues(alpha: 0.72)
+                          : context.chessColors.divider,
                 ),
               ),
               child: Row(
@@ -1378,7 +1384,10 @@ class _CastlingSymbolButton extends StatelessWidget {
                   // Label fades on the fill's clock instead of snapping.
                   TweenAnimationBuilder<Color?>(
                     tween: ColorTween(
-                      end: value ? kPrimaryColor : kWhiteColor70,
+                      end:
+                          value
+                              ? context.chessColors.accent
+                              : context.chessColors.secondary,
                     ),
                     duration: const Duration(milliseconds: 120),
                     curve: Curves.easeOutCubic,
@@ -1449,7 +1458,7 @@ class _EditorInspector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1458,8 +1467,14 @@ class _EditorInspector extends StatelessWidget {
             title: 'Setup',
             trailing:
                 validationError == null
-                    ? const _HeaderBadge(label: 'Ready', accent: kPrimaryColor)
-                    : const _HeaderBadge(label: 'Check', accent: kRedColor),
+                    ? _HeaderBadge(
+                      label: 'Ready',
+                      accent: context.chessColors.accent,
+                    )
+                    : _HeaderBadge(
+                      label: 'Check',
+                      accent: context.chessColors.error,
+                    ),
           ),
           const FDivider(),
           Expanded(
@@ -1694,14 +1709,17 @@ class _PositionGamesRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _RailHeader(
+          _RailHeader(
             icon: Icons.table_rows_rounded,
             title: 'Position games',
-            trailing: _HeaderBadge(label: 'FEN', accent: kPrimaryColor),
+            trailing: _HeaderBadge(
+              label: 'FEN',
+              accent: context.chessColors.accent,
+            ),
           ),
           const FDivider(),
           Expanded(
@@ -1733,12 +1751,12 @@ class _RailHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
       child: Row(
         children: [
-          Icon(icon, size: 14, color: kPrimaryColor),
+          Icon(icon, size: 14, color: context.chessColors.accent),
           const SizedBox(width: 8),
           Text(
             title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 13,
               fontWeight: FontWeight.w800,
               letterSpacing: 0,
@@ -1767,8 +1785,8 @@ class _InspectorSection extends StatelessWidget {
         children: [
           Text(
             title.toUpperCase(),
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 10,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.65,
@@ -1997,8 +2015,8 @@ class _PositionMetadataFieldsState extends State<_PositionMetadataFields> {
           const SizedBox(height: 6),
           Text(
             _lastPawnMoveError!,
-            style: const TextStyle(
-              color: kRedColor,
+            style: TextStyle(
+              color: context.chessColors.error,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -2028,7 +2046,8 @@ class _CastlingSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = value ? kPrimaryColor : kLightGreyColor;
+    final accent =
+        value ? context.chessColors.accent : context.chessColors.muted;
     final sideIsWhite = side == 'White';
     final badgeFg = sideIsWhite ? kBackgroundColor : kWhiteColor;
     final badgeBg = sideIsWhite ? kWhiteColor : kBlack2Color;
@@ -2053,14 +2072,14 @@ class _CastlingSwitch extends StatelessWidget {
               decoration: BoxDecoration(
                 color:
                     value
-                        ? kPrimaryColor.withValues(alpha: 0.12)
-                        : kBlack3Color.withValues(alpha: 0.72),
+                        ? context.chessColors.accent.withValues(alpha: 0.12)
+                        : context.chessColors.hover.withValues(alpha: 0.72),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color:
                       value
-                          ? kPrimaryColor.withValues(alpha: 0.62)
-                          : kDividerColor,
+                          ? context.chessColors.accent.withValues(alpha: 0.62)
+                          : context.chessColors.divider,
                 ),
               ),
               child: Row(
@@ -2075,8 +2094,12 @@ class _CastlingSwitch extends StatelessWidget {
                       border: Border.all(
                         color:
                             sideIsWhite
-                                ? kWhiteColor.withValues(alpha: 0.2)
-                                : kWhiteColor.withValues(alpha: 0.12),
+                                ? context.chessColors.foreground.withValues(
+                                  alpha: 0.2,
+                                )
+                                : context.chessColors.foreground.withValues(
+                                  alpha: 0.12,
+                                ),
                       ),
                     ),
                     child: Text(
@@ -2099,7 +2122,10 @@ class _CastlingSwitch extends StatelessWidget {
                         // instead of snapping while the fill eases.
                         TweenAnimationBuilder<Color?>(
                           tween: ColorTween(
-                            end: value ? kWhiteColor : kWhiteColor70,
+                            end:
+                                value
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary,
                           ),
                           duration: const Duration(milliseconds: 120),
                           curve: Curves.easeOutCubic,
@@ -2121,8 +2147,10 @@ class _CastlingSwitch extends StatelessWidget {
                           tween: ColorTween(
                             end:
                                 value
-                                    ? kWhiteColor.withValues(alpha: 0.78)
-                                    : kLightGreyColor,
+                                    ? context.chessColors.foreground.withValues(
+                                      alpha: 0.78,
+                                    )
+                                    : context.chessColors.muted,
                           ),
                           duration: const Duration(milliseconds: 120),
                           curve: Curves.easeOutCubic,
@@ -2155,20 +2183,26 @@ class _CastlingSwitch extends StatelessWidget {
                       color:
                           value
                               ? accent
-                              : kBackgroundColor.withValues(alpha: 0.7),
+                              : context.chessColors.background.withValues(
+                                alpha: 0.7,
+                              ),
                       border: Border.all(
                         color:
                             value
-                                ? kPrimaryColor.withValues(alpha: 0.9)
-                                : kLightGreyColor.withValues(alpha: 0.38),
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.9,
+                                )
+                                : context.chessColors.muted.withValues(
+                                  alpha: 0.38,
+                                ),
                       ),
                     ),
                     child:
                         value
-                            ? const Icon(
+                            ? Icon(
                               Icons.check_rounded,
                               size: 12,
-                              color: kBackgroundColor,
+                              color: context.chessColors.background,
                             )
                             : null,
                   ),
@@ -2192,9 +2226,9 @@ class _FenBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.72),
+        color: context.chessColors.hover.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
@@ -2204,8 +2238,8 @@ class _FenBlock extends StatelessWidget {
             Expanded(
               child: SelectableText(
                 fen,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontFamily: 'monospace',
                   height: 1.35,
@@ -2239,15 +2273,19 @@ class _InlineIssue extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, size: 15, color: kRedColor),
+          Icon(
+            Icons.error_outline_rounded,
+            size: 15,
+            color: context.chessColors.error,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -2278,13 +2316,13 @@ class _RailEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 24, color: kLightGreyColor),
+            Icon(icon, size: 24, color: context.chessColors.muted),
             const SizedBox(height: 10),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -2293,7 +2331,7 @@ class _RailEmptyState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(color: context.chessColors.muted, fontSize: 11),
             ),
           ],
         ),
@@ -2337,7 +2375,8 @@ class _StatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isValid ? kPrimaryColor : kRedColor;
+    final color =
+        isValid ? context.chessColors.accent : context.chessColors.error;
     return Container(
       width: 9,
       height: 9,
@@ -2385,6 +2424,7 @@ class _EditorActionButton extends StatelessWidget {
         builder:
             (context, hover, onHoverChange) => FButton(
               style: _editorButtonStyle(
+                context,
                 tone: tone,
                 selected: selected,
                 hover: hover,
@@ -2427,6 +2467,7 @@ class _EditorIconButton extends StatelessWidget {
           builder:
               (context, hover, onHoverChange) => FButton.icon(
                 style: _editorIconButtonStyle(
+                  context,
                   tone: tone,
                   selected: false,
                   dense: dense,
@@ -2442,7 +2483,8 @@ class _EditorIconButton extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
   required double hover,
@@ -2457,7 +2499,7 @@ FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
   return base(
     (style) => style.copyWith(
       decoration: _hoverBlendDecoration(
-        _editorButtonDecoration(tone: tone, selected: selected),
+        _editorButtonDecoration(context, tone: tone, selected: selected),
         hover,
       ),
       tappableStyle: _noTappableBounce,
@@ -2466,12 +2508,12 @@ FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             spacing: 7,
             textStyle: _hoverBlend(
-              _editorButtonTextStyle(tone: tone, selected: selected),
+              _editorButtonTextStyle(context, tone: tone, selected: selected),
               hover,
               (a, b, t) => TextStyle.lerp(a, b, t)!,
             ),
             iconStyle: _hoverBlend(
-              _editorButtonIconStyle(tone: tone, selected: selected),
+              _editorButtonIconStyle(context, tone: tone, selected: selected),
               hover,
               IconThemeData.lerp,
             ),
@@ -2480,7 +2522,8 @@ FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
   required bool dense,
@@ -2496,7 +2539,7 @@ FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
   return base(
     (style) => style.copyWith(
       decoration: _hoverBlendDecoration(
-        _editorButtonDecoration(tone: tone, selected: selected),
+        _editorButtonDecoration(context, tone: tone, selected: selected),
         hover,
       ),
       tappableStyle: _noTappableBounce,
@@ -2504,7 +2547,7 @@ FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
           (content) => content.copyWith(
             padding: EdgeInsets.all(dense ? 7 : 9),
             iconStyle: _hoverBlend(
-              _editorButtonIconStyle(tone: tone, selected: selected),
+              _editorButtonIconStyle(context, tone: tone, selected: selected),
               hover,
               IconThemeData.lerp,
             ),
@@ -2513,14 +2556,16 @@ FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
   );
 }
 
-FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
+FWidgetStateMap<BoxDecoration> _editorButtonDecoration(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
 }) {
   final primary = tone == _EditorButtonTone.primary;
   final danger = tone == _EditorButtonTone.danger;
   final ghost = tone == _EditorButtonTone.ghost;
-  final accent = danger ? kRedColor : kPrimaryColor;
+  final accent =
+      danger ? context.chessColors.error : context.chessColors.accent;
   final active = selected || primary;
 
   return FWidgetStateMap({
@@ -2528,13 +2573,13 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
       color:
           active
               ? accent.withValues(alpha: 0.22)
-              : kBlack2Color.withValues(alpha: 0.40),
+              : context.chessColors.panel.withValues(alpha: 0.40),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             active
                 ? accent.withValues(alpha: 0.18)
-                : kDividerColor.withValues(alpha: 0.50),
+                : context.chessColors.divider.withValues(alpha: 0.50),
       ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
@@ -2542,30 +2587,34 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
           primary
               ? const Color(0xFF22C4F4)
               : danger
-              ? kRedColor.withValues(alpha: selected ? 0.24 : 0.18)
+              ? context.chessColors.error.withValues(
+                alpha: selected ? 0.24 : 0.18,
+              )
               : ghost
-              ? kBlack3Color.withValues(alpha: 0.74)
+              ? context.chessColors.hover.withValues(alpha: 0.74)
               : (selected
-                  ? kPrimaryColor.withValues(alpha: 0.18)
-                  : kBlack3Color),
+                  ? context.chessColors.accent.withValues(alpha: 0.18)
+                  : context.chessColors.hover),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             primary
-                ? kLightYellowColor.withValues(alpha: 0.60)
+                ? context.chessColors.highlight.withValues(alpha: 0.60)
                 : danger
-                ? kRedColor.withValues(alpha: 0.58)
+                ? context.chessColors.error.withValues(alpha: 0.58)
                 : (selected
-                    ? kPrimaryColor.withValues(alpha: 0.48)
-                    : kWhiteColor.withValues(alpha: ghost ? 0.10 : 0.16)),
+                    ? context.chessColors.accent.withValues(alpha: 0.48)
+                    : context.chessColors.foreground.withValues(
+                      alpha: ghost ? 0.10 : 0.16,
+                    )),
       ),
       boxShadow: [
         BoxShadow(
           color:
               primary
-                  ? kPrimaryColor.withValues(alpha: 0.20)
+                  ? context.chessColors.accent.withValues(alpha: 0.20)
                   : danger
-                  ? kRedColor.withValues(alpha: 0.12)
+                  ? context.chessColors.error.withValues(alpha: 0.12)
                   : Colors.black.withValues(alpha: ghost ? 0.10 : 0.24),
           blurRadius: primary ? 18 : 14,
           offset: const Offset(0, 5),
@@ -2575,32 +2624,36 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
     WidgetState.any: BoxDecoration(
       color:
           primary
-              ? kPrimaryColor
+              ? context.chessColors.accent
               : danger
-              ? kRedColor.withValues(alpha: selected ? 0.18 : 0.09)
+              ? context.chessColors.error.withValues(
+                alpha: selected ? 0.18 : 0.09,
+              )
               : selected
-              ? kPrimaryColor.withValues(alpha: 0.13)
+              ? context.chessColors.accent.withValues(alpha: 0.13)
               : ghost
               ? Colors.transparent
-              : kBlack3Color.withValues(alpha: 0.58),
+              : context.chessColors.hover.withValues(alpha: 0.58),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.62)
+                ? context.chessColors.accent.withValues(alpha: 0.62)
                 : danger
-                ? kRedColor.withValues(alpha: selected ? 0.50 : 0.26)
+                ? context.chessColors.error.withValues(
+                  alpha: selected ? 0.50 : 0.26,
+                )
                 : selected
-                ? kPrimaryColor.withValues(alpha: 0.38)
+                ? context.chessColors.accent.withValues(alpha: 0.38)
                 : ghost
-                ? kWhiteColor.withValues(alpha: 0.06)
-                : kDividerColor.withValues(alpha: 0.88),
+                ? context.chessColors.foreground.withValues(alpha: 0.06)
+                : context.chessColors.divider.withValues(alpha: 0.88),
       ),
       boxShadow: [
         BoxShadow(
           color:
               primary
-                  ? kPrimaryColor.withValues(alpha: 0.11)
+                  ? context.chessColors.accent.withValues(alpha: 0.11)
                   : Colors.black.withValues(alpha: ghost ? 0 : 0.12),
           blurRadius: primary ? 12 : 9,
           offset: const Offset(0, 3),
@@ -2610,7 +2663,8 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
   });
 }
 
-FWidgetStateMap<TextStyle> _editorButtonTextStyle({
+FWidgetStateMap<TextStyle> _editorButtonTextStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
 }) {
@@ -2622,8 +2676,8 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
     WidgetState.disabled: TextStyle(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.48)
-              : kWhiteColor.withValues(alpha: 0.34),
+              ? context.chessColors.background.withValues(alpha: 0.48)
+              : context.chessColors.foreground.withValues(alpha: 0.34),
       fontSize: 12,
       fontWeight: FontWeight.w800,
       height: 1,
@@ -2632,7 +2686,10 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
     // Same weight as rest: a hover-only bolder label would widen the button
     // and shove its neighbours by a pixel or two on every hover.
     WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: primary ? kBackgroundColor : kWhiteColor,
+      color:
+          primary
+              ? context.chessColors.background
+              : context.chessColors.foreground,
       fontSize: 12,
       fontWeight: selected || primary ? FontWeight.w800 : FontWeight.w700,
       height: 1,
@@ -2641,12 +2698,16 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
     WidgetState.any: TextStyle(
       color:
           primary
-              ? kBackgroundColor
+              ? context.chessColors.background
               : danger
-              ? (selected ? kWhiteColor : kWhiteColor70)
+              ? (selected
+                  ? context.chessColors.foreground
+                  : context.chessColors.secondary)
               : selected
-              ? kPrimaryColor
-              : (ghost ? kWhiteColor70 : kWhiteColor),
+              ? context.chessColors.accent
+              : (ghost
+                  ? context.chessColors.secondary
+                  : context.chessColors.foreground),
       fontSize: 12,
       fontWeight: selected || primary ? FontWeight.w800 : FontWeight.w700,
       height: 1,
@@ -2655,7 +2716,8 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
   });
 }
 
-FWidgetStateMap<IconThemeData> _editorButtonIconStyle({
+FWidgetStateMap<IconThemeData> _editorButtonIconStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
 }) {
@@ -2666,34 +2728,35 @@ FWidgetStateMap<IconThemeData> _editorButtonIconStyle({
     WidgetState.disabled: IconThemeData(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.48)
-              : kWhiteColor.withValues(alpha: 0.34),
+              ? context.chessColors.background.withValues(alpha: 0.48)
+              : context.chessColors.foreground.withValues(alpha: 0.34),
       size: 15,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(
       color:
           primary
-              ? kBackgroundColor
+              ? context.chessColors.background
               : danger
-              ? kRedColor
-              : kPrimaryColor,
+              ? context.chessColors.error
+              : context.chessColors.accent,
       size: 15,
     ),
     WidgetState.any: IconThemeData(
       color:
           primary
-              ? kBackgroundColor
+              ? context.chessColors.background
               : danger
-              ? kRedColor
+              ? context.chessColors.error
               : selected
-              ? kPrimaryColor
-              : kLightGreyColor,
+              ? context.chessColors.accent
+              : context.chessColors.muted,
       size: 15,
     ),
   });
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _pieceButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _pieceButtonStyle(
+  BuildContext context, {
   required bool selected,
   required double hover,
 }) {
@@ -2701,6 +2764,7 @@ FBaseButtonStyle Function(FButtonStyle style) _pieceButtonStyle({
     (style) => style.copyWith(
       decoration: _hoverBlendDecoration(
         _editorButtonDecoration(
+          context,
           tone: _EditorButtonTone.ghost,
           selected: selected,
         ),
@@ -2815,7 +2879,7 @@ class _PositionSetupPieceRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
         child: LayoutBuilder(
@@ -2959,7 +3023,11 @@ class _RailPalettePiece extends StatelessWidget {
         child: _EditorHoverSpring(
           builder:
               (context, hover, onHoverChange) => FButton(
-                style: _pieceButtonStyle(selected: isSelected, hover: hover),
+                style: _pieceButtonStyle(
+                  context,
+                  selected: isSelected,
+                  hover: hover,
+                ),
                 onPress: onTap,
                 onHoverChange: onHoverChange,
                 mainAxisSize: MainAxisSize.min,
@@ -2999,6 +3067,7 @@ class _PaletteDeleteButton extends StatelessWidget {
           builder:
               (context, hover, onHoverChange) => FButton.icon(
                 style: _editorIconButtonStyle(
+                  context,
                   tone: _EditorButtonTone.danger,
                   selected: selected,
                   dense: true,
@@ -3096,7 +3165,11 @@ class _PalettePiece extends StatelessWidget {
         child: _EditorHoverSpring(
           builder:
               (context, hover, onHoverChange) => FButton(
-                style: _pieceButtonStyle(selected: isSelected, hover: hover),
+                style: _pieceButtonStyle(
+                  context,
+                  selected: isSelected,
+                  hover: hover,
+                ),
                 onPress: onTap,
                 onHoverChange: onHoverChange,
                 mainAxisSize: MainAxisSize.max,

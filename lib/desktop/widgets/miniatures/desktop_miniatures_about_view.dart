@@ -41,21 +41,21 @@ class DesktopMiniaturesAboutView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                Text(
                   'A miniature is a game won in 25 moves or fewer.',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
                     height: 1.3,
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   'Short decisive games: an opening trap, a missed tactic, an '
                   'attack that lands before the position settles.',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 13.5,
                     height: 1.5,
                   ),
@@ -79,8 +79,8 @@ class DesktopMiniaturesAboutView extends StatelessWidget {
                             ),
                             child: Text(
                               _rules[i].$1,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 height: 1.5,
@@ -93,8 +93,8 @@ class DesktopMiniaturesAboutView extends StatelessWidget {
                             ),
                             child: Text(
                               _rules[i].$2,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 13,
                                 height: 1.5,
                               ),
@@ -124,7 +124,7 @@ class _MoveWindow extends StatelessWidget {
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
-            color: kWhiteColor.withValues(alpha: 0.85),
+            color: context.chessColors.foreground.withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(4),
           ),
           child: const SizedBox(height: 6),
@@ -148,8 +148,8 @@ class _Tick extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 12,
         fontFeatures: [FontFeature.tabularFigures()],
       ),

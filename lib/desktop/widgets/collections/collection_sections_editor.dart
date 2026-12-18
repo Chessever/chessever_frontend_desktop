@@ -15,9 +15,10 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-const _noteStyle = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5);
-const _labelStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _noteStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.5);
+TextStyle _labelStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 13,
   fontWeight: FontWeight.w600,
 );
@@ -272,13 +273,13 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
           'Parts hold chapters. A section deleted here leaves its games '
           'in Unsorted. Saving the contents sends a published collection '
           'back to review.',
-          style: _noteStyle,
+          style: _noteStyle(context),
         ),
         const SizedBox(height: 12),
         if (_rows.isEmpty)
-          const Text(
+          Text(
             'No sections yet. Import a PGN, or add a part or a chapter.',
-            style: _noteStyle,
+            style: _noteStyle(context),
           )
         else
           for (final row in _rows) _row(row, parts),
@@ -289,7 +290,7 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
               Text(
                 'Unsorted · ${widget.unsortedCount} '
                 '${widget.unsortedCount == 1 ? 'game' : 'games'}',
-                style: _noteStyle,
+                style: _noteStyle(context),
               ),
               const Spacer(),
               DesktopToolbarPillButton(
@@ -306,7 +307,11 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
           const SizedBox(height: 8),
           Text(
             _error!,
-            style: const TextStyle(color: kRedColor, fontSize: 12, height: 1.5),
+            style: TextStyle(
+              color: context.chessColors.error,
+              fontSize: 12,
+              height: 1.5,
+            ),
           ),
         ],
       ],
@@ -333,14 +338,14 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
                         text:
                             '${row.isPart ? 'Part' : 'Chapter'} · '
                             '${row.label.text.trim().isEmpty ? '…' : row.label.text.trim()}',
-                        style: _labelStyle,
+                        style: _labelStyle(context),
                       ),
                       if (row.title.text.trim().isNotEmpty &&
                           row.title.text.trim() != row.label.text.trim()) ...[
                         const TextSpan(text: '  '),
                         TextSpan(
                           text: row.title.text.trim(),
-                          style: _noteStyle,
+                          style: _noteStyle(context),
                         ),
                       ],
                     ],
@@ -349,7 +354,7 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Text('${row.gameCount} games', style: _noteStyle),
+              Text('${row.gameCount} games', style: _noteStyle(context)),
               const SizedBox(width: 6),
               DesktopTooltip(
                 message: 'Move up',
@@ -423,7 +428,7 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
           ),
           if (canNest) ...[
             const SizedBox(height: 10),
-            const Text('In part', style: _labelStyle),
+            Text('In part', style: _labelStyle(context)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -480,7 +485,7 @@ class _CollectionSectionsEditorState extends State<CollectionSectionsEditor> {
       controller: controller,
       enabled: !_busy,
       label: Text(label),
-      description: help == null ? null : Text(help, style: _noteStyle),
+      description: help == null ? null : Text(help, style: _noteStyle(context)),
       maxLines: lines,
       minLines: lines,
       maxLength: limit,

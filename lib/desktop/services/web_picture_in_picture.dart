@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/appearance.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -60,6 +61,7 @@ class WebPictureInPicture {
   final BrowserPictureInPictureOpener _openWindow;
   final bool Function() _isSupported;
 
+  ProviderSubscription<ThemeMode>? _appearance;
   ProviderContainer? _mainContainer;
   ProviderContainer Function()? _createContainer;
   void Function()? _onHidden;
@@ -77,6 +79,10 @@ class WebPictureInPicture {
     void Function()? onHidden,
     void Function(String gameId)? onGameChanged,
   }) {
+    _appearance?.close();
+    _appearance = mainContainer.listen(themeModeProvider, (_, mode) {
+      session.value?.container.read(themeModeProvider.notifier).mirror(mode);
+    });
     _mainContainer = mainContainer;
     _createContainer = createContainer;
     _onHidden = onHidden;
@@ -145,6 +151,9 @@ class WebPictureInPicture {
     final String tabId;
     try {
       container = createContainer();
+      container
+          .read(themeModeProvider.notifier)
+          .mirror(_mainContainer!.read(themeModeProvider));
       container.read(boardPictureInPictureModeProvider.notifier).state = true;
       tabId = openBoardGameTabFromContainer(
         container,

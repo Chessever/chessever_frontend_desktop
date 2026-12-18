@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
@@ -19,7 +20,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 ///  - button semantics and a disabled state when [onPress] is `null`.
 ///
 /// forui resolves the tappable style from the nearest [FTheme]; this wraps a
-/// local [FThemes.zinc.dark] so it is correct even with no ancestor theme —
+/// local [FTheme] matching the app palette so it is correct even with no ancestor theme —
 /// the same local-theme trick [DesktopTooltip] uses.
 class DesktopTappable extends StatelessWidget {
   const DesktopTappable({
@@ -55,7 +56,7 @@ class DesktopTappable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FTappable.static(
         onPress: onPress,
         semanticsLabel: semanticsLabel,

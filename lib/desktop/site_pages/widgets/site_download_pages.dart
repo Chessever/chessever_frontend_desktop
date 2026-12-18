@@ -11,6 +11,7 @@ typedef _Demo = ({String label, _Asset image, String description});
 
 extension on _MarketingLayout {
   List<SiteMarketingSection> mobileShowcase(
+    BuildContext context,
     _Copy hero,
     _Copy boards,
     _Copy events,
@@ -26,14 +27,15 @@ extension on _MarketingLayout {
           width,
           [
             _stack([
-              _productMark('iOS & Android'),
+              _productMark(context, 'iOS & Android'),
               _appTitle(
+                context,
                 'Follow live chess',
                 'ChessEver',
                 _heroSize(width),
                 secondPrefix: 'with ',
               ),
-              _body(document.description, size: 16),
+              _body(context, document.description, size: 16),
               _storeChoices(stores, onLink),
             ], gap: 18),
             _DemoGallery(
@@ -64,13 +66,14 @@ extension on _MarketingLayout {
       ),
       _section(
         null,
-        (width) => _related(analysis.of<SiteLinks>().last.items),
+        (width) => _related(context, analysis.of<SiteLinks>().last.items),
         vertical: PageGrid.space8,
       ),
     ];
   }
 
   List<SiteMarketingSection> desktopShowcase(
+    BuildContext context,
     _Copy hero,
     _Copy report,
     _Copy prep,
@@ -86,20 +89,22 @@ extension on _MarketingLayout {
           width,
           [
             _stack([
-              _productMark('ChessEver Desktop'),
+              _productMark(context, 'ChessEver Desktop'),
               _appTitle(
+                context,
                 'Follow live chess.',
                 'Prepare with confidence.',
                 _heroSize(width),
               ),
-              _body(document.description, size: 16),
+              _body(context, document.description, size: 16),
               _button(
+                context,
                 action.label,
                 () => onLink(action.href),
                 filled: true,
                 icon: FIcons.download,
               ),
-              _body('macOS  ·  Windows  ·  Linux', size: 13),
+              _body(context, 'macOS  ·  Windows  ·  Linux', size: 13),
             ]),
             _DemoGallery(
               phone: false,
@@ -133,24 +138,24 @@ extension on _MarketingLayout {
       _section(
         install,
         (width) => _stack([
-          _title(install.title, _sectionSize(width)),
-          _paragraph(install.of<SiteParagraph>().single),
+          _title(context, install.title, _sectionSize(width)),
+          _paragraph(context, install.of<SiteParagraph>().single),
           _computerChoices(links.first.items, onLink),
-          _body(facts[2].value, size: 14),
-          _related(links.last.items),
+          _body(context, facts[2].value, size: 14),
+          _related(context, links.last.items),
         ]),
       ),
     ];
   }
 
-  Widget _related(List<SiteLink> links) => Wrap(
+  Widget _related(BuildContext context, List<SiteLink> links) => Wrap(
     spacing: 22,
     runSpacing: 6,
-    children: [for (final link in links) _textLink(link, onLink)],
+    children: [for (final link in links) _textLink(context, link, onLink)],
   );
 }
 
-Widget _productMark(String text) => Row(
+Widget _productMark(BuildContext context, String text) => Row(
   mainAxisSize: MainAxisSize.min,
   children: [
     Image.asset(
@@ -160,11 +165,11 @@ Widget _productMark(String text) => Row(
       excludeFromSemantics: true,
     ),
     const SizedBox(width: 10),
-    Flexible(child: _label(text)),
+    Flexible(child: _label(context, text)),
   ],
 );
 
-Widget _textLink(SiteLink link, SiteHrefHandler onLink) =>
+Widget _textLink(BuildContext context, SiteLink link, SiteHrefHandler onLink) =>
     DesktopKeyboardAction(
       onPress: () => onLink(link.href),
       label: link.label,
@@ -177,15 +182,19 @@ Widget _textLink(SiteLink link, SiteHrefHandler onLink) =>
             Flexible(
               child: Text(
                 link.label,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontWeight: FontWeight.w600,
                   fontSize: 14,
                 ),
               ),
             ),
             const SizedBox(width: 6),
-            const Icon(FIcons.arrowRight, size: 15, color: kPrimaryColor),
+            Icon(
+              FIcons.arrowRight,
+              size: 15,
+              color: context.chessColors.accent,
+            ),
           ],
         ),
       ),
@@ -277,7 +286,7 @@ class _DemoGalleryState extends State<_DemoGallery> {
               child: Text(
                 widget.demos[_selected].description,
                 textAlign: TextAlign.center,
-                style: _bodyStyle(14),
+                style: _bodyStyle(context, 14),
               ),
             ),
           ),
@@ -314,14 +323,14 @@ class SiteDownloadChoices extends StatelessWidget {
         final inset = PageGrid.inset(box.maxWidth);
         final width = box.maxWidth - 2 * inset;
         final mobile = _stack([
-          _cardTitle('Mobile apps', size: 20),
+          _cardTitle(context, 'Mobile apps', size: 20),
           _storeChoices(groups[1].items, onLink),
-          _textLink(shortcuts[2], onLink),
+          _textLink(context, shortcuts[2], onLink),
         ], gap: PageGrid.space3);
         final desktop = _stack([
-          _cardTitle('Download for your computer', size: 20),
+          _cardTitle(context, 'Download for your computer', size: 20),
           _computerChoices(groups.first.items, onLink, preferred: preferred),
-          _textLink(shortcuts[1], onLink),
+          _textLink(context, shortcuts[1], onLink),
         ], gap: PageGrid.space3);
         final firstPhone =
             preferred == null &&
@@ -332,13 +341,14 @@ class SiteDownloadChoices extends StatelessWidget {
             key: kSiteSectionBodyKey,
             width: double.infinity,
             child: _stack([
-              _productMark('ChessEver'),
-              _title(document.title, _heroSize(width)),
-              _body(document.description, size: 16),
+              _productMark(context, 'ChessEver'),
+              _title(context, document.title, _heroSize(width)),
+              _body(context, document.description, size: 16),
               if (firstPhone) mobile else desktop,
-              Container(height: 1, color: kDividerColor),
+              Container(height: 1, color: context.chessColors.divider),
               if (firstPhone) desktop else mobile,
               _button(
+                context,
                 shortcuts.first.label,
                 () => onLink(shortcuts.first.href),
                 filled: false,
@@ -371,6 +381,7 @@ Widget _storeChoices(List<SiteLink> choices, SiteHrefHandler onLink) =>
               SizedBox(
                 width: width,
                 child: _installTile(
+                  context,
                   link,
                   onLink,
                   store: true,
@@ -436,6 +447,7 @@ Widget _computerChoices(
               SizedBox(
                 width: (bounds.maxWidth - 10 * (columns - 1)) / columns,
                 child: _installTile(
+                  context,
                   system.link,
                   onLink,
                   icon: system.icon,
@@ -446,6 +458,7 @@ Widget _computerChoices(
           ],
         ),
         _body(
+          context,
           'On a Mac, choose Apple menu → About This Mac to check your chip.',
           size: 13,
         ),
@@ -455,6 +468,7 @@ Widget _computerChoices(
 }
 
 Widget _installTile(
+  BuildContext context,
   SiteLink link,
   SiteHrefHandler onLink, {
   required IconData icon,
@@ -466,7 +480,7 @@ Widget _installTile(
   final caption = Text(
     detail,
     style: TextStyle(
-      color: kWhiteColor70,
+      color: context.chessColors.secondary,
       fontSize: compact ? 10 : 12,
       height: 1.3,
     ),
@@ -474,7 +488,7 @@ Widget _installTile(
   final title = Text(
     link.label,
     style: TextStyle(
-      color: kWhiteColor,
+      color: context.chessColors.foreground,
       fontSize: compact ? 14 : 16,
       height: 1.26,
       fontWeight: FontWeight.w600,
@@ -486,9 +500,17 @@ Widget _installTile(
     focusRingRadius: 8,
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: selected ? kPrimaryColor.withValues(alpha: .1) : kBlack2Color,
+        color:
+            selected
+                ? context.chessColors.accent.withValues(alpha: .1)
+                : context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: selected ? kPrimaryColor : kDividerColor),
+        border: Border.all(
+          color:
+              selected
+                  ? context.chessColors.accent
+                  : context.chessColors.divider,
+        ),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
@@ -497,7 +519,11 @@ Widget _installTile(
         ),
         child: Row(
           children: [
-            _platformIcon(icon, compact ? 18 : 23, kWhiteColor),
+            _platformIcon(
+              icon,
+              compact ? 18 : 23,
+              context.chessColors.foreground,
+            ),
             SizedBox(width: compact ? 7 : 12),
             Expanded(
               child: _stack(
@@ -507,7 +533,11 @@ Widget _installTile(
             ),
             if (!store) ...[
               const SizedBox(width: 8),
-              const Icon(FIcons.download, color: kPrimaryColor, size: 18),
+              Icon(
+                FIcons.download,
+                color: context.chessColors.accent,
+                size: 18,
+              ),
             ],
           ],
         ),

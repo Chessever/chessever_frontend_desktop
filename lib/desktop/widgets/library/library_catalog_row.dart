@@ -14,8 +14,8 @@ import 'package:chessever/theme/app_theme.dart';
 /// same ones, so the two lists read as one family.
 
 /// Text style of a catalog column header ("NAME", "GAMES").
-const TextStyle kLibraryCatalogHeaderStyle = TextStyle(
-  color: kLightGreyColor,
+TextStyle kLibraryCatalogHeaderStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.muted,
   fontSize: 10.5,
   fontWeight: FontWeight.w700,
   letterSpacing: 0.25,
@@ -41,8 +41,8 @@ class LibraryCatalogHeaderStrip extends StatelessWidget {
       height: 29,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.52),
-        border: const Border(bottom: BorderSide(color: kDividerColor)),
+        color: context.chessColors.hover.withValues(alpha: 0.52),
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: child,
     );
@@ -67,7 +67,7 @@ class LibraryCatalogSectionLabel extends StatelessWidget {
     final text = Text(
       label,
       style: TextStyle(
-        color: kWhiteColor.withValues(alpha: 0.52),
+        color: context.chessColors.foreground.withValues(alpha: 0.52),
         fontSize: 10.5,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
@@ -86,7 +86,7 @@ class LibraryCatalogSectionLabel extends StatelessWidget {
     return ColoredBox(
       color: kBlackColor.withValues(alpha: 0.34),
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: Semantics(
           button: true,
           expanded: expanded,
@@ -98,11 +98,13 @@ class LibraryCatalogSectionLabel extends StatelessWidget {
               (style) => style.copyWith(
                 decoration: FWidgetStateMap({
                   WidgetState.focused: BoxDecoration(
-                    color: kBlack3Color,
-                    border: Border(left: BorderSide(color: kPrimaryColor)),
+                    color: context.chessColors.hover,
+                    border: Border(
+                      left: BorderSide(color: context.chessColors.accent),
+                    ),
                   ),
                   WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-                    color: kBlack3Color,
+                    color: context.chessColors.hover,
                   ),
                   WidgetState.any: const BoxDecoration(
                     color: Colors.transparent,
@@ -122,7 +124,7 @@ class LibraryCatalogSectionLabel extends StatelessWidget {
                           ? Icons.chevron_right_rounded
                           : Icons.expand_more_rounded,
                       size: 14,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                     const SizedBox(width: 3),
                     text,
@@ -151,8 +153,8 @@ class LibraryCatalogMutedCell extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: textAlign,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.metadata,
         fontSize: 11.5,
         fontWeight: FontWeight.w600,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -162,8 +164,11 @@ class LibraryCatalogMutedCell extends StatelessWidget {
 }
 
 /// The title of a catalog row.
-TextStyle libraryCatalogTitleStyle({required bool selected}) => TextStyle(
-  color: selected ? kPrimaryColor : kWhiteColor,
+TextStyle libraryCatalogTitleStyle(
+  BuildContext context, {
+  required bool selected,
+}) => TextStyle(
+  color: selected ? context.chessColors.accent : context.chessColors.foreground,
   fontSize: 12.5,
   fontWeight: FontWeight.w700,
 );
@@ -309,18 +314,24 @@ class _LibraryCatalogRowFrameState extends State<LibraryCatalogRowFrame>
                 decoration: BoxDecoration(
                   color:
                       widget.selected
-                          ? kPrimaryColor.withValues(alpha: 0.075)
+                          ? context.chessColors.accent.withValues(alpha: 0.075)
                           : (_hovered
-                              ? kBlack3Color.withValues(alpha: 0.72)
+                              ? context.chessColors.hover.withValues(
+                                alpha: 0.72,
+                              )
                               : Colors.transparent),
                   border: Border(
                     left: BorderSide(
                       color:
-                          widget.selected ? kPrimaryColor : Colors.transparent,
+                          widget.selected
+                              ? context.chessColors.accent
+                              : Colors.transparent,
                       width: kLibraryCatalogRowBarWidth,
                     ),
                     bottom: BorderSide(
-                      color: kDividerColor.withValues(alpha: 0.72),
+                      color: context.chessColors.divider.withValues(
+                        alpha: 0.72,
+                      ),
                     ),
                   ),
                 ),

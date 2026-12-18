@@ -76,7 +76,7 @@ class _EventInfoPopoverState extends State<EventInfoPopover>
   Widget build(BuildContext context) {
     final hasAny = widget.headers.values.any((v) => v.trim().isNotEmpty);
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder: (context, _) => EventInfoBody(headers: widget.headers),
@@ -97,8 +97,8 @@ class _EventInfoPopoverState extends State<EventInfoPopover>
                   Icons.info_outline_rounded,
                   color:
                       hasAny
-                          ? kWhiteColor70
-                          : kLightGreyColor.withValues(alpha: 0.45),
+                          ? context.chessColors.secondary
+                          : context.chessColors.muted.withValues(alpha: 0.45),
                   size: 21,
                 ),
               ),
@@ -223,22 +223,26 @@ class EventInfoBody extends ConsumerWidget {
       width: 360,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.event_note_rounded, size: 14, color: kPrimaryColor),
+              Icon(
+                Icons.event_note_rounded,
+                size: 14,
+                color: context.chessColors.accent,
+              ),
               SizedBox(width: 8),
               Text(
                 'Event info',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -247,9 +251,12 @@ class EventInfoBody extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           if (rows.isEmpty)
-            const Text(
+            Text(
               'This game has no PGN headers.',
-              style: TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 12,
+              ),
             )
           else
             for (var i = 0; i < rows.length; i++) ...[
@@ -435,8 +442,8 @@ class _HeaderRow extends StatelessWidget {
           width: 100,
           child: Text(
             label,
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.2,
@@ -452,8 +459,8 @@ class _HeaderRow extends StatelessWidget {
                 buttonItems: eventInfoContextMenuButtonItems(editableTextState),
               );
             },
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 12,
               fontWeight: FontWeight.w500,
               height: 1.4,
@@ -490,7 +497,11 @@ class _CopyIconButton extends StatelessWidget {
             if (!context.mounted) return;
             showDesktopToast(context, 'Link copied to clipboard');
           },
-          child: const Icon(Icons.copy_rounded, size: 12, color: kWhiteColor70),
+          child: Icon(
+            Icons.copy_rounded,
+            size: 12,
+            color: context.chessColors.secondary,
+          ),
         ),
       ),
     );

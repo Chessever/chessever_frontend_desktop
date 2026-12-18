@@ -271,17 +271,17 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
         decoration: BoxDecoration(
-          color: kWhiteColor.withValues(alpha: 0.03),
+          color: context.chessColors.foreground.withValues(alpha: 0.03),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'How readers get it',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 height: 1.3,
                 fontWeight: FontWeight.w600,
@@ -291,7 +291,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
             Text(
               'Who reads it, what it costs, and who may take the PGN off the '
               'board. ChessEver approves every collection before readers see it.',
-              style: _hintStyle,
+              style: _hintStyle(context),
             ),
             const SizedBox(height: 14),
             ..._content(),
@@ -307,18 +307,18 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
         Text(
           'Save the collection once to choose how it is offered and who may '
           'copy its games.',
-          style: _hintStyle,
+          style: _hintStyle(context),
         ),
       ];
     }
     if (_loading && _draft == null) {
-      return [Text('Loading…', style: _hintStyle)];
+      return [Text('Loading…', style: _hintStyle(context))];
     }
     final draft = _draft;
     final saved = _saved;
     if (draft == null || saved == null) {
       return [
-        Text(_loadError ?? '', style: _hintStyle),
+        Text(_loadError ?? '', style: _hintStyle(context)),
         if (!_blocked) ...[
           const SizedBox(height: 10),
           Align(
@@ -358,7 +358,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
           'Selling collections is not open yet. Free and Premium are '
           'available now.',
           key: const ValueKey('collection-offer-paid-closed'),
-          style: _hintStyle,
+          style: _hintStyle(context),
         ),
       ],
       if (draft.mode.isPaid) ...[
@@ -419,15 +419,15 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
         Text(
           'Prices in US dollars. Buyers keep it for good; a new price applies '
           'to new sales only.',
-          style: _hintStyle,
+          style: _hintStyle(context),
         ),
       ],
       const SizedBox(height: 10),
       Text(
         'Readers see: ${collectionOfferSummary(draft)}',
         key: const ValueKey('collection-offer-summary'),
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
@@ -439,7 +439,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
       Text(
         'The PGN is what you protect. Choose who may copy or export it, and '
         'who may save the games to their Library.',
-        style: _hintStyle,
+        style: _hintStyle(context),
       ),
       const SizedBox(height: 10),
       _Label('PGN access'),
@@ -513,7 +513,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
         Text(
           'Open the PGN to choose who may copy or save its games.',
           key: const ValueKey('collection-offer-access-closed'),
-          style: _hintStyle,
+          style: _hintStyle(context),
         )
       else if (!draft.copyRules.isPerGame)
         _GroupsRow(
@@ -584,7 +584,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
       Text(
         collectionCopySummary(draft.copyRules),
         key: const ValueKey('collection-offer-copy-summary'),
-        style: _hintStyle,
+        style: _hintStyle(context),
       ),
       const SizedBox(height: 14),
       _GameCopyList(
@@ -601,15 +601,21 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
           key: const ValueKey('collection-offer-review-note'),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
-            color: kPrimaryColor.withValues(alpha: 0.08),
+            color: context.chessColors.accent.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: kPrimaryColor.withValues(alpha: 0.3)),
+            border: Border.all(
+              color: context.chessColors.accent.withValues(alpha: 0.3),
+            ),
           ),
-          child: const Text(
+          child: Text(
             'This collection is live. Changing who reads it or its price '
             'takes it out of Collections until ChessEver approves it again. '
             'Buyers keep their copy. Copy and save changes apply at once.',
-            style: TextStyle(color: kWhiteColor, fontSize: 12.5, height: 1.45),
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 12.5,
+              height: 1.45,
+            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -620,7 +626,10 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
           child: Text(
             _error ?? _notice!,
             style: TextStyle(
-              color: _error != null ? kRedColor : kWhiteColor70,
+              color:
+                  _error != null
+                      ? context.chessColors.error
+                      : context.chessColors.secondary,
               fontSize: 12.5,
               height: 1.4,
             ),
@@ -667,8 +676,8 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
   }
 }
 
-final TextStyle _hintStyle = TextStyle(
-  color: kWhiteColor.withValues(alpha: 0.6),
+TextStyle _hintStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground.withValues(alpha: 0.6),
   fontSize: 12,
   height: 1.5,
 );
@@ -680,8 +689,8 @@ class _Label extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: const TextStyle(
-      color: kWhiteColor,
+    style: TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 13,
       fontWeight: FontWeight.w600,
     ),
@@ -751,16 +760,18 @@ class _ChoiceRowState extends State<_ChoiceRow> {
                 decoration: BoxDecoration(
                   color:
                       selected
-                          ? kPrimaryColor.withValues(alpha: _lit ? 0.16 : 0.10)
+                          ? context.chessColors.accent.withValues(
+                            alpha: _lit ? 0.16 : 0.10,
+                          )
                           : _lit && enabled
-                          ? kBlack3Color
+                          ? context.chessColors.hover
                           : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color:
                         selected
-                            ? kPrimaryColor.withValues(alpha: 0.35)
-                            : kDividerColor,
+                            ? context.chessColors.accent.withValues(alpha: 0.35)
+                            : context.chessColors.divider,
                   ),
                 ),
                 child: Opacity(
@@ -775,7 +786,10 @@ class _ChoiceRowState extends State<_ChoiceRow> {
                               ? Icons.radio_button_checked_rounded
                               : Icons.radio_button_unchecked_rounded,
                           size: 16,
-                          color: selected ? kPrimaryColor : kWhiteColor70,
+                          color:
+                              selected
+                                  ? context.chessColors.accent
+                                  : context.chessColors.secondary,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -786,7 +800,10 @@ class _ChoiceRowState extends State<_ChoiceRow> {
                             Text(
                               widget.title,
                               style: TextStyle(
-                                color: selected ? kPrimaryColor : kWhiteColor,
+                                color:
+                                    selected
+                                        ? context.chessColors.accent
+                                        : context.chessColors.foreground,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -794,8 +811,8 @@ class _ChoiceRowState extends State<_ChoiceRow> {
                             const SizedBox(height: 2),
                             Text(
                               widget.detail,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 12,
                                 height: 1.4,
                               ),
@@ -848,8 +865,8 @@ class _GroupsRow extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
           ),
@@ -1156,7 +1173,7 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
               : 'A game can hold more or less than the book: keep one game '
                   'back, or let one go with its analysis. Who may copy '
                   'stays as above.',
-          style: _hintStyle,
+          style: _hintStyle(context),
         ),
         const SizedBox(height: 8),
         if (rows == null)
@@ -1175,7 +1192,7 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
             ),
           )
         else if (rows.isEmpty)
-          Text('This collection has no games yet.', style: _hintStyle)
+          Text('This collection has no games yet.', style: _hintStyle(context))
         else ...[
           Wrap(
             spacing: 12,
@@ -1288,7 +1305,10 @@ class _GameCopyListState extends ConsumerState<_GameCopyList> {
             child: Text(
               _error ?? _notice!,
               style: TextStyle(
-                color: _error != null ? kRedColor : kWhiteColor70,
+                color:
+                    _error != null
+                        ? context.chessColors.error
+                        : context.chessColors.secondary,
                 fontSize: 12.5,
                 height: 1.4,
               ),
@@ -1356,8 +1376,8 @@ class _GameCopyRow extends StatelessWidget {
                   players,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1367,7 +1387,7 @@ class _GameCopyRow extends StatelessWidget {
                     detail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _hintStyle,
+                    style: _hintStyle(context),
                   ),
               ],
             ),

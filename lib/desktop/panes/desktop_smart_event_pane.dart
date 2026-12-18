@@ -283,7 +283,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
     // grid folds into its toolbar. The criteria editor and Save are one
     // click away in the full header.
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: CollapsingHeaderLayout(
         resetKey: view,
         collapsedBar: CollapsedHeaderBar(
@@ -310,8 +310,8 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                           request.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 24,
                             fontWeight: FontWeight.w800,
                             height: 1.25,
@@ -323,7 +323,9 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: kWhiteColor.withValues(alpha: 0.62),
+                            color: context.chessColors.foreground.withValues(
+                              alpha: 0.62,
+                            ),
                             fontSize: 13,
                           ),
                         ),
@@ -405,9 +407,9 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
               height: 2,
               child:
                   isRefreshing
-                      ? const DesktopLinearProgress(
+                      ? DesktopLinearProgress(
                         minHeight: 2,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                         backgroundColor: Colors.transparent,
                       )
                       : null,
@@ -481,13 +483,13 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
         ),
       );
     }
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 20,
         height: 20,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -596,7 +598,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                 ),
               ],
               if (event.isLoadingMore)
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 20),
                     child: Center(
@@ -605,7 +607,9 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                         height: 18,
                         child: DesktopSpinner(
                           strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                          valueColor: AlwaysStoppedAnimation(
+                            context.chessColors.accent,
+                          ),
                         ),
                       ),
                     ),
@@ -698,8 +702,8 @@ class _SmartEventAboutView extends StatelessWidget {
             children: [
               Text(
                 describeSmartEventCriteria(request),
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   height: 1.45,
@@ -728,7 +732,9 @@ class _SmartEventAboutView extends StatelessWidget {
                 Text(
                   '${dateFormat.format(dateStart)} to ${dateFormat.format(dateEnd)}',
                   style: TextStyle(
-                    color: kWhiteColor.withValues(alpha: 0.62),
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.62,
+                    ),
                     fontSize: 13,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -738,8 +744,8 @@ class _SmartEventAboutView extends StatelessWidget {
                 const SizedBox(height: 32),
                 Text(
                   '${explanation.codeLabel}  ${explanation.title}',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -749,7 +755,9 @@ class _SmartEventAboutView extends StatelessWidget {
                 Text(
                   explanation.scope,
                   style: TextStyle(
-                    color: kWhiteColor.withValues(alpha: 0.7),
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.7,
+                    ),
                     fontSize: 13,
                   ),
                 ),
@@ -758,7 +766,9 @@ class _SmartEventAboutView extends StatelessWidget {
                   Text(
                     explanation.moves!,
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.7),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.7,
+                      ),
                       fontSize: 13,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -772,7 +782,9 @@ class _SmartEventAboutView extends StatelessWidget {
                       ? 'Figures cover the most recent day loaded.'
                       : 'Figures cover the $days most recent days loaded.',
                   style: TextStyle(
-                    color: kWhiteColor.withValues(alpha: 0.45),
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.45,
+                    ),
                     fontSize: 12,
                   ),
                 ),
@@ -828,8 +840,8 @@ class _Figure extends StatelessWidget {
       children: [
         Text(
           value,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 26,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.4,
@@ -840,7 +852,7 @@ class _Figure extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            color: kWhiteColor.withValues(alpha: 0.6),
+            color: context.chessColors.foreground.withValues(alpha: 0.6),
             fontSize: 12,
           ),
         ),
@@ -949,7 +961,7 @@ class _EventRowState extends State<_EventRow> {
   Widget build(BuildContext context) {
     final event = widget.event;
     final secondary = TextStyle(
-      color: kWhiteColor.withValues(alpha: 0.68),
+      color: context.chessColors.foreground.withValues(alpha: 0.68),
       fontSize: 13,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -978,7 +990,7 @@ class _EventRowState extends State<_EventRow> {
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : Colors.transparent,
+              color: _hovered ? context.chessColors.hover : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -989,8 +1001,8 @@ class _EventRowState extends State<_EventRow> {
                     event.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1027,7 +1039,9 @@ class _EventRowState extends State<_EventRow> {
                   child: Text(
                     '${widget.gameCount}',
                     textAlign: TextAlign.right,
-                    style: secondary.copyWith(color: kWhiteColor),
+                    style: secondary.copyWith(
+                      color: context.chessColors.foreground,
+                    ),
                   ),
                 ),
               ],
@@ -1057,7 +1071,7 @@ class _CenteredMessage extends StatelessWidget {
               message,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.7),
+                color: context.chessColors.foreground.withValues(alpha: 0.7),
                 fontSize: 14,
               ),
             ),

@@ -115,7 +115,7 @@ class _DesktopActivityRowState extends ConsumerState<DesktopActivityRow>
         if (jobs.isEmpty) return const SizedBox.shrink();
         final notifier = ref.read(importJobsProvider.notifier);
         return FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: FPopover(
             controller: _popover,
             popoverAnchor: Alignment.bottomLeft,
@@ -129,13 +129,14 @@ class _DesktopActivityRowState extends ConsumerState<DesktopActivityRow>
                     return ImportDownloadsPanel(
                       state: live,
                       etaFor: notifier.etaFor,
-                      onAction: (job, task, action) => _runAction(
-                        ProviderScope.containerOf(context, listen: false),
-                        notifier,
-                        job,
-                        task,
-                        action,
-                      ),
+                      onAction:
+                          (job, task, action) => _runAction(
+                            ProviderScope.containerOf(context, listen: false),
+                            notifier,
+                            job,
+                            task,
+                            action,
+                          ),
                       onOpen: (job) {
                         _popover.hide();
                         openImportJobProfile(
@@ -144,7 +145,9 @@ class _DesktopActivityRowState extends ConsumerState<DesktopActivityRow>
                         );
                       },
                       onNotifyMe:
-                          ref.read(importNotificationsProvider).canOfferPermission
+                          ref
+                                  .read(importNotificationsProvider)
+                                  .canOfferPermission
                               ? () => unawaited(
                                 ref
                                     .read(importNotificationsProvider)
@@ -224,13 +227,13 @@ class _RowBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final job = jobs.first;
     final open = jobs.where((j) => j.isOpen).length;
-    final title =
-        open > 1 ? '$open downloads' : importJobTitle(job);
+    final title = open > 1 ? '$open downloads' : importJobTitle(job);
     final line = importJobLine(job, nowMs: nowMs, eta: eta);
     final fraction = _jobFraction(job);
     final waiting = job.state == ImportJobState.paused;
     final failed =
-        job.state == ImportJobState.failed || job.state == ImportJobState.partial;
+        job.state == ImportJobState.failed ||
+        job.state == ImportJobState.partial;
     final finished = !job.isOpen;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -250,7 +253,8 @@ class _RowBody extends StatelessWidget {
                 height: kDesktopActivityRowHeight,
                 padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 0),
                 decoration: BoxDecoration(
-                  color: hovered ? kBlack3Color : Colors.transparent,
+                  color:
+                      hovered ? context.chessColors.hover : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child:
@@ -263,8 +267,8 @@ class _RowBody extends StatelessWidget {
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -275,7 +279,10 @@ class _RowBody extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: failed ? kRedColor : kWhiteColor70,
+                                color:
+                                    failed
+                                        ? context.chessColors.error
+                                        : context.chessColors.secondary,
                                 fontSize: 11,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
@@ -307,7 +314,10 @@ class _RowBody extends StatelessWidget {
                                             : Icons.download_done_rounded)
                                         : Icons.downloading_rounded,
                                     size: 18,
-                                    color: failed ? kRedColor : kWhiteColor70,
+                                    color:
+                                        failed
+                                            ? context.chessColors.error
+                                            : context.chessColors.secondary,
                                   ),
                                   const SizedBox(height: 5),
                                   _JobTrack(
@@ -410,11 +420,11 @@ class ImportDownloadsPanel extends StatelessWidget {
           width: 360,
           constraints: const BoxConstraints(maxHeight: 520),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
             // A self-coloured edge one step up from the surface, not a
             // light hairline.
-            border: Border.all(color: kBlack3Color),
+            border: Border.all(color: context.chessColors.hover),
           ),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -423,11 +433,14 @@ class ImportDownloadsPanel extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (open.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(bottom: 4),
                     child: Text(
                       'Nothing is downloading',
-                      style: TextStyle(color: kWhiteColor70, fontSize: 12.5),
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ),
                 for (final job in open) ...[
@@ -444,22 +457,28 @@ class ImportDownloadsPanel extends StatelessWidget {
                     open.any((j) => nowMs - j.createdAtMs >= 20000)) ...[
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           "Want a notification when it's done?",
-                          style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                      ImportQuietButton(label: 'Notify me', onPress: onNotifyMe!),
+                      ImportQuietButton(
+                        label: 'Notify me',
+                        onPress: onNotifyMe!,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 14),
                 ],
                 if (recent.isNotEmpty) ...[
-                  const Text(
+                  Text(
                     'Recent',
                     style: TextStyle(
-                      color: kSubtleIconColor,
+                      color: context.chessColors.hint,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                     ),
@@ -508,8 +527,8 @@ class _JobBlock extends StatelessWidget {
                 importJobTitle(job),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
@@ -520,7 +539,7 @@ class _JobBlock extends StatelessWidget {
         ),
         Text(
           importStartedAgo(job, nowMs),
-          style: const TextStyle(color: kSubtleIconColor, fontSize: 11),
+          style: TextStyle(color: context.chessColors.hint, fontSize: 11),
         ),
         const SizedBox(height: 10),
         for (final task in job.tasks) ...[
@@ -553,7 +572,8 @@ class _RecentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final failed =
-        job.state == ImportJobState.failed || job.state == ImportJobState.partial;
+        job.state == ImportJobState.failed ||
+        job.state == ImportJobState.partial;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -566,8 +586,8 @@ class _RecentRow extends StatelessWidget {
                   importJobTitle(job),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -577,7 +597,10 @@ class _RecentRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: failed ? kRedColor : kSubtleIconColor,
+                    color:
+                        failed
+                            ? context.chessColors.error
+                            : context.chessColors.hint,
                     fontSize: 11,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -600,34 +623,34 @@ Future<bool> showImportQuitConfirm(BuildContext context) async {
     context,
     builder:
         (ctx) => FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: Center(
             child: Container(
               width: 400,
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kBlack3Color),
+                border: Border.all(color: context.chessColors.hover),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'A download is running. Quit anyway?',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'It continues where it stopped next time you open '
                     'ChessEver.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.4,
                     ),

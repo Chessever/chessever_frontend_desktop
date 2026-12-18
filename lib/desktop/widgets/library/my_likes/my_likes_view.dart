@@ -227,10 +227,10 @@ class MyLikesView extends HookConsumerWidget {
     final heading = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
+        Text(
           'My Likes',
           style: TextStyle(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontSize: 22,
             fontWeight: FontWeight.w700,
           ),
@@ -243,8 +243,8 @@ class MyLikesView extends HookConsumerWidget {
                 : data.totalLiked == 1
                 ? '1 game'
                 : '${data.totalLiked} games',
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 13,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -311,7 +311,7 @@ class MyLikesView extends HookConsumerWidget {
       focusNode: focusNode,
       onKeyEvent: onKey,
       child: ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -401,8 +401,8 @@ class MyLikesView extends HookConsumerWidget {
                       : 'Likes from the last 7 days open free. '
                           '${data.lockedCount == 1 ? '1 older like stays' : '${data.lockedCount} older likes stay'} '
                           'here, locked, until you go Premium.',
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12.5,
                     height: 1.4,
                   ),
@@ -412,12 +412,14 @@ class MyLikesView extends HookConsumerWidget {
               child: viewAsync.when(
                 skipLoadingOnReload: true,
                 loading:
-                    () => const Center(
+                    () => Center(
                       child: SizedBox.square(
                         dimension: 22,
                         child: DesktopSpinner(
                           strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                          valueColor: AlwaysStoppedAnimation(
+                            context.chessColors.accent,
+                          ),
                         ),
                       ),
                     ),
@@ -1011,7 +1013,7 @@ class _QuickTag extends StatelessWidget {
       selected: active,
       child: DesktopTappable(
         onPress: onTap,
-        hoverColor: kBlack3Color,
+        hoverColor: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1020,7 +1022,7 @@ class _QuickTag extends StatelessWidget {
             color:
                 active
                     ? tag.color.withValues(alpha: .14)
-                    : kWhiteColor.withValues(alpha: .04),
+                    : context.chessColors.foreground.withValues(alpha: .04),
             border: Border.all(
               color:
                   active
@@ -1040,8 +1042,8 @@ class _QuickTag extends StatelessWidget {
               const SizedBox(width: 7),
               Text(
                 tag.label,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
@@ -1049,8 +1051,8 @@ class _QuickTag extends StatelessWidget {
               const SizedBox(width: 7),
               Text(
                 '$count',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -1144,8 +1146,8 @@ class _MyLikesList extends StatelessWidget {
 }
 
 const double _kLockColumn = 24;
-const _headerStyle = TextStyle(
-  color: kWhiteColor70,
+TextStyle _headerStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.secondary,
   fontSize: 12,
   fontWeight: FontWeight.w600,
 );
@@ -1158,11 +1160,11 @@ class _MyLikesColumnsHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(3 + _kLockColumn, 10, 12, 10),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
       ),
       child: DefaultTextStyle.merge(
-        style: _headerStyle,
+        style: _headerStyle(context),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         child: const _LikeCells(
@@ -1309,7 +1311,10 @@ class _MyLikesDayHeaderState extends State<_MyLikesDayHeader> {
                             ? Icons.keyboard_arrow_right_rounded
                             : Icons.keyboard_arrow_down_rounded,
                         size: 16,
-                        color: _hovered ? kWhiteColor : kWhiteColor70,
+                        color:
+                            _hovered
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                       ),
                     ),
                   ),
@@ -1318,8 +1323,8 @@ class _MyLikesDayHeaderState extends State<_MyLikesDayHeader> {
                       widget.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1328,8 +1333,8 @@ class _MyLikesDayHeaderState extends State<_MyLikesDayHeader> {
                   const SizedBox(width: 8),
                   Text(
                     '$count',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12.5,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -1404,13 +1409,13 @@ class _MyLikesRowState extends State<_MyLikesRow> {
       ),
       result: LibraryTableResultPill(
         result: meta('Result'),
-        color: entry.isLocked ? kWhiteColor70 : null,
+        color: entry.isLocked ? context.chessColors.secondary : null,
       ),
       event: Text(
         event,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+        style: TextStyle(color: context.chessColors.secondary, fontSize: 12.5),
       ),
       eco: LibraryTableEcoCell(eco: meta('ECO')),
       tags: _TagLine(tags: entry.analysis.tags),
@@ -1421,8 +1426,8 @@ class _MyLikesRowState extends State<_MyLikesRow> {
           if (widget.showFullDate)
             Text(
               liked,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
@@ -1432,8 +1437,8 @@ class _MyLikesRowState extends State<_MyLikesRow> {
             style: TextStyle(
               color:
                   widget.showFullDate
-                      ? kWhiteColor.withValues(alpha: .55)
-                      : kWhiteColor70,
+                      ? context.chessColors.foreground.withValues(alpha: .55)
+                      : context.chessColors.secondary,
               fontSize: 11.5,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
@@ -1460,6 +1465,7 @@ class _MyLikesRowState extends State<_MyLikesRow> {
           constraints: BoxConstraints(minHeight: widget.showFullDate ? 54 : 44),
           padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
           decoration: librarySelectedRowDecoration(
+            context,
             selected: widget.selected,
             hovered: _hovered,
           ),
@@ -1511,7 +1517,10 @@ class _TagLine extends StatelessWidget {
               if (tags.length > visible)
                 Padding(
                   padding: const EdgeInsets.only(left: 5),
-                  child: Text('+${tags.length - visible}', style: _headerStyle),
+                  child: Text(
+                    '+${tags.length - visible}',
+                    style: _headerStyle(context),
+                  ),
                 ),
             ],
           );
@@ -1527,7 +1536,7 @@ class _TagBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = likeTagByLabel(label)?.color ?? kWhiteColor70;
+    final color = likeTagByLabel(label)?.color ?? context.chessColors.secondary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
@@ -1539,7 +1548,7 @@ class _TagBadge extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: Color.lerp(color, kWhiteColor, .20),
+          color: Color.lerp(color, context.chessColors.foreground, .20),
           fontSize: 11.5,
           fontWeight: FontWeight.w500,
         ),
@@ -1579,8 +1588,8 @@ class _MyLikesMessage extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -1589,7 +1598,10 @@ class _MyLikesMessage extends StatelessWidget {
             Text(
               body,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 14),
@@ -1661,9 +1673,9 @@ class _DatabasePickerDialog extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 380, maxHeight: 480),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 18, 8, 10),
@@ -1675,8 +1687,8 @@ class _DatabasePickerDialog extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
                   child: Text(
                     title,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1731,7 +1743,7 @@ class _DatabasePickerRowState extends State<_DatabasePickerRow> {
           constraints: const BoxConstraints(minHeight: 40),
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: _hovered ? kBlack3Color : Colors.transparent,
+            color: _hovered ? context.chessColors.hover : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -1739,7 +1751,10 @@ class _DatabasePickerRowState extends State<_DatabasePickerRow> {
               Icon(
                 Icons.storage_rounded,
                 size: 16,
-                color: _hovered ? kWhiteColor : kWhiteColor70,
+                color:
+                    _hovered
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1748,7 +1763,10 @@ class _DatabasePickerRowState extends State<_DatabasePickerRow> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: _hovered ? kWhiteColor : kWhiteColor70,
+                    color:
+                        _hovered
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),

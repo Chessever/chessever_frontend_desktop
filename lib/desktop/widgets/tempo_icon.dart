@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
 import 'package:chessever/utils/png_asset.dart';
@@ -27,6 +28,12 @@ String tempoIconAssetForCategory(String? category) {
   }
 }
 
+/// The rapid glyph is white artwork intended for a dark surface.
+Color? tempoAssetTint(BuildContext context, String asset) =>
+    asset == PngAsset.rapidIcon && context.chessColors.isLight
+        ? context.chessColors.secondary
+        : null;
+
 /// Square tempo glyph with [BoxFit.contain] so non-square source art is never
 /// stretched (the old blitz asset was 44×64 and looked widened in a square box).
 class TempoIcon extends StatelessWidget {
@@ -44,6 +51,7 @@ class TempoIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final asset = tempoIconAssetForCategory(category);
+    final tint = color ?? tempoAssetTint(context, asset);
     return SizedBox(
       width: size,
       height: size,
@@ -53,8 +61,8 @@ class TempoIcon extends StatelessWidget {
         height: size,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.medium,
-        color: color,
-        colorBlendMode: color != null ? BlendMode.srcIn : null,
+        color: tint,
+        colorBlendMode: tint != null ? BlendMode.srcIn : null,
         errorBuilder:
             (_, _, _) => Icon(Icons.timer_outlined, size: size, color: color),
       ),

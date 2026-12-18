@@ -427,14 +427,14 @@ class OpeningExplorerPane extends HookConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _GamesRailHeader(scopedPlayer: effectiveScopedPlayer),
-                    Container(height: 1, color: kDividerColor),
+                    Container(height: 1, color: context.chessColors.divider),
                     if (pinnedGamesUci.value != null) ...[
                       _PinnedUciChip(
                         fen: position.fen,
                         uci: pinnedGamesUci.value!,
                         onClear: () => pinnedGamesUci.value = null,
                       ),
-                      Container(height: 1, color: kDividerColor),
+                      Container(height: 1, color: context.chessColors.divider),
                     ],
                     Expanded(
                       child: DesktopPositionGamesTable(
@@ -497,7 +497,7 @@ class OpeningExplorerPane extends HookConsumerWidget {
                       label: 'Moves',
                       collapsedIcon: Icons.account_tree_outlined,
                       child: ColoredBox(
-                        color: kBlack2Color,
+                        color: context.chessColors.panel,
                         child: DesktopOpeningExplorer(
                           onMove: playUci,
                           onShowGames: (uci) => pinnedGamesUci.value = uci,
@@ -600,7 +600,7 @@ class _BoardColumn extends ConsumerWidget {
     return Column(
       children: [
         _PositionBreadcrumb(position: position),
-        Container(height: 1, color: kDividerColor),
+        Container(height: 1, color: context.chessColors.divider),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -721,15 +721,15 @@ class _PinnedUciChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final san = _san();
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: Row(
           children: [
-            const Text(
+            Text(
               'Games for:',
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.muted,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.4,
@@ -739,10 +739,10 @@ class _PinnedUciChip extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.16),
+                color: context.chessColors.accent.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(
-                  color: kPrimaryColor.withValues(alpha: 0.45),
+                  color: context.chessColors.accent.withValues(alpha: 0.45),
                 ),
               ),
               child: Row(
@@ -750,8 +750,8 @@ class _PinnedUciChip extends StatelessWidget {
                 children: [
                   Text(
                     san,
-                    style: const TextStyle(
-                      color: kPrimaryColor,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -762,10 +762,10 @@ class _PinnedUciChip extends StatelessWidget {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: onClear,
-                      child: const Icon(
+                      child: Icon(
                         Icons.close_rounded,
                         size: 13,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                       ),
                     ),
                   ),
@@ -816,17 +816,17 @@ class _PositionBreadcrumbState extends State<_PositionBreadcrumb> {
             decoration: BoxDecoration(
               color:
                   widget.position.turn == Side.white
-                      ? kWhiteColor
+                      ? context.chessColors.foreground
                       : Colors.black,
               shape: BoxShape.circle,
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
             ),
           ),
           const SizedBox(width: 8),
           Text(
             sideToMove,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
@@ -846,8 +846,8 @@ class _PositionBreadcrumbState extends State<_PositionBreadcrumb> {
                   decoration: BoxDecoration(
                     color:
                         _justCopied
-                            ? kPrimaryColor.withValues(alpha: 0.18)
-                            : kBlack3Color,
+                            ? context.chessColors.accent.withValues(alpha: 0.18)
+                            : context.chessColors.hover,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Row(
@@ -856,13 +856,16 @@ class _PositionBreadcrumbState extends State<_PositionBreadcrumb> {
                       Icon(
                         _justCopied ? Icons.check_rounded : Icons.copy_rounded,
                         size: 12,
-                        color: _justCopied ? kPrimaryColor : kWhiteColor70,
+                        color:
+                            _justCopied
+                                ? context.chessColors.accent
+                                : context.chessColors.secondary,
                       ),
                       const SizedBox(width: 6),
-                      const Text(
+                      Text(
                         'FEN',
                         style: TextStyle(
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.5,
@@ -1079,15 +1082,15 @@ class _GamesRailHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
         child: Row(
           children: [
-            const Text(
+            Text(
               'Games',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.2,

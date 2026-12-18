@@ -37,7 +37,7 @@ class MandatoryUpdateGate extends ConsumerWidget {
                 ),
                 Center(
                   child: FTheme(
-                    data: FThemes.zinc.dark,
+                    data: context.chessColors.forui,
                     child: _MajorUpdateCard(state: state),
                   ),
                 ),
@@ -73,9 +73,11 @@ class _MajorUpdateCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
           decoration: BoxDecoration(
-            color: kPopUpColor,
+            color: context.chessColors.popup,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kPrimaryColor.withValues(alpha: 0.6)),
+            border: Border.all(
+              color: context.chessColors.accent.withValues(alpha: 0.6),
+            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.55),
@@ -90,17 +92,17 @@ class _MajorUpdateCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.rocket_launch_rounded,
                     size: 20,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Required update — ChessEver ${state.version}',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.1,
@@ -120,8 +122,8 @@ class _MajorUpdateCard extends StatelessWidget {
                     : 'A new major version is available. To keep using '
                         'ChessEver, please update now — the app will restart '
                         'automatically once the install finishes.',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.5,
                 ),
@@ -251,15 +253,17 @@ class _UpdateProgress extends StatelessWidget {
           dimension: 16,
           child: DesktopSpinner(
             strokeWidth: 2,
-            color: kPrimaryColor,
-            backgroundColor: kWhiteColor.withValues(alpha: 0.12),
+            color: context.chessColors.accent,
+            backgroundColor: context.chessColors.foreground.withValues(
+              alpha: 0.12,
+            ),
           ),
         ),
         const SizedBox(width: 10),
         Text(
           label,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),

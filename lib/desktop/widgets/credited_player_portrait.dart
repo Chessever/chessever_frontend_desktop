@@ -650,7 +650,8 @@ const creatorPortraits = <String, CreatorPortrait>{
   ),
 };
 
-const _caption = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.55);
+TextStyle _caption(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.55);
 
 /// Both the shared Storage object and its fallback carry the same credit.
 class CreditedPlayerPortrait extends StatelessWidget {
@@ -684,7 +685,7 @@ class CreditedPlayerPortrait extends StatelessWidget {
           }
 
           return FTheme(
-            data: FThemes.zinc.dark,
+            data: context.chessColors.forui,
             child: FDialog(
               animation: animation,
               constraints: const BoxConstraints(maxWidth: 360),
@@ -707,13 +708,13 @@ class CreditedPlayerPortrait extends StatelessWidget {
                   if (photo.attribution case final details?) ...[
                     Text(
                       details.title,
-                      style: _caption,
+                      style: _caption(context),
                       textAlign: TextAlign.start,
                     ),
                     Text(
                       'Cropped for display under ${details.license.label}.',
                       textAlign: TextAlign.start,
-                      style: _caption,
+                      style: _caption(context),
                     ),
                   ],
                 ],

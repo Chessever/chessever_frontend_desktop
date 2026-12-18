@@ -62,13 +62,13 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
                   upgrade
                       ? 'Get notifications for this repertoire?'
                       : 'Star your repertoire',
-                  style: RepertoireType.heading,
+                  style: RepertoireType.heading(context),
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   'Notify me sends a push to the ChessEver app on your phone '
                   'when a new game reaches an opening or position you saved.',
-                  style: RepertoireType.note,
+                  style: RepertoireType.note(context),
                 ),
                 const SizedBox(height: 20),
                 Wrap(
@@ -199,7 +199,10 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
         icon: Icon(
           icon,
           size: 24,
-          color: star == RepertoireStarChoice.off ? kWhiteColor : kPrimaryColor,
+          color:
+              star == RepertoireStarChoice.off
+                  ? context.chessColors.foreground
+                  : context.chessColors.accent,
         ),
         onPress: _toggle,
       );

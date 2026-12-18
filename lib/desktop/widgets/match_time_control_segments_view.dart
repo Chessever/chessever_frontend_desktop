@@ -65,10 +65,10 @@ class MatchSegmentDivider extends StatelessWidget {
               const SizedBox(width: 3),
               Text(segment.label, maxLines: 1, style: style),
               const SizedBox(width: 7),
-              const Expanded(
+              Expanded(
                 child: SizedBox(
                   height: 1,
-                  child: ColoredBox(color: kDividerColor),
+                  child: ColoredBox(color: context.chessColors.divider),
                 ),
               ),
               if (segment.finishedGames > 0) ...[
@@ -104,7 +104,7 @@ class MatchSegmentStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = _labelStyle.copyWith(color: _muted, fontSize: 10.5);
-    final scoreStyle = style.copyWith(color: kWhiteColor70);
+    final scoreStyle = style.copyWith(color: context.chessColors.secondary);
     return Semantics(
       container: true,
       label: segments.map(_semanticsLabel).join('; '),

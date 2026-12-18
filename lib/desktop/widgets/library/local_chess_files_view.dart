@@ -901,7 +901,9 @@ class LocalChessFilesView extends ConsumerWidget {
         DecoratedBox(
           decoration: BoxDecoration(
             border: Border(
-              bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.75)),
+              bottom: BorderSide(
+                color: context.chessColors.divider.withValues(alpha: 0.75),
+              ),
             ),
           ),
           child: Padding(
@@ -1028,9 +1030,9 @@ class LocalChessFilesView extends ConsumerWidget {
       child: Focus(
         autofocus: true,
         child: FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: Container(
-            color: kBackgroundColor,
+            color: context.chessColors.background,
             child:
                 showDatabaseHeader
                     ? CollapsingHeaderLayout(
@@ -1173,16 +1175,16 @@ class _LocalHeader extends StatelessWidget {
               ? Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: kBlack3Color.withValues(alpha: 0.9),
+                  color: context.chessColors.hover.withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: kDividerColor.withValues(alpha: 0.85),
+                    color: context.chessColors.divider.withValues(alpha: 0.85),
                   ),
                 ),
-                child: const Text(
+                child: Text(
                   'Local',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.2,
@@ -1303,10 +1305,10 @@ class _Breadcrumb extends StatelessWidget {
       children: [
         for (var i = 0; i < nodes.length; i++) ...[
           if (i > 0)
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 13,
-              color: kLightGreyColor,
+              color: context.chessColors.muted,
             ),
           _BreadcrumbSegment(
             label: i == 0 ? source.label : nodes[i].name,
@@ -1341,8 +1343,8 @@ class _BreadcrumbSegment extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: DefaultTextStyle.merge(
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 11,
             fontWeight: FontWeight.w600,
           ),
@@ -1352,7 +1354,7 @@ class _BreadcrumbSegment extends StatelessWidget {
     }
 
     return FButton(
-      style: _breadcrumbButtonStyle(),
+      style: _breadcrumbButtonStyle(context),
       mainAxisSize: MainAxisSize.min,
       onPress: onPress,
       child: text,
@@ -1360,12 +1362,14 @@ class _BreadcrumbSegment extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _breadcrumbButtonStyle() {
+FBaseButtonStyle Function(FButtonStyle style) _breadcrumbButtonStyle(
+  BuildContext context,
+) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(5),
         ),
         WidgetState.any: BoxDecoration(borderRadius: BorderRadius.circular(5)),
@@ -1374,13 +1378,13 @@ FBaseButtonStyle Function(FButtonStyle style) _breadcrumbButtonStyle() {
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             textStyle: FWidgetStateMap({
-              WidgetState.hovered | WidgetState.pressed: const TextStyle(
-                color: kWhiteColor,
+              WidgetState.hovered | WidgetState.pressed: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
-              WidgetState.any: const TextStyle(
-                color: kLightGreyColor,
+              WidgetState.any: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
               ),
@@ -1453,12 +1457,12 @@ class _LocalChildCard extends StatelessWidget {
     return SizedBox(
       width: 220,
       child: FButton(
-        style: _localChildCardButtonStyle(selected: selected),
+        style: _localChildCardButtonStyle(context, selected: selected),
         mainAxisSize: MainAxisSize.max,
         onPress: onTap,
         child: Row(
           children: [
-            Icon(_iconFor(node), size: 18, color: kPrimaryColor),
+            Icon(_iconFor(node), size: 18, color: context.chessColors.accent),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -1469,8 +1473,8 @@ class _LocalChildCard extends StatelessWidget {
                     node.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1480,8 +1484,8 @@ class _LocalChildCard extends StatelessWidget {
                     meta,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 11,
                       height: 1.25,
                     ),
@@ -1496,35 +1500,38 @@ class _LocalChildCard extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _localChildCardButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _localChildCardButtonStyle(
+  BuildContext context, {
   required bool selected,
 }) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color:
                 selected
-                    ? kPrimaryColor.withValues(alpha: 0.55)
-                    : kWhiteColor.withValues(alpha: 0.12),
+                    ? context.chessColors.accent.withValues(alpha: 0.55)
+                    : context.chessColors.foreground.withValues(alpha: 0.12),
           ),
         ),
         WidgetState.focused: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.70)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.70),
+          ),
         ),
         WidgetState.any: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color:
                 selected
-                    ? kPrimaryColor.withValues(alpha: 0.45)
-                    : kDividerColor,
+                    ? context.chessColors.accent.withValues(alpha: 0.45)
+                    : context.chessColors.divider,
           ),
         ),
       }),
@@ -2109,9 +2116,9 @@ class _LocalGamesTable extends HookConsumerWidget {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: kBlack2Color,
+                    color: context.chessColors.panel,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: LayoutBuilder(
@@ -2157,7 +2164,10 @@ class _LocalGamesTable extends HookConsumerWidget {
                                   onResizeUpdate: updateColumnResize,
                                   onResizeReset: autoFitColumn,
                                 ),
-                                const Divider(height: 1, color: kDividerColor),
+                                Divider(
+                                  height: 1,
+                                  color: context.chessColors.divider,
+                                ),
                                 Expanded(
                                   child: Scrollbar(
                                     controller: controller,
@@ -2644,8 +2654,10 @@ class _LocalGamesPlaceholderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 10, 14, 10),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor, width: 1)),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: context.chessColors.divider, width: 1),
+        ),
       ),
       child: Table(
         columnWidths: columnWidths,
@@ -2658,7 +2670,9 @@ class _LocalGamesPlaceholderRow extends StatelessWidget {
                 child: Text(
                   '${index + 1}',
                   style: TextStyle(
-                    color: kWhiteColor.withValues(alpha: 0.30),
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.30,
+                    ),
                     fontSize: 11,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -2672,7 +2686,9 @@ class _LocalGamesPlaceholderRow extends StatelessWidget {
                     width: 120,
                     height: 7,
                     decoration: BoxDecoration(
-                      color: kWhiteColor.withValues(alpha: 0.06),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.06,
+                      ),
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
@@ -2782,7 +2798,7 @@ class _LocalGamesHeaderRow extends StatelessWidget {
     return GestureDetector(
       onSecondaryTapUp: (details) => onColumns(details.globalPosition),
       child: Container(
-        color: kBlack3Color.withValues(alpha: 0.4),
+        color: context.chessColors.hover.withValues(alpha: 0.4),
         padding: const EdgeInsets.fromLTRB(8, 0, 14, 0),
         child: Table(
           columnWidths: columnWidths,
@@ -2813,13 +2829,13 @@ class _LocalGamesHeaderRow extends StatelessWidget {
                                 data: orderedCells[i].key,
                                 axis: Axis.horizontal,
                                 feedback: Material(
-                                  color: kBlack3Color,
+                                  color: context.chessColors.hover,
                                   child: Padding(
                                     padding: const EdgeInsets.all(10),
                                     child: Text(
                                       orderedCells[i].label,
-                                      style: const TextStyle(
-                                        color: kPrimaryColor,
+                                      style: TextStyle(
+                                        color: context.chessColors.accent,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -2829,9 +2845,8 @@ class _LocalGamesHeaderRow extends StatelessWidget {
                                   color:
                                       candidates.isEmpty
                                           ? Colors.transparent
-                                          : kPrimaryColor.withValues(
-                                            alpha: 0.12,
-                                          ),
+                                          : context.chessColors.accent
+                                              .withValues(alpha: 0.12),
                                   child: _LocalHeaderCell(
                                     orderedCells[i].label,
                                     sortKey: orderedCells[i].key,
@@ -2955,7 +2970,10 @@ class _LocalColumnResizeHandleState extends State<_LocalColumnResizeHandle> {
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
             width: highlighted ? 2 : 1,
-            color: highlighted ? kPrimaryColor : kDividerColor,
+            color:
+                highlighted
+                    ? context.chessColors.accent
+                    : context.chessColors.divider,
           ),
         ),
       ),
@@ -2996,8 +3014,8 @@ class _LocalHeaderCell extends StatelessWidget {
         child: Text(
           label,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kLightGreyColor,
+          style: TextStyle(
+            color: context.chessColors.muted,
             fontSize: 11,
             fontWeight: FontWeight.w700,
           ),
@@ -3008,7 +3026,7 @@ class _LocalHeaderCell extends StatelessWidget {
       message: 'Sort by $label',
       hoverEnterDuration: const Duration(milliseconds: 450),
       child: DesktopTappable(
-        hoverColor: kWhiteColor.withValues(alpha: 0.04),
+        hoverColor: context.chessColors.foreground.withValues(alpha: 0.04),
         onPress: () => onSortChange(_LocalGamesSortConfig(sortKey, nextDir)),
         child: Align(
           alignment: alignment,
@@ -3020,7 +3038,10 @@ class _LocalHeaderCell extends StatelessWidget {
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: active ? kPrimaryColor : kLightGreyColor,
+                    color:
+                        active
+                            ? context.chessColors.accent
+                            : context.chessColors.muted,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.4,
@@ -3033,7 +3054,7 @@ class _LocalHeaderCell extends StatelessWidget {
                       ? Icons.arrow_drop_up
                       : Icons.arrow_drop_down,
                   size: 12,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                 ),
             ],
           ),
@@ -3106,16 +3127,22 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
           duration: const Duration(milliseconds: 100),
           curve: Curves.easeOutCubic,
           decoration: librarySelectedRowDecoration(
+            context,
             selected: widget.selected,
             hovered: _hovered,
           ).copyWith(
-            border: const Border(bottom: BorderSide(color: kDividerColor)),
+            border: Border(
+              bottom: BorderSide(color: context.chessColors.divider),
+            ),
           ),
           foregroundDecoration: BoxDecoration(
             border: Border(
               left: BorderSide(
                 width: 3,
-                color: widget.selected ? kPrimaryColor : Colors.transparent,
+                color:
+                    widget.selected
+                        ? context.chessColors.accent
+                        : Colors.transparent,
               ),
             ),
           ),
@@ -3172,7 +3199,10 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                       ),
                       Padding(
                         padding: _localGamesCellPadding(6),
-                        child: _LocalCellText(_event(md), color: kWhiteColor),
+                        child: _LocalCellText(
+                          _event(md),
+                          color: context.chessColors.foreground,
+                        ),
                       ),
                       Padding(
                         padding: _localGamesCellPadding(7),
@@ -3182,7 +3212,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                         padding: _localGamesCellPadding(8),
                         child: _LocalCellText(
                           _opening(md),
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                       Padding(
@@ -3196,7 +3226,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                         padding: _localGamesCellPadding(10),
                         child: _LocalCellText(
                           _meta(md, 'Annotator'),
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                     ]),
@@ -3244,8 +3274,8 @@ class _LocalMonoRight extends StatelessWidget {
       textAlign: textAlign,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 11,
         height: 1.1,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -3375,20 +3405,20 @@ class _LocalEmpty extends StatelessWidget {
                 height: 64,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: kPrimaryColor.withValues(alpha: 0.25),
+                    color: context.chessColors.accent.withValues(alpha: 0.25),
                   ),
                 ),
-                child: Icon(icon, size: 28, color: kPrimaryColor),
+                child: Icon(icon, size: 28, color: context.chessColors.accent),
               ),
               const SizedBox(height: 16),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                 ),
@@ -3397,8 +3427,8 @@ class _LocalEmpty extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.45,
                 ),
@@ -3439,7 +3469,7 @@ class _LocalLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -3448,13 +3478,16 @@ class _LocalLoading extends StatelessWidget {
             height: 20,
             child: DesktopSpinner(
               strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+              valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
             ),
           ),
           SizedBox(height: 12),
           Text(
             'Scanning local chess files…',
-            style: TextStyle(color: kWhiteColor70, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+            ),
           ),
         ],
       ),
@@ -3592,15 +3625,15 @@ Future<bool> showLocalPgnDeleteGamesConfirmation(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: Center(
             child: Container(
               width: 440,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -3624,8 +3657,8 @@ Future<bool> showLocalPgnDeleteGamesConfirmation(
                       Expanded(
                         child: Text(
                           'Delete $count ${count == 1 ? 'game' : 'games'}?',
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -3637,8 +3670,8 @@ Future<bool> showLocalPgnDeleteGamesConfirmation(
                   const SizedBox(height: 12),
                   Text(
                     'This rewrites "$databaseName" on $hostLocalStorageName and removes the selected PGN ${count == 1 ? 'entry' : 'entries'}. This cannot be undone.',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -3986,11 +4019,13 @@ class _LocalBarIcon extends StatelessWidget {
     height: 24,
     alignment: Alignment.center,
     decoration: BoxDecoration(
-      color: kPrimaryColor.withValues(alpha: 0.12),
+      color: context.chessColors.accent.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.38)),
+      border: Border.all(
+        color: context.chessColors.accent.withValues(alpha: 0.38),
+      ),
     ),
-    child: Icon(icon, color: kPrimaryColor, size: 13),
+    child: Icon(icon, color: context.chessColors.accent, size: 13),
   );
 }
 

@@ -129,15 +129,17 @@ class _BotvinnikFloatingButtonState extends State<BotvinnikFloatingButton>
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: Color.lerp(
-                          kBlack2Color.withValues(alpha: 0.94),
-                          kBlack3Color,
+                          context.chessColors.panel.withValues(alpha: 0.94),
+                          context.chessColors.hover,
                           hoverT,
                         ),
                         border: Border.all(
                           color:
                               Color.lerp(
-                                kPrimaryColor.withValues(alpha: 0.55),
-                                kPrimaryColor,
+                                context.chessColors.accent.withValues(
+                                  alpha: 0.55,
+                                ),
+                                context.chessColors.accent,
                                 hoverT,
                               )!,
                           width: 1.25,

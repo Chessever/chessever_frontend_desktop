@@ -52,7 +52,7 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
         const EventFavoritePlayers.empty();
     final favoritePlayerCount = readOnly ? 0 : favoritePlayers.count;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message:
             favoritePlayerCount > 0
@@ -61,7 +61,11 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
                 ? 'Unstar event'
                 : 'Star event',
         child: FButton.icon(
-          style: _eventFavoriteIconStyle(selected: selected, compact: compact),
+          style: _eventFavoriteIconStyle(
+            context,
+            selected: selected,
+            compact: compact,
+          ),
           selected: selected,
           onPress: () {
             if (readOnly) return;
@@ -132,25 +136,39 @@ Future<bool?> toggleDesktopEventFavorite({
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _eventFavoriteIconStyle({
+FBaseButtonStyle Function(FButtonStyle style) _eventFavoriteIconStyle(
+  BuildContext context, {
   required bool selected,
   required bool compact,
 }) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
-      decoration: _eventFavoriteDecoration(selected: selected),
+      decoration: _eventFavoriteDecoration(context, selected: selected),
       iconContentStyle:
           (content) => content.copyWith(
             padding: EdgeInsets.all(compact ? 5 : 7),
-            iconStyle: _eventFavoriteIconTheme(selected: selected),
+            iconStyle: _eventFavoriteIconTheme(context, selected: selected),
           ),
     ),
   );
 }
 
-FWidgetStateMap<BoxDecoration> _eventFavoriteDecoration({
+FWidgetStateMap<BoxDecoration> _eventFavoriteDecoration(
+  BuildContext context, {
   required bool selected,
 }) {
+  final colors = context.chessColors;
+  if (colors.isLight) {
+    BoxDecoration plate(Color fill) => BoxDecoration(
+      color: fill,
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: selected ? colors.highlight : colors.divider),
+    );
+    return FWidgetStateMap({
+      WidgetState.hovered | WidgetState.pressed: plate(colors.hover),
+      WidgetState.any: plate(colors.panel),
+    });
+  }
   final idleFill =
       selected
           ? const Color(0xFFFFC857).withValues(alpha: 0.13)
@@ -158,20 +176,20 @@ FWidgetStateMap<BoxDecoration> _eventFavoriteDecoration({
   final idleBorder =
       selected
           ? const Color(0xFFFFC857).withValues(alpha: 0.34)
-          : kWhiteColor.withValues(alpha: 0.12);
+          : context.chessColors.foreground.withValues(alpha: 0.12);
 
   return FWidgetStateMap({
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color:
           selected
               ? const Color(0xFFFFC857).withValues(alpha: 0.2)
-              : kWhiteColor.withValues(alpha: 0.12),
+              : context.chessColors.foreground.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(7),
       border: Border.all(
         color:
             selected
                 ? const Color(0xFFFFC857).withValues(alpha: 0.58)
-                : kWhiteColor.withValues(alpha: 0.22),
+                : context.chessColors.foreground.withValues(alpha: 0.22),
       ),
     ),
     WidgetState.any: BoxDecoration(
@@ -240,8 +258,8 @@ class _FavoritePlayerHeartBadge extends StatelessWidget {
           Text(
             displayCount,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 8,
               fontWeight: FontWeight.w900,
               height: 1,
@@ -254,16 +272,22 @@ class _FavoritePlayerHeartBadge extends StatelessWidget {
   }
 }
 
-FWidgetStateMap<IconThemeData> _eventFavoriteIconTheme({
+FWidgetStateMap<IconThemeData> _eventFavoriteIconTheme(
+  BuildContext context, {
   required bool selected,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
-      color: kLightGreyColor.withValues(alpha: 0.45),
+      color: context.chessColors.muted.withValues(alpha: 0.45),
       size: 17,
     ),
     WidgetState.any: IconThemeData(
-      color: selected ? const Color(0xFFFFC857) : kWhiteColor70,
+      color:
+          selected
+              ? (context.chessColors.isLight
+                  ? context.chessColors.highlight
+                  : const Color(0xFFFFC857))
+              : context.chessColors.secondary,
       size: 17,
     ),
   });

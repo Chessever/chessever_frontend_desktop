@@ -70,7 +70,7 @@ class EventRailSearchMessage extends StatelessWidget {
       child: Text(
         message,
         textAlign: TextAlign.center,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+        style: TextStyle(color: context.chessColors.secondary, fontSize: 12),
       ),
     ),
   );

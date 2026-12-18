@@ -135,7 +135,7 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
                             line.atStart
                                 ? 'Starting position'
                                 : 'Set-up position',
-                            style: RepertoireType.note,
+                            style: RepertoireType.note(context),
                           )
                           : SingleChildScrollView(
                             controller: _notation,
@@ -146,7 +146,7 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
                                   DesktopTappable(
                                     key: i == ply ? _current : null,
                                     borderRadius: BorderRadius.circular(6),
-                                    hoverColor: kBlack3Color,
+                                    hoverColor: context.chessColors.hover,
                                     onPress: fixed ? null : () => _jump(i),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
@@ -156,21 +156,26 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
                                       decoration: BoxDecoration(
                                         color:
                                             i == ply
-                                                ? kPrimaryColor.withValues(
-                                                  alpha: .12,
-                                                )
+                                                ? context.chessColors.accent
+                                                    .withValues(alpha: .12)
                                                 : null,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         line.notation(i),
-                                        style: RepertoireType.body.copyWith(
+                                        style: RepertoireType.body(
+                                          context,
+                                        ).copyWith(
                                           color:
                                               i == ply
-                                                  ? kPrimaryColor
+                                                  ? context.chessColors.accent
                                                   : i > ply
-                                                  ? kWhiteColor70
-                                                  : kWhiteColor,
+                                                  ? context
+                                                      .chessColors
+                                                      .secondary
+                                                  : context
+                                                      .chessColors
+                                                      .foreground,
                                         ),
                                       ),
                                     ),
@@ -180,7 +185,7 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
                           ),
                 ),
               ),
-              const Divider(height: 1, color: kDividerColor),
+              Divider(height: 1, color: context.chessColors.divider),
               Expanded(
                 child: Row(
                   children: [
@@ -193,7 +198,7 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
                             : 'Black to move',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: RepertoireType.meta,
+                        style: RepertoireType.meta(context),
                       ),
                     ),
                     if (!fixed) ...[

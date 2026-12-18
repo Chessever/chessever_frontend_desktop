@@ -62,8 +62,8 @@ class _PhoneLibraryList extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: refresh,
-      color: kPrimaryColor,
-      backgroundColor: kBlack2Color,
+      color: context.chessColors.accent,
+      backgroundColor: context.chessColors.panel,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -97,10 +97,13 @@ class _PhoneLibraryList extends ConsumerWidget {
                 child: Column(
                   children: [
                     if (failed) ...[
-                      const Text(
+                      Text(
                         'Some cloud folders could not load.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: kWhiteColor70, fontSize: 14),
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
+                          fontSize: 14,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       DesktopToolbarPillButton(
@@ -116,8 +119,8 @@ class _PhoneLibraryList extends ConsumerWidget {
                             ? 'No results match your search'
                             : 'This folder is empty',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 14,
                         ),
                       ),
@@ -157,12 +160,12 @@ class _PhoneLibraryCard extends StatelessWidget {
 
   void _sources(BuildContext context) {
     showPhoneEventSheet(context, [
-      const Padding(
+      Padding(
         padding: EdgeInsets.fromLTRB(8, 8, 8, 14),
         child: Text(
           'ChessEver source databases',
           style: TextStyle(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
@@ -218,8 +221,8 @@ class _PhoneLibraryCard extends StatelessWidget {
     final device = kind == _DatabaseBoardIconKind.localDatabase;
     final shared = kind == _DatabaseBoardIconKind.subscribedDatabase;
     final more = onMore;
-    const text = TextStyle(
-      color: kWhiteColor70,
+    final text = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 12,
       height: 1.4,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -231,7 +234,7 @@ class _PhoneLibraryCard extends StatelessWidget {
           more == null ? null : (details) => more(details.globalPosition),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -258,20 +261,20 @@ class _PhoneLibraryCard extends StatelessWidget {
                               width: side,
                               height: side,
                               decoration: BoxDecoration(
-                                color: kBackgroundColor,
+                                color: context.chessColors.background,
                                 borderRadius: BorderRadius.circular(
                                   featured ? 18 : 10,
                                 ),
                               ),
                               child:
                                   kind == _DatabaseBoardIconKind.folder
-                                      ? const Icon(
+                                      ? Icon(
                                         FIcons.folder,
                                         size: 21,
-                                        color: kWhiteColor,
+                                        color: context.chessColors.foreground,
                                       )
                                       : _ChessDatabaseGlyph(
-                                        color: kWhiteColor,
+                                        color: context.chessColors.foreground,
                                         size: featured ? 36 : 20,
                                       ),
                             ),
@@ -280,8 +283,8 @@ class _PhoneLibraryCard extends StatelessWidget {
                                 bottom: -3,
                                 right: -3,
                                 child: DecoratedBox(
-                                  decoration: const BoxDecoration(
-                                    color: kBlack3Color,
+                                  decoration: BoxDecoration(
+                                    color: context.chessColors.hover,
                                     shape: BoxShape.circle,
                                   ),
                                   child: Padding(
@@ -293,7 +296,7 @@ class _PhoneLibraryCard extends StatelessWidget {
                                           ? FIcons.hardDrive
                                           : FIcons.pin,
                                       size: 11,
-                                      color: kWhiteColor,
+                                      color: context.chessColors.foreground,
                                     ),
                                   ),
                                 ),
@@ -310,10 +313,10 @@ class _PhoneLibraryCard extends StatelessWidget {
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
-                                color: kWhiteColor,
+                                color: context.chessColors.foreground,
                                 height: 1.4,
                               ),
                             ),
@@ -341,19 +344,23 @@ class _PhoneLibraryCard extends StatelessWidget {
             if (master)
               PhoneEventButton(
                 label: 'Database sources and preview',
-                icon: const Icon(FIcons.info, size: 20, color: kWhiteColor70),
+                icon: Icon(
+                  FIcons.info,
+                  size: 20,
+                  color: context.chessColors.secondary,
+                ),
                 onPress: () => _sources(context),
               ),
             if (more == null)
               DesktopTappable(
                 onPress: onTap,
-                child: const SizedBox(
+                child: SizedBox(
                   width: 36,
                   height: 52,
                   child: Icon(
                     FIcons.chevronRight,
                     size: 22,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                 ),
               )
@@ -362,10 +369,10 @@ class _PhoneLibraryCard extends StatelessWidget {
                 builder:
                     (target) => PhoneEventButton(
                       label: 'Actions for $title',
-                      icon: const Icon(
+                      icon: Icon(
                         FIcons.ellipsisVertical,
                         size: 22,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                       onPress: () {
                         final box = target.findRenderObject()! as RenderBox;
@@ -394,8 +401,8 @@ class _PhoneLibraryPreviewBar extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 16,
             fontWeight: FontWeight.w700,
           ),
@@ -486,11 +493,14 @@ class _PhoneLibraryBar extends HookConsumerWidget {
           onPress: () => onSource(value),
         ),
       if (hidden.isNotEmpty) ...[
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(8, 16, 8, 6),
           child: Text(
             'Hidden from Library',
-            style: TextStyle(color: kWhiteColor70, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+            ),
           ),
         ),
         for (final folder in hidden)
@@ -552,11 +562,14 @@ class _PhoneLibraryBar extends HookConsumerWidget {
               if (editing)
                 DesktopTappable(
                   onPress: cancel,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     child: Text(
                       'Cancel',
-                      style: TextStyle(fontSize: 14, color: kPrimaryColor),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: context.chessColors.accent,
+                      ),
                     ),
                   ),
                 )
@@ -566,17 +579,20 @@ class _PhoneLibraryBar extends HookConsumerWidget {
                   icon: Icon(
                     FIcons.slidersHorizontal,
                     size: 19,
-                    color: filtered ? kPrimaryColor : kWhiteColor,
+                    color:
+                        filtered
+                            ? context.chessColors.accent
+                            : context.chessColors.foreground,
                   ),
                   onPress: () => _filter(context, ref),
                 ),
                 const _PhoneLibraryBoardButton(),
                 PhoneEventButton(
                   label: 'Add to library',
-                  icon: const DecoratedBox(
+                  icon: DecoratedBox(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                     ),
                     child: Padding(
                       padding: EdgeInsets.all(5),
@@ -598,10 +614,10 @@ class _PhoneLibraryBar extends HookConsumerWidget {
                       title ?? 'Library',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                       ),
                     ),
                   ),

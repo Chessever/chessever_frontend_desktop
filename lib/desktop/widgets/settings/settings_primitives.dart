@@ -25,18 +25,15 @@ const double kSettingsGroupRadius = 10;
 /// Rows narrower than this put their control under the text.
 const double kSettingsStackBelowWidth = 520;
 
-const TextStyle kSettingsLabelStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle kSettingsLabelStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 14,
   fontWeight: FontWeight.w500,
   height: 1.3,
 );
 
-const TextStyle kSettingsDescriptionStyle = TextStyle(
-  color: kSecondaryTextColor,
-  fontSize: 12.5,
-  height: 1.4,
-);
+TextStyle kSettingsDescriptionStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.hint, fontSize: 12.5, height: 1.4);
 
 /// A section's heading: a quiet glyph, the title, and an optional trailing
 /// fact or link. It is also the anchor the section index scrolls to.
@@ -60,7 +57,7 @@ class SettingsSectionHeader extends StatelessWidget {
         height: 32,
         child: Row(
           children: [
-            Icon(icon, size: 16, color: kSecondaryTextColor),
+            Icon(icon, size: 16, color: context.chessColors.hint),
             const SizedBox(width: 8),
             Expanded(
               child: Semantics(
@@ -69,8 +66,8 @@ class SettingsSectionHeader extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     letterSpacing: -0.1,
@@ -99,8 +96,8 @@ class SettingsCaption extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(4, top, 4, 8),
       child: Text(
         text,
-        style: const TextStyle(
-          color: kSecondaryTextColor,
+        style: TextStyle(
+          color: context.chessColors.hint,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
         ),
@@ -125,12 +122,12 @@ class SettingsGroup extends StatelessWidget {
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
         rows.add(
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(left: kSettingsRowHorizontalPadding),
             child: SizedBox(
               height: 1,
               width: double.infinity,
-              child: ColoredBox(color: kDividerColor),
+              child: ColoredBox(color: context.chessColors.divider),
             ),
           ),
         );
@@ -141,9 +138,9 @@ class SettingsGroup extends StatelessWidget {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(kSettingsGroupRadius),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -228,7 +225,7 @@ class _SettingsRowState extends State<SettingsRow> {
           children: [
             Opacity(
               opacity: widget.enabled ? 1 : 0.45,
-              child: Text(widget.label, style: kSettingsLabelStyle),
+              child: Text(widget.label, style: kSettingsLabelStyle(context)),
             ),
             if (widget.caption != null) ...[
               const SizedBox(height: 2),
@@ -237,7 +234,10 @@ class _SettingsRowState extends State<SettingsRow> {
               const SizedBox(height: 2),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
-                child: Text(description, style: kSettingsDescriptionStyle),
+                child: Text(
+                  description,
+                  style: kSettingsDescriptionStyle(context),
+                ),
               ),
             ],
           ],
@@ -321,8 +321,8 @@ class _SettingsRowState extends State<SettingsRow> {
               (context, h, child) => ColoredBox(
                 color:
                     Color.lerp(
-                      kBlack3Color.withValues(alpha: 0),
-                      kBlack3Color.withValues(alpha: 0.7),
+                      context.chessColors.hover.withValues(alpha: 0),
+                      context.chessColors.hover.withValues(alpha: 0.7),
                       h.clamp(0.0, 1.0),
                     )!,
                 child: child,
@@ -378,7 +378,7 @@ class SettingsSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: ExcludeFocus(
         child: FSwitch(
           value: value,
@@ -387,16 +387,18 @@ class SettingsSwitch extends StatelessWidget {
           onChange: onChange,
           style:
               (style) => style.copyWith(
-                focusColor: kPrimaryColor,
+                focusColor: context.chessColors.accent,
                 trackColor: FWidgetStateMap({
-                  WidgetState.disabled & WidgetState.selected: kPrimaryColor
+                  WidgetState.disabled & WidgetState.selected: context
+                      .chessColors
+                      .accent
                       .withValues(alpha: 0.35),
-                  WidgetState.disabled: kBlack3Color,
-                  WidgetState.selected: kPrimaryColor,
+                  WidgetState.disabled: context.chessColors.hover,
+                  WidgetState.selected: context.chessColors.accent,
                   WidgetState.any: const Color(0xFF3A3A3D),
                 }),
                 thumbColor: FWidgetStateMap({
-                  WidgetState.selected: kWhiteColor,
+                  WidgetState.selected: context.chessColors.foreground,
                   WidgetState.any: const Color(0xFFD9D9DC),
                 }),
               ),
@@ -526,24 +528,34 @@ class _SettingsButtonState extends State<SettingsButton> {
       final Color border;
       switch (widget.tone) {
         case _ when muted:
-          fg = kLightGreyColor;
+          fg = context.chessColors.muted;
           bg = Colors.transparent;
-          border = kDividerColor;
+          border = context.chessColors.divider;
         case SettingsButtonTone.primary:
-          fg = kPrimaryColor;
-          bg = kPrimaryColor.withValues(alpha: 0.10 + 0.06 * t);
-          border = kPrimaryColor.withValues(alpha: 0.35);
+          fg = context.chessColors.accent;
+          bg = context.chessColors.accent.withValues(alpha: 0.10 + 0.06 * t);
+          border = context.chessColors.accent.withValues(alpha: 0.35);
         case SettingsButtonTone.danger:
-          fg = kDangerColor;
-          bg = kDangerColor.withValues(alpha: 0.10 * t);
-          border = kDangerColor.withValues(alpha: 0.35);
+          fg = context.chessColors.danger;
+          bg = context.chessColors.danger.withValues(alpha: 0.10 * t);
+          border = context.chessColors.danger.withValues(alpha: 0.35);
         case SettingsButtonTone.neutral:
-          fg = Color.lerp(kWhiteColor70, kWhiteColor, t)!;
-          bg = Color.lerp(kBlack3Color.withValues(alpha: 0), kBlack3Color, t)!;
+          fg =
+              Color.lerp(
+                context.chessColors.secondary,
+                context.chessColors.foreground,
+                t,
+              )!;
+          bg =
+              Color.lerp(
+                context.chessColors.hover.withValues(alpha: 0),
+                context.chessColors.hover,
+                t,
+              )!;
           border =
               Color.lerp(
-                kDividerColor,
-                kWhiteColor.withValues(alpha: 0.12),
+                context.chessColors.divider,
+                context.chessColors.foreground.withValues(alpha: 0.12),
                 t,
               )!;
       }
@@ -637,13 +649,13 @@ class SettingsLinkButton extends StatefulWidget {
     required this.label,
     required this.onPress,
     this.icon,
-    this.color = kWhiteColor70,
+    this.color,
   });
 
   final String label;
   final VoidCallback? onPress;
   final IconData? icon;
-  final Color color;
+  final Color? color;
 
   @override
   State<SettingsLinkButton> createState() => _SettingsLinkButtonState();
@@ -656,7 +668,11 @@ class _SettingsLinkButtonState extends State<SettingsLinkButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPress != null;
     final color =
-        !enabled ? kLightGreyColor : (_hovered ? kWhiteColor : widget.color);
+        !enabled
+            ? context.chessColors.muted
+            : (_hovered
+                ? context.chessColors.foreground
+                : widget.color ?? context.chessColors.secondary);
     return DesktopKeyboardAction(
       onPress: widget.onPress,
       label: widget.label,
@@ -719,14 +735,17 @@ class SettingsStatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final (fg, bg) = switch (tone) {
       SettingsChipTone.positive => (
-        kPositiveColor,
-        kPositiveColor.withValues(alpha: 0.12),
+        context.chessColors.positive,
+        context.chessColors.positive.withValues(alpha: 0.12),
       ),
       SettingsChipTone.problem => (
-        kDangerColor,
-        kDangerColor.withValues(alpha: 0.12),
+        context.chessColors.danger,
+        context.chessColors.danger.withValues(alpha: 0.12),
       ),
-      SettingsChipTone.neutral => (kSecondaryTextColor, kBlack3Color),
+      SettingsChipTone.neutral => (
+        context.chessColors.hint,
+        context.chessColors.hover,
+      ),
     };
     return Container(
       height: 22,
@@ -773,13 +792,13 @@ class SettingsValueChevron extends StatelessWidget {
         if (value != null)
           Text(
             value!,
-            style: const TextStyle(color: kSecondaryTextColor, fontSize: 13),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 13),
           ),
         const SizedBox(width: 4),
-        const Icon(
+        Icon(
           Icons.chevron_right_rounded,
           size: 18,
-          color: kTertiaryTextColor,
+          color: context.chessColors.tertiary,
         ),
       ],
     );

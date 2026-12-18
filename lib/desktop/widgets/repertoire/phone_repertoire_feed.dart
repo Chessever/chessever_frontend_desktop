@@ -296,8 +296,8 @@ class _PhoneEntryStrip extends StatelessWidget {
                   entry.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                   ),
@@ -308,7 +308,7 @@ class _PhoneEntryStrip extends StatelessWidget {
                     entry.caption,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: RepertoireType.meta,
+                    style: RepertoireType.meta(context),
                   ),
                 ],
               ],
@@ -343,9 +343,11 @@ class _PhoneDayHeader extends StatelessWidget {
     final row = Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.1)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.1),
+        ),
       ),
       child: Row(
         children: [
@@ -354,8 +356,8 @@ class _PhoneDayHeader extends StatelessWidget {
               '$title • $count ${count == 1 ? 'game' : 'games'}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 16,
                 height: 1.2,
                 fontWeight: FontWeight.w600,
@@ -368,7 +370,7 @@ class _PhoneDayHeader extends StatelessWidget {
                   ? Icons.keyboard_arrow_down_rounded
                   : Icons.keyboard_arrow_up_rounded,
               size: 20,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
         ],
       ),
@@ -407,23 +409,23 @@ class _PhoneHistoryLink extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         children: [
-          const Expanded(
-            child: Text('Older games', style: RepertoireType.heading),
+          Expanded(
+            child: Text('Older games', style: RepertoireType.heading(context)),
           ),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
               action,
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
             size: 18,
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
           ),
         ],
       ),
@@ -455,8 +457,11 @@ class _PhoneHistory extends ConsumerWidget {
             Row(
               children: [
                 const SizedBox(width: 6),
-                const Expanded(
-                  child: Text('All games', style: RepertoireType.heading),
+                Expanded(
+                  child: Text(
+                    'All games',
+                    style: RepertoireType.heading(context),
+                  ),
                 ),
                 PhoneEventButton(
                   label: 'Close',

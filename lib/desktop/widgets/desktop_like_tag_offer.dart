@@ -164,10 +164,10 @@ class _LikeTagOfferState extends ConsumerState<_LikeTagOffer>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Tag this game',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -177,7 +177,10 @@ class _LikeTagOfferState extends ConsumerState<_LikeTagOffer>
                 widget.gameTitle,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+                style: TextStyle(
+                  color: context.chessColors.muted,
+                  fontSize: 11,
+                ),
               ),
               const SizedBox(height: 12),
               Flexible(
@@ -212,8 +215,8 @@ class _LikeTagOfferState extends ConsumerState<_LikeTagOffer>
                                 enabled: !_saving,
                                 label: Text(
                                   tag.label,
-                                  style: const TextStyle(
-                                    color: kWhiteColor,
+                                  style: TextStyle(
+                                    color: context.chessColors.foreground,
                                     fontSize: 14,
                                   ),
                                 ),
@@ -243,7 +246,10 @@ class _LikeTagOfferState extends ConsumerState<_LikeTagOffer>
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -279,7 +285,7 @@ class _LikeTagOfferState extends ConsumerState<_LikeTagOffer>
       if (!liked) _closeAfterFrame();
     });
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Align(
         alignment: Alignment.bottomRight,
         child: Padding(

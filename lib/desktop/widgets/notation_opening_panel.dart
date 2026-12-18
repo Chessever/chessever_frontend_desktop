@@ -951,7 +951,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                 sourceController: _explorerSourceController,
                 exactFenSearch: !_isInitialPositionFen(widget.startingFen),
               )
-              : const ColoredBox(color: kBlack2Color),
+              : ColoredBox(color: context.chessColors.panel),
     );
     // Source and filters belong to the explorer, even when its tables are
     // independently resized. A phone keeps these actions in its own footer.
@@ -966,10 +966,10 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                 child: Row(
                   spacing: 4,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.menu_book_rounded,
                       size: 16,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     ),
                     if (_explorerSourceController.available)
                       Expanded(
@@ -981,13 +981,13 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                         ),
                       )
                     else
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Opening explorer',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1138,7 +1138,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       return Focus(
         onKeyEvent: _handleRailKey,
         child: ColoredBox(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1179,7 +1179,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     return Focus(
       onKeyEvent: _handleRailKey,
       child: Container(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1318,7 +1318,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                               // drag target for revealing more analysis rows.
                               gutterThickness:
                                   desktopEngineRightRailGutterThickness,
-                              gutterColor: kLightGreyColor,
+                              gutterColor: context.chessColors.muted,
                               children: _railSplitChildren(
                                 constraints.maxHeight,
                                 width: constraints.maxWidth,
@@ -1570,32 +1570,38 @@ class _ExplorerSourceButton extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 68, maxWidth: 220),
         padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
-          color: kPrimaryColor.withValues(alpha: 0.12),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.42)),
+          color: context.chessColors.accent.withValues(alpha: 0.12),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.42),
+          ),
           borderRadius: BorderRadius.circular(7),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.storage_rounded, size: 20, color: kPrimaryColor),
+            Icon(
+              Icons.storage_rounded,
+              size: 20,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
                 controller.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               Icons.expand_more_rounded,
               size: 20,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
           ],
         ),
@@ -1728,9 +1734,9 @@ class _SegmentBar extends ConsumerWidget {
       return Container(
         key: const ValueKey('phone-notation-footer'),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: const BoxDecoration(
-          color: kBlack2Color,
-          border: Border(top: BorderSide(color: kDividerColor)),
+        decoration: BoxDecoration(
+          color: context.chessColors.panel,
+          border: Border(top: BorderSide(color: context.chessColors.divider)),
         ),
         child: ListenableBuilder(
           listenable: sourceController,
@@ -1849,9 +1855,9 @@ class _SegmentBar extends ConsumerWidget {
         horizontal: phoneActions == null ? 14 : 10,
         vertical: phoneActions == null ? 8 : 4,
       ),
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1859,10 +1865,10 @@ class _SegmentBar extends ConsumerWidget {
             padding: EdgeInsets.symmetric(
               horizontal: constraints.maxWidth < 290 ? 4 : 9,
             ),
-            child: const SizedBox(
+            child: SizedBox(
               width: 1,
               height: 20,
-              child: ColoredBox(color: kDividerColor),
+              child: ColoredBox(color: context.chessColors.divider),
             ),
           );
           final reportWidth = onFullWidthChanged;
@@ -2272,10 +2278,18 @@ class _RailIconButtonState extends State<_RailIconButton>
         !widget.enabled
             ? const Color(0xFF6A6D73)
             : widget.selected
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : play
-            ? const Color(0xFFACEBFF)
-            : Color.lerp(const Color(0xFFD8DCE2), kWhiteColor, a)!;
+            ? (context.chessColors.isLight
+                ? context.chessColors.accent
+                : const Color(0xFFACEBFF))
+            : Color.lerp(
+              (context.chessColors.isLight
+                  ? context.chessColors.secondary
+                  : const Color(0xFFD8DCE2)),
+              context.chessColors.foreground,
+              a,
+            )!;
     final icon = Icon(
       widget.icon,
       size: widget.glyphSize ?? (widget.boxed ? 26 : 21),
@@ -2288,35 +2302,51 @@ class _RailIconButtonState extends State<_RailIconButton>
       decoration: BoxDecoration(
         color:
             !widget.enabled && widget.boxed
-                ? const Color(0xFF1D1E21)
+                ? (context.chessColors.isLight
+                    ? context.chessColors.panel
+                    : const Color(0xFF1D1E21))
                 : widget.selected
-                ? kPrimaryColor.withValues(alpha: 0.14)
+                ? context.chessColors.accent.withValues(alpha: 0.14)
                 : play && widget.enabled
                 ? Color.lerp(
-                  const Color(0xFF30414B),
-                  const Color(0xFF385665),
+                  (context.chessColors.isLight
+                      ? context.chessColors.accent.withAlpha(30)
+                      : const Color(0xFF30414B)),
+                  (context.chessColors.isLight
+                      ? context.chessColors.accent.withAlpha(52)
+                      : const Color(0xFF385665)),
                   a,
                 )
                 : widget.boxed
                 ? Color.lerp(
-                  const Color(0xFF24262A),
-                  const Color(0xFF30343A),
+                  (context.chessColors.isLight
+                      ? context.chessColors.panel
+                      : const Color(0xFF24262A)),
+                  (context.chessColors.isLight
+                      ? context.chessColors.hover
+                      : const Color(0xFF30343A)),
                   a,
                 )
-                : kPrimaryColor.withValues(alpha: 0.16 * a),
+                : context.chessColors.accent.withValues(alpha: 0.16 * a),
         borderRadius: BorderRadius.circular(7),
         border: Border.all(
           color:
               _focused
-                  ? kPrimaryColor
+                  ? context.chessColors.accent
                   : widget.selected
-                  ? kPrimaryColor.withValues(alpha: 0.55)
+                  ? context.chessColors.accent.withValues(alpha: 0.55)
                   : play && widget.enabled
-                  ? const Color(0xFF3E5662)
+                  ? (context.chessColors.isLight
+                      ? context.chessColors.accent
+                      : const Color(0xFF3E5662))
                   : widget.boxed && widget.enabled
-                  ? const Color(0xFF35373E)
+                  ? (context.chessColors.isLight
+                      ? context.chessColors.divider
+                      : const Color(0xFF35373E))
                   : widget.boxed
-                  ? const Color(0xFF25262A)
+                  ? (context.chessColors.isLight
+                      ? context.chessColors.divider
+                      : const Color(0xFF25262A))
                   : Colors.transparent,
         ),
       ),
@@ -2331,8 +2361,8 @@ class _RailIconButtonState extends State<_RailIconButton>
               child: Container(
                 width: 6,
                 height: 6,
-                decoration: const BoxDecoration(
-                  color: kPrimaryColor,
+                decoration: BoxDecoration(
+                  color: context.chessColors.accent,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -3347,7 +3377,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
           // notation mode. A notation move click activates that mode explicitly.
           onTap: () => _focusNode.requestFocus(),
           child: ColoredBox(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

@@ -94,8 +94,8 @@ class LibraryTablePlayerCell extends StatelessWidget {
   /// never be shortened at all.
   final bool abbreviate;
 
-  static const TextStyle _kNameStyle = TextStyle(
-    color: kWhiteColor,
+  static TextStyle _kNameStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 12.5,
     fontWeight: FontWeight.w500,
   );
@@ -125,8 +125,8 @@ class LibraryTablePlayerCell extends StatelessWidget {
             if (title.isNotEmpty && showTitle) ...[
               Text(
                 title,
-                style: const TextStyle(
-                  color: kLightYellowColor,
+                style: TextStyle(
+                  color: context.chessColors.highlight,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
@@ -138,25 +138,26 @@ class LibraryTablePlayerCell extends StatelessWidget {
                 // The room the name actually has, after the flag, title and
                 // rating: `Carlsen, Magnus` stays whole whenever it fits, and
                 // only a column too narrow for it falls back to `Carlsen, M.`.
-                builder: (context, nameConstraints) => Text(
-                  _libraryFittedPlayerName(
-                    full: fullName,
-                    compact: compactName,
-                    available: nameConstraints.maxWidth,
-                    style: _kNameStyle,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _kNameStyle,
-                ),
+                builder:
+                    (context, nameConstraints) => Text(
+                      _libraryFittedPlayerName(
+                        full: fullName,
+                        compact: compactName,
+                        available: nameConstraints.maxWidth,
+                        style: _kNameStyle(context),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _kNameStyle(context),
+                    ),
               ),
             ),
             if (rating.trim().isNotEmpty && showRating) ...[
               const SizedBox(width: _kLibraryPlayerRatingGap),
               Text(
                 rating.trim(),
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -208,8 +209,8 @@ class LibraryTableRatingCell extends StatelessWidget {
       textAlign: TextAlign.right,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 11,
         fontFeatures: [FontFeature.tabularFigures()],
       ),
@@ -231,14 +232,14 @@ class LibraryTableEcoCell extends StatelessWidget {
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Text(
         value,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 11,
           fontFeatures: [FontFeature.tabularFigures()],
           fontWeight: FontWeight.w600,
@@ -267,11 +268,11 @@ class LibraryTableResultPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = desktopTableDisplayValue(result);
     final (label, paletteColor) = switch (r) {
-      '1-0' => ('1 – 0', kPrimaryColor),
-      '0-1' => ('0 – 1', kRedColor),
+      '1-0' => ('1 – 0', context.chessColors.accent),
+      '0-1' => ('0 – 1', context.chessColors.error),
       '1/2-1/2' || '½-½' => ('½ – ½', _kDraw),
-      '*' => ('', kLightGreyColor),
-      _ => ('', kLightGreyColor),
+      '*' => ('', context.chessColors.muted),
+      _ => ('', context.chessColors.muted),
     };
     if (label.isEmpty) return const SizedBox.shrink();
     return Center(
@@ -293,7 +294,8 @@ class LibraryTableResultPill extends StatelessWidget {
 /// A selected row gets a 3px [kPrimaryColor] left accent bar plus a tint;
 /// unselected/hover rows carry the same-width transparent left border so the
 /// row content never shifts horizontally when selection moves.
-BoxDecoration librarySelectedRowDecoration({
+BoxDecoration librarySelectedRowDecoration(
+  BuildContext context, {
   required bool selected,
   required bool hovered,
   bool bottomDivider = true,
@@ -302,16 +304,16 @@ BoxDecoration librarySelectedRowDecoration({
   return BoxDecoration(
     color:
         selected
-            ? kPrimaryColor.withValues(alpha: selectedTint)
-            : kBlack3Color.withValues(alpha: hovered ? 0.55 : 0),
+            ? context.chessColors.accent.withValues(alpha: selectedTint)
+            : context.chessColors.hover.withValues(alpha: hovered ? 0.55 : 0),
     border: Border(
       left: BorderSide(
-        color: selected ? kPrimaryColor : Colors.transparent,
+        color: selected ? context.chessColors.accent : Colors.transparent,
         width: 3,
       ),
       bottom:
           bottomDivider
-              ? const BorderSide(color: kDividerColor, width: 1)
+              ? BorderSide(color: context.chessColors.divider, width: 1)
               : BorderSide.none,
     ),
   );

@@ -95,6 +95,7 @@ class _DesktopSidebarDownloadButtonState
         if (expanded) {
           return FButton(
             style: _downloadButtonStyle(
+              context,
               hover: t,
               iconSize: iconSize,
               padding: EdgeInsets.symmetric(
@@ -111,6 +112,7 @@ class _DesktopSidebarDownloadButtonState
         }
         return FButton.icon(
           style: _downloadIconButtonStyle(
+            context,
             hover: t,
             iconSize: iconSize,
             padding: math.max(0, (widget.collapsedSize - iconSize) / 2),
@@ -123,7 +125,7 @@ class _DesktopSidebarDownloadButtonState
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           12,
@@ -154,16 +156,23 @@ class _DesktopSidebarDownloadButtonState
 
 /// Rest and hovered surfaces of the update chip, without its glow: a solid
 /// [kPrimaryColor] fill that brightens and picks up a warm edge on hover.
-FWidgetStateMap<BoxDecoration> _downloadDecoration(double hover) {
+FWidgetStateMap<BoxDecoration> _downloadDecoration(
+  BuildContext context,
+  double hover,
+) {
   final rest = BoxDecoration(
-    color: kPrimaryColor,
+    color: context.chessColors.accent,
     borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: kPrimaryColor.withValues(alpha: 0.65)),
+    border: Border.all(
+      color: context.chessColors.accent.withValues(alpha: 0.65),
+    ),
   );
   final hovered = BoxDecoration(
     color: const Color(0xFF22C4F4),
     borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: kLightYellowColor.withValues(alpha: 0.58)),
+    border: Border.all(
+      color: context.chessColors.highlight.withValues(alpha: 0.58),
+    ),
   );
   return FWidgetStateMap({
     // Keyboard presses (no pointer hover) still show the full hover look.
@@ -172,14 +181,15 @@ FWidgetStateMap<BoxDecoration> _downloadDecoration(double hover) {
   });
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _downloadButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _downloadButtonStyle(
+  BuildContext context, {
   required double hover,
   required double iconSize,
   required EdgeInsets padding,
 }) {
   return FButtonStyle.primary(
     (style) => style.copyWith(
-      decoration: _downloadDecoration(hover),
+      decoration: _downloadDecoration(context, hover),
       // PressableScale's filtered spring is the only press motion.
       tappableStyle:
           (tappable) => tappable.copyWith(motion: (_) => FTappableMotion.none),
@@ -188,36 +198,43 @@ FBaseButtonStyle Function(FButtonStyle style) _downloadButtonStyle({
             padding: padding,
             spacing: 8,
             textStyle: FWidgetStateMap.all(
-              const TextStyle(
-                color: kBackgroundColor,
+              TextStyle(
+                color: context.chessColors.background,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 height: 1,
               ),
             ),
             iconStyle: FWidgetStateMap.all(
-              IconThemeData(color: kBackgroundColor, size: iconSize),
+              IconThemeData(
+                color: context.chessColors.background,
+                size: iconSize,
+              ),
             ),
           ),
     ),
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _downloadIconButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _downloadIconButtonStyle(
+  BuildContext context, {
   required double hover,
   required double iconSize,
   required double padding,
 }) {
   return FButtonStyle.primary(
     (style) => style.copyWith(
-      decoration: _downloadDecoration(hover),
+      decoration: _downloadDecoration(context, hover),
       tappableStyle:
           (tappable) => tappable.copyWith(motion: (_) => FTappableMotion.none),
       iconContentStyle:
           (content) => content.copyWith(
             padding: EdgeInsets.all(padding),
             iconStyle: FWidgetStateMap.all(
-              IconThemeData(color: kBackgroundColor, size: iconSize),
+              IconThemeData(
+                color: context.chessColors.background,
+                size: iconSize,
+              ),
             ),
           ),
     ),

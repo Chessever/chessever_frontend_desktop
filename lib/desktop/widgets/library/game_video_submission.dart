@@ -368,16 +368,16 @@ class _GameVideoSubmissionBodyState
                 key: ValueKey('video_preview_${video.id}'),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.ondemand_video_rounded,
                       size: 20,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -398,9 +398,9 @@ class _GameVideoSubmissionBodyState
                               'Channel: ${info!.channel}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: kWhiteColor70,
+                                color: context.chessColors.secondary,
                               ),
                             ),
                         ],

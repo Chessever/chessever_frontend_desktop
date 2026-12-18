@@ -1,9 +1,13 @@
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
+import 'package:chessever/desktop/widgets/phone_today_cards.dart';
 import 'package:chessever/desktop/widgets/desktop_collection_cards.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/utils/responsive_helper.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,12 +56,16 @@ class _Taps {
   );
 }
 
-Widget _harness(Widget child, {double width = 1200}) {
+Widget _harness(Widget child, {double width = 1200, ThemeData? theme}) {
   return ProviderScope(
     overrides: [
+      desktopMosaicFacesProvider(
+        false,
+      ).overrideWith((_) async => <MosaicFace>[]),
       favoritePlayersProviderNew.overrideWith(_TestFavoritePlayersNotifier.new),
     ],
     child: MaterialApp(
+      theme: theme,
       home: Builder(
         builder: (context) {
           ResponsiveHelper.init(context);
@@ -77,6 +85,105 @@ Finder _tile(String title) =>
     find.ancestor(of: find.text(title), matching: find.byType(DesktopTappable));
 
 void main() {
+  testWidgets('Today changes both card fades and labels with the theme', (
+    tester,
+  ) async {
+    for (final light in [true, false]) {
+      await tester.pumpWidget(
+        _harness(
+          PhoneTodayCards(
+            readOnly: true,
+            onFavorites: () {},
+            onCountrymen: () {},
+          ),
+          width: 288,
+          theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final title in ['Favorites', 'Countrymen']) {
+        final style = tester.widget<Text>(find.text(title)).style!;
+        expect(
+          style.color,
+          light ? ChessColors.light.navigationTitle : kWhiteColor,
+        );
+        expect(style.shadows, light ? isNull : isNotEmpty);
+      }
+      final fades =
+          tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: find.byType(PhoneTodayCards),
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((box) => box.decoration)
+              .whereType<BoxDecoration>()
+              .map((box) => box.gradient)
+              .whereType<LinearGradient>();
+      expect(
+        fades.where((fade) => fade.colors.contains(const Color(0xF2000000))),
+        hasLength(light ? 0 : 2),
+      );
+      expect(
+        fades.where(
+          (fade) =>
+              fade.begin == Alignment.bottomLeft &&
+              fade.colors.contains(ChessColors.light.navigationSurface),
+        ),
+        hasLength(light ? 2 : 0),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('light Home keeps the hover zoom inside the artwork fade', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1500, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _harness(
+        DesktopCollectionCards(actions: _Taps().actions),
+        theme: AppTheme.lightTheme,
+        width: 1440,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(1490, 400));
+    addTearDown(mouse.removePointer);
+    for (final title in _art.keys) {
+      final tile = _tile(title);
+      final zoom = find.descendant(
+        of: tile,
+        matching: find.byType(AnimatedScale),
+      );
+      final clip = find.descendant(
+        of: tile,
+        matching: find.byWidgetPredicate(
+          (w) => w is ClipRect && w.child is AnimatedScale,
+        ),
+      );
+      final bounds = tester.getRect(clip);
+      expect(bounds.left, greaterThan(tester.getRect(tile).left));
+      await mouse.moveTo(tester.getCenter(tile));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.widget<AnimatedScale>(zoom).scale, greaterThan(1));
+      expect(tester.getRect(clip), bounds);
+      final image = tester.widget<Image>(
+        find.descendant(of: zoom, matching: find.byType(Image)),
+      );
+      expect(
+        image.colorBlendMode,
+        ['My Games', 'Repertoire'].contains(title)
+            ? BlendMode.difference
+            : BlendMode.modulate,
+      );
+    }
+  });
+
   testWidgets('Discovery is four by two, every tile the same size', (
     tester,
   ) async {

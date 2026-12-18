@@ -41,7 +41,7 @@ class DesktopDialogButton extends StatelessWidget {
         );
     final contentChild = fillWidth ? Flexible(child: buttonChild) : buttonChild;
     final button = FButton(
-      style: desktopDialogButtonStyle(tone: tone),
+      style: desktopDialogButtonStyle(context, tone: tone),
       onPress: onPress,
       mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
       prefix: prefix ?? (icon == null ? null : Icon(icon)),
@@ -56,7 +56,7 @@ class DesktopDialogButton extends StatelessWidget {
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child:
           tooltip == null
               ? wrapped
@@ -82,11 +82,11 @@ class DesktopDialogIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: tooltip,
         child: FButton.icon(
-          style: desktopDialogIconButtonStyle(tone: tone),
+          style: desktopDialogIconButtonStyle(context, tone: tone),
           onPress: onPress,
           child: Icon(icon, semanticLabel: tooltip),
         ),
@@ -95,7 +95,8 @@ class DesktopDialogIconButton extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle(
+  BuildContext context, {
   DesktopDialogButtonTone tone = DesktopDialogButtonTone.secondary,
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
     horizontal: DesktopButtonMetrics.horizontalPadding,
@@ -103,10 +104,11 @@ FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
   ),
   double radius = DesktopButtonMetrics.radius,
 }) {
-  final palette = _paletteFor(tone);
+  final palette = _paletteFor(context, tone);
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: _dialogButtonDecoration(
+        context,
         fill: palette.fill,
         hoverFill: palette.hoverFill,
         border: palette.border,
@@ -118,10 +120,12 @@ FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
             padding: padding,
             spacing: DesktopButtonMetrics.gap,
             textStyle: _dialogButtonTextStyle(
+              context,
               idle: palette.foreground,
               hover: palette.hoverForeground,
             ),
             iconStyle: _dialogButtonIconStyle(
+              context,
               idle: palette.foreground,
               hover: palette.hoverForeground,
             ),
@@ -130,15 +134,17 @@ FBaseButtonStyle Function(FButtonStyle style) desktopDialogButtonStyle({
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) desktopDialogIconButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) desktopDialogIconButtonStyle(
+  BuildContext context, {
   DesktopDialogButtonTone tone = DesktopDialogButtonTone.ghost,
   EdgeInsetsGeometry padding = const EdgeInsets.all(8),
   double radius = DesktopButtonMetrics.radius,
 }) {
-  final palette = _paletteFor(tone);
+  final palette = _paletteFor(context, tone);
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: _dialogButtonDecoration(
+        context,
         fill: palette.fill,
         hoverFill: palette.hoverFill,
         border: palette.border,
@@ -149,6 +155,7 @@ FBaseButtonStyle Function(FButtonStyle style) desktopDialogIconButtonStyle({
           (content) => content.copyWith(
             padding: padding,
             iconStyle: _dialogButtonIconStyle(
+              context,
               idle: palette.foreground,
               hover: palette.hoverForeground,
             ),
@@ -167,48 +174,52 @@ typedef _DialogButtonPalette =
       Color hoverForeground,
     });
 
-_DialogButtonPalette _paletteFor(DesktopDialogButtonTone tone) {
+_DialogButtonPalette _paletteFor(
+  BuildContext context,
+  DesktopDialogButtonTone tone,
+) {
   switch (tone) {
     case DesktopDialogButtonTone.primary:
       return (
-        fill: kPrimaryColor.withValues(alpha: 0.16),
-        hoverFill: kPrimaryColor.withValues(alpha: 0.24),
-        border: kPrimaryColor.withValues(alpha: 0.58),
-        hoverBorder: kLightYellowColor.withValues(alpha: 0.82),
-        foreground: kLightYellowColor,
-        hoverForeground: kWhiteColor,
+        fill: context.chessColors.accent.withValues(alpha: 0.16),
+        hoverFill: context.chessColors.accent.withValues(alpha: 0.24),
+        border: context.chessColors.accent.withValues(alpha: 0.58),
+        hoverBorder: context.chessColors.highlight.withValues(alpha: 0.82),
+        foreground: context.chessColors.highlight,
+        hoverForeground: context.chessColors.foreground,
       );
     case DesktopDialogButtonTone.secondary:
       return (
-        fill: kBlack3Color,
-        hoverFill: kBlack2Color,
-        border: kWhiteColor.withValues(alpha: 0.14),
-        hoverBorder: kWhiteColor.withValues(alpha: 0.26),
-        foreground: kWhiteColor70,
-        hoverForeground: kWhiteColor,
+        fill: context.chessColors.hover,
+        hoverFill: context.chessColors.panel,
+        border: context.chessColors.foreground.withValues(alpha: 0.14),
+        hoverBorder: context.chessColors.foreground.withValues(alpha: 0.26),
+        foreground: context.chessColors.secondary,
+        hoverForeground: context.chessColors.foreground,
       );
     case DesktopDialogButtonTone.ghost:
       return (
         fill: Colors.transparent,
-        hoverFill: kBlack3Color,
+        hoverFill: context.chessColors.hover,
         border: Colors.transparent,
-        hoverBorder: kWhiteColor.withValues(alpha: 0.12),
-        foreground: kWhiteColor70,
-        hoverForeground: kWhiteColor,
+        hoverBorder: context.chessColors.foreground.withValues(alpha: 0.12),
+        foreground: context.chessColors.secondary,
+        hoverForeground: context.chessColors.foreground,
       );
     case DesktopDialogButtonTone.danger:
       return (
-        fill: kRedColor.withValues(alpha: 0.11),
-        hoverFill: kRedColor.withValues(alpha: 0.18),
-        border: kRedColor.withValues(alpha: 0.38),
-        hoverBorder: kRedColor.withValues(alpha: 0.66),
-        foreground: kRedColor,
-        hoverForeground: kWhiteColor,
+        fill: context.chessColors.error.withValues(alpha: 0.11),
+        hoverFill: context.chessColors.error.withValues(alpha: 0.18),
+        border: context.chessColors.error.withValues(alpha: 0.38),
+        hoverBorder: context.chessColors.error.withValues(alpha: 0.66),
+        foreground: context.chessColors.error,
+        hoverForeground: context.chessColors.foreground,
       );
   }
 }
 
-FWidgetStateMap<BoxDecoration> _dialogButtonDecoration({
+FWidgetStateMap<BoxDecoration> _dialogButtonDecoration(
+  BuildContext context, {
   required Color fill,
   required Color hoverFill,
   required Color border,
@@ -217,9 +228,11 @@ FWidgetStateMap<BoxDecoration> _dialogButtonDecoration({
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
-      color: kBlack2Color.withValues(alpha: 0.42),
+      color: context.chessColors.panel.withValues(alpha: 0.42),
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: kDividerColor.withValues(alpha: 0.55)),
+      border: Border.all(
+        color: context.chessColors.divider.withValues(alpha: 0.55),
+      ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color: hoverFill,
@@ -241,13 +254,14 @@ FWidgetStateMap<BoxDecoration> _dialogButtonDecoration({
   });
 }
 
-FWidgetStateMap<TextStyle> _dialogButtonTextStyle({
+FWidgetStateMap<TextStyle> _dialogButtonTextStyle(
+  BuildContext context, {
   required Color idle,
   required Color hover,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: DesktopButtonMetrics.label(
-      kWhiteColor.withValues(alpha: 0.32),
+      context.chessColors.foreground.withValues(alpha: 0.32),
     ),
     WidgetState.hovered | WidgetState.pressed: DesktopButtonMetrics.label(
       hover,
@@ -256,13 +270,14 @@ FWidgetStateMap<TextStyle> _dialogButtonTextStyle({
   });
 }
 
-FWidgetStateMap<IconThemeData> _dialogButtonIconStyle({
+FWidgetStateMap<IconThemeData> _dialogButtonIconStyle(
+  BuildContext context, {
   required Color idle,
   required Color hover,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
-      color: kWhiteColor.withValues(alpha: 0.32),
+      color: context.chessColors.foreground.withValues(alpha: 0.32),
       size: DesktopButtonMetrics.iconSize,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(

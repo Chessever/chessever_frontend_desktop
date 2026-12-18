@@ -3,7 +3,8 @@ import 'package:forui/forui.dart';
 
 import 'package:chessever/theme/app_theme.dart';
 
-FBaseButtonStyle Function(FButtonStyle style) playPrimaryActionButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) playPrimaryActionButtonStyle(
+  BuildContext context, {
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
     horizontal: 14,
     vertical: 11,
@@ -13,24 +14,34 @@ FBaseButtonStyle Function(FButtonStyle style) playPrimaryActionButtonStyle({
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: _actionDecoration(
-        fill: kPrimaryColor.withValues(alpha: 0.13),
-        hoverFill: kPrimaryColor.withValues(alpha: 0.22),
-        border: kPrimaryColor.withValues(alpha: 0.45),
-        hoverBorder: kPrimaryColor.withValues(alpha: 0.85),
+        context,
+        fill: context.chessColors.accent.withValues(alpha: 0.13),
+        hoverFill: context.chessColors.accent.withValues(alpha: 0.22),
+        border: context.chessColors.accent.withValues(alpha: 0.45),
+        hoverBorder: context.chessColors.accent.withValues(alpha: 0.85),
         radius: radius,
       ),
       contentStyle:
           (content) => content.copyWith(
             padding: padding,
             spacing: 8,
-            textStyle: _actionTextStyle(idle: kPrimaryColor, hover: kWhiteColor),
-            iconStyle: _actionIconStyle(idle: kPrimaryColor, hover: kWhiteColor),
+            textStyle: _actionTextStyle(
+              context,
+              idle: context.chessColors.accent,
+              hover: context.chessColors.foreground,
+            ),
+            iconStyle: _actionIconStyle(
+              context,
+              idle: context.chessColors.accent,
+              hover: context.chessColors.foreground,
+            ),
           ),
     ),
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) playSecondaryActionButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) playSecondaryActionButtonStyle(
+  BuildContext context, {
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
     horizontal: 14,
     vertical: 11,
@@ -40,24 +51,34 @@ FBaseButtonStyle Function(FButtonStyle style) playSecondaryActionButtonStyle({
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: _actionDecoration(
-        fill: kBlack2Color,
-        hoverFill: kPrimaryColor.withValues(alpha: 0.13),
-        border: kDividerColor,
-        hoverBorder: kPrimaryColor.withValues(alpha: 0.42),
+        context,
+        fill: context.chessColors.panel,
+        hoverFill: context.chessColors.accent.withValues(alpha: 0.13),
+        border: context.chessColors.divider,
+        hoverBorder: context.chessColors.accent.withValues(alpha: 0.42),
         radius: radius,
       ),
       contentStyle:
           (content) => content.copyWith(
             padding: padding,
             spacing: 8,
-            textStyle: _actionTextStyle(idle: kWhiteColor, hover: kWhiteColor),
-            iconStyle: _actionIconStyle(idle: kLightGreyColor, hover: kPrimaryColor),
+            textStyle: _actionTextStyle(
+              context,
+              idle: context.chessColors.foreground,
+              hover: context.chessColors.foreground,
+            ),
+            iconStyle: _actionIconStyle(
+              context,
+              idle: context.chessColors.muted,
+              hover: context.chessColors.accent,
+            ),
           ),
     ),
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) playDangerActionButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) playDangerActionButtonStyle(
+  BuildContext context, {
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
     horizontal: 14,
     vertical: 11,
@@ -67,24 +88,34 @@ FBaseButtonStyle Function(FButtonStyle style) playDangerActionButtonStyle({
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: _actionDecoration(
-        fill: kRedColor.withValues(alpha: 0.10),
-        hoverFill: kRedColor.withValues(alpha: 0.18),
-        border: kRedColor.withValues(alpha: 0.42),
-        hoverBorder: kRedColor.withValues(alpha: 0.78),
+        context,
+        fill: context.chessColors.error.withValues(alpha: 0.10),
+        hoverFill: context.chessColors.error.withValues(alpha: 0.18),
+        border: context.chessColors.error.withValues(alpha: 0.42),
+        hoverBorder: context.chessColors.error.withValues(alpha: 0.78),
         radius: radius,
       ),
       contentStyle:
           (content) => content.copyWith(
             padding: padding,
             spacing: 8,
-            textStyle: _actionTextStyle(idle: kRedColor, hover: kWhiteColor),
-            iconStyle: _actionIconStyle(idle: kRedColor, hover: kWhiteColor),
+            textStyle: _actionTextStyle(
+              context,
+              idle: context.chessColors.error,
+              hover: context.chessColors.foreground,
+            ),
+            iconStyle: _actionIconStyle(
+              context,
+              idle: context.chessColors.error,
+              hover: context.chessColors.foreground,
+            ),
           ),
     ),
   );
 }
 
-FWidgetStateMap<BoxDecoration> _actionDecoration({
+FWidgetStateMap<BoxDecoration> _actionDecoration(
+  BuildContext context, {
   required Color fill,
   required Color hoverFill,
   required Color border,
@@ -93,8 +124,10 @@ FWidgetStateMap<BoxDecoration> _actionDecoration({
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
-      color: kBlack2Color.withValues(alpha: 0.42),
-      border: Border.all(color: kDividerColor.withValues(alpha: 0.45)),
+      color: context.chessColors.panel.withValues(alpha: 0.42),
+      border: Border.all(
+        color: context.chessColors.divider.withValues(alpha: 0.45),
+      ),
       borderRadius: BorderRadius.circular(radius),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
@@ -110,13 +143,14 @@ FWidgetStateMap<BoxDecoration> _actionDecoration({
   });
 }
 
-FWidgetStateMap<TextStyle> _actionTextStyle({
+FWidgetStateMap<TextStyle> _actionTextStyle(
+  BuildContext context, {
   required Color idle,
   required Color hover,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: TextStyle(
-      color: kWhiteColor.withValues(alpha: 0.32),
+      color: context.chessColors.foreground.withValues(alpha: 0.32),
       fontSize: 13,
       fontWeight: FontWeight.w600,
       letterSpacing: 0,
@@ -139,13 +173,14 @@ FWidgetStateMap<TextStyle> _actionTextStyle({
   });
 }
 
-FWidgetStateMap<IconThemeData> _actionIconStyle({
+FWidgetStateMap<IconThemeData> _actionIconStyle(
+  BuildContext context, {
   required Color idle,
   required Color hover,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
-      color: kWhiteColor.withValues(alpha: 0.32),
+      color: context.chessColors.foreground.withValues(alpha: 0.32),
       size: 15,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(

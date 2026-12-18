@@ -38,12 +38,12 @@ class SitePageToc extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(10, 0, 10, 8),
             child: Text(
               'On this page',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 height: 1.4,
@@ -106,10 +106,10 @@ class _TocEntry extends StatelessWidget {
               style: TextStyle(
                 color:
                     active
-                        ? kPrimaryColor
+                        ? context.chessColors.accent
                         : hovered
-                        ? kWhiteColor
-                        : kWhiteColor70,
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
                 fontSize: heading.level > 2 ? 12.5 : 13,
                 fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                 height: 1.4,

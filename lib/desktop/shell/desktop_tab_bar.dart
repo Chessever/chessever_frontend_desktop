@@ -344,8 +344,13 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
               // window. Drag fill is bumped past the inactive-tab fill
               // (`kBlack3Color`) so tabs don't dissolve into the strip
               // mid-drag.
-              color: dragging ? kDividerColor : kBlack2Color,
-              border: const Border(bottom: BorderSide(color: kDividerColor)),
+              color:
+                  dragging
+                      ? context.chessColors.navigationEdge
+                      : context.chessColors.navigationSurface,
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.navigationEdge),
+              ),
             ),
             child: Row(
               children: [
@@ -712,13 +717,13 @@ class _TabHistoryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: tooltip,
         child: SizedBox.square(
           dimension: 40,
           child: FButton.icon(
-            style: _tabHistoryButtonStyle(),
+            style: _tabHistoryButtonStyle(context),
             onPress: onPress,
             child: Icon(icon),
           ),
@@ -728,7 +733,9 @@ class _TabHistoryButton extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _tabHistoryButtonStyle() {
+FBaseButtonStyle Function(FButtonStyle style) _tabHistoryButtonStyle(
+  BuildContext context,
+) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
@@ -737,9 +744,11 @@ FBaseButtonStyle Function(FButtonStyle style) _tabHistoryButtonStyle() {
           borderRadius: BorderRadius.circular(8),
         ),
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.navigationHover,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kWhiteColor.withValues(alpha: 0.08)),
+          border: Border.all(
+            color: context.chessColors.navigationTitle.withValues(alpha: 0.08),
+          ),
         ),
         WidgetState.any: BoxDecoration(
           color: Colors.transparent,
@@ -751,15 +760,17 @@ FBaseButtonStyle Function(FButtonStyle style) _tabHistoryButtonStyle() {
           padding: EdgeInsets.zero,
           iconStyle: FWidgetStateMap({
             WidgetState.disabled: IconThemeData(
-              color: kWhiteColor.withValues(alpha: 0.24),
+              color: context.chessColors.navigationTitle.withValues(
+                alpha: 0.24,
+              ),
               size: 18,
             ),
-            WidgetState.hovered | WidgetState.pressed: const IconThemeData(
-              color: kWhiteColor,
+            WidgetState.hovered | WidgetState.pressed: IconThemeData(
+              color: context.chessColors.navigationTitle,
               size: 18,
             ),
-            WidgetState.any: const IconThemeData(
-              color: kWhiteColor70,
+            WidgetState.any: IconThemeData(
+              color: context.chessColors.navigationLabel,
               size: 18,
             ),
           }),
@@ -888,13 +899,13 @@ class _DropPlaceholderChip extends StatelessWidget {
           minHeight: 40,
         ),
         decoration: BoxDecoration(
-          color: kBackgroundColor.withValues(alpha: 0.6),
+          color: context.chessColors.background.withValues(alpha: 0.6),
           borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(10),
             topRight: Radius.circular(10),
           ),
           border: Border.all(
-            color: kPrimaryColor.withValues(alpha: 0.7),
+            color: context.chessColors.accent.withValues(alpha: 0.7),
             width: 1.5,
             style: BorderStyle.solid,
           ),
@@ -902,15 +913,19 @@ class _DropPlaceholderChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Row(
           children: [
-            const Icon(Icons.add_rounded, size: 16, color: kPrimaryColor),
+            Icon(
+              Icons.add_rounded,
+              size: 16,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1197,7 +1212,7 @@ class _TabChipState extends ConsumerState<_TabChip>
 
     final picked = await showMenu<_TabAction>(
       context: context,
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       position: RelativeRect.fromLTRB(
         globalPos.dx,
         globalPos.dy,
@@ -1302,16 +1317,27 @@ class _TabChipState extends ConsumerState<_TabChip>
             (group) => group?.contains(widget.tab.id) ?? false,
           ),
         );
-    final Color color =
-        widget.active
-            ? kBackgroundColor
-            : onScreenInSplit
-            ? (_hovered ? kBlack3Color : _kSplitMemberTabColor)
-            : (_hovered ? kDividerColor : kBlack3Color);
-    const fg = kWhiteColor;
-    // The page's icon, as on its sidebar row: bright when selected or
-    // hovered, dimmed otherwise.
-    final iconColor = widget.active || _hovered ? kWhiteColor : kWhiteColor70;
+    final colors = context.chessColors;
+    final Color color;
+    if (widget.active) {
+      color = colors.isLight ? colors.panel : colors.background;
+    } else if (onScreenInSplit) {
+      color =
+          _hovered
+              ? colors.navigationHover
+              : colors.isLight
+              ? const Color(0xFFF5FAFF)
+              : _kSplitMemberTabColor;
+    } else {
+      color = _hovered ? colors.navigationEdge : colors.navigationHover;
+    }
+    final fg = colors.navigationTitle;
+    final iconColor =
+        widget.active && colors.isLight
+            ? colors.navigationActiveInk
+            : widget.active || _hovered
+            ? fg
+            : colors.navigationLabel;
     final sitePage =
         widget.tab.kind != TabKind.sitePage
             ? null
@@ -1519,7 +1545,7 @@ class _TabChipState extends ConsumerState<_TabChip>
                             ),
                   ),
                   if (widget.active)
-                    const Positioned(
+                    Positioned(
                       top: 0,
                       left: 12,
                       right: 12,
@@ -1528,7 +1554,7 @@ class _TabChipState extends ConsumerState<_TabChip>
                         child: DecoratedBox(
                           key: ValueKey('desktop-active-tab-accent'),
                           decoration: BoxDecoration(
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                             borderRadius: BorderRadius.all(Radius.circular(2)),
                           ),
                         ),
@@ -1693,7 +1719,7 @@ class _GameTabChipContent extends StatelessWidget {
       height: 1.2,
     );
     final titleStyle = TextStyle(
-      color: kPrimaryColor,
+      color: context.chessColors.accent,
       fontSize: 10.5,
       fontWeight: FontWeight.w700,
       letterSpacing: 0.3,
@@ -1946,7 +1972,7 @@ class _ResultChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.7),
+        color: context.chessColors.hover.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(text, style: style),
@@ -2027,7 +2053,7 @@ class _RegularTabChipContent extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   softWrap: false,
                   style: titleStyle.copyWith(
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0,
@@ -2176,7 +2202,7 @@ class _HorizontalSplit extends StatelessWidget {
       children: [
         Expanded(
           flex: (w * 1000).round(),
-          child: const ColoredBox(color: kWhiteColor),
+          child: ColoredBox(color: context.chessColors.foreground),
         ),
         Expanded(
           flex: ((1.0 - w) * 1000).round(),
@@ -2214,14 +2240,17 @@ class _MenuRow extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: kWhiteColor70),
+        Icon(icon, size: 14, color: context.chessColors.secondary),
         const SizedBox(width: 10),
         Flexible(
           child: Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: kWhiteColor, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
@@ -2330,14 +2359,26 @@ class _CloseButtonState extends State<_CloseButton>
                       width: 22,
                       height: 22,
                       decoration: BoxDecoration(
-                        color: Color.lerp(_padRest, _padHover, t),
+                        color: Color.lerp(
+                          _padRest,
+                          context.chessColors.isLight
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.14,
+                              )
+                              : _padHover,
+                          t,
+                        ),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         Icons.close_rounded,
                         size: 14,
-                        color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                        color: Color.lerp(
+                          context.chessColors.navigationLabel,
+                          context.chessColors.navigationTitle,
+                          t,
+                        ),
                       ),
                     ),
                   );

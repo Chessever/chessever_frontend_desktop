@@ -11,8 +11,8 @@ class DesktopInboxDot extends StatelessWidget {
     child: Container(
       width: 7,
       height: 7,
-      decoration: const BoxDecoration(
-        color: kPrimaryColor,
+      decoration: BoxDecoration(
+        color: context.chessColors.accent,
         shape: BoxShape.circle,
       ),
     ),

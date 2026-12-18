@@ -128,7 +128,7 @@ class _PrepAddButton extends StatelessWidget {
       borderRadius: radius,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
           borderRadius: radius,
           boxShadow: const [
             BoxShadow(
@@ -140,27 +140,35 @@ class _PrepAddButton extends StatelessWidget {
         ),
         child:
             empty
-                ? const Padding(
+                ? Padding(
                   padding: EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(FIcons.plus, color: kBackgroundColor, size: 18),
+                      Icon(
+                        FIcons.plus,
+                        color: context.chessColors.background,
+                        size: 18,
+                      ),
                       SizedBox(width: 8),
                       Text(
                         'Add player',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: kBackgroundColor,
+                          color: context.chessColors.background,
                         ),
                       ),
                     ],
                   ),
                 )
-                : const SizedBox.square(
+                : SizedBox.square(
                   dimension: 54,
-                  child: Icon(FIcons.plus, size: 27, color: kBackgroundColor),
+                  child: Icon(
+                    FIcons.plus,
+                    size: 27,
+                    color: context.chessColors.background,
+                  ),
                 ),
       ),
     );
@@ -187,20 +195,24 @@ class _PhonePrepEmpty extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 24),
-      const Text(
+      Text(
         'Prepare for your next opponent',
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
           fontSize: 18,
           fontWeight: FontWeight.w700,
         ),
       ),
       const SizedBox(height: 8),
-      const Text(
+      Text(
         'Find a player on ChessEver or add them by name. Connect Lichess and Chess.com accounts or import a PGN from their profile.',
         textAlign: TextAlign.center,
-        style: TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.43),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 14,
+          height: 1.43,
+        ),
       ),
       const SizedBox(height: 24),
       Center(child: _PrepAddButton(onAdd: onAdd, empty: true)),
@@ -273,8 +285,8 @@ class _PrepHomeRow extends ConsumerWidget {
                     ? 'Ready to download'
                     : '${_formatInt(count)} ${count == 1 ? 'game' : 'games'}');
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         children: [
@@ -306,8 +318,8 @@ class _PrepHomeRow extends ConsumerWidget {
                                 name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -335,8 +347,9 @@ class _PrepHomeRow extends ConsumerWidget {
                                         if ((rating ?? 0) > 0)
                                           Text(
                                             '$rating',
-                                            style: const TextStyle(
-                                              color: kWhiteColor70,
+                                            style: TextStyle(
+                                              color:
+                                                  context.chessColors.secondary,
                                               fontSize: 13,
                                             ),
                                           ),
@@ -363,8 +376,8 @@ class _PrepHomeRow extends ConsumerWidget {
                                       style: TextStyle(
                                         color:
                                             error && sync == null
-                                                ? kRedColor
-                                                : kWhiteColor70,
+                                                ? context.chessColors.error
+                                                : context.chessColors.secondary,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -393,7 +406,7 @@ class _PrepHomeRow extends ConsumerWidget {
                     padding: const EdgeInsets.fromLTRB(10, 0, 8, 8),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: kBlack2Color,
+                        color: context.chessColors.panel,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Padding(
@@ -410,8 +423,8 @@ class _PrepHomeRow extends ConsumerWidget {
                                 account.sourceName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -424,8 +437,8 @@ class _PrepHomeRow extends ConsumerWidget {
                                     ? '${_formatInt(account.gameCount)} ${account.gameCount == 1 ? 'game' : 'games'}'
                                     : 'Not downloaded',
                                 textAlign: TextAlign.end,
-                                style: const TextStyle(
-                                  color: kWhiteColor70,
+                                style: TextStyle(
+                                  color: context.chessColors.secondary,
                                   fontSize: 12,
                                 ),
                               ),
@@ -438,7 +451,7 @@ class _PrepHomeRow extends ConsumerWidget {
                 if (expanded.isNotEmpty)
                   DesktopTappable(
                     onPress: onTap,
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.fromLTRB(10, 7, 10, 18),
                       child: Text(
                         'Open profile',
@@ -446,7 +459,7 @@ class _PrepHomeRow extends ConsumerWidget {
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: kPrimaryColor,
+                          color: context.chessColors.accent,
                         ),
                       ),
                     ),
@@ -666,8 +679,8 @@ class _PhonePrepPlayers extends HookConsumerWidget {
           padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
           child: Text(
             item.name,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w700,
               fontSize: 16,
             ),
@@ -678,7 +691,10 @@ class _PhonePrepPlayers extends HookConsumerWidget {
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
             child: Text(
               'FIDE ${item.fide}',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
           ),
         PhoneEventAction(
@@ -705,9 +721,9 @@ class _PhonePrepPlayers extends HookConsumerWidget {
         onTap: busy.value == null ? tap : null,
         trailing: [
           if (following.contains(item.fide))
-            const Icon(
+            Icon(
               Icons.favorite_rounded,
-              color: kRedColor,
+              color: context.chessColors.error,
               size: 17,
               semanticLabel: 'Favorite',
             ),
@@ -716,7 +732,10 @@ class _PhonePrepPlayers extends HookConsumerWidget {
             icon: Icon(
               existing == null ? FIcons.plus : FIcons.check,
               size: 20,
-              color: existing == null ? kWhiteColor : kPrimaryColor,
+              color:
+                  existing == null
+                      ? context.chessColors.foreground
+                      : context.chessColors.accent,
             ),
             onPress: () {
               if (busy.value == null) tap();
@@ -773,10 +792,10 @@ class _PhonePrepPlayers extends HookConsumerWidget {
                     trailing: [
                       PhoneEventButton(
                         label: 'In Profiles',
-                        icon: const Icon(
+                        icon: Icon(
                           FIcons.check,
                           size: 20,
-                          color: kPrimaryColor,
+                          color: context.chessColors.accent,
                         ),
                         onPress: () => home.onOpenPlayer(p.id),
                       ),
@@ -794,9 +813,11 @@ class _PhonePrepPlayers extends HookConsumerWidget {
                   );
                 }
                 if (searching || !active) {
-                  return const Padding(
+                  return Padding(
                     padding: EdgeInsets.all(24),
-                    child: Center(child: DesktopSpinner(color: kPrimaryColor)),
+                    child: Center(
+                      child: DesktopSpinner(color: context.chessColors.accent),
+                    ),
                   );
                 }
                 return Column(
@@ -818,8 +839,8 @@ class _PhonePrepPlayers extends HookConsumerWidget {
                           query.length == 1
                               ? 'Enter at least two characters to search ChessEver.'
                               : 'No players found',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                           ),
                         ),
@@ -853,8 +874,8 @@ class _PrepDirectoryAction extends StatelessWidget {
       child: Text(
         label,
         textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: kPrimaryColor,
+        style: TextStyle(
+          color: context.chessColors.accent,
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),

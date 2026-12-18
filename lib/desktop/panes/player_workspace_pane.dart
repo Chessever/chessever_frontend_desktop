@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/tempo_icon.dart' show tempoAssetTint;
 import 'dart:async';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart'
@@ -498,7 +499,7 @@ class PlayerWorkspacePane extends HookConsumerWidget {
     // the loading state still stacks it.
     final listHeaderFolds = !isLoading && selected == null;
     final body = ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -506,7 +507,9 @@ class PlayerWorkspacePane extends HookConsumerWidget {
           Expanded(
             child:
                 isLoading || (selected == null && pinnedPlayerId != null)
-                    ? const Center(child: DesktopSpinner(color: kPrimaryColor))
+                    ? Center(
+                      child: DesktopSpinner(color: context.chessColors.accent),
+                    )
                     : selected == null
                     ? _PlayerLibraryHome(
                       header: listHeader,
@@ -677,10 +680,10 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.person_search_outlined,
             size: 18,
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
           ),
           const SizedBox(width: 10),
           // One Expanded absorbs all the slack so the trailing action pins to
@@ -694,8 +697,8 @@ class _Header extends StatelessWidget {
                     'Players',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       height: 1,
@@ -814,10 +817,10 @@ class _PlayerLibraryHome extends HookWidget {
       ),
       collapsedBar: CollapsedHeaderBar(
         title: 'Players',
-        leading: const Icon(
+        leading: Icon(
           Icons.person_search_outlined,
           size: 18,
-          color: kPrimaryColor,
+          color: context.chessColors.accent,
         ),
         trailing: [
           DesktopHeaderActionButton(
@@ -913,9 +916,9 @@ class _PlayerLibraryToolbar extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -978,11 +981,13 @@ class _LibraryMetric extends StatelessWidget {
             height: 30,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.10),
+              color: context.chessColors.accent.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.24)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.24),
+              ),
             ),
-            child: Icon(icon, size: 16, color: kPrimaryColor),
+            child: Icon(icon, size: 16, color: context.chessColors.accent),
           ),
           const SizedBox(width: 9),
           Expanded(
@@ -994,8 +999,8 @@ class _LibraryMetric extends StatelessWidget {
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w900,
                   ),
@@ -1005,8 +1010,8 @@ class _LibraryMetric extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
+                  style: TextStyle(
+                    color: context.chessColors.muted,
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1037,21 +1042,22 @@ class _PlayerLibraryList extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         children: [
           const _PlayerLibraryHeaderRow(),
-          const Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
           Expanded(
             child: DesktopScrollHost(
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 itemCount: players.length,
                 separatorBuilder:
-                    (_, __) => const Divider(height: 1, color: kDividerColor),
+                    (_, __) =>
+                        Divider(height: 1, color: context.chessColors.divider),
                 itemBuilder: (context, index) {
                   final player = players[index];
                   return _PlayerLibraryRow(
@@ -1124,8 +1130,8 @@ class _TableHeaderLabel extends StatelessWidget {
     return Text(
       label.toUpperCase(),
       textAlign: alignRight ? TextAlign.right : TextAlign.left,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 10,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.6,
@@ -1167,7 +1173,8 @@ class _PlayerLibraryRowState extends State<_PlayerLibraryRow>
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          color: _hovered ? kBlack3Color : kBlack2Color,
+          color:
+              _hovered ? context.chessColors.hover : context.chessColors.panel,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
@@ -1195,8 +1202,8 @@ class _PlayerLibraryRowState extends State<_PlayerLibraryRow>
                                   playerWorkspaceDisplayName(player),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: kWhiteColor,
+                                  style: TextStyle(
+                                    color: context.chessColors.foreground,
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -1283,12 +1290,12 @@ class _PlayerFacets extends StatelessWidget {
     final hasFide = fideId != null && fideId.isNotEmpty;
 
     if (!hasCountry && rating == null && !hasFide) {
-      return const Text(
+      return Text(
         'No FIDE profile linked',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           fontSize: 11,
           fontWeight: FontWeight.w600,
         ),
@@ -1307,8 +1314,8 @@ class _PlayerFacets extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             country.toUpperCase(),
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
@@ -1320,8 +1327,8 @@ class _PlayerFacets extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             rating.value.toString(),
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 11.5,
               fontWeight: FontWeight.w800,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -1335,8 +1342,8 @@ class _PlayerFacets extends StatelessWidget {
               'FIDE $fideId',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
@@ -1353,12 +1360,12 @@ class _FacetDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(horizontal: 7),
       child: Text(
         '·',
         style: TextStyle(
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           fontSize: 11,
           fontWeight: FontWeight.w700,
           height: 1,
@@ -1392,8 +1399,8 @@ class _GamesCell extends StatelessWidget {
           _formatInt(player.totalGames),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 14,
             fontWeight: FontWeight.w900,
             fontFeatures: [FontFeature.tabularFigures()],
@@ -1404,8 +1411,8 @@ class _GamesCell extends StatelessWidget {
           caption,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kLightGreyColor,
+          style: TextStyle(
+            color: context.chessColors.muted,
             fontSize: 10,
             fontWeight: FontWeight.w600,
           ),
@@ -1436,7 +1443,10 @@ class _LastSyncCell extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: synced ? kWhiteColor : kLightGreyColor,
+            color:
+                synced
+                    ? context.chessColors.foreground
+                    : context.chessColors.muted,
             fontSize: 12,
             fontWeight: FontWeight.w700,
           ),
@@ -1447,8 +1457,8 @@ class _LastSyncCell extends StatelessWidget {
             exact,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 10,
               fontWeight: FontWeight.w600,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -1478,12 +1488,12 @@ class PlayerWorkspaceSourcesCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final accounts = playerWorkspaceListAccounts(player);
     if (accounts.isEmpty) {
-      return const Text(
+      return Text(
         'No accounts',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
@@ -1521,8 +1531,8 @@ class PlayerWorkspaceSourcesCell extends StatelessWidget {
                     if (hidden > 0)
                       Text(
                         '+$hidden',
-                        style: const TextStyle(
-                          color: kLightGreyColor,
+                        style: TextStyle(
+                          color: context.chessColors.muted,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -1559,8 +1569,8 @@ class _SourceAccountLine extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 height: 1.0,
@@ -1645,7 +1655,7 @@ class _ChessEverLibraryMatches extends HookWidget {
 
     final snapshot = result.value;
     if (snapshot.isLoading) {
-      return const Center(child: DesktopSpinner(color: kPrimaryColor));
+      return Center(child: DesktopSpinner(color: context.chessColors.accent));
     }
     if (snapshot.hasError) {
       return _InlineEmpty(
@@ -1672,11 +1682,14 @@ class _ChessEverLibraryMatches extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
           child: Text(
             'From ChessEver',
-            style: TextStyle(color: kWhiteColor, fontWeight: FontWeight.w800),
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
         Expanded(
@@ -1713,21 +1726,27 @@ class _LibraryErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kRedColor.withValues(alpha: 0.10),
+        color: context.chessColors.error.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kRedColor.withValues(alpha: 0.34)),
+        border: Border.all(
+          color: context.chessColors.error.withValues(alpha: 0.34),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            const Icon(Icons.error_outline_rounded, color: kRedColor, size: 17),
+            Icon(
+              Icons.error_outline_rounded,
+              color: context.chessColors.error,
+              size: 17,
+            ),
             const SizedBox(width: 9),
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1750,9 +1769,9 @@ class _EmptyPlayerWorkspace extends StatelessWidget {
     return Center(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: Padding(
           padding: const EdgeInsets.all(28),
@@ -1766,33 +1785,33 @@ class _EmptyPlayerWorkspace extends StatelessWidget {
                   height: 54,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: kPrimaryColor.withValues(alpha: 0.12),
+                    color: context.chessColors.accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: kPrimaryColor.withValues(alpha: 0.32),
+                      color: context.chessColors.accent.withValues(alpha: 0.32),
                     ),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.person_search_outlined,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     size: 25,
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   'No imported players',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Add players here first. Each player gets a manageable workspace for accounts, source databases, and opening trees.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 13,
                     height: 1.4,
                   ),
@@ -1844,9 +1863,9 @@ class _PlayerSourceRail extends ConsumerWidget {
     }
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: DesktopScrollHost(
         child: ListView(
@@ -1982,8 +2001,8 @@ class _PlayerIdentityCard extends ConsumerWidget {
                             playerWorkspaceDisplayName(player),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.25,
@@ -2012,8 +2031,8 @@ class _PlayerIdentityCard extends ConsumerWidget {
                                       const SizedBox(width: 5),
                                       Text(
                                         country.toUpperCase(),
-                                        style: const TextStyle(
-                                          color: kWhiteColor70,
+                                        style: TextStyle(
+                                          color: context.chessColors.secondary,
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600,
                                           letterSpacing: 0.4,
@@ -2032,7 +2051,7 @@ class _PlayerIdentityCard extends ConsumerWidget {
                 const SizedBox(height: 14),
                 Divider(
                   height: 1,
-                  color: kWhiteColor.withValues(alpha: 0.08),
+                  color: context.chessColors.foreground.withValues(alpha: 0.08),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -2136,8 +2155,8 @@ class _MiniMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(
-      color: kWhiteColor,
+    final style = TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 15,
       fontWeight: FontWeight.w800,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -2174,8 +2193,8 @@ class _MiniMetric extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kLightGreyColor,
+          style: TextStyle(
+            color: context.chessColors.muted,
             fontSize: 11,
             fontWeight: FontWeight.w600,
           ),
@@ -2414,8 +2433,8 @@ class _KnownAccountLine extends ConsumerWidget {
               importKnownAccountLine(source.label, handle, games: games),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -2486,8 +2505,8 @@ class _SourcePreviewLines extends ConsumerWidget {
             headline,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 12,
               fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -2500,8 +2519,8 @@ class _SourcePreviewLines extends ConsumerWidget {
                 line,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kSubtleIconColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11,
                   height: 1.3,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -2523,8 +2542,8 @@ class _RailSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label.toUpperCase(),
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 10,
         fontWeight: FontWeight.w800,
         letterSpacing: 0,
@@ -2589,11 +2608,13 @@ class _SourceCard extends StatelessWidget {
         !operationMessage.contains('already current');
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor.withValues(alpha: 0.45),
+        color: context.chessColors.background.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color:
-              connected ? kPrimaryColor.withValues(alpha: 0.24) : kDividerColor,
+              connected
+                  ? context.chessColors.accent.withValues(alpha: 0.24)
+                  : context.chessColors.divider,
         ),
       ),
       child: Padding(
@@ -2608,8 +2629,8 @@ class _SourceCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     source.label,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                     ),
@@ -2662,7 +2683,10 @@ class _SourceCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: connected ? kWhiteColor70 : kLightGreyColor,
+                  color:
+                      connected
+                          ? context.chessColors.secondary
+                          : context.chessColors.muted,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -2678,8 +2702,8 @@ class _SourceCard extends StatelessWidget {
                   gameLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
+                  style: TextStyle(
+                    color: context.chessColors.muted,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
@@ -2696,8 +2720,8 @@ class _SourceCard extends StatelessWidget {
                 currentAccount!.downloadPreferences.describe(
                   dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
                 ),
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   height: 1.4,
                 ),
@@ -2705,10 +2729,10 @@ class _SourceCard extends StatelessWidget {
               if (currentAccount.downloadPreferences !=
                       currentAccount.appliedDownloadPreferences &&
                   currentAccount.pgnPath != null)
-                const Text(
+                Text(
                   'New options will apply on the next download.',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 11,
                     height: 1.4,
                   ),
@@ -2731,8 +2755,8 @@ class _SourceCard extends StatelessWidget {
                                 currentAccount!,
                                 operation!,
                               ),
-                              style: const TextStyle(
-                                color: kLightGreyColor,
+                              style: TextStyle(
+                                color: context.chessColors.muted,
                                 fontSize: 10.5,
                                 height: 1.3,
                               ),
@@ -2757,8 +2781,8 @@ class _SourceCard extends StatelessWidget {
                 error,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kRedColor,
+                style: TextStyle(
+                  color: context.chessColors.error,
                   fontSize: 11,
                   height: 1.25,
                 ),
@@ -2866,8 +2890,8 @@ class _PlayerJobLine extends ConsumerWidget {
               importJobLine(job, nowMs: nowMs),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -2989,7 +3013,7 @@ class _OperationProgress extends StatelessWidget {
             Text(
               operation.source.label,
               style: TextStyle(
-                color: _sourceLabelColor(operation.source),
+                color: _sourceLabelColor(context, operation.source),
                 fontSize: 10,
                 fontWeight: FontWeight.w900,
               ),
@@ -2999,8 +3023,8 @@ class _OperationProgress extends StatelessWidget {
               status,
               maxLines: 1,
               overflow: TextOverflow.clip,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -3020,8 +3044,8 @@ class _OperationProgress extends StatelessWidget {
                 operation.message,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   height: 1.25,
@@ -3036,8 +3060,8 @@ class _OperationProgress extends StatelessWidget {
           child: DesktopLinearProgress(
             value: operation.progress,
             minHeight: 4,
-            valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
-            backgroundColor: kDividerColor,
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
+            backgroundColor: context.chessColors.divider,
           ),
         ),
       ],
@@ -3057,8 +3081,8 @@ class _DownloadProgress extends StatelessWidget {
       child: DesktopLinearProgress(
         value: account.downloadProgress,
         minHeight: 3,
-        valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
-        backgroundColor: kDividerColor,
+        valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
+        backgroundColor: context.chessColors.divider,
       ),
     );
   }
@@ -3079,10 +3103,10 @@ class _StatusDot extends StatelessWidget {
         shape: BoxShape.circle,
         color:
             working
-                ? kPrimaryColor
+                ? context.chessColors.accent
                 : active
                 ? kGreenColor
-                : kDividerColor,
+                : context.chessColors.divider,
       ),
     );
   }
@@ -3147,7 +3171,7 @@ class _SourceBrandMark extends StatelessWidget {
         PlayerWorkspaceSource.manual || PlayerWorkspaceSource.combined => Icon(
           _sourceFallbackIcon(source),
           size: size,
-          color: _sourceAccentColor(source),
+          color: _sourceAccentColor(context, source),
         ),
       },
     );
@@ -3164,23 +3188,25 @@ IconData _sourceFallbackIcon(PlayerWorkspaceSource source) {
   };
 }
 
-Color _sourceAccentColor(PlayerWorkspaceSource source) {
+Color _sourceAccentColor(BuildContext? context, PlayerWorkspaceSource source) {
   return switch (source) {
-    PlayerWorkspaceSource.lichess => kWhiteColor,
+    PlayerWorkspaceSource.lichess =>
+      (context?.chessColors ?? ChessColors.dark).foreground,
     PlayerWorkspaceSource.chesscom => const Color(0xFF81B64C),
     PlayerWorkspaceSource.chessever ||
     PlayerWorkspaceSource.manual ||
-    PlayerWorkspaceSource.combined => kPrimaryColor,
+    PlayerWorkspaceSource
+        .combined => (context?.chessColors ?? ChessColors.dark).accent,
   };
 }
 
-Color _sourceLabelColor(PlayerWorkspaceSource source) {
+Color _sourceLabelColor(BuildContext context, PlayerWorkspaceSource source) {
   return switch (source) {
-    PlayerWorkspaceSource.lichess => kWhiteColor,
+    PlayerWorkspaceSource.lichess => context.chessColors.foreground,
     PlayerWorkspaceSource.chesscom => const Color(0xFFD6F3B0),
     PlayerWorkspaceSource.chessever ||
     PlayerWorkspaceSource.manual ||
-    PlayerWorkspaceSource.combined => kLightYellowColor,
+    PlayerWorkspaceSource.combined => context.chessColors.highlight,
   };
 }
 
@@ -3252,7 +3278,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
             child: Row(children: [Expanded(child: tabs(expand: true))]),
           ),
-          const Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
         ],
       ),
     );
@@ -3335,15 +3361,15 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
     // The border is drawn over the content, which is clipped to the card,
     // so a folding header's fill and bar keep the card's edge and corners.
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
         borderRadius: radius,
       ),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: radius,
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: ClipRRect(borderRadius: radius, child: content),
       ),
@@ -3392,7 +3418,7 @@ class _OverviewTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sources = playerOverviewStatsSources(player);
+    final sources = playerOverviewStatsSources(player, context: context);
     if (sources.isEmpty) {
       if (isCompactWebLayout(context)) {
         return _PrepNeedsGames(onSources: onGoToAccounts);
@@ -3460,7 +3486,9 @@ class _OverviewTab extends StatelessWidget {
   }
 }
 
-PlayerWorkspaceAccount? _firstDownloadableAccount(PlayerWorkspacePlayer player) {
+PlayerWorkspaceAccount? _firstDownloadableAccount(
+  PlayerWorkspacePlayer player,
+) {
   for (final source in playerWorkspaceSourceRailOrder) {
     if (source == PlayerWorkspaceSource.combined ||
         source == PlayerWorkspaceSource.manual) {
@@ -3477,9 +3505,10 @@ PlayerWorkspaceAccount? _firstDownloadableAccount(PlayerWorkspacePlayer player) 
 
 @visibleForTesting
 List<PlayerStatsSource> playerOverviewStatsSources(
-  PlayerWorkspacePlayer player,
-) {
-  return _statsSources(player)
+  PlayerWorkspacePlayer player, {
+  BuildContext? context,
+}) {
+  return _statsSources(context, player)
       .where((source) => source.kind != PlayerWorkspaceSource.combined)
       .toList(growable: false);
 }
@@ -3491,10 +3520,14 @@ List<PlayerStatsSource> playerOverviewStatsSources(
 /// intentionally uses only real source databases.
 @visibleForTesting
 List<PlayerStatsSource> playerWorkspaceStatsSources(
-  PlayerWorkspacePlayer player,
-) => _statsSources(player);
+  PlayerWorkspacePlayer player, {
+  BuildContext? context,
+}) => _statsSources(context, player);
 
-List<PlayerStatsSource> _statsSources(PlayerWorkspacePlayer player) {
+List<PlayerStatsSource> _statsSources(
+  BuildContext? context,
+  PlayerWorkspacePlayer player,
+) {
   final targets = _databaseTargets(player);
   return <PlayerStatsSource>[
     for (final target in targets)
@@ -3502,7 +3535,7 @@ List<PlayerStatsSource> _statsSources(PlayerWorkspacePlayer player) {
         label: target.account?.sourceName ?? kPlayerSourceAllLabel,
         description:
             target.account?.sourceDescription ?? playerSourceAllDescription,
-        accent: _sourceAccentColor(target.source),
+        accent: _sourceAccentColor(context, target.source),
         path: target.path,
         gameCount: target.gameCount,
         kind: target.source,
@@ -3668,7 +3701,7 @@ class _GamesTab extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (isCompactWebLayout(context)) return _PhonePrepGames(tab: this);
-    final sources = _statsSources(player);
+    final sources = _statsSources(context, player);
     if (sources.isEmpty) {
       final readyAccount = _firstDownloadableAccount(player);
       final canDownloadDirectly =
@@ -3813,7 +3846,7 @@ class _GamesTab extends HookConsumerWidget {
     return CollapsingHeaderLayout(
       // Another source is a new table, read from its top.
       resetKey: source.path,
-      backgroundColor: kBlack2Color,
+      backgroundColor: context.chessColors.panel,
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [header, sourceRow],
@@ -3856,11 +3889,14 @@ class _EmbeddedLocalGames extends ConsumerWidget {
     final async = ref.watch(playerWorkspaceGamesSourceProvider(key));
     return async.when(
       loading:
-          () => const Center(
+          () => Center(
             child: SizedBox(
               width: 22,
               height: 22,
-              child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+              child: DesktopSpinner(
+                strokeWidth: 2,
+                color: context.chessColors.accent,
+              ),
             ),
           ),
       error:
@@ -4083,20 +4119,24 @@ class _PrepSideControl extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.5),
+        color: context.chessColors.hover.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Row(
           children: [
-            const Icon(Icons.tune_rounded, size: 15, color: kPrimaryColor),
+            Icon(
+              Icons.tune_rounded,
+              size: 15,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               'PREP',
               style: TextStyle(
-                color: kSecondaryTextColor,
+                color: context.chessColors.hint,
                 fontSize: 10,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1.2,
@@ -4155,19 +4195,26 @@ class _PrepSidePill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
           decoration: BoxDecoration(
             color:
-                selected ? kPrimaryColor.withValues(alpha: 0.15) : kBlack2Color,
+                selected
+                    ? context.chessColors.accent.withValues(alpha: 0.15)
+                    : context.chessColors.panel,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color:
                   selected
-                      ? kPrimaryColor.withValues(alpha: 0.55)
-                      : kDividerColor,
+                      ? context.chessColors.accent.withValues(alpha: 0.55)
+                      : context.chessColors.divider,
             ),
           ),
           // Label colour fades on the same duration/curve as the fill and
           // border so selection reads as one change, not a snap beside a fade.
           child: TweenAnimationBuilder<Color?>(
-            tween: ColorTween(end: selected ? kPrimaryColor : kWhiteColor70),
+            tween: ColorTween(
+              end:
+                  selected
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
+            ),
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
             builder:
@@ -4203,7 +4250,7 @@ class _SectionTitle extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: kPrimaryColor),
+        Icon(icon, size: 18, color: context.chessColors.accent),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -4211,8 +4258,8 @@ class _SectionTitle extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                 ),
@@ -4220,8 +4267,8 @@ class _SectionTitle extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 subtitle,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.35,
                 ),
@@ -4275,9 +4322,9 @@ class _AccountDetailCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kBackgroundColor.withValues(alpha: 0.45),
+        color: context.chessColors.background.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4292,8 +4339,8 @@ class _AccountDetailCard extends StatelessWidget {
                   children: [
                     Text(
                       source.label,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
                       ),
@@ -4305,8 +4352,8 @@ class _AccountDetailCard extends StatelessWidget {
                           : currentAccount.sourceIdentityLine,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -4318,8 +4365,8 @@ class _AccountDetailCard extends StatelessWidget {
                 currentAccount == null
                     ? '0 games'
                     : playerWorkspaceAccountGamesLabel(currentAccount),
-                style: const TextStyle(
-                  color: kLightGreyColor,
+                style: TextStyle(
+                  color: context.chessColors.muted,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -4431,9 +4478,9 @@ class _RatingPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -4442,8 +4489,8 @@ class _RatingPill extends StatelessWidget {
           const SizedBox(width: 7),
           Text(
             label,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -4451,8 +4498,8 @@ class _RatingPill extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             value.toString(),
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 12,
               fontWeight: FontWeight.w900,
             ),
@@ -4569,9 +4616,9 @@ class _TreeTargetCard extends HookConsumerWidget {
     }
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor.withValues(alpha: 0.45),
+        color: context.chessColors.background.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -4587,8 +4634,8 @@ class _TreeTargetCard extends HookConsumerWidget {
                     target.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
@@ -4596,8 +4643,8 @@ class _TreeTargetCard extends HookConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     '${_formatInt(target.gameCount)} games · ${_prepSideLabel(preparationSide)}',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -4622,9 +4669,11 @@ class _DisabledTreeTargetCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor.withValues(alpha: 0.30),
+        color: context.chessColors.background.withValues(alpha: 0.30),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.72)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.72),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -4640,8 +4689,8 @@ class _DisabledTreeTargetCard extends StatelessWidget {
                     choice.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
@@ -4649,8 +4698,8 @@ class _DisabledTreeTargetCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     choice.disabledReason,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -4715,9 +4764,9 @@ class _PreparingCombinedTreeTargetCard extends StatelessWidget {
             : operation?.message ?? 'Combined database needs preparation.';
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor.withValues(alpha: 0.45),
+        color: context.chessColors.background.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -4733,8 +4782,8 @@ class _PreparingCombinedTreeTargetCard extends StatelessWidget {
                     choice.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
@@ -4749,17 +4798,17 @@ class _PreparingCombinedTreeTargetCard extends StatelessWidget {
                           child: DesktopSpinner(
                             strokeWidth: 1.8,
                             value: progressValue,
-                            valueColor: const AlwaysStoppedAnimation(
-                              kPrimaryColor,
+                            valueColor: AlwaysStoppedAnimation(
+                              context.chessColors.accent,
                             ),
-                            backgroundColor: kDividerColor,
+                            backgroundColor: context.chessColors.divider,
                           ),
                         )
                       else
-                        const Icon(
+                        Icon(
                           Icons.hourglass_top_rounded,
                           size: 13,
-                          color: kLightGreyColor,
+                          color: context.chessColors.muted,
                         ),
                       const SizedBox(width: 7),
                       Expanded(
@@ -4767,8 +4816,8 @@ class _PreparingCombinedTreeTargetCard extends StatelessWidget {
                           message,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kLightGreyColor,
+                          style: TextStyle(
+                            color: context.chessColors.muted,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -4786,12 +4835,14 @@ class _PreparingCombinedTreeTargetCard extends StatelessWidget {
               icon: Icons.account_tree_outlined,
               leading:
                   queued
-                      ? const SizedBox(
+                      ? SizedBox(
                         width: 14,
                         height: 14,
                         child: DesktopSpinner(
                           strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                          valueColor: AlwaysStoppedAnimation(
+                            context.chessColors.accent,
+                          ),
                         ),
                       )
                       : null,
@@ -4831,16 +4882,16 @@ class _InlineEmpty extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: kBackgroundColor.withValues(alpha: 0.45),
+          color: context.chessColors.background.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final message = Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: kLightGreyColor, size: 20),
+                Icon(icon, color: context.chessColors.muted, size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -4849,8 +4900,8 @@ class _InlineEmpty extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
                         ),
@@ -4858,8 +4909,8 @@ class _InlineEmpty extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         subtitle,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.35,
                         ),
@@ -5035,11 +5086,16 @@ class _TempoIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final asset = _tempoIconAssetForLabel(label);
     if (asset == null) {
-      return Icon(Icons.equalizer_rounded, size: size, color: kPrimaryColor);
+      return Icon(
+        Icons.equalizer_rounded,
+        size: size,
+        color: context.chessColors.accent,
+      );
     }
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     return Image.asset(
       asset,
+      color: tempoAssetTint(context, asset),
       width: size,
       height: size,
       cacheWidth: (size * pixelRatio).round(),
@@ -5065,8 +5121,8 @@ class _InlineRatingFact extends StatelessWidget {
           '${rating.value} ${rating.label}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
             height: 1.2,
@@ -5916,8 +5972,8 @@ class _AddAccountChoiceDialog extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
                 ),
@@ -5925,8 +5981,8 @@ class _AddAccountChoiceDialog extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 body,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.35,
                 ),
@@ -6126,14 +6182,18 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                children: const [
-                  Icon(Icons.note_add_outlined, color: kPrimaryColor, size: 22),
+                children: [
+                  Icon(
+                    Icons.note_add_outlined,
+                    color: context.chessColors.accent,
+                    size: 22,
+                  ),
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'Import manual PGN',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -6149,7 +6209,7 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
               ),
               const SizedBox(height: 12),
               FTheme(
-                data: FThemes.zinc.dark,
+                data: context.chessColors.forui,
                 child: FTextField(
                   controller: _pgnController,
                   hint: 'Paste one or more PGN games',
@@ -6162,7 +6222,10 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               const SizedBox(height: 18),
@@ -6240,8 +6303,8 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -6254,8 +6317,8 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
                 source == PlayerWorkspaceSource.manual
                     ? 'This removes the manual PGN from this player, deletes the generated PGN file and local cache, and rebuilds the combined database.'
                     : 'This disconnects the account, deletes its generated PGN files and local cache, and rebuilds the combined database.',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.4,
                 ),
@@ -6322,8 +6385,8 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Reinstall ${account.source.label}',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -6336,8 +6399,8 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
                 'This redownloads every game for $label and replaces this '
                 'source database from scratch. The account stays connected, '
                 'and the combined database will be rebuilt afterward.',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.4,
                 ),
@@ -6437,17 +6500,17 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.edit_outlined,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     size: 21,
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Rename player',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -6466,7 +6529,10 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               const SizedBox(height: 18),
@@ -6520,9 +6586,9 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.delete_outline_rounded,
-                    color: kRedColor,
+                    color: context.chessColors.error,
                     size: 21,
                   ),
                   const SizedBox(width: 12),
@@ -6531,8 +6597,8 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
                       'Remove ${player.displayName}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -6543,8 +6609,8 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 'This removes the player from the Players workspace and deletes generated PGN files, combined databases, and local cache from $hostLocalStorageName.',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.4,
                 ),
@@ -6657,8 +6723,8 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                   Expanded(
                     child: Text(
                       widget.title ?? 'Connect ${widget.source.label}',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -6677,7 +6743,10 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               const SizedBox(height: 18),
@@ -6896,17 +6965,17 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                       children: [
                         Text(
                           'Connect ${widget.source.label}',
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
                         const SizedBox(height: 3),
-                        const Text(
+                        Text(
                           'Add one or more usernames — each is verified as you go.',
                           style: TextStyle(
-                            color: kLightGreyColor,
+                            color: context.chessColors.muted,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                             height: 1.25,
@@ -6923,7 +6992,10 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                 const SizedBox(height: 8),
                 Text(
                   _inputError!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               const SizedBox(height: 14),
@@ -6967,16 +7039,16 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
             height: 38,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.alternate_email_rounded,
                   size: 16,
-                  color: kLightGreyColor,
+                  color: context.chessColors.muted,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -6986,17 +7058,20 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                       controller: _controller,
                       focusNode: _focusNode,
                       autofocus: true,
-                      cursorColor: kPrimaryColor,
+                      cursorColor: context.chessColors.accent,
                       textInputAction: TextInputAction.done,
                       onChanged: (_) => setState(() => _inputError = null),
                       onSubmitted: (_) => _add(),
-                      style: const TextStyle(color: kWhiteColor, fontSize: 13),
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
+                        fontSize: 13,
+                      ),
                       decoration: InputDecoration(
                         isCollapsed: true,
                         border: InputBorder.none,
                         hintText: widget.source.accountLabel,
-                        hintStyle: const TextStyle(
-                          color: kLightGreyColor,
+                        hintStyle: TextStyle(
+                          color: context.chessColors.muted,
                           fontSize: 13,
                         ),
                       ),
@@ -7023,22 +7098,24 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
         decoration: BoxDecoration(
-          color: kBackgroundColor.withValues(alpha: 0.4),
+          color: context.chessColors.background.withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor.withValues(alpha: 0.6)),
+          border: Border.all(
+            color: context.chessColors.divider.withValues(alpha: 0.6),
+          ),
         ),
-        child: const Column(
+        child: Column(
           children: [
             Icon(
               Icons.person_add_alt_1_outlined,
               size: 22,
-              color: kLightGreyColor,
+              color: context.chessColors.muted,
             ),
             SizedBox(height: 8),
             Text(
               'No usernames yet',
               style: TextStyle(
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
@@ -7049,7 +7126,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
               'Repeat for as many as you like.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.muted,
                 fontSize: 11.5,
                 height: 1.3,
               ),
@@ -7100,10 +7177,10 @@ class _StagedUsernameRow extends StatelessWidget {
     final error = staged.status == _UsernameStageStatus.error;
     final borderColor =
         ok
-            ? kPrimaryColor.withValues(alpha: 0.30)
+            ? context.chessColors.accent.withValues(alpha: 0.30)
             : error
-            ? kRedColor.withValues(alpha: 0.34)
-            : kDividerColor;
+            ? context.chessColors.error.withValues(alpha: 0.34)
+            : context.chessColors.divider;
     final title = ok && account != null ? account.username : staged.input;
     final secondary =
         error
@@ -7115,7 +7192,7 @@ class _StagedUsernameRow extends StatelessWidget {
     final row = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: kBlack2Color.withValues(alpha: 0.75),
+        color: context.chessColors.panel.withValues(alpha: 0.75),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: borderColor),
       ),
@@ -7131,8 +7208,8 @@ class _StagedUsernameRow extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
@@ -7146,7 +7223,10 @@ class _StagedUsernameRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: error ? kRedColor : kLightGreyColor,
+                      color:
+                          error
+                              ? context.chessColors.error
+                              : context.chessColors.muted,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                       height: 1.2,
@@ -7212,12 +7292,12 @@ class _AccountSummaryLine extends StatelessWidget {
     ].join(' · ');
 
     if (identity.isEmpty && rating == null) {
-      return const Text(
+      return Text(
         'Verified',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           fontSize: 11.5,
           fontWeight: FontWeight.w500,
           height: 1.2,
@@ -7233,8 +7313,8 @@ class _AccountSummaryLine extends StatelessWidget {
               identity,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,
                 height: 1.2,
@@ -7257,22 +7337,25 @@ class _StageStatusDot extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (status) {
       case _UsernameStageStatus.validating:
-        return const SizedBox(
+        return SizedBox(
           width: 16,
           height: 16,
-          child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          child: DesktopSpinner(
+            strokeWidth: 2,
+            color: context.chessColors.accent,
+          ),
         );
       case _UsernameStageStatus.ok:
-        return const Icon(
+        return Icon(
           Icons.check_circle_rounded,
           size: 17,
-          color: kPrimaryColor,
+          color: context.chessColors.accent,
         );
       case _UsernameStageStatus.error:
-        return const Icon(
+        return Icon(
           Icons.error_outline_rounded,
           size: 17,
-          color: kRedColor,
+          color: context.chessColors.error,
         );
     }
   }
@@ -7427,7 +7510,10 @@ class PlayerSourceMark extends StatelessWidget {
   Widget build(BuildContext context) => _SourceBrandMark(
     source: source,
     size: size,
-    color: source == PlayerWorkspaceSource.lichess ? kWhiteColor : null,
+    color:
+        source == PlayerWorkspaceSource.lichess
+            ? context.chessColors.foreground
+            : null,
   );
 }
 
@@ -7735,17 +7821,17 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.person_add_alt_1_outlined,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     size: 22,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       widget.title,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
                       ),
@@ -7769,8 +7855,8 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                 const SizedBox(height: 8),
                 Text(
                   'Locked to FIDE $lockedFideId. Only this ChessEver player can be connected here.',
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 11,
                     height: 1.3,
                     fontWeight: FontWeight.w600,
@@ -7781,7 +7867,10 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               const SizedBox(height: 12),
@@ -7814,8 +7903,10 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                           builder: (context, snapshot) {
                             if (snapshot.connectionState !=
                                 ConnectionState.done) {
-                              return const Center(
-                                child: DesktopSpinner(color: kPrimaryColor),
+                              return Center(
+                                child: DesktopSpinner(
+                                  color: context.chessColors.accent,
+                                ),
                               );
                             }
                             if (snapshot.error
@@ -7928,9 +8019,9 @@ class _ChessEverPlayerResult extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: kBlack3Color.withValues(alpha: 0.72),
+          color: context.chessColors.hover.withValues(alpha: 0.72),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: Row(
           children: [
@@ -7948,8 +8039,8 @@ class _ChessEverPlayerResult extends StatelessWidget {
                     player.titleAndName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                     ),
@@ -7957,8 +8048,8 @@ class _ChessEverPlayerResult extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     '${player.fed} · FIDE ${player.fideId}',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -7969,8 +8060,8 @@ class _ChessEverPlayerResult extends StatelessWidget {
             if (player.highestRating != null)
               Text(
                 player.highestRating!.toString(),
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 13,
                   fontWeight: FontWeight.w900,
                 ),

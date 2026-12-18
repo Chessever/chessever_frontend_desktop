@@ -28,7 +28,7 @@ class DesktopPaywallButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final button = FButton(
-      style: desktopPaywallButtonStyle(tone),
+      style: desktopPaywallButtonStyle(context, tone),
       onPress: loading ? null : onPress,
       mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
       prefix:
@@ -36,7 +36,7 @@ class DesktopPaywallButton extends StatelessWidget {
               ? FCircularProgress(
                 style:
                     (style) => style.copyWith(
-                      iconStyle: _paywallProgressIconStyle(tone),
+                      iconStyle: _paywallProgressIconStyle(context, tone),
                     ),
               )
               : prefix,
@@ -45,7 +45,7 @@ class DesktopPaywallButton extends StatelessWidget {
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child:
           fillWidth ? SizedBox(width: double.infinity, child: button) : button,
     );
@@ -53,12 +53,13 @@ class DesktopPaywallButton extends StatelessWidget {
 }
 
 FBaseButtonStyle Function(FButtonStyle style) desktopPaywallButtonStyle(
+  BuildContext context,
   DesktopPaywallButtonTone tone,
 ) {
   final ghost = tone == DesktopPaywallButtonTone.ghost;
   return FButtonStyle.ghost(
     (style) => style.copyWith(
-      decoration: _paywallButtonDecoration(tone),
+      decoration: _paywallButtonDecoration(context, tone),
       contentStyle:
           (content) => content.copyWith(
             padding: EdgeInsets.symmetric(
@@ -66,14 +67,15 @@ FBaseButtonStyle Function(FButtonStyle style) desktopPaywallButtonStyle(
               vertical: ghost ? 10 : 12,
             ),
             spacing: 8,
-            textStyle: _paywallButtonTextStyle(tone),
-            iconStyle: _paywallButtonIconStyle(tone),
+            textStyle: _paywallButtonTextStyle(context, tone),
+            iconStyle: _paywallButtonIconStyle(context, tone),
           ),
     ),
   );
 }
 
 FWidgetStateMap<BoxDecoration> _paywallButtonDecoration(
+  BuildContext context,
   DesktopPaywallButtonTone tone,
 ) {
   final primary = tone == DesktopPaywallButtonTone.primary;
@@ -84,16 +86,18 @@ FWidgetStateMap<BoxDecoration> _paywallButtonDecoration(
     WidgetState.disabled: BoxDecoration(
       color:
           primary
-              ? kPrimaryColor.withValues(alpha: 0.22)
-              : (ghost ? Colors.transparent : kBlack2Color.withValues(alpha: 0.5)),
+              ? context.chessColors.accent.withValues(alpha: 0.22)
+              : (ghost
+                  ? Colors.transparent
+                  : context.chessColors.panel.withValues(alpha: 0.5)),
       borderRadius: radius,
       border: Border.all(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.18)
+                ? context.chessColors.accent.withValues(alpha: 0.18)
                 : (ghost
-                    ? kWhiteColor.withValues(alpha: 0.04)
-                    : kDividerColor.withValues(alpha: 0.45)),
+                    ? context.chessColors.foreground.withValues(alpha: 0.04)
+                    : context.chessColors.divider.withValues(alpha: 0.45)),
       ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
@@ -101,35 +105,36 @@ FWidgetStateMap<BoxDecoration> _paywallButtonDecoration(
           primary
               ? const Color(0xFF22C4F4)
               : (ghost
-                  ? kPrimaryColor.withValues(alpha: 0.10)
-                  : kPrimaryColor.withValues(alpha: 0.13)),
+                  ? context.chessColors.accent.withValues(alpha: 0.10)
+                  : context.chessColors.accent.withValues(alpha: 0.13)),
       borderRadius: radius,
       border: Border.all(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.85)
-                : kPrimaryColor.withValues(alpha: 0.42),
+                ? context.chessColors.accent.withValues(alpha: 0.85)
+                : context.chessColors.accent.withValues(alpha: 0.42),
       ),
     ),
     WidgetState.any: BoxDecoration(
       color:
           primary
-              ? kPrimaryColor
-              : (ghost ? Colors.transparent : kBlack2Color),
+              ? context.chessColors.accent
+              : (ghost ? Colors.transparent : context.chessColors.panel),
       borderRadius: radius,
       border: Border.all(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.7)
+                ? context.chessColors.accent.withValues(alpha: 0.7)
                 : (ghost
-                    ? kWhiteColor.withValues(alpha: 0.06)
-                    : kDividerColor),
+                    ? context.chessColors.foreground.withValues(alpha: 0.06)
+                    : context.chessColors.divider),
       ),
     ),
   });
 }
 
 FWidgetStateMap<TextStyle> _paywallButtonTextStyle(
+  BuildContext context,
   DesktopPaywallButtonTone tone,
 ) {
   final primary = tone == DesktopPaywallButtonTone.primary;
@@ -139,22 +144,30 @@ FWidgetStateMap<TextStyle> _paywallButtonTextStyle(
     WidgetState.disabled: TextStyle(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.55)
-              : kWhiteColor.withValues(alpha: 0.32),
+              ? context.chessColors.background.withValues(alpha: 0.55)
+              : context.chessColors.foreground.withValues(alpha: 0.32),
       fontSize: 13,
       fontWeight: FontWeight.w600,
       letterSpacing: 0,
       height: 1.15,
     ),
     WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: primary ? kBackgroundColor : kWhiteColor,
+      color:
+          primary
+              ? context.chessColors.background
+              : context.chessColors.foreground,
       fontSize: 13,
       fontWeight: primary ? FontWeight.w700 : FontWeight.w600,
       letterSpacing: 0,
       height: 1.15,
     ),
     WidgetState.any: TextStyle(
-      color: primary ? kBackgroundColor : (ghost ? kWhiteColor70 : kWhiteColor),
+      color:
+          primary
+              ? context.chessColors.background
+              : (ghost
+                  ? context.chessColors.secondary
+                  : context.chessColors.foreground),
       fontSize: 13,
       fontWeight: primary ? FontWeight.w700 : FontWeight.w600,
       letterSpacing: 0,
@@ -164,6 +177,7 @@ FWidgetStateMap<TextStyle> _paywallButtonTextStyle(
 }
 
 FWidgetStateMap<IconThemeData> _paywallButtonIconStyle(
+  BuildContext context,
   DesktopPaywallButtonTone tone,
 ) {
   final primary = tone == DesktopPaywallButtonTone.primary;
@@ -172,28 +186,35 @@ FWidgetStateMap<IconThemeData> _paywallButtonIconStyle(
     WidgetState.disabled: IconThemeData(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.55)
-              : kWhiteColor.withValues(alpha: 0.32),
+              ? context.chessColors.background.withValues(alpha: 0.55)
+              : context.chessColors.foreground.withValues(alpha: 0.32),
       size: 15,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(
-      color: primary ? kBackgroundColor : kPrimaryColor,
+      color:
+          primary ? context.chessColors.background : context.chessColors.accent,
       size: 15,
     ),
     WidgetState.any: IconThemeData(
       color:
           primary
-              ? kBackgroundColor
-              : (ghost ? kLightGreyColor : kPrimaryColor),
+              ? context.chessColors.background
+              : (ghost
+                  ? context.chessColors.muted
+                  : context.chessColors.accent),
       size: 15,
     ),
   });
 }
 
-IconThemeData _paywallProgressIconStyle(DesktopPaywallButtonTone tone) {
+IconThemeData _paywallProgressIconStyle(
+  BuildContext context,
+  DesktopPaywallButtonTone tone,
+) {
   final primary = tone == DesktopPaywallButtonTone.primary;
   return IconThemeData(
-    color: primary ? kBackgroundColor : kPrimaryColor,
+    color:
+        primary ? context.chessColors.background : context.chessColors.accent,
     size: 15,
   );
 }

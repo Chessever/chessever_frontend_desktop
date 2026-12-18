@@ -52,9 +52,9 @@ class SettingsNotationSample extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Semantics(
         label: 'Move list preview',
@@ -63,7 +63,7 @@ class SettingsNotationSample extends StatelessWidget {
             duration: const Duration(milliseconds: 120),
             child: KeyedSubtree(
               key: ValueKey((figurine, inline, mainlineOnly, pieceIndex)),
-              child: inline ? _inline() : _ladder(),
+              child: inline ? _inline(context) : _ladder(context),
             ),
           ),
         ),
@@ -79,33 +79,34 @@ class SettingsNotationSample extends StatelessWidget {
     return lines * line + 26;
   }
 
-  static const _moveStyle = TextStyle(
-    color: kWhiteColor,
+  static TextStyle _moveStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 13.5,
     fontWeight: FontWeight.w500,
     height: 1.55,
   );
-  static const _numberStyle = TextStyle(
-    color: kSecondaryTextColor,
+  static TextStyle _numberStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.hint,
     fontSize: 13.5,
     height: 1.55,
     fontFeatures: [FontFeature.tabularFigures()],
   );
-  static const _variationStyle = TextStyle(
-    color: kSecondaryTextColor,
-    fontSize: 13,
-    height: 1.55,
-  );
+  static TextStyle _variationStyle(BuildContext context) =>
+      TextStyle(color: context.chessColors.hint, fontSize: 13, height: 1.55);
 
-  InlineSpan _move(String san, {TextStyle style = _moveStyle}) {
+  InlineSpan _move(BuildContext context, String san, {TextStyle? style}) {
+    style ??= _moveStyle(context);
     final current = san == _current;
     final effective =
         current
             ? style.copyWith(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w700,
               background:
-                  Paint()..color = kPrimaryColor.withValues(alpha: 0.22),
+                  Paint()
+                    ..color = context.chessColors.accent.withValues(
+                      alpha: 0.22,
+                    ),
             )
             : style;
     if (!figurine) return TextSpan(text: san, style: effective);
@@ -132,23 +133,23 @@ class SettingsNotationSample extends StatelessWidget {
     );
   }
 
-  Widget _inline() {
+  Widget _inline(BuildContext context) {
     final spans = <InlineSpan>[];
     for (final (number, white, black) in _main) {
       spans
-        ..add(TextSpan(text: '$number ', style: _numberStyle))
-        ..add(_move(white))
+        ..add(TextSpan(text: '$number ', style: _numberStyle(context)))
+        ..add(_move(context, white))
         ..add(const TextSpan(text: ' '))
-        ..add(_move(black))
+        ..add(_move(context, black))
         ..add(const TextSpan(text: ' '));
       if (number == '2.' && !mainlineOnly) {
         spans
-          ..add(const TextSpan(text: '(', style: _variationStyle))
-          ..add(const TextSpan(text: '2... ', style: _variationStyle))
-          ..add(_move('d6', style: _variationStyle))
-          ..add(const TextSpan(text: ' 3. ', style: _variationStyle))
-          ..add(_move('d4', style: _variationStyle))
-          ..add(const TextSpan(text: ') ', style: _variationStyle));
+          ..add(TextSpan(text: '(', style: _variationStyle(context)))
+          ..add(TextSpan(text: '2... ', style: _variationStyle(context)))
+          ..add(_move(context, 'd6', style: _variationStyle(context)))
+          ..add(TextSpan(text: ' 3. ', style: _variationStyle(context)))
+          ..add(_move(context, 'd4', style: _variationStyle(context)))
+          ..add(TextSpan(text: ') ', style: _variationStyle(context)));
       }
     }
     return SingleChildScrollView(
@@ -157,7 +158,7 @@ class SettingsNotationSample extends StatelessWidget {
     );
   }
 
-  Widget _ladder() {
+  Widget _ladder(BuildContext context) {
     Widget cell(InlineSpan span) =>
         Expanded(child: Text.rich(span, maxLines: 1));
     final rows = <Widget>[];
@@ -165,9 +166,12 @@ class SettingsNotationSample extends StatelessWidget {
       rows.add(
         Row(
           children: [
-            SizedBox(width: 28, child: Text(number, style: _numberStyle)),
-            cell(_move(white)),
-            cell(_move(black)),
+            SizedBox(
+              width: 28,
+              child: Text(number, style: _numberStyle(context)),
+            ),
+            cell(_move(context, white)),
+            cell(_move(context, black)),
           ],
         ),
       );
@@ -180,10 +184,10 @@ class SettingsNotationSample extends StatelessWidget {
           child: Text.rich(
             TextSpan(
               children: [
-                const TextSpan(text: '2... ', style: _variationStyle),
-                _move('d6', style: _variationStyle),
-                const TextSpan(text: ' 3. ', style: _variationStyle),
-                _move('d4', style: _variationStyle),
+                TextSpan(text: '2... ', style: _variationStyle(context)),
+                _move(context, 'd6', style: _variationStyle(context)),
+                TextSpan(text: ' 3. ', style: _variationStyle(context)),
+                _move(context, 'd4', style: _variationStyle(context)),
               ],
             ),
             maxLines: 1,
@@ -194,9 +198,12 @@ class SettingsNotationSample extends StatelessWidget {
       rows.add(
         Row(
           children: [
-            const SizedBox(width: 28, child: Text('4.', style: _numberStyle)),
-            cell(_move('O-O')),
-            cell(_move('Nxe4')),
+            SizedBox(
+              width: 28,
+              child: Text('4.', style: _numberStyle(context)),
+            ),
+            cell(_move(context, 'O-O')),
+            cell(_move(context, 'Nxe4')),
           ],
         ),
       );

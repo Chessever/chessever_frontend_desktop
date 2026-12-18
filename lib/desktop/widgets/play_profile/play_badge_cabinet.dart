@@ -12,8 +12,8 @@ import 'package:chessever/desktop/widgets/play_reward_motion.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-const TextStyle _kSmall = TextStyle(
-  color: kSecondaryTextColor,
+TextStyle _kSmall(BuildContext context) => TextStyle(
+  color: context.chessColors.hint,
   fontSize: 11,
   fontWeight: FontWeight.w600,
   fontFeatures: [FontFeature.tabularFigures()],
@@ -62,7 +62,7 @@ class PlayLevelPanel extends StatelessWidget {
                   Text(
                     level.title,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: compact ? 14 : 16,
                       fontWeight: FontWeight.w800,
                     ),
@@ -70,14 +70,14 @@ class PlayLevelPanel extends StatelessWidget {
                   const Spacer(),
                   Text(
                     '${level.xpIntoLevel} / ${level.xpForNext} XP',
-                    style: _kSmall,
+                    style: _kSmall(context),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               PlayProgressTrack(
                 value: level.fraction,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 height: compact ? 5 : 7,
               ),
               const SizedBox(height: 7),
@@ -89,7 +89,7 @@ class PlayLevelPanel extends StatelessWidget {
                         '${level.totalXp} XP earned in total.',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _kSmall,
+                style: _kSmall(context),
               ),
             ],
           ),
@@ -118,7 +118,7 @@ class _LevelMark extends StatelessWidget {
             '$level',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: size * (level >= 100 ? 0.32 : 0.4),
               fontWeight: FontWeight.w900,
               height: 1,
@@ -191,7 +191,9 @@ class PlayProgressTrack extends StatelessWidget {
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: kWhiteColor.withValues(alpha: 0.07),
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.07,
+                      ),
                       borderRadius: BorderRadius.circular(height),
                     ),
                   ),
@@ -380,7 +382,7 @@ class _CabinetHeader extends StatelessWidget {
         final level = Container(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
@@ -392,8 +394,8 @@ class _CabinetHeader extends StatelessWidget {
                 children: [
                   Text(
                     '$reached of $total tiers',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -411,16 +413,16 @@ class _CabinetHeader extends StatelessWidget {
         final next = Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Closest next',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                 ),
@@ -489,8 +491,8 @@ class _MetalCount extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           '$count ${playBadgeTierName(tier)}',
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 11,
             fontWeight: FontWeight.w700,
             fontFeatures: [FontFeature.tabularFigures()],
@@ -524,8 +526,8 @@ class _ClosestRow extends StatelessWidget {
                   track.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -533,7 +535,7 @@ class _ClosestRow extends StatelessWidget {
               ),
               Text(
                 '$progress / $target to ${playBadgeTierName(tier + 1)}',
-                style: _kSmall,
+                style: _kSmall(context),
               ),
             ],
           ),
@@ -561,10 +563,10 @@ class _RecentStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Recently earned',
           style: TextStyle(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontSize: 13,
             fontWeight: FontWeight.w800,
           ),
@@ -603,8 +605,8 @@ class _RecentStrip extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
@@ -614,9 +616,9 @@ class _RecentStrip extends StatelessWidget {
                         '${up.tierName}, ${_ago(up.at, now)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: _kSmall.copyWith(
-                          color: playBadgeTierMetal(up.tier),
-                        ),
+                        style: _kSmall(
+                          context,
+                        ).copyWith(color: playBadgeTierMetal(up.tier)),
                       ),
                     ],
                   ),
@@ -697,7 +699,11 @@ class _ClaimBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
       decoration: BoxDecoration(
-        color: Color.lerp(kBlack2Color, kPrimaryColor, 0.08),
+        color: Color.lerp(
+          context.chessColors.panel,
+          context.chessColors.accent,
+          0.08,
+        ),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -707,15 +713,15 @@ class _ClaimBar extends StatelessWidget {
               count == 1
                   ? 'One badge is ready to claim.'
                   : '$count badges are ready to claim.',
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
           FButton(
-            style: playPrimaryActionButtonStyle(),
+            style: playPrimaryActionButtonStyle(context),
             onPress: onClaimAll,
             child: const Text('Claim all'),
           ),
@@ -766,7 +772,10 @@ class _GroupToggleState extends State<_GroupToggle> {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? kBlack3Color : kBlack3Color.withValues(alpha: 0),
+            color:
+                selected
+                    ? context.chessColors.hover
+                    : context.chessColors.hover.withValues(alpha: 0),
             borderRadius: BorderRadius.circular(6),
           ),
           child: Text(
@@ -774,10 +783,10 @@ class _GroupToggleState extends State<_GroupToggle> {
             style: TextStyle(
               color:
                   selected
-                      ? kWhiteColor
+                      ? context.chessColors.foreground
                       : _hovered
-                      ? kWhiteColor70
-                      : kSecondaryTextColor,
+                      ? context.chessColors.secondary
+                      : context.chessColors.hint,
               fontSize: 12,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
             ),
@@ -890,7 +899,8 @@ class _TrackCardState extends State<_TrackCard> {
         curve: Curves.easeOut,
         padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
         decoration: BoxDecoration(
-          color: _hovered ? kBlack3Color : kBlack2Color,
+          color:
+              _hovered ? context.chessColors.hover : context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -941,17 +951,20 @@ class _TrackCardState extends State<_TrackCard> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: earned ? kWhiteColor : kWhiteColor70,
+                            color:
+                                earned
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary,
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                       if (widget.isNew) ...[
-                        const Text(
+                        Text(
                           'New',
                           style: TextStyle(
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                           ),
@@ -967,10 +980,10 @@ class _TrackCardState extends State<_TrackCard> {
                         style: TextStyle(
                           color:
                               onClaim != null
-                                  ? kPrimaryColor
+                                  ? context.chessColors.accent
                                   : earned
                                   ? metal
-                                  : kSecondaryTextColor,
+                                  : context.chessColors.hint,
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                         ),
@@ -982,8 +995,8 @@ class _TrackCardState extends State<_TrackCard> {
                     track.description,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 11,
                       height: 1.35,
                     ),
@@ -999,7 +1012,7 @@ class _TrackCardState extends State<_TrackCard> {
                     next == null
                         ? 'Every tier earned'
                         : '$progress / $next to ${playBadgeTierName(tier + 1)}',
-                    style: _kSmall,
+                    style: _kSmall(context),
                   ),
                 ],
               ),

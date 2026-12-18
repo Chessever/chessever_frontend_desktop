@@ -29,7 +29,7 @@ class ScrollEdgeArrows extends StatefulWidget {
     this.fade = 28,
     this.inset = 6,
     this.shrinkWrap = false,
-    this.background = kBackgroundColor,
+    this.background,
     this.borderRadius,
     super.key,
   }) : builder = null;
@@ -41,7 +41,7 @@ class ScrollEdgeArrows extends StatefulWidget {
     this.fade = 28,
     this.inset = 6,
     this.shrinkWrap = false,
-    this.background = kBackgroundColor,
+    this.background,
     this.borderRadius,
     super.key,
   }) : child = null;
@@ -64,7 +64,7 @@ class ScrollEdgeArrows extends StatefulWidget {
 
   /// The opaque colour this scroller sits on. The fade is painted over the
   /// content in this colour, so it must match what is behind the scroller.
-  final Color background;
+  final Color? background;
 
   /// Clips the fade to a rounded box, for a scroller that fills one edge to
   /// edge (the inner radius of that box).
@@ -209,7 +209,8 @@ class _ScrollEdgeArrowsState extends State<ScrollEdgeArrows> {
                       ? _EdgeFadePainter(
                         axis: axis,
                         fade: widget.fade,
-                        color: widget.background,
+                        color:
+                            widget.background ?? context.chessColors.background,
                         before: _before,
                         after: _after,
                         borderRadius: widget.borderRadius,
@@ -432,7 +433,7 @@ class _EdgeArrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: label,
         child: ClickCursor(
@@ -451,22 +452,30 @@ class _EdgeArrow extends StatelessWidget {
                 width: 28,
                 height: 28,
                 decoration: BoxDecoration(
-                  color: pressed || hovered ? kBlack3Color : kBlack2Color,
+                  color:
+                      pressed || hovered
+                          ? context.chessColors.hover
+                          : context.chessColors.panel,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color:
                         focused
-                            ? kPrimaryColor.withValues(alpha: 0.55)
+                            ? context.chessColors.accent.withValues(alpha: 0.55)
                             : hovered
-                            ? kWhiteColor.withValues(alpha: 0.14)
-                            : kDividerColor,
+                            ? context.chessColors.foreground.withValues(
+                              alpha: 0.14,
+                            )
+                            : context.chessColors.divider,
                   ),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   icon,
                   size: 18,
-                  color: hovered || focused ? kWhiteColor : kWhiteColor70,
+                  color:
+                      hovered || focused
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                 ),
               );
             },

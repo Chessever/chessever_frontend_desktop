@@ -193,35 +193,43 @@ class _BoardOpeningSurface extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (!failed)
-              const SizedBox(
+              SizedBox(
                 width: 18,
                 height: 18,
                 child: DesktopSpinner(
                   strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(kPrimaryColor),
-                  backgroundColor: kDividerColor,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    context.chessColors.accent,
+                  ),
+                  backgroundColor: context.chessColors.divider,
                 ),
               ),
             if (failed) ...[
-              const Text(
+              Text(
                 'Could not open this game',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Check your connection and retry.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ] else
-              const Text(
+              Text(
                 'Opening this game',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             if (failed) ...[
               const SizedBox(height: 16),

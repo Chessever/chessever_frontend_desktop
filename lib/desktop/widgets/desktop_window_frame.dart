@@ -175,19 +175,22 @@ class DesktopStandaloneWindowChrome extends StatelessWidget {
       // The native frame and window buttons are removed by DesktopWindow.
       // PiP owns its dedicated controller row inside the board surface, so
       // this outer frame must not add a second title bar around it.
-      return ColoredBox(color: kBackgroundColor, child: child);
+      return ColoredBox(color: context.chessColors.background, child: child);
     }
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [
           SizedBox(
             height: kDesktopChromeBarHeight,
             child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: kBlack2Color,
+              decoration: BoxDecoration(
+                color: context.chessColors.panel,
                 border: Border(
-                  bottom: BorderSide(color: kDividerColor, width: 1),
+                  bottom: BorderSide(
+                    color: context.chessColors.divider,
+                    width: 1,
+                  ),
                 ),
               ),
               child: Row(
@@ -227,7 +230,7 @@ class _DesktopWindowControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Row(
         children: [
           _DesktopCaptionButton(
@@ -300,19 +303,29 @@ class _DesktopCaptionButtonState extends State<_DesktopCaptionButton> {
               ? const Color(0xFFC70F20)
               : _hovered
               ? const Color(0xFFE81123)
-              : kBlack2Color;
+              : context.chessColors.panel;
     } else {
       background =
           _pressed
-              ? const Color(0xFF353537) // kWhiteColor @12% over kBlack2Color
+              ? (context.chessColors.isLight
+                  ? context.chessColors.hover
+                  : const Color(
+                    0xFF353537,
+                  )) // kWhiteColor @12% over kBlack2Color
               : _hovered
-              ? const Color(0xFF2A2A2C) // kWhiteColor @7% over kBlack2Color
-              : kBlack2Color;
+              ? (context.chessColors.isLight
+                  ? context.chessColors.hover
+                  : const Color(
+                    0xFF2A2A2C,
+                  )) // kWhiteColor @7% over kBlack2Color
+              : context.chessColors.panel;
     }
     final foreground =
         widget.destructive && (_hovered || _pressed)
-            ? kWhiteColor
-            : (_hovered ? kWhiteColor : kWhiteColor70);
+            ? context.chessColors.foreground
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
 
     return Expanded(
       child: Semantics(

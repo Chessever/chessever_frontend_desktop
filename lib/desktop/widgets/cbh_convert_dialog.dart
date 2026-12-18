@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -116,12 +117,26 @@ class _CbhConvertDialogState extends State<CbhConvertDialog> {
           width: 540,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: const Color(0xFF18181B),
+            color:
+                (context.chessColors.isLight
+                    ? context.chessColors.panel
+                    : const Color(0xFF18181B)),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF3F3F46)),
+            border: Border.all(
+              color:
+                  (context.chessColors.isLight
+                      ? context.chessColors.divider
+                      : const Color(0xFF3F3F46)),
+            ),
           ),
           child: DefaultTextStyle(
-            style: const TextStyle(color: Color(0xFFE4E4E7), fontSize: 14),
+            style: TextStyle(
+              color:
+                  context.chessColors.isLight
+                      ? context.chessColors.foreground
+                      : const Color(0xFFE4E4E7),
+              fontSize: 14,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

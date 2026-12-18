@@ -114,7 +114,7 @@ class PageScaffold extends StatelessWidget {
     this.searchFocus,
     this.searchTooltip = 'Search',
     this.revealLabel = 'Show full header',
-    this.background = kBackgroundColor,
+    this.background,
     this.showTitleWhenCompact = false,
     this.controller,
     this.stackTabsBelow = PageGrid.stackTabsBelow,
@@ -170,7 +170,7 @@ class PageScaffold extends StatelessWidget {
 
   /// The page background. Every page uses the app's; callers no longer
   /// wrap their own.
-  final Color background;
+  final Color? background;
 
   /// On phone widths the shell's top bar already names the page, so the
   /// title row drops its title (keeping the subtitle and tabs) unless this
@@ -269,7 +269,7 @@ class PageScaffold extends StatelessWidget {
             controller: controller,
             enabled: foldEnabled,
             resetKey: resetKey,
-            backgroundColor: background,
+            backgroundColor: background ?? context.chessColors.background,
             header: header,
             collapsedBar: CollapsedHeaderBar(
               title: title,
@@ -285,7 +285,10 @@ class PageScaffold extends StatelessWidget {
             body: content,
           );
         }
-        return ColoredBox(color: background, child: page);
+        return ColoredBox(
+          color: background ?? context.chessColors.background,
+          child: page,
+        );
       },
     );
   }
@@ -361,7 +364,9 @@ class PageTitleRow extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: titleStyle,
+                    style: titleStyle.copyWith(
+                      color: context.chessColors.foreground,
+                    ),
                   ),
                 ),
               if (subtitle case final subtitle?) ...[
@@ -370,7 +375,9 @@ class PageTitleRow extends StatelessWidget {
                   subtitle,
                   maxLines: subtitleLines,
                   overflow: TextOverflow.ellipsis,
-                  style: subtitleStyle,
+                  style: subtitleStyle.copyWith(
+                    color: context.chessColors.secondary,
+                  ),
                 ),
               ],
             ],

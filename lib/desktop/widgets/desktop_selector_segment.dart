@@ -121,16 +121,30 @@ class _DesktopSelectorSegmentState extends State<DesktopSelectorSegment> {
 
   Widget _paint({required double hover, required double selected}) {
     final restingFill =
-        Color.lerp(kBlack3Color.withValues(alpha: 0), kBlack3Color, hover)!;
-    final selectedFill = kPrimaryColor.withValues(alpha: 0.10 + 0.06 * hover);
+        Color.lerp(
+          context.chessColors.hover.withValues(alpha: 0),
+          context.chessColors.hover,
+          hover,
+        )!;
+    final selectedFill = context.chessColors.accent.withValues(
+      alpha: 0.10 + 0.06 * hover,
+    );
     final restingBorder =
-        Color.lerp(kDividerColor, kWhiteColor.withValues(alpha: 0.14), hover)!;
-    final selectedBorder = kPrimaryColor.withValues(alpha: 0.35);
-    final focusBorder = kPrimaryColor.withValues(alpha: 0.75);
+        Color.lerp(
+          context.chessColors.divider,
+          context.chessColors.foreground.withValues(alpha: 0.14),
+          hover,
+        )!;
+    final selectedBorder = context.chessColors.accent.withValues(alpha: 0.35);
+    final focusBorder = context.chessColors.accent.withValues(alpha: 0.75);
     final labelColor =
         Color.lerp(
-          Color.lerp(kWhiteColor70, kWhiteColor, hover)!,
-          kWhiteColor,
+          Color.lerp(
+            context.chessColors.secondary,
+            context.chessColors.foreground,
+            hover,
+          )!,
+          context.chessColors.foreground,
           selected,
         )!;
     final leading = widget.leading;

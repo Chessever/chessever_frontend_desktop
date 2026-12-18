@@ -327,9 +327,9 @@ class DesktopOpeningExplorer extends ConsumerWidget {
                       : null,
             );
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: ColoredBox(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: _ExplorerBody(
           state: effectiveState,
           reachedTreeBoundary:
@@ -675,13 +675,13 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
     final onShowGames = widget.onShowGames;
     final bottomSlot = widget.bottomSlot;
     if (state.isLoading && state.moveAggregates.isEmpty) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 18,
           height: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -755,8 +755,8 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
                       widget.reachedTreeBoundary
                           ? 'No more moves available'
                           : 'No replies indexed for this position',
-                      style: const TextStyle(
-                        color: kLightGreyColor,
+                      style: TextStyle(
+                        color: context.chessColors.muted,
                         fontSize: 11,
                       ),
                     ),
@@ -783,7 +783,11 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
                   onWarmGames: _warmPinnedGames(aggs[i].uci),
                 ),
                 if (i < aggs.length - 1)
-                  const Divider(color: kDividerColor, height: 1, indent: 14),
+                  Divider(
+                    color: context.chessColors.divider,
+                    height: 1,
+                    indent: 14,
+                  ),
               ],
             ],
           );
@@ -795,8 +799,8 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
               padding: const EdgeInsets.symmetric(vertical: 2),
               itemCount: aggs.length,
               separatorBuilder:
-                  (_, __) => const Divider(
-                    color: kDividerColor,
+                  (_, __) => Divider(
+                    color: context.chessColors.divider,
                     height: 1,
                     indent: 14,
                   ),
@@ -1165,18 +1169,22 @@ class _ExplorerHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
       child: Row(
         children: [
-          const Icon(Icons.menu_book_outlined, size: 14, color: kPrimaryColor),
+          Icon(
+            Icons.menu_book_outlined,
+            size: 14,
+            color: context.chessColors.accent,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Row(
               children: [
-                const Flexible(
+                Flexible(
                   child: Text(
                     'Opening Explorer',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.2,
@@ -1193,13 +1201,13 @@ class _ExplorerHeader extends StatelessWidget {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: kBlack3Color,
+                      color: context.chessColors.hover,
                       borderRadius: BorderRadius.circular(3),
                     ),
                     child: Text(
                       '$moveCount',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -1211,19 +1219,19 @@ class _ExplorerHeader extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           if (isLoading)
-            const SizedBox(
+            SizedBox(
               width: 12,
               height: 12,
               child: DesktopSpinner(
                 strokeWidth: 1.4,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             )
           else
             Text(
               '${_formatGamesCount(totalGames)} games',
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -1247,9 +1255,11 @@ class _ColumnHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: kBackgroundColor,
-        border: Border(bottom: BorderSide(color: kDividerColor, width: 1)),
+      decoration: BoxDecoration(
+        color: context.chessColors.background,
+        border: Border(
+          bottom: BorderSide(color: context.chessColors.divider, width: 1),
+        ),
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: dims.headerHeight),
@@ -1272,9 +1282,9 @@ class _ColumnHeader extends StatelessWidget {
                 Flexible(
                   child: _ResultBarSlot(
                     dims: dims,
-                    child: const Align(
+                    child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Text('RESULT', style: _kHeaderStyle),
+                      child: Text('RESULT', style: _kHeaderStyle(context)),
                     ),
                   ),
                 ),
@@ -1360,15 +1370,15 @@ class _ColumnHeader extends StatelessWidget {
   }
 }
 
-const TextStyle _kHeaderStyle = TextStyle(
-  color: kLightGreyColor,
+TextStyle _kHeaderStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.muted,
   fontSize: 10,
   fontWeight: FontWeight.w800,
   letterSpacing: 0.55,
 );
 
-const TextStyle _kHeaderActiveStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _kHeaderActiveStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 10,
   fontWeight: FontWeight.w800,
   letterSpacing: 0.55,
@@ -1400,7 +1410,8 @@ class _SortHeaderState extends State<_SortHeader> {
   Widget build(BuildContext context) {
     final active = widget.sort?.field == widget.field;
     final ascending = widget.sort?.ascending ?? true;
-    final style = active ? _kHeaderActiveStyle : _kHeaderStyle;
+    final style =
+        active ? _kHeaderActiveStyle(context) : _kHeaderStyle(context);
     final rightAligned = widget.align == TextAlign.right;
     final children = <Widget>[
       Flexible(
@@ -1417,11 +1428,15 @@ class _SortHeaderState extends State<_SortHeader> {
         Icon(
           ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
           size: 10,
-          color: kPrimaryColor,
+          color: context.chessColors.accent,
         ),
       ] else if (_hovered) ...[
         const SizedBox(width: 2),
-        const Icon(Icons.unfold_more_rounded, size: 10, color: kLightGreyColor),
+        Icon(
+          Icons.unfold_more_rounded,
+          size: 10,
+          color: context.chessColors.muted,
+        ),
       ],
     ];
     return ClickCursor(
@@ -1556,7 +1571,8 @@ Position? _cachedExplorerPositionForFen(String fen) {
     parsed = null;
   }
   _explorerFenPositionCache[fen] = parsed;
-  while (_explorerFenPositionCache.length > _kExplorerFenPositionCacheCapacity) {
+  while (_explorerFenPositionCache.length >
+      _kExplorerFenPositionCacheCapacity) {
     _explorerFenPositionCache.remove(_explorerFenPositionCache.keys.first);
   }
   return parsed;
@@ -1648,9 +1664,9 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
     final selected = widget.selected;
     final backgroundColor =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.16)
+            ? context.chessColors.accent.withValues(alpha: 0.16)
             : (widget.enableHoverFeedback && _hovered
-                ? kBlack3Color
+                ? context.chessColors.hover
                 : Colors.transparent);
     final warm = widget.onWarmMove;
     return ClickCursor(
@@ -1695,7 +1711,10 @@ class _MoveRowState extends ConsumerState<_MoveRow> {
               foregroundDecoration: BoxDecoration(
                 border: Border(
                   left: BorderSide(
-                    color: selected ? kPrimaryColor : const Color(0x00000000),
+                    color:
+                        selected
+                            ? context.chessColors.accent
+                            : const Color(0x00000000),
                     width: 2,
                   ),
                 ),
@@ -1804,8 +1823,8 @@ class _GamesCountCell extends StatelessWidget {
         textAlign: TextAlign.right,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 13,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
@@ -1827,8 +1846,8 @@ class _LastPlayedCell extends StatelessWidget {
       textAlign: TextAlign.right,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 11,
         fontFeatures: [FontFeature.tabularFigures()],
       ),
@@ -1853,14 +1872,14 @@ class _MoveLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const sanStyle = TextStyle(
-      color: kWhiteColor,
+    final sanStyle = TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 13,
       fontWeight: FontWeight.w700,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    const prefixStyle = TextStyle(
-      color: kLightGreyColor,
+    final prefixStyle = TextStyle(
+      color: context.chessColors.muted,
       fontSize: 12,
       fontWeight: FontWeight.w500,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -2008,7 +2027,7 @@ class _ScoreCell extends StatelessWidget {
             ? kMoveStatWhiteColor
             : score <= 0.45
             ? kChessBlackMoveColor
-            : kWhiteColor70;
+            : context.chessColors.secondary;
     return Align(
       alignment: Alignment.centerRight,
       child: Text(
@@ -2150,16 +2169,18 @@ class _OpenGamesIconState extends State<_OpenGamesIcon> {
               decoration: BoxDecoration(
                 color:
                     _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.18)
-                        : kPrimaryColor.withValues(alpha: 0),
+                        ? context.chessColors.accent.withValues(alpha: 0.18)
+                        : context.chessColors.accent.withValues(alpha: 0),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: TweenAnimationBuilder<Color?>(
                 tween: ColorTween(
                   end:
                       _hovered
-                          ? kPrimaryColor
-                          : (active ? kWhiteColor70 : kLightGreyColor),
+                          ? context.chessColors.accent
+                          : (active
+                              ? context.chessColors.secondary
+                              : context.chessColors.muted),
                 ),
                 duration: const Duration(milliseconds: 120),
                 curve: Curves.easeOut,
@@ -2197,13 +2218,13 @@ class _ExplorerEmpty extends StatelessWidget {
         final horizontalPadding = compact ? 16.0 : 24.0;
         final verticalPadding = ultraCompact ? 6.0 : (compact ? 10.0 : 24.0);
         final titleStyle = TextStyle(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontSize: compact ? 12 : 13,
           fontWeight: FontWeight.w600,
           height: 1.2,
         );
         final messageStyle = TextStyle(
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           fontSize: compact ? 10.5 : 11,
           height: 1.2,
         );
@@ -2220,7 +2241,11 @@ class _ExplorerEmpty extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!ultraCompact) ...[
-                    Icon(icon, size: compact ? 18 : 24, color: kLightGreyColor),
+                    Icon(
+                      icon,
+                      size: compact ? 18 : 24,
+                      color: context.chessColors.muted,
+                    ),
                     SizedBox(height: compact ? 6 : 10),
                   ],
                   Text(

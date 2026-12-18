@@ -91,8 +91,8 @@ class LocalGamePlayerCell extends ConsumerWidget {
               displayName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,
                 height: 1.1,
@@ -104,8 +104,8 @@ class LocalGamePlayerCell extends ConsumerWidget {
             const SizedBox(width: _kLibraryPlayerRatingGap),
             Text(
               rating.trim(),
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),

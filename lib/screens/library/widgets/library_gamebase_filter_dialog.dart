@@ -291,7 +291,7 @@ class _LibraryGamebaseFilterDialogState
         width: dialogWidth,
         constraints: BoxConstraints(maxHeight: 560.h),
         decoration: BoxDecoration(
-          color: kBackgroundColor,
+          color: context.chessColors.background,
           borderRadius: BorderRadius.circular(4.br),
         ),
         child: Column(
@@ -417,9 +417,11 @@ class _LibraryGamebaseFilterDialogState
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
           decoration: BoxDecoration(
-            color: kPrimaryColor.withValues(alpha: 0.1),
+            color: context.chessColors.accent.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(4.br),
-            border: Border.all(color: kPrimaryColor.withValues(alpha: 0.4)),
+            border: Border.all(
+              color: context.chessColors.accent.withValues(alpha: 0.4),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -427,11 +429,15 @@ class _LibraryGamebaseFilterDialogState
               Text(
                 label,
                 style: AppTypography.textXsMedium.copyWith(
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                 ),
               ),
               SizedBox(width: 4.w),
-              Icon(Icons.close_rounded, color: kPrimaryColor, size: 14.ic),
+              Icon(
+                Icons.close_rounded,
+                color: context.chessColors.accent,
+                size: 14.ic,
+              ),
             ],
           ),
         ),
@@ -518,13 +524,15 @@ class _LibraryGamebaseFilterDialogState
             children: [
               Text(
                 'Filters',
-                style: AppTypography.textMdBold.copyWith(color: kWhiteColor),
+                style: AppTypography.textMdBold.copyWith(
+                  color: context.chessColors.foreground,
+                ),
               ),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: Icon(
                   Icons.close_rounded,
-                  color: kWhiteColor.withValues(alpha: 0.6),
+                  color: context.chessColors.foreground.withValues(alpha: 0.6),
                   size: 20.ic,
                 ),
               ),
@@ -552,13 +560,15 @@ class _LibraryGamebaseFilterDialogState
               child: Container(
                 height: 40.h,
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(4.br),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   'Reset',
-                  style: AppTypography.textSmBold.copyWith(color: kWhiteColor),
+                  style: AppTypography.textSmBold.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
                 ),
               ),
             ),
@@ -571,7 +581,7 @@ class _LibraryGamebaseFilterDialogState
               child: Container(
                 height: 40.h,
                 decoration: BoxDecoration(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   borderRadius: BorderRadius.circular(4.br),
                 ),
                 alignment: Alignment.center,
@@ -614,7 +624,7 @@ class _LibraryGamebaseFilterDialogState
     return Text(
       text,
       style: AppTypography.textSmMedium.copyWith(
-        color: kWhiteColor,
+        color: context.chessColors.foreground,
         letterSpacing: 0.3,
       ),
     );

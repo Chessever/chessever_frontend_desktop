@@ -694,9 +694,9 @@ class LibraryPane extends HookConsumerWidget {
             );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: LibraryDropArbiterScope(
           arbiter: arbiter,
           child: LocalChessDropZone(
@@ -901,14 +901,16 @@ class _FolderRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: kDividerColor)),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.divider),
+              ),
             ),
             child: Row(
               children: [
@@ -949,13 +951,13 @@ class _FolderRail extends StatelessWidget {
               ],
             ),
           ),
-          Expanded(child: _body()),
+          Expanded(child: _body(context)),
         ],
       ),
     );
   }
 
-  Widget _body() {
+  Widget _body(BuildContext context) {
     if (isLoading) return const _RailLoading();
     final folders = [kTwicFolder, ...ownedFolders, ...subscribedFolders];
     return DesktopScrollHost(
@@ -985,10 +987,10 @@ class _FolderRail extends StatelessWidget {
             selected: !homeSelected && kTwicBookId == selectedId,
             onTap: () => onSelect(kTwicBookId),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(18, 12, 18, 0),
             child: ColoredBox(
-              color: kDividerColor,
+              color: context.chessColors.divider,
               child: SizedBox(height: 1, width: double.infinity),
             ),
           ),
@@ -1166,14 +1168,14 @@ class _RailHeader extends StatelessWidget {
     return Container(
       height: 42,
       padding: const EdgeInsets.fromLTRB(14, 8, 8, 6),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.view_sidebar_outlined,
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
             size: 16,
           ),
           const SizedBox(width: 8),
@@ -1181,8 +1183,8 @@ class _RailHeader extends StatelessWidget {
             child: Text(
               title,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -1243,12 +1245,14 @@ class _PinnedSystemFolderRowState extends State<_PinnedSystemFolderRow>
   Widget build(BuildContext context) {
     final fg =
         widget.selected
-            ? kPrimaryColor
-            : (_hovered ? kWhiteColor : kWhiteColor70);
+            ? context.chessColors.accent
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
     final bg =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.12)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.12)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final nudgeX = _pressed ? -1.5 : (_hovered ? 3.0 : 0.0);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 1, 8, 1),
@@ -1278,7 +1282,7 @@ class _PinnedSystemFolderRowState extends State<_PinnedSystemFolderRow>
                 border: Border.all(
                   color:
                       widget.selected
-                          ? kPrimaryColor.withValues(alpha: 0.45)
+                          ? context.chessColors.accent.withValues(alpha: 0.45)
                           : Colors.transparent,
                 ),
               ),
@@ -1317,7 +1321,9 @@ class _PinnedSystemFolderRowState extends State<_PinnedSystemFolderRow>
                             Text(
                               widget.trailingLabel!,
                               style: TextStyle(
-                                color: kLightGreyColor.withValues(alpha: 0.85),
+                                color: context.chessColors.muted.withValues(
+                                  alpha: 0.85,
+                                ),
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: const [
@@ -1332,7 +1338,7 @@ class _PinnedSystemFolderRowState extends State<_PinnedSystemFolderRow>
                               child: Icon(
                                 widget.trailingIcon,
                                 size: 11,
-                                color: kLightGreyColor,
+                                color: context.chessColors.muted,
                               ),
                             ),
                         ],
@@ -1356,11 +1362,11 @@ class _RailEmptyHint extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
+        children: [
           Text(
             'YOUR FOLDERS',
             style: TextStyle(
-              color: kLightGreyColor,
+              color: context.chessColors.muted,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.7,
@@ -1369,7 +1375,11 @@ class _RailEmptyHint extends StatelessWidget {
           SizedBox(height: 6),
           Text(
             'Create a cloud folder or database from Library Home.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+              height: 1.4,
+            ),
           ),
         ],
       ),
@@ -1391,8 +1401,8 @@ class _RailGroupHeader extends StatelessWidget {
         children: [
           Text(
             label.toUpperCase(),
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.7,
@@ -1402,7 +1412,7 @@ class _RailGroupHeader extends StatelessWidget {
           Text(
             '$count',
             style: TextStyle(
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w600,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -1419,13 +1429,13 @@ class _RailLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 16,
         height: 16,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -1444,7 +1454,7 @@ class _RailSyncWarning extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
         decoration: BoxDecoration(
-          color: kBlack3Color.withValues(alpha: 0.65),
+          color: context.chessColors.hover.withValues(alpha: 0.65),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: const Color(0xFFFFC857).withValues(alpha: 0.26),
@@ -1466,10 +1476,10 @@ class _RailSyncWarning extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Cloud folders unavailable',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1477,8 +1487,8 @@ class _RailSyncWarning extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     libraryFolderSyncErrorMessage(error),
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 11,
                       height: 1.25,
                     ),
@@ -1561,11 +1571,13 @@ class _FolderRowState extends ConsumerState<_FolderRow>
     final fg =
         widget.selected
             ? chrome.accent
-            : (_hovered ? kWhiteColor : kWhiteColor70);
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
     final bg =
         widget.selected
             ? chrome.accent.withValues(alpha: 0.12)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final nudgeX = _pressed ? -1.5 : (_hovered ? 3.0 : 0.0);
     final depth = widget.depth;
     return FolderDropTarget(
@@ -1704,10 +1716,10 @@ class _FolderRowState extends ConsumerState<_FolderRow>
                               ),
                             ),
                             if (widget.folder.isSubscribed)
-                              const Icon(
+                              Icon(
                                 Icons.lock_outline_rounded,
                                 size: 11,
-                                color: kLightGreyColor,
+                                color: context.chessColors.muted,
                               ),
                           ],
                         ),
@@ -2430,8 +2442,8 @@ class _MyDatabasesHeader extends StatelessWidget {
     const importHint = 'Import PGN, compressed PGN, or ChessBase files';
     return Container(
       height: 64,
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: BucketedLayoutBuilder<bool>(
         bucket:
@@ -3893,9 +3905,9 @@ class _MyDatabasesBoard extends HookConsumerWidget {
           builder:
               (context, candidates, _) => Draggable<String>(
                 data: item.stableKey,
-                feedback: const Icon(
+                feedback: Icon(
                   Icons.push_pin_rounded,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                 ),
                 child: Opacity(
                   opacity: candidates.isEmpty ? 1 : .65,
@@ -4225,12 +4237,15 @@ class _MyDatabasesBoard extends HookConsumerWidget {
         return AnimatedContainer(
           duration: _kLibraryHoverColorDuration,
           curve: _kLibraryHoverColorCurve,
-          color: phone ? kBackgroundColor : kBlack2Color,
+          color:
+              phone
+                  ? context.chessColors.background
+                  : context.chessColors.panel,
           foregroundDecoration:
               isHovering
                   ? BoxDecoration(
                     border: Border.all(
-                      color: kPrimaryColor.withValues(alpha: 0.70),
+                      color: context.chessColors.accent.withValues(alpha: 0.70),
                       width: 2,
                     ),
                   )
@@ -4274,9 +4289,9 @@ class _LibraryBlockingProgressOverlay extends StatelessWidget {
             width: 340,
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: kBlack3Color,
+              color: context.chessColors.hover,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
               boxShadow: [
                 BoxShadow(
                   color: kBlackColor.withValues(alpha: 0.35),
@@ -4300,16 +4315,19 @@ class _LibraryBlockingProgressOverlay extends StatelessWidget {
                             progress.fraction <= 0 || progress.fraction >= 1
                                 ? null
                                 : progress.fraction,
-                        valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
-                        backgroundColor: kWhiteColor.withValues(alpha: 0.10),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
+                        backgroundColor: context.chessColors.foreground
+                            .withValues(alpha: 0.10),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         title,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
@@ -4317,8 +4335,8 @@ class _LibraryBlockingProgressOverlay extends StatelessWidget {
                     ),
                     Text(
                       '${progress.percent}%',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -4331,14 +4349,21 @@ class _LibraryBlockingProgressOverlay extends StatelessWidget {
                   child: LinearProgressIndicator(
                     minHeight: 4,
                     value: progress.fraction,
-                    backgroundColor: kWhiteColor.withValues(alpha: 0.10),
-                    valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
+                    backgroundColor: context.chessColors.foreground.withValues(
+                      alpha: 0.10,
+                    ),
+                    valueColor: AlwaysStoppedAnimation(
+                      context.chessColors.accent,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   progress.message,
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -4367,9 +4392,9 @@ class _ConfirmDeleteLocalDatabaseDialog extends StatelessWidget {
         width: 440,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
           boxShadow: [
             BoxShadow(
               color: kBlackColor.withValues(alpha: 0.42),
@@ -4384,9 +4409,9 @@ class _ConfirmDeleteLocalDatabaseDialog extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.delete_forever_outlined,
-                  color: kRedColor,
+                  color: context.chessColors.error,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -4395,8 +4420,8 @@ class _ConfirmDeleteLocalDatabaseDialog extends StatelessWidget {
                     'Delete ${entry.displayName} from computer?',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
                     ),
@@ -4407,8 +4432,8 @@ class _ConfirmDeleteLocalDatabaseDialog extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               details,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 height: 1.45,
               ),
@@ -4450,9 +4475,9 @@ class _ConfirmRemoveLocalDatabaseDialog extends StatelessWidget {
         width: 440,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
           boxShadow: [
             BoxShadow(
               color: kBlackColor.withValues(alpha: 0.42),
@@ -4467,9 +4492,9 @@ class _ConfirmRemoveLocalDatabaseDialog extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.remove_circle_outline_rounded,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -4478,8 +4503,8 @@ class _ConfirmRemoveLocalDatabaseDialog extends StatelessWidget {
                     'Remove ${entry.displayName}?',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
                     ),
@@ -4492,8 +4517,8 @@ class _ConfirmRemoveLocalDatabaseDialog extends StatelessWidget {
               'This removes the database from Library Home only. The original '
               'files stay on your computer and can be added again later.\n\n'
               '${entry.path}',
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 height: 1.45,
               ),
@@ -4546,9 +4571,9 @@ class _ConfirmDeleteLocalFolderDialog extends StatelessWidget {
         width: 460,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
           boxShadow: [
             BoxShadow(
               color: kBlackColor.withValues(alpha: 0.42),
@@ -4563,9 +4588,9 @@ class _ConfirmDeleteLocalFolderDialog extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.delete_forever_outlined,
-                  color: kRedColor,
+                  color: context.chessColors.error,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -4574,8 +4599,8 @@ class _ConfirmDeleteLocalFolderDialog extends StatelessWidget {
                     'Delete ${group.label}?',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
                     ),
@@ -4586,8 +4611,8 @@ class _ConfirmDeleteLocalFolderDialog extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               details,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 height: 1.45,
               ),
@@ -4999,7 +5024,7 @@ class _DatabaseBoardIcon extends StatelessWidget {
               height: size * 0.52,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 shape: BoxShape.circle,
                 border: Border.all(color: color.withValues(alpha: 0.55)),
               ),
@@ -5044,7 +5069,7 @@ class _FolderHierarchyGlyph extends StatelessWidget {
               height: size * 0.42,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(size * 0.10),
                 border: Border.all(
                   color: color.withValues(alpha: 0.70),
@@ -5207,7 +5232,7 @@ class _DatabaseBoardTileState extends State<_DatabaseBoardTile>
             ? chrome.accent.withValues(alpha: 0.78)
             : _hovered
             ? chrome.accent.withValues(alpha: 0.38)
-            : kDividerColor;
+            : context.chessColors.divider;
     return SizedBox(
       width: _kDatabaseBoardTileWidth,
       height: _kDatabaseBoardTileHeight,
@@ -5249,7 +5274,9 @@ class _DatabaseBoardTileState extends State<_DatabaseBoardTile>
                       color:
                           widget.selected
                               ? chrome.accent.withValues(alpha: 0.12)
-                              : (_hovered ? kBlack3Color : kBlack2Color),
+                              : (_hovered
+                                  ? context.chessColors.hover
+                                  : context.chessColors.panel),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: borderColor),
                       // Left edge accent encodes kind (folder amber vs DB primary).
@@ -5298,8 +5325,8 @@ class _DatabaseBoardTileState extends State<_DatabaseBoardTile>
                                       widget.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: kWhiteColor,
+                                      style: TextStyle(
+                                        color: context.chessColors.foreground,
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
                                         height: 1.15,
@@ -5325,7 +5352,8 @@ class _DatabaseBoardTileState extends State<_DatabaseBoardTile>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: kWhiteColor.withValues(alpha: 0.62),
+                                    color: context.chessColors.foreground
+                                        .withValues(alpha: 0.62),
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                     height: 1.15,
@@ -5374,8 +5402,8 @@ class _DatabaseBoardListHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isCompactWebLayout(context)) return const SizedBox.shrink();
-    final style = kLibraryCatalogHeaderStyle.copyWith(
-      color: kWhiteColor70,
+    final style = kLibraryCatalogHeaderStyle(context).copyWith(
+      color: context.chessColors.secondary,
       fontSize: 11.5,
       fontWeight: FontWeight.w600,
     );
@@ -5494,7 +5522,7 @@ class _ResizableDatabaseHeaderCellState
                     widget.ascending!
                         ? Icons.arrow_upward_rounded
                         : Icons.arrow_downward_rounded,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     size: 13,
                   ),
                 ],
@@ -5661,12 +5689,12 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                               opacity: hovered ? 1 : 0,
                               child: Draggable<String>(
                                 data: widget.reorderKey!,
-                                feedback: const Material(
+                                feedback: Material(
                                   color: Colors.transparent,
                                   child: Icon(
                                     Icons.drag_indicator_rounded,
                                     size: 18,
-                                    color: kPrimaryColor,
+                                    color: context.chessColors.accent,
                                   ),
                                 ),
                                 childWhenDragging: const SizedBox(
@@ -5677,7 +5705,7 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                                   message: 'Drag to reorder',
                                   child: MouseRegion(
                                     cursor: SystemMouseCursors.grab,
-                                    child: const SizedBox(
+                                    child: SizedBox(
                                       key: ValueKey<String>(
                                         'library-home-reorder-handle',
                                       ),
@@ -5686,7 +5714,7 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                                       child: Icon(
                                         Icons.drag_indicator_rounded,
                                         size: 17,
-                                        color: kWhiteColor70,
+                                        color: context.chessColors.secondary,
                                       ),
                                     ),
                                   ),
@@ -5706,6 +5734,7 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: libraryCatalogTitleStyle(
+                              context,
                               selected: widget.selected,
                             ).copyWith(
                               fontSize: 13.5,
@@ -5764,8 +5793,11 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
             border:
                 candidates.isEmpty
                     ? null
-                    : const Border(
-                      top: BorderSide(color: kPrimaryColor, width: 2),
+                    : Border(
+                      top: BorderSide(
+                        color: context.chessColors.accent,
+                        width: 2,
+                      ),
                     ),
           ),
           child: row,
@@ -5793,14 +5825,20 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                 widget.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: libraryCatalogTitleStyle(selected: widget.selected),
+                style: libraryCatalogTitleStyle(
+                  context,
+                  selected: widget.selected,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 '${widget.details} · ${widget.source}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 11,
+                ),
               ),
             ],
           ),
@@ -5833,9 +5871,9 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                 ),
           )
         else
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
             size: 18,
           ),
       ],
@@ -5916,8 +5954,8 @@ class _DatabaseBoardMutedCell extends StatelessWidget {
     value.isEmpty ? '—' : value,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
-    style: const TextStyle(
-      color: kWhiteColor70,
+    style: TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 12.5,
       fontWeight: FontWeight.w500,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -6192,13 +6230,15 @@ class _CloudDatabaseMiniPreview extends HookConsumerWidget {
         child: _MiniDatabasePreviewFrame(
           child:
               analyses.isInitialLoading
-                  ? const Center(
+                  ? Center(
                     child: SizedBox(
                       width: 18,
                       height: 18,
                       child: DesktopSpinner(
                         strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
                       ),
                     ),
                   )
@@ -6508,13 +6548,15 @@ class _TwicDatabaseMiniPreview extends HookConsumerWidget {
         child: _MiniDatabasePreviewFrame(
           child:
               games.isEmpty && state.isLoading
-                  ? const Center(
+                  ? Center(
                     child: SizedBox(
                       width: 18,
                       height: 18,
                       child: DesktopSpinner(
                         strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
                       ),
                     ),
                   )
@@ -6992,13 +7034,15 @@ class _LocalDatabaseMiniPreview extends ConsumerWidget {
               Expanded(
                 child:
                     visibleGames.isEmpty && isLoadingPreviewPage
-                        ? const Center(
+                        ? Center(
                           child: SizedBox(
                             width: 18,
                             height: 18,
                             child: DesktopSpinner(
                               strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                              valueColor: AlwaysStoppedAnimation(
+                                context.chessColors.accent,
+                              ),
                             ),
                           ),
                         )
@@ -7030,17 +7074,19 @@ class _LocalDatabaseMiniPreview extends ConsumerWidget {
                                 ),
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: kBlack2Color,
+                                    color: context.chessColors.panel,
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: kDividerColor),
+                                    border: Border.all(
+                                      color: context.chessColors.divider,
+                                    ),
                                   ),
                                   clipBehavior: Clip.antiAlias,
                                   child: Column(
                                     children: [
                                       const _TwicTableHeader(),
-                                      const Divider(
+                                      Divider(
                                         height: 1,
-                                        color: kDividerColor,
+                                        color: context.chessColors.divider,
                                       ),
                                       Expanded(
                                         child: ListView.builder(
@@ -7150,9 +7196,11 @@ class _LocalMiniPreviewLoadingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(bottom: BorderSide(color: kDividerColor, width: 1)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(
+          bottom: BorderSide(color: context.chessColors.divider, width: 1),
+        ),
       ),
       child: Row(
         children: [
@@ -7160,18 +7208,20 @@ class _LocalMiniPreviewLoadingRow extends StatelessWidget {
             width: 36,
             child:
                 isLoading
-                    ? const SizedBox(
+                    ? SizedBox(
                       width: 14,
                       height: 14,
                       child: DesktopSpinner(
                         strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
                       ),
                     )
-                    : const Icon(
+                    : Icon(
                       Icons.expand_more_rounded,
                       size: 16,
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                     ),
           ),
           Expanded(
@@ -7181,8 +7231,8 @@ class _LocalMiniPreviewLoadingRow extends StatelessWidget {
                   : '$loadedCount of $totalCount loaded',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -7270,6 +7320,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
             duration: const Duration(milliseconds: 100),
             curve: _kLibraryHoverColorCurve,
             decoration: librarySelectedRowDecoration(
+              context,
               selected: widget.selected,
               hovered: _hovered,
             ),
@@ -7307,7 +7358,10 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     event,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kWhiteColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
                 const SizedBox(width: _kPreviewColGap),
@@ -7323,8 +7377,8 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 11,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -7545,7 +7599,7 @@ class _FolderContentView extends HookConsumerWidget {
     }
 
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -7890,19 +7944,25 @@ class _ReadOnlyBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.9),
+        color: context.chessColors.hover.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.85)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.85),
+        ),
       ),
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lock_outline_rounded, size: 9, color: kLightGreyColor),
+          Icon(
+            Icons.lock_outline_rounded,
+            size: 9,
+            color: context.chessColors.muted,
+          ),
           SizedBox(width: 4),
           Text(
             'Subscribed',
             style: TextStyle(
-              color: kLightGreyColor,
+              color: context.chessColors.muted,
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.3,
@@ -7973,14 +8033,21 @@ class _OverflowMenuButtonState extends State<_OverflowMenuButton>
               height: 32,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: _hovered ? kBlack3Color : Colors.transparent,
+                color:
+                    _hovered ? context.chessColors.hover : Colors.transparent,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
-                  color: _hovered ? kDividerColor : Colors.transparent,
+                  color:
+                      _hovered
+                          ? context.chessColors.divider
+                          : Colors.transparent,
                 ),
               ),
               child: _EasedColor(
-                color: _hovered ? kWhiteColor : kWhiteColor70,
+                color:
+                    _hovered
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
                 builder:
                     (context, fg, _) =>
                         Icon(Icons.more_horiz_rounded, size: 18, color: fg),
@@ -8014,9 +8081,11 @@ class _ContentToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         border: Border(
-          bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.75)),
+          bottom: BorderSide(
+            color: context.chessColors.divider.withValues(alpha: 0.75),
+          ),
         ),
       ),
       child: Padding(
@@ -8070,9 +8139,9 @@ class _ViewModeToggle extends StatelessWidget {
     return Container(
       height: 32,
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       padding: const EdgeInsets.all(2),
       child: Row(
@@ -8133,12 +8202,14 @@ class _ViewModeButtonState extends State<_ViewModeButton>
   Widget build(BuildContext context) {
     final fg =
         widget.selected
-            ? kPrimaryColor
-            : (_hovered ? kWhiteColor : kWhiteColor70);
+            ? context.chessColors.accent
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
     final bg =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.14)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.14)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     return DesktopTooltip(
       message: widget.tooltip,
       child: ClickCursor(
@@ -8211,13 +8282,13 @@ class _GamesBody extends ConsumerWidget {
     // rows that are already on screen. Only a database with nothing loaded may
     // be replaced by a loading or error placeholder.
     if (analyses.isInitialLoading) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 18,
           height: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -8229,7 +8300,7 @@ class _GamesBody extends ConsumerWidget {
           padding: const EdgeInsets.all(24),
           child: Text(
             'Could not load games: $loadError',
-            style: const TextStyle(color: kRedColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.error, fontSize: 12),
           ),
         ),
       );
@@ -8574,12 +8645,17 @@ class _SelectableLibraryGameCardState
           curve: _kLibraryHoverColorCurve,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
-            color: kPrimaryColor.withValues(alpha: widget.selected ? 0.10 : 0),
+            color: context.chessColors.accent.withValues(
+              alpha: widget.selected ? 0.10 : 0,
+            ),
           ),
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: widget.selected ? kPrimaryColor : const Color(0x00000000),
+              color:
+                  widget.selected
+                      ? context.chessColors.accent
+                      : const Color(0x00000000),
               width: 1.5,
             ),
           ),
@@ -8629,9 +8705,9 @@ class _GamesTable extends HookWidget {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: Container(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -8644,7 +8720,7 @@ class _GamesTable extends HookWidget {
               onColumnFlexesChanged: (next) => columnFlexes.value = next,
               onColumnOrderChanged: (next) => columnOrder.value = next,
             ),
-            const Divider(height: 1, color: kDividerColor),
+            Divider(height: 1, color: context.chessColors.divider),
             Expanded(
               child: ListKeyboardScrollFocus(
                 controller: scrollController,
@@ -8655,7 +8731,10 @@ class _GamesTable extends HookWidget {
                   padding: EdgeInsets.zero,
                   itemCount: rows.length,
                   separatorBuilder:
-                      (_, __) => const Divider(height: 1, color: kDividerColor),
+                      (_, __) => Divider(
+                        height: 1,
+                        color: context.chessColors.divider,
+                      ),
                   itemBuilder:
                       (context, i) => _GamesTableRow(
                         index: i + 1,
@@ -8950,14 +9029,14 @@ class _GamesTableHeader extends StatelessWidget {
                 width: columnFlexes.widthFor(column),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 decoration: BoxDecoration(
-                  color: kBlack3Color.withValues(alpha: 0.92),
+                  color: context.chessColors.hover.withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: kPrimaryColor),
+                  border: Border.all(color: context.chessColors.accent),
                 ),
                 child: Text(
                   column.label,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
@@ -8970,7 +9049,10 @@ class _GamesTableHeader extends StatelessWidget {
                 border:
                     active
                         ? Border(
-                          left: BorderSide(color: kPrimaryColor, width: 2),
+                          left: BorderSide(
+                            color: context.chessColors.accent,
+                            width: 2,
+                          ),
                         )
                         : null,
               ),
@@ -8986,7 +9068,7 @@ class _GamesTableHeader extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.fromLTRB(8 + leadingInset, 10, 14, 10),
-      color: kBlack3Color.withValues(alpha: 0.4),
+      color: context.chessColors.hover.withValues(alpha: 0.4),
       child: Row(
         children: [
           for (final column in visibleColumns) ...[
@@ -9033,14 +9115,14 @@ class _HeaderResizeGapState extends State<_HeaderResizeGap> {
           _pendingDelta = 0;
           widget.onDrag(delta);
         },
-        child: const SizedBox(
+        child: SizedBox(
           width: 10,
           child: Center(
             child: SizedBox(
               width: 1,
               height: 18,
               child: DecoratedBox(
-                decoration: BoxDecoration(color: kDividerColor),
+                decoration: BoxDecoration(color: context.chessColors.divider),
               ),
             ),
           ),
@@ -9077,7 +9159,11 @@ class _HeaderCellState extends State<_HeaderCell>
   Widget build(BuildContext context) {
     final active = widget.sort.key == widget.key_;
     final color =
-        active ? kPrimaryColor : (_hovered ? kWhiteColor : kLightGreyColor);
+        active
+            ? context.chessColors.accent
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.muted);
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
@@ -9217,8 +9303,8 @@ class _GamesTableRowState extends State<_GamesTableRow>
           _GamesTableColumn.number => Text(
             widget.index.toString(),
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -9244,15 +9330,18 @@ class _GamesTableRowState extends State<_GamesTableRow>
             eventLine,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
           _GamesTableColumn.eco => _EcoCell(eco: eco),
           _GamesTableColumn.date => Text(
             _displayGameDate(s('Date')),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -9260,8 +9349,8 @@ class _GamesTableRowState extends State<_GamesTableRow>
           _GamesTableColumn.saved => Text(
             _relativeTime(a.updatedAt),
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -9339,6 +9428,7 @@ class _GamesTableRowState extends State<_GamesTableRow>
                   duration: const Duration(milliseconds: 100),
                   curve: _kLibraryHoverColorCurve,
                   decoration: librarySelectedRowDecoration(
+                    context,
                     selected: _selected,
                     hovered: _hovered,
                     bottomDivider: false,
@@ -9385,9 +9475,11 @@ class _RowDragFeedback extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.6)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.6),
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.4),
@@ -9399,7 +9491,11 @@ class _RowDragFeedback extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.grid_4x4_outlined, size: 14, color: kPrimaryColor),
+            Icon(
+              Icons.grid_4x4_outlined,
+              size: 14,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
@@ -9407,8 +9503,8 @@ class _RowDragFeedback extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -10525,20 +10621,20 @@ class _LibraryEmpty extends StatelessWidget {
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: kPrimaryColor.withValues(alpha: 0.25),
+                    color: context.chessColors.accent.withValues(alpha: 0.25),
                   ),
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 26, color: kPrimaryColor),
+                child: Icon(icon, size: 26, color: context.chessColors.accent),
               ),
               const SizedBox(height: 16),
               Text(
                 title,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
@@ -10548,8 +10644,8 @@ class _LibraryEmpty extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kLightGreyColor,
+                style: TextStyle(
+                  color: context.chessColors.muted,
                   fontSize: 12,
                   height: 1.45,
                 ),
@@ -10630,15 +10726,15 @@ class _ExportProgressDialogState extends State<_ExportProgressDialog> {
             ? 'Exporting ${p.processed} / ${p.total} games…'
             : 'Preparing export…';
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Center(
         child: Container(
           width: 360,
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -10646,8 +10742,8 @@ class _ExportProgressDialogState extends State<_ExportProgressDialog> {
             children: [
               Text(
                 'Exporting "${widget.folderName}"',
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -10658,14 +10754,19 @@ class _ExportProgressDialogState extends State<_ExportProgressDialog> {
                 child: DesktopLinearProgress(
                   value: p.fraction,
                   minHeight: 6,
-                  color: kPrimaryColor,
-                  backgroundColor: kWhiteColor.withValues(alpha: 0.06),
+                  color: context.chessColors.accent,
+                  backgroundColor: context.chessColors.foreground.withValues(
+                    alpha: 0.06,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 text,
-                style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.muted,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -10808,7 +10909,7 @@ class _TwicContentView extends HookConsumerWidget {
             : '${isEstimate ? '~' : ''}${formatCompactCount(totalCount)} games';
 
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -11225,19 +11326,25 @@ class _SystemDatabaseBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.40)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.40),
+        ),
       ),
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lock_outline_rounded, size: 9, color: kPrimaryColor),
+          Icon(
+            Icons.lock_outline_rounded,
+            size: 9,
+            color: context.chessColors.accent,
+          ),
           SizedBox(width: 4),
           Text(
             'System',
             style: TextStyle(
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.25,
@@ -11279,9 +11386,11 @@ class _TwicContentToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         border: Border(
-          bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.75)),
+          bottom: BorderSide(
+            color: context.chessColors.divider.withValues(alpha: 0.75),
+          ),
         ),
       ),
       child: Padding(
@@ -11395,7 +11504,7 @@ class _TwicEventChips extends StatelessWidget {
             );
           }
           if (index > events.length) {
-            return const SizedBox(
+            return SizedBox(
               width: 28,
               child: Center(
                 child: SizedBox(
@@ -11403,7 +11512,9 @@ class _TwicEventChips extends StatelessWidget {
                   height: 14,
                   child: DesktopSpinner(
                     strokeWidth: 1.5,
-                    valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                    valueColor: AlwaysStoppedAnimation(
+                      context.chessColors.accent,
+                    ),
                   ),
                 ),
               ),
@@ -11440,7 +11551,7 @@ class _TwicChipsSkeleton extends StatelessWidget {
               (_, i) => Container(
                 width: i == 0 ? 80 : 140 + (i * 14),
                 decoration: BoxDecoration(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
@@ -11474,16 +11585,20 @@ class _TwicChipState extends State<_TwicChip>
   Widget build(BuildContext context) {
     final fg =
         widget.isSelected
-            ? kPrimaryColor
-            : (_hovered ? kWhiteColor : kWhiteColor70);
+            ? context.chessColors.accent
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
     final bg =
         widget.isSelected
-            ? kPrimaryColor.withValues(alpha: 0.14)
-            : (_hovered ? kBlack3Color : kBlack2Color);
+            ? context.chessColors.accent.withValues(alpha: 0.14)
+            : (_hovered
+                ? context.chessColors.hover
+                : context.chessColors.panel);
     final border =
         widget.isSelected
-            ? kPrimaryColor.withValues(alpha: 0.6)
-            : kDividerColor;
+            ? context.chessColors.accent.withValues(alpha: 0.6)
+            : context.chessColors.divider;
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
@@ -11592,9 +11707,11 @@ class _TwicSelectedEventBar extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(left: BorderSide(color: kPrimaryColor, width: 2.5)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(
+          left: BorderSide(color: context.chessColors.accent, width: 2.5),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -11608,8 +11725,8 @@ class _TwicSelectedEventBar extends StatelessWidget {
                   aggregate.displayEvent,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.1,
@@ -11647,14 +11764,14 @@ class _TwicInfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: kLightGreyColor),
+          Icon(icon, size: 11, color: context.chessColors.muted),
           const SizedBox(width: 5),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 220),
@@ -11662,8 +11779,8 @@ class _TwicInfoChip extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
@@ -11699,13 +11816,13 @@ class _TwicGamesBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isInitialLoading) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 18,
           height: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -11900,9 +12017,9 @@ class _TwicGamesTable extends StatelessWidget {
                     : const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Container(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               clipBehavior: Clip.antiAlias,
               child: LayoutBuilder(
@@ -11917,7 +12034,7 @@ class _TwicGamesTable extends StatelessWidget {
                         showDetails: showDetails,
                         showDate: showDate,
                       ),
-                      const Divider(height: 1, color: kDividerColor),
+                      Divider(height: 1, color: context.chessColors.divider),
                       Expanded(
                         child: ListView.builder(
                           controller: scrollController,
@@ -12008,8 +12125,8 @@ class _TwicTableHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget label(String text, {bool alignEnd = false}) => Text(
       text,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.4,
@@ -12020,7 +12137,7 @@ class _TwicTableHeader extends StatelessWidget {
       // Phone width: rows stack white over black.
       return Container(
         padding: _kPreviewTableCellPadding,
-        color: kBlack3Color.withValues(alpha: 0.4),
+        color: context.chessColors.hover.withValues(alpha: 0.4),
         child: Row(
           children: [
             Expanded(child: label('Players')),
@@ -12035,7 +12152,7 @@ class _TwicTableHeader extends StatelessWidget {
     }
     return Container(
       padding: _kPreviewTableCellPadding,
-      color: kBlack3Color.withValues(alpha: 0.4),
+      color: context.chessColors.hover.withValues(alpha: 0.4),
       child: Row(
         children: [
           Expanded(flex: _kPreviewColWhite, child: label('White')),
@@ -12149,6 +12266,7 @@ class _TwicTableRowState extends State<_TwicTableRow>
               duration: const Duration(milliseconds: 100),
               curve: _kLibraryHoverColorCurve,
               decoration: librarySelectedRowDecoration(
+                context,
                 selected: widget.selected,
                 hovered: _hovered,
               ),
@@ -12244,7 +12362,10 @@ class _TwicTableRowState extends State<_TwicTableRow>
               game.tourId,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 12,
+              ),
             ),
           ),
           const SizedBox(width: _kPreviewColGap),
@@ -12260,14 +12381,14 @@ class _TwicTableRowState extends State<_TwicTableRow>
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: kBlack3Color,
+                        color: context.chessColors.hover,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: kDividerColor),
+                        border: Border.all(color: context.chessColors.divider),
                       ),
                       child: Text(
                         eco,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -12283,8 +12404,8 @@ class _TwicTableRowState extends State<_TwicTableRow>
             child: Text(
               dateLabel,
               textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -12300,7 +12421,7 @@ class _TwicLoadingMoreRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(vertical: 16),
       child: Center(
         child: SizedBox(
@@ -12308,7 +12429,7 @@ class _TwicLoadingMoreRow extends StatelessWidget {
           height: 16,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -12343,9 +12464,9 @@ class DatabaseWorkspacePane extends HookConsumerWidget {
       );
     }
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: switch (args.source) {
           DatabaseWorkspaceSource.twic => _TwicDatabaseWorkspace(tabId: tabId),
           DatabaseWorkspaceSource.folder => _FolderDatabaseWorkspace(
@@ -12887,7 +13008,7 @@ class _LocalDatabaseWorkspace extends HookConsumerWidget {
     return sourceAsync.when(
       skipLoadingOnRefresh: false,
       loading:
-          () => const Center(
+          () => Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -12899,7 +13020,7 @@ class _LocalDatabaseWorkspace extends HookConsumerWidget {
                 SizedBox(height: 12),
                 Text(
                   'Opening database…',
-                  style: TextStyle(color: kWhiteColor70),
+                  style: TextStyle(color: context.chessColors.secondary),
                 ),
               ],
             ),
@@ -13374,13 +13495,15 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
           ),
           body:
               analyses.isInitialLoading
-                  ? const Center(
+                  ? Center(
                     child: SizedBox(
                       width: 18,
                       height: 18,
                       child: DesktopSpinner(
                         strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
                       ),
                     ),
                   )
@@ -13954,8 +14077,8 @@ class _DatabaseSearchEmpty extends StatelessWidget {
         children: [
           Text(
             error ? 'The games could not be loaded' : 'No games found',
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 14,
               fontWeight: FontWeight.w700,
             ),
@@ -13965,7 +14088,7 @@ class _DatabaseSearchEmpty extends StatelessWidget {
             error
                 ? 'Check your connection and try again.'
                 : 'Remove a filter to see more games.',
-            style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.muted, fontSize: 12),
           ),
           if (error) ...[
             const SizedBox(height: 14),
@@ -14007,11 +14130,13 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
             height: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.12),
+              color: context.chessColors.accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.35),
+              ),
             ),
-            child: Icon(icon, color: kPrimaryColor, size: 18),
+            child: Icon(icon, color: context.chessColors.accent, size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -14025,8 +14150,8 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
                         ),
@@ -14039,14 +14164,14 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: kBlack2Color,
+                        color: context.chessColors.panel,
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: kDividerColor),
+                        border: Border.all(color: context.chessColors.divider),
                       ),
                       child: Text(
                         badge,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
                         ),
@@ -14059,7 +14184,10 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.muted,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -14139,11 +14267,13 @@ class _DatabaseWorkspaceBarIcon extends StatelessWidget {
     height: 26,
     alignment: Alignment.center,
     decoration: BoxDecoration(
-      color: kPrimaryColor.withValues(alpha: 0.12),
+      color: context.chessColors.accent.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+      border: Border.all(
+        color: context.chessColors.accent.withValues(alpha: 0.35),
+      ),
     ),
-    child: Icon(icon, color: kPrimaryColor, size: 14),
+    child: Icon(icon, color: context.chessColors.accent, size: 14),
   );
 }
 
@@ -14217,9 +14347,9 @@ class _DatabaseSavedGamesTable extends HookWidget {
       padding: const EdgeInsets.fromLTRB(20, 12, 10, 20),
       child: Container(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(
@@ -14251,7 +14381,7 @@ class _DatabaseSavedGamesTable extends HookWidget {
                   onColumnFlexesChanged: (next) => arrange(nextFlexes: next),
                   onColumnOrderChanged: (next) => arrange(nextOrder: next),
                 ),
-                const Divider(height: 1, color: kDividerColor),
+                Divider(height: 1, color: context.chessColors.divider),
                 Expanded(
                   child: ListView.builder(
                     controller: scrollController,
@@ -14449,8 +14579,8 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
           _GamesTableColumn.number => Text(
             widget.index.toString(),
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -14476,15 +14606,18 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
             eventLine,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
           _GamesTableColumn.eco => _EcoCell(eco: eco),
           _GamesTableColumn.date => Text(
             _displayGameDate(s('Date')),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -14492,8 +14625,8 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
           _GamesTableColumn.saved => Text(
             saved,
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -14531,6 +14664,7 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
               duration: const Duration(milliseconds: 100),
               curve: _kLibraryHoverColorCurve,
               decoration: librarySelectedRowDecoration(
+                context,
                 selected: widget.selected,
                 hovered: _hovered,
               ),
@@ -15123,12 +15257,12 @@ class _PreviewPlayersHeader extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Flexible(child: _PreviewPlayerName(name: white, alignRight: true)),
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 10),
           child: Text(
             'vs',
             style: TextStyle(
-              color: kLightGreyColor,
+              color: context.chessColors.muted,
               fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
@@ -15203,8 +15337,8 @@ class _PreviewGameMeta extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.center,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 11,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.05,
@@ -15226,8 +15360,8 @@ class _PreviewPlayerName extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: alignRight ? TextAlign.right : TextAlign.left,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w700,
       ),
@@ -15489,9 +15623,9 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -15516,21 +15650,21 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
             ),
           ),
           if (widget.isResolvingNotation)
-            const Positioned(
+            Positioned(
               left: 0,
               right: 0,
               top: 0,
               child: DesktopLinearProgress(
                 minHeight: 1,
                 backgroundColor: Colors.transparent,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             ),
           if (widget.isResolvingNotation && widget.game.mainline.isEmpty)
             Positioned.fill(
               child: ColoredBox(
-                color: kBlack2Color.withValues(alpha: 0.72),
-                child: const Center(
+                color: context.chessColors.panel.withValues(alpha: 0.72),
+                child: Center(
                   child: Padding(
                     padding: EdgeInsets.all(14),
                     child: Row(
@@ -15541,14 +15675,16 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
                           height: 14,
                           child: DesktopSpinner(
                             strokeWidth: 1.7,
-                            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                            valueColor: AlwaysStoppedAnimation(
+                              context.chessColors.accent,
+                            ),
                           ),
                         ),
                         SizedBox(width: 8),
                         Text(
                           'Loading notation...',
                           style: TextStyle(
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
@@ -15786,9 +15922,9 @@ class LibraryHomeBar extends StatelessWidget {
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: child,
     );
@@ -16187,7 +16323,7 @@ class _LibraryFolderDisclosure extends StatelessWidget {
         child: Icon(
           expanded ? Icons.expand_more_rounded : Icons.chevron_right_rounded,
           size: 16,
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
         ),
       ),
     ),

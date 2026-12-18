@@ -119,7 +119,7 @@ class DesktopBoardViewSelector extends ConsumerWidget {
     return Semantics(
       label: failed ? 'Retry 3D' : 'Board view',
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: SizedBox(
           width: 128,
           child: FSelect<_BoardViewOption>.rich(
@@ -190,9 +190,10 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
   @override
   Widget build(BuildContext context) {
     final active = widget.view == _BoardViewOption.threeD;
-    final ink = active ? kPrimaryColor : kWhiteColor70;
+    final ink =
+        active ? context.chessColors.accent : context.chessColors.secondary;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         childAnchor: Alignment.topCenter,
@@ -234,10 +235,10 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
                                     ),
                                   ),
                                   if (widget.view == entry.key)
-                                    const Icon(
+                                    Icon(
                                       Icons.check,
                                       size: 15,
-                                      color: kPrimaryColor,
+                                      color: context.chessColors.accent,
                                     ),
                                 ],
                               ),
@@ -262,12 +263,12 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
               child: Material(
                 color:
                     active
-                        ? kPrimaryColor.withValues(alpha: .10)
+                        ? context.chessColors.accent.withValues(alpha: .10)
                         : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  hoverColor: kBlack3Color,
+                  hoverColor: context.chessColors.hover,
                   onTap: _controller.toggle,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -1896,9 +1897,9 @@ class _DesktopBoardPresentationState
                         : const Color(0xff53565c),
                 alignment:
                     selected ? Alignment.centerRight : Alignment.centerLeft,
-                child: const DecoratedBox(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     shape: BoxShape.circle,
                   ),
                   child: SizedBox.square(dimension: 8),
@@ -1925,7 +1926,7 @@ class _DesktopBoardPresentationState
     final anchor = themeOpen ? Alignment.bottomLeft : Alignment.bottomRight;
     return FTheme(
       key: _studioFooterKey,
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _studioPopover,
         style:
@@ -1964,10 +1965,10 @@ class _DesktopBoardPresentationState
   }
 
   Widget _toolbar() {
-    const divider = SizedBox(
+    final divider = SizedBox(
       width: 1,
       height: 18,
-      child: ColoredBox(color: kDividerColor),
+      child: ColoredBox(color: context.chessColors.divider),
     );
     final jump = widget.onJump;
     final step = widget.onStep;
@@ -1988,11 +1989,14 @@ class _DesktopBoardPresentationState
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 6, right: 4),
                     child: Text(
                       'Theme',
-                      style: TextStyle(fontSize: 12, color: kWhiteColor70),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.chessColors.secondary,
+                      ),
                     ),
                   ),
                   _toolbarAction(
@@ -2205,7 +2209,7 @@ class _DesktopBoardPresentationState
                                     : Align(
                                       alignment: Alignment.bottomRight,
                                       child: ColoredBox(
-                                        color: kBackgroundColor,
+                                        color: context.chessColors.background,
                                         child: Padding(
                                           padding: const EdgeInsets.all(6),
                                           child: Text(
@@ -2254,8 +2258,8 @@ class _DesktopBoardPresentationState
         controller: _overlay,
         overlayChildBuilder:
             (_) => ColoredBox(
-              color: kBackgroundColor,
-              child: FTheme(data: FThemes.zinc.dark, child: _scene()),
+              color: context.chessColors.background,
+              child: FTheme(data: context.chessColors.forui, child: _scene()),
             ),
         child: Stack(
           fit: StackFit.expand,

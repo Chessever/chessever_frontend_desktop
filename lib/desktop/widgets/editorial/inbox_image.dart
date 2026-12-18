@@ -42,9 +42,9 @@ class InboxImage extends StatelessWidget {
                     ? child
                     : width != null && height != null
                     ? SizedBox(width: width, height: height)
-                    : const AspectRatio(
+                    : AspectRatio(
                       aspectRatio: 16 / 9,
-                      child: ColoredBox(color: kBlack2Color),
+                      child: ColoredBox(color: context.chessColors.panel),
                     ),
         errorBuilder: (_, _, _) => SizedBox(width: width, height: height),
       );

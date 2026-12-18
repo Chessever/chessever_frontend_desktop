@@ -69,14 +69,17 @@ Future<void> showMacOsWrongChipDialog(
     barrierDismissible: true,
     builder: (ctx) {
       return AlertDialog(
-        backgroundColor: kBlack2Color,
-        title: const Text(
+        backgroundColor: context.chessColors.panel,
+        title: Text(
           'Wrong Mac package',
-          style: TextStyle(color: kWhiteColor, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: context.chessColors.foreground,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         content: Text(
           mismatch.message,
-          style: const TextStyle(color: kWhiteColor70, height: 1.4),
+          style: TextStyle(color: context.chessColors.secondary, height: 1.4),
         ),
         actions: [
           TextButton(

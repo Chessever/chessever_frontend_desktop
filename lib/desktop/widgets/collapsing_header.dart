@@ -216,7 +216,7 @@ class CollapsingHeaderLayout extends StatefulWidget {
     this.resetKey,
     this.enabled = true,
     this.keepHeaderMounted = true,
-    this.backgroundColor = kBackgroundColor,
+    this.backgroundColor,
   });
 
   /// [header] above [body], folding when [header] is a [CollapsibleHeader]
@@ -264,7 +264,7 @@ class CollapsingHeaderLayout extends StatefulWidget {
   final bool keepHeaderMounted;
 
   /// Painted under the header, so a peeking header covers the content.
-  final Color backgroundColor;
+  final Color? backgroundColor;
 
   @override
   State<CollapsingHeaderLayout> createState() => _CollapsingHeaderLayoutState();
@@ -688,7 +688,8 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
                   widget.collapsedBar == null
                       ? 0
                       : CollapsingHeaderPolicy.barExtentHint,
-              backgroundColor: widget.backgroundColor,
+              backgroundColor:
+                  widget.backgroundColor ?? context.chessColors.background,
               children: children,
             ),
       ),

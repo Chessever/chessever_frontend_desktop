@@ -278,7 +278,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
         container: true,
         label: 'Language',
         child: FTheme(
-          data: sitePageControlsTheme,
+          data: sitePageControlsTheme(context),
           child: FSelect<String>.rich(
             key: ValueKey(filterReset.value),
             initialValue: language.value,
@@ -303,10 +303,10 @@ class SiteWatchDirectory extends HookConsumerWidget {
       '${query.value.isNotEmpty || language.value != 'all' ? ' matching your filters' : ''}',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        color: kWhiteColor70,
+        color: context.chessColors.secondary,
       ),
     );
 
@@ -335,11 +335,11 @@ class SiteWatchDirectory extends HookConsumerWidget {
                   child: count,
                 ),
               if (result.valueOrNull?.partial ?? false)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(bottom: PageGrid.space3),
                   child: Text(
                     'Some event videos could not be loaded. Try again shortly.',
-                    style: kSiteBodyStyle,
+                    style: kSiteBodyStyle(context),
                   ),
                 ),
               if (result.hasError)
@@ -351,9 +351,9 @@ class SiteWatchDirectory extends HookConsumerWidget {
                   onOpenWebsite: onOpenWebsite,
                 )
               else if (result.isLoading)
-                const Text(
+                Text(
                   'Loading event videos…\nThe library is being refreshed.',
-                  style: kSiteBodyStyle,
+                  style: kSiteBodyStyle(context),
                 )
               else if (filtered.isEmpty)
                 Padding(
@@ -368,7 +368,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
                         events.isEmpty
                             ? 'No published event videos right now'
                             : 'No matching videos',
-                        style: kSiteBodyStyle,
+                        style: kSiteBodyStyle(context),
                       ),
                       if (events.isEmpty)
                         SiteRichText(
@@ -380,9 +380,9 @@ class SiteWatchDirectory extends HookConsumerWidget {
                           onLink: onLink,
                         )
                       else
-                        const Text(
+                        Text(
                           'Try another event, channel or language.',
-                          style: kSiteBodyStyle,
+                          style: kSiteBodyStyle(context),
                         ),
                       if (events.isNotEmpty)
                         sitePagePill(
@@ -466,13 +466,13 @@ class _WatchCard extends StatelessWidget {
     // accent edge while its videos are open.
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: const BorderRadius.all(Radius.circular(12)),
         border: Border.all(
           color:
               expanded
-                  ? kPrimaryColor.withValues(alpha: .45)
-                  : kEventCardEdgeColor,
+                  ? context.chessColors.accent.withValues(alpha: .45)
+                  : context.chessColors.edge,
         ),
       ),
       child: Column(
@@ -497,8 +497,8 @@ class _WatchCard extends StatelessWidget {
                             width: bounds.maxWidth < 600 ? 92 : 128,
                             fallback: Text(
                               event.title.characters.first,
-                              style: const TextStyle(
-                                color: kPrimaryColor,
+                              style: TextStyle(
+                                color: context.chessColors.accent,
                                 fontSize: 25,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -511,8 +511,8 @@ class _WatchCard extends StatelessWidget {
                               children: [
                                 Text(
                                   event.title,
-                                  style: const TextStyle(
-                                    color: kWhiteColor,
+                                  style: TextStyle(
+                                    color: context.chessColors.foreground,
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                     height: 1.25,
@@ -520,17 +520,17 @@ class _WatchCard extends StatelessWidget {
                                 ),
                                 Text(
                                   summary,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: kWhiteColor70,
+                                    color: context.chessColors.secondary,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                                 Text(
                                   sessions,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: kWhiteColor70,
+                                    color: context.chessColors.secondary,
                                   ),
                                 ),
                               ],
@@ -541,7 +541,10 @@ class _WatchCard extends StatelessWidget {
                             child: Icon(
                               expanded ? FIcons.chevronUp : FIcons.chevronDown,
                               size: 20,
-                              color: expanded ? kPrimaryColor : kWhiteColor70,
+                              color:
+                                  expanded
+                                      ? context.chessColors.accent
+                                      : context.chessColors.secondary,
                             ),
                           ),
                         ],
@@ -584,8 +587,8 @@ class _WatchDetails extends HookWidget {
     );
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -595,7 +598,10 @@ class _WatchDetails extends HookWidget {
             video.session == null
                 ? 'Session date not recorded'
                 : DateFormat.yMMMMEEEEd().format(video.session!),
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
           Wrap(
             spacing: 6,
@@ -651,10 +657,10 @@ class _WatchDetails extends HookWidget {
                     image: video.thumbnail,
                     width: frameWidth,
                     fallback: const SizedBox.shrink(),
-                    overlay: const Icon(
+                    overlay: Icon(
                       FIcons.circlePlay,
                       size: 58,
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                     ),
                   ),
                 ),
@@ -666,7 +672,7 @@ class _WatchDetails extends HookWidget {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           if (video.description case final description?)
-            Text(description, style: kSiteBodyStyle),
+            Text(description, style: kSiteBodyStyle(context)),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -727,11 +733,11 @@ class _Poster extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: const BorderRadius.all(Radius.circular(8)),
-        border: Border.all(color: kDividerColor),
-        gradient: const LinearGradient(
+        border: Border.all(color: context.chessColors.divider),
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [kBlack3Color, kBlack2Color],
+          colors: [context.chessColors.hover, context.chessColors.panel],
         ),
       ),
       child: Stack(

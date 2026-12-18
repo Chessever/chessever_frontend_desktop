@@ -151,7 +151,7 @@ class _TwicFilterDialogState extends State<_TwicFilterDialog> {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape):
@@ -168,9 +168,9 @@ class _TwicFilterDialogState extends State<_TwicFilterDialog> {
                 width: 460,
                 constraints: const BoxConstraints(maxHeight: 720),
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.35),
@@ -279,13 +279,13 @@ class _TwicFilterDialogState extends State<_TwicFilterDialog> {
       padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
       child: Row(
         children: [
-          const Icon(Icons.tune_rounded, size: 18, color: kPrimaryColor),
+          Icon(Icons.tune_rounded, size: 18, color: context.chessColors.accent),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               widget.title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.1,
@@ -390,14 +390,18 @@ class _SegmentChipState extends State<_SegmentChip>
   Widget build(BuildContext context) {
     final fg =
         widget.selected
-            ? kPrimaryColor
-            : (_hovered ? kWhiteColor : kWhiteColor70);
+            ? context.chessColors.accent
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
     final bg =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.12)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.12)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final border =
-        widget.selected ? kPrimaryColor.withValues(alpha: 0.55) : kDividerColor;
+        widget.selected
+            ? context.chessColors.accent.withValues(alpha: 0.55)
+            : context.chessColors.divider;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
@@ -466,8 +470,8 @@ class _RangeSection extends StatelessWidget {
             const Spacer(),
             Text(
               '${formatter(values.start)} – ${formatter(values.end)}',
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -478,10 +482,10 @@ class _RangeSection extends StatelessWidget {
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
             trackHeight: 3,
-            activeTrackColor: kPrimaryColor,
-            inactiveTrackColor: kBlack3Color,
-            thumbColor: kPrimaryColor,
-            overlayColor: kPrimaryColor.withValues(alpha: 0.12),
+            activeTrackColor: context.chessColors.accent,
+            inactiveTrackColor: context.chessColors.hover,
+            thumbColor: context.chessColors.accent,
+            overlayColor: context.chessColors.accent.withValues(alpha: 0.12),
             rangeThumbShape: const RoundRangeSliderThumbShape(
               enabledThumbRadius: 8,
             ),
@@ -519,8 +523,8 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text.toUpperCase(),
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 10,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.7,

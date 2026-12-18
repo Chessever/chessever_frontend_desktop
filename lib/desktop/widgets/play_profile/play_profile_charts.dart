@@ -86,8 +86,8 @@ class _PlayRatingTimelineState extends State<PlayRatingTimeline> {
         child: Center(
           child: Text(
             widget.emptyLabel,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -108,6 +108,7 @@ class _PlayRatingTimelineState extends State<PlayRatingTimeline> {
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _TimelinePainter(
+                        palette: context.chessColors,
                         labelStyle: DefaultTextStyle.of(
                           context,
                         ).style.merge(_kAxis),
@@ -157,8 +158,8 @@ class _Readout extends StatelessWidget {
         const SizedBox(width: 10),
         Text(
           '${point.rating}${point.isProvisional ? '?' : ''}',
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 13,
             fontWeight: FontWeight.w800,
             fontFeatures: [FontFeature.tabularFigures()],
@@ -172,8 +173,8 @@ class _Readout extends StatelessWidget {
                 d > 0
                     ? kPlayWinColor
                     : d < 0
-                    ? kWhiteColor70
-                    : kSecondaryTextColor,
+                    ? context.chessColors.secondary
+                    : context.chessColors.hint,
             fontSize: 12,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -194,7 +195,9 @@ class _Readout extends StatelessWidget {
 }
 
 class _TimelinePainter extends CustomPainter {
+  final ChessColors palette;
   _TimelinePainter({
+    required this.palette,
     required this.labelStyle,
     required this.points,
     required this.hover,
@@ -239,7 +242,7 @@ class _TimelinePainter extends CustomPainter {
     // Three guide ratings with their labels on the right.
     final guide =
         Paint()
-          ..color = kWhiteColor.withValues(alpha: 0.05)
+          ..color = palette.foreground.withValues(alpha: 0.05)
           ..strokeWidth = 1
           ..strokeCap = StrokeCap.round;
     for (var k = 0; k <= 2; k++) {
@@ -277,7 +280,7 @@ class _TimelinePainter extends CustomPainter {
         ..close();
       canvas.drawPath(
         area,
-        Paint()..color = kPrimaryColor.withValues(alpha: 0.07),
+        Paint()..color = palette.accent.withValues(alpha: 0.07),
       );
 
       for (var i = 1; i < offsets.length; i++) {
@@ -286,7 +289,7 @@ class _TimelinePainter extends CustomPainter {
           offsets[i - 1],
           offsets[i],
           Paint()
-            ..color = kPrimaryColor.withValues(alpha: faint ? 0.45 : 0.95)
+            ..color = palette.accent.withValues(alpha: faint ? 0.45 : 0.95)
             ..strokeWidth = 2
             ..strokeCap = StrokeCap.round,
         );
@@ -304,7 +307,7 @@ class _TimelinePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5
-        ..color = kWhiteColor.withValues(alpha: 0.7),
+        ..color = palette.foreground.withValues(alpha: 0.7),
     );
 
     final focus = hover ?? points.length - 1;
@@ -313,13 +316,13 @@ class _TimelinePainter extends CustomPainter {
         Offset(offsets[focus].dx, plot.top),
         Offset(offsets[focus].dx, plot.bottom),
         Paint()
-          ..color = kWhiteColor.withValues(alpha: 0.16)
+          ..color = palette.foreground.withValues(alpha: 0.16)
           ..strokeWidth = 1
           ..strokeCap = StrokeCap.round,
       );
     }
-    canvas.drawCircle(offsets[focus], 4.5, Paint()..color = kBackgroundColor);
-    canvas.drawCircle(offsets[focus], 3.5, Paint()..color = kPrimaryColor);
+    canvas.drawCircle(offsets[focus], 4.5, Paint()..color = palette.background);
+    canvas.drawCircle(offsets[focus], 3.5, Paint()..color = palette.accent);
   }
 
   void _text(Canvas canvas, String s, Offset at, {bool alignRight = false}) {
@@ -332,7 +335,7 @@ class _TimelinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TimelinePainter old) =>
-      old.points != points || old.hover != hover;
+      old.palette != palette || old.points != points || old.hover != hover;
 }
 
 // ---------------------------------------------------------------------------
@@ -356,15 +359,27 @@ class PlayWdlBar extends StatelessWidget {
         height: height,
         child:
             total == 0
-                ? ColoredBox(color: kWhiteColor.withValues(alpha: 0.06))
+                ? ColoredBox(
+                  color: context.chessColors.foreground.withValues(alpha: 0.06),
+                )
                 : LayoutBuilder(
                   builder: (context, c) {
                     double w(int v) => c.maxWidth * v / total;
                     return Row(
                       children: [
                         _Seg(width: w(record.wins), color: kPlayWinColor),
-                        _Seg(width: w(record.draws), color: kPlayDrawColor),
-                        _Seg(width: w(record.losses), color: kPlayLossColor),
+                        _Seg(
+                          width: w(record.draws),
+                          color: context.chessColors.foreground.withValues(
+                            alpha: 0.42,
+                          ),
+                        ),
+                        _Seg(
+                          width: w(record.losses),
+                          color: context.chessColors.foreground.withValues(
+                            alpha: 0.16,
+                          ),
+                        ),
                       ],
                     );
                   },
@@ -418,8 +433,10 @@ class PlayFormStrip extends StatelessWidget {
               decoration: BoxDecoration(
                 color: switch (k) {
                   PlayStreakKind.win => kPlayWinColor,
-                  PlayStreakKind.draw => kPlayDrawColor,
-                  PlayStreakKind.loss => kPlayLossColor,
+                  PlayStreakKind.draw => context.chessColors.foreground
+                      .withValues(alpha: 0.42),
+                  PlayStreakKind.loss => context.chessColors.foreground
+                      .withValues(alpha: 0.16),
                 },
                 borderRadius: BorderRadius.circular(3),
               ),
@@ -462,11 +479,11 @@ class _PlayStrengthChartState extends State<PlayStrengthChart> {
     if (bands.isEmpty) {
       return SizedBox(
         height: widget.height,
-        child: const Center(
+        child: Center(
           child: Text(
             'Finish a game to see how you score by bot strength.',
             style: TextStyle(
-              color: kSecondaryTextColor,
+              color: context.chessColors.hint,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -508,6 +525,7 @@ class _PlayStrengthChartState extends State<PlayStrengthChart> {
                   child: CustomPaint(
                     size: Size(c.maxWidth, c.maxHeight),
                     painter: _StrengthPainter(
+                      palette: context.chessColors,
                       labelStyle: DefaultTextStyle.of(
                         context,
                       ).style.merge(_kAxis),
@@ -527,7 +545,9 @@ class _PlayStrengthChartState extends State<PlayStrengthChart> {
 }
 
 class _StrengthPainter extends CustomPainter {
+  final ChessColors palette;
   _StrengthPainter({
+    required this.palette,
     required this.labelStyle,
     required this.bands,
     required this.hover,
@@ -555,7 +575,7 @@ class _StrengthPainter extends CustomPainter {
     final half = plotBottom - plotH * 0.5;
     final dash =
         Paint()
-          ..color = kWhiteColor.withValues(alpha: 0.14)
+          ..color = palette.foreground.withValues(alpha: 0.14)
           ..strokeWidth = 1
           ..strokeCap = StrokeCap.round;
     for (var x = 0.0; x < size.width; x += 7) {
@@ -579,7 +599,7 @@ class _StrengthPainter extends CustomPainter {
       final yours =
           yourRating != null && yourRating! >= b.from && yourRating! <= b.to;
       final active = hover == null || hover == i;
-      final base = pct >= 0.5 ? kPlayWinColor : kWhiteColor;
+      final base = pct >= 0.5 ? kPlayWinColor : palette.foreground;
       canvas.drawRRect(
         rect,
         Paint()
@@ -591,13 +611,13 @@ class _StrengthPainter extends CustomPainter {
         canvas,
         '${b.record.scorePct}%',
         Offset(cx, plotBottom - h - _valueH + 2),
-        color: active ? kWhiteColor70 : kSecondaryTextColor,
+        color: active ? palette.secondary : palette.hint,
       );
       _text(
         canvas,
         yours ? '${b.from} you' : '${b.from}',
         Offset(cx, plotBottom + 5),
-        color: yours ? kWhiteColor : kSecondaryTextColor,
+        color: yours ? palette.foreground : palette.hint,
       );
     }
   }
@@ -612,7 +632,10 @@ class _StrengthPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StrengthPainter old) =>
-      old.bands != bands || old.hover != hover || old.yourRating != yourRating;
+      old.palette != palette ||
+      old.bands != bands ||
+      old.hover != hover ||
+      old.yourRating != yourRating;
 }
 
 // ---------------------------------------------------------------------------
@@ -651,7 +674,7 @@ class PlayActivityGrid extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var row = 0; row < 7; row++) ...[
-                _cellFor(w * 7 + (todayRow - row), busiest),
+                _cellFor(context, w * 7 + (todayRow - row), busiest),
                 if (row < 6) SizedBox(height: gap),
               ],
             ],
@@ -662,17 +685,17 @@ class PlayActivityGrid extends StatelessWidget {
     );
   }
 
-  Widget _cellFor(int daysAgo, int busiest) {
+  Widget _cellFor(BuildContext context, int daysAgo, int busiest) {
     final inRange = daysAgo >= 0 && daysAgo < kPlayActivityDays;
     final count = inRange ? (activity[daysAgo] ?? 0) : 0;
     final Color color;
     if (!inRange) {
       color = Colors.transparent;
     } else if (count == 0) {
-      color = kWhiteColor.withValues(alpha: 0.05);
+      color = context.chessColors.foreground.withValues(alpha: 0.05);
     } else {
       final t = busiest <= 1 ? 1.0 : (count / busiest).clamp(0.0, 1.0);
-      color = kPrimaryColor.withValues(alpha: 0.30 + 0.65 * t);
+      color = context.chessColors.accent.withValues(alpha: 0.30 + 0.65 * t);
     }
     return SizedBox.square(
       dimension: cell,

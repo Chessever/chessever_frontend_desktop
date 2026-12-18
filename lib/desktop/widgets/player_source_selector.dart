@@ -72,8 +72,8 @@ class PlayerSourceSelector extends StatelessWidget {
                 key: const ValueKey<String>('player-source-caption'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                   height: 1.3,
@@ -147,7 +147,10 @@ class PlayerSourceBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = box * opticalScale(kind);
-    final glyphColor = selected ? kWhiteColor : kWhiteColor70;
+    final glyphColor =
+        selected
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: box,
@@ -162,8 +165,8 @@ class PlayerSourceBrandMark extends StatelessWidget {
                 'assets/svgs/lichess_logo.svg',
                 width: size,
                 height: size,
-                colorFilter: const ColorFilter.mode(
-                  kWhiteColor,
+                colorFilter: ColorFilter.mode(
+                  context.chessColors.foreground,
                   BlendMode.srcIn,
                 ),
               ),
