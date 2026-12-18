@@ -169,3 +169,25 @@ test('other pages start no Creators read', () => {
     assert.equal(network.some(({ input }) => String(input).includes('/watch/creators')), false, path);
   }
 });
+
+const STREAMS = 'https://chessever.com/_rankings/api/watch/streams';
+
+test('the Streams page starts its one library read before Flutter, and hands it over once', async () => {
+  for (const path of ['/watch', '/watch/']) {
+    const { window, network } = boot(path);
+    assert.equal(network.length, 1, path);
+    assert.equal(network[0].input, STREAMS);
+    assert.equal(network[0].init.headers.Accept, 'application/json');
+    assert.deepEqual(await (await window.fetch(STREAMS, { method: 'GET' })).json(), { n: 1 });
+    assert.equal(network.length, 1);
+    // Only once; a later refresh goes to the network.
+    assert.deepEqual(await (await window.fetch(STREAMS, { method: 'GET' })).json(), { n: 2 });
+  }
+});
+
+test('other pages start no Watch library read', () => {
+  for (const path of ['/watch/about', '/watch/creators', '/watch/round/abc/youtube-x', '/events', '/']) {
+    const { network } = boot(path);
+    assert.equal(network.some(({ input }) => String(input).includes('/watch/streams')), false, path);
+  }
+});
