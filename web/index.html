@@ -575,6 +575,50 @@
         });
       }
       var nativeFetch = window.fetch.bind(window);
+      // An Events document names its first public read (web_worker/index.js
+      // adds the meta tag for browsers). Start it now, while Flutter loads,
+      // so the list does not wait for the app's first frame and then the
+      // network. Only an exact GET of that URL, once, within 20 s, takes it.
+      function preloadEvents() {
+        var api = document.querySelector?.('meta[name="chessever-events-api"]')?.content;
+        if (!api) return;
+        var initial;
+        try {
+          initial = new URL(api);
+        } catch (_) {
+          return;
+        }
+        if (initial.origin !== location.origin || initial.pathname.indexOf("/api/events/") !== 0) return;
+        initial.searchParams.sort();
+        var expires = Date.now() + 20000;
+        var pending = nativeFetch(api, {
+          headers: { Accept: "application/json" },
+          priority: "high",
+          signal: AbortSignal.timeout?.(15000)
+        }).then(async function (response) {
+          if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
+            return null;
+          }
+          return { bytes: await response.arrayBuffer(), headers: { "Content-Type": "application/json" } };
+        }).catch(function () { return null; });
+        return function (raw, input, init) {
+          if (!pending || Date.now() >= expires || typeof raw !== "string") return null;
+          var method = init?.method ?? input?.method;
+          var signal = init?.signal ?? input?.signal;
+          if ((method && method.toUpperCase() !== "GET") || signal?.aborted ||
+              (init?.cache && init.cache !== "default")) return null;
+          var target;
+          try { target = new URL(raw, location.href); } catch (_) { return null; }
+          target.searchParams.sort();
+          if (target.href !== initial.href) return null;
+          var claimed = pending;
+          pending = null;
+          return claimed.then(function (result) {
+            if (!result || signal?.aborted) return nativeFetch(input, init);
+            return new Response(result.bytes, { headers: result.headers });
+          });
+        };
+      }
       // Start only this page's public first reads while Flutter loads. Keep
       // paths and filter order in sync with rankings_location.dart and
       // RankingsReader. No query text, cursors or account data are forwarded.
@@ -714,11 +758,13 @@
         };
       }
       var initialRankings = preloadRankings();
+      var initialEvents = preloadEvents();
       window.fetch = function (input, init) {
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
-        var initial = initialRankings?.(input, init) || initialEventResponse(raw, input, init);
+        var initial = initialRankings?.(input, init) || initialEvents?.(raw, input, init) ||
+          initialEventResponse(raw, input, init);
         if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);
         return nativeFetch(target || input, init);

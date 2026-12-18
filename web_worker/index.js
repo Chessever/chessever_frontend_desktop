@@ -11,6 +11,8 @@ import { escape } from './app_shell.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
+import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
+import { cachedEventHead } from './metadata_cache.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -105,11 +107,12 @@ async function serveApex(request, url, env, ctx) {
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
     return route(request, url, env, ctx);
   }
-  // The website owns the event API and its cache. Skip the static asset
-  // lookup so a slow or failed asset read cannot block event data.
+  // The website owns the event API. Its shared public reads are kept here
+  // too, served stale while one read refreshes them (event_api_cache.js).
+  // Skip the static asset lookup so a slow asset read cannot block them.
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
-    const upstream = await env.RANKINGS_SITE.fetch(request);
+    const upstream = await cachedEventApi(request, env.RANKINGS_SITE, ctx);
     const response = new Response(upstream.body, upstream);
     // Keep the site's cache hit/miss and measure time to upstream headers.
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
@@ -127,7 +130,7 @@ async function serveApex(request, url, env, ctx) {
       if (path !== '/' && path.endsWith('/')) {
         return new Response(null, { status: 308, headers: { Location: path.slice(0, -1) + url.search } });
       }
-      return serveAppDocument(new Request(new URL('/index.html', url), request), url, env);
+      return serveAppDocument(new Request(new URL('/index.html', url), request), url, env, ctx);
     }
 
     // With SPA fallback disabled here, a real file can be served directly
@@ -222,10 +225,10 @@ async function route(request, url, env, ctx) {
   }
   return publicRedirect(request, url) ??
     await legacyEventsRedirect(request, url, env.RANKINGS_SITE) ??
-    serveAppDocument(request, url, env);
+    serveAppDocument(request, url, env, ctx);
 }
 
-async function serveAppDocument(request, url, env) {
+async function serveAppDocument(request, url, env, ctx) {
   // Resolve HEAD through the same route as GET, but never start a preview read.
   const head = request.method === 'HEAD';
   const routeRequest = head ? new Request(url, { headers: request.headers }) : request;
@@ -276,9 +279,13 @@ async function serveAppDocument(request, url, env) {
 
   // Start the catalog read alongside the Next.js metadata read. The latter
   // is shared with the archive preview and never forwards browser cookies.
+  // An event page's head is kept at the edge (metadata_cache.js): reading it
+  // from Next took about 2 s and held the whole document.
+  const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
   const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
-    : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
-  const eventMarkup = crawler && event ? loadEventDocument(env.RANKINGS_SITE, event, document) : null;
+    : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
+      : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+  const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
     const { head: card, schema, canonical: target, robots } = await document;
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
@@ -296,6 +303,12 @@ async function serveAppDocument(request, url, env) {
     }
   }
   if (!crawler) {
+    // Name this page's first Events read so index.html can start it while
+    // Flutter loads, instead of after the app's first frame.
+    if (event) {
+      shell = shell.replace('<head>', () =>
+        `<head>\n  <meta name="chessever-events-api" content="${escape(event.endpoint.href)}">`);
+    }
     const response = previewHeaders(new Response(shell, asset));
     response.headers.delete('Content-Encoding');
     return response;
@@ -309,7 +322,7 @@ async function serveAppDocument(request, url, env) {
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
   const markup = event ? eventMarkup
-    : home ? loadHomeCards(env.RANKINGS_SITE, page)
+    : home ? loadHomeCards(site, page)
       : document.then(result => result.markup);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({

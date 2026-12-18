@@ -605,16 +605,30 @@ typedef _StoredDirectoryPages =
       List<EventDirectoryPage> more,
     });
 
-Duration _currentRefreshDelay(EventDirectoryPage page, DateTime? lastRead) {
+// The edge answers an expired Current page at once while it reads a new
+// one (web_worker/event_api_cache.js). A page this old came from that stale
+// window: read it again soon, when the replacement is in place.
+const _staleCurrentPageAge = Duration(seconds: 20);
+const _staleCurrentPageRetry = Duration(seconds: 4);
+const _staleCurrentPageRetries = 2;
+
+@visibleForTesting
+Duration currentDirectoryRefreshDelay(
+  EventDirectoryPage page,
+  DateTime? lastRead, {
+  DateTime? now,
+  bool staleRetry = false,
+}) {
   const minute = Duration(minutes: 1);
   const minimum = Duration(seconds: 30);
-  final now = DateTime.now();
+  now ??= DateTime.now();
   final age = Duration(
     milliseconds: now.millisecondsSinceEpoch - page.timelineRenderedAt!,
   );
   if (age.isNegative || page.groups.values.every((cards) => cards.isEmpty)) {
     return minute;
   }
+  if (staleRetry && age > _staleCurrentPageAge) return _staleCurrentPageRetry;
   final hasHints = page.groups.values.any(
     (cards) => cards.any((card) => card.openingGroupSize != null),
   );
@@ -723,6 +737,7 @@ class _DirectoryResults extends HookConsumerWidget {
     // Give its refresh a 15 s head start on expiry, also after a tab switch.
     final active = TickerMode.valuesOf(context).enabled;
     final lastRead = useRef<DateTime?>(null);
+    final staleRetries = useRef(0);
     useEffect(() {
       if (first.isLoading) lastRead.value = DateTime.now();
       if (!currentTimeline ||
@@ -735,12 +750,19 @@ class _DirectoryResults extends HookConsumerWidget {
       Timer? timer;
       void schedule() {
         timer?.cancel();
+        final staleRetry = staleRetries.value < _staleCurrentPageRetries;
         final wait =
             first.hasError
                 ? const Duration(minutes: 1)
-                : _currentRefreshDelay(latest!, lastRead.value);
+                : currentDirectoryRefreshDelay(
+                  latest!,
+                  lastRead.value,
+                  staleRetry: staleRetry,
+                );
+        final retrying = staleRetry && wait == _staleCurrentPageRetry;
         timer = Timer(wait, () {
           if (!context.mounted || ref.read(provider).isLoading) return;
+          if (retrying) staleRetries.value++;
           lastRead.value = DateTime.now();
           ref.invalidate(provider);
         });
