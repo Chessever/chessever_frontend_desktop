@@ -1424,7 +1424,10 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 child:
                     _searchController.text.trim().isNotEmpty
                         ? _NoSearchResults(query: _searchController.text.trim())
-                        : TournamentGamesEmptyState(liveOnly: liveOnly),
+                        : TournamentGamesEmptyState(
+                          liveOnly: liveOnly,
+                          roundsScheduled: grouped.rounds.isNotEmpty,
+                        ),
               )
             else
               Expanded(
@@ -4857,9 +4860,17 @@ class TournamentGamesLoadError extends StatelessWidget {
 }
 
 class TournamentGamesEmptyState extends StatelessWidget {
-  const TournamentGamesEmptyState({required this.liveOnly, super.key});
+  const TournamentGamesEmptyState({
+    required this.liveOnly,
+    this.roundsScheduled = false,
+    super.key,
+  });
 
   final bool liveOnly;
+
+  /// The event has rounds, but none has boards yet: the pairings are
+  /// not out, so "No rounds yet" would be wrong.
+  final bool roundsScheduled;
 
   @override
   Widget build(BuildContext context) {
@@ -4867,10 +4878,17 @@ class TournamentGamesEmptyState extends StatelessWidget {
         liveOnly
             ? Icons.radio_button_unchecked_rounded
             : Icons.event_note_outlined;
-    final title = liveOnly ? 'No live games right now' : 'No rounds yet';
+    final title =
+        liveOnly
+            ? 'No live games right now'
+            : roundsScheduled
+            ? 'Pairings not published yet'
+            : 'No rounds yet';
     final message =
         !liveOnly
-            ? 'Tournament rounds will appear here once they\'re scheduled.'
+            ? roundsScheduled
+                ? 'Games will appear here once the organizer publishes the pairings.'
+                : 'Tournament rounds will appear here once they\'re scheduled.'
             : PhoneTournamentCards.of(context)
             ? 'Open the event menu and choose Show all games.'
             : 'Turn off Live to see all games.';
