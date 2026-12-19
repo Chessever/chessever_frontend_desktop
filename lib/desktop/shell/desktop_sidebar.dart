@@ -467,16 +467,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                       child: DesktopActivityRow(expanded: widget.expanded),
                     ),
                   const Divider(height: 1, color: kDividerColor),
-                  _SidebarItem(
-                    entry: _settingsEntry,
-                    expanded: widget.expanded,
-                    density: density,
-                    selected: widget.current == DesktopPane.settings,
-                    onTap: ({required bool inNewTab}) {
-                      WebEvent.navigationClick.track(WebPlacement.sidebar);
-                      widget.onSelect(DesktopPane.settings, inNewTab: inNewTab);
-                    },
-                  ),
+                  _navRow(context, _settingsEntry, density),
                   SizedBox(height: density.versionTopGap),
                   DesktopSidebarFooter(
                     collapsed: !widget.expanded,
@@ -530,33 +521,33 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
       _ when entry.page != null => () => _openSitePage(entry.page!),
       _ => null,
     };
-    Widget item = _SidebarItem(
-      entry: entry,
-      expanded: widget.expanded,
-      density: density,
-      selected:
-          entry.page == SitePage.creators
-              ? creatorsSelected
-              : action == null && entry.pane == widget.current,
-      onTap: ({required bool inNewTab}) {
-        if (widget.readOnlyPreview) return;
-        WebEvent.navigationClick.track(WebPlacement.sidebar);
-        if (action != null) {
-          action();
-          return;
-        }
-        widget.onSelect(entry.pane!, inNewTab: inNewTab);
-      },
-    );
-    if (entry.page != null) {
-      item = DesktopKeyboardAction(
-        label: entry.label,
-        focusRingRadius: 8,
-        onPress: widget.readOnlyPreview ? null : action,
-        child: item,
-      );
+    void open({required bool inNewTab}) {
+      if (widget.readOnlyPreview) return;
+      WebEvent.navigationClick.track(WebPlacement.sidebar);
+      if (action != null) {
+        action();
+        return;
+      }
+      widget.onSelect(entry.pane!, inNewTab: inNewTab);
     }
-    return item;
+
+    final selected =
+        entry.page == SitePage.creators
+            ? creatorsSelected
+            : action == null && entry.pane == widget.current;
+    return DesktopKeyboardAction(
+      label: entry.label,
+      selected: selected,
+      focusRingRadius: 8,
+      onPress: widget.readOnlyPreview ? null : () => open(inNewTab: false),
+      child: _SidebarItem(
+        entry: entry,
+        expanded: widget.expanded,
+        density: density,
+        selected: selected,
+        onTap: open,
+      ),
+    );
   }
 }
 
@@ -806,13 +797,18 @@ class DesktopSidebarToggleButton extends StatelessWidget {
         autoCollapsed && !expanded
             ? 'Sidebar auto-collapsed for compact width (⌘B)'
             : (expanded ? 'Collapse sidebar (⌘B)' : 'Expand sidebar (⌘B)');
-    return DesktopTooltip(
-      message: tooltip,
-      child: SizedBox.square(
-        dimension: kDesktopSidebarToggleSize,
-        child: _SidebarHeaderButton(
-          icon: expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
-          onTap: onTap,
+    return DesktopKeyboardAction(
+      label: expanded ? 'Collapse sidebar' : 'Expand sidebar',
+      focusRingRadius: 8,
+      onPress: onTap,
+      child: DesktopTooltip(
+        message: tooltip,
+        child: SizedBox.square(
+          dimension: kDesktopSidebarToggleSize,
+          child: _SidebarHeaderButton(
+            icon: expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
+            onTap: onTap,
+          ),
         ),
       ),
     );

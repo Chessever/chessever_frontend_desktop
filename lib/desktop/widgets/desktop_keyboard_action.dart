@@ -12,6 +12,7 @@ class DesktopKeyboardAction extends StatelessWidget {
     required this.onPress,
     required this.child,
     this.label,
+    this.selected = false,
     this.excludeChildFocus = true,
     this.focusRingRadius,
   });
@@ -19,6 +20,7 @@ class DesktopKeyboardAction extends StatelessWidget {
   final VoidCallback? onPress;
   final Widget child;
   final String? label;
+  final bool selected;
 
   /// Rows with independently actionable children keep those children reachable.
   final bool excludeChildFocus;
@@ -34,7 +36,7 @@ class DesktopKeyboardAction extends StatelessWidget {
     data: FThemes.zinc.dark,
     child: FTappable.static(
       semanticsLabel: label,
-      excludeSemantics: excludeChildFocus,
+      selected: selected,
       onPress: onPress,
       focusedOutlineStyle: switch (focusRingRadius) {
         final radius? =>
@@ -49,7 +51,12 @@ class DesktopKeyboardAction extends StatelessWidget {
         SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
       },
-      child: excludeChildFocus ? ExcludeFocus(child: child) : child,
+      // Exclude only the inner visuals. Excluding FTappable's descendants
+      // would also remove its focus node and accessible tap action.
+      child:
+          excludeChildFocus
+              ? ExcludeSemantics(child: ExcludeFocus(child: child))
+              : child,
     ),
   );
 }

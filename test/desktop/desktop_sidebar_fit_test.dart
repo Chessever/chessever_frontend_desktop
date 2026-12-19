@@ -69,6 +69,16 @@ void main() {
           onSelect: (_) {},
         );
         expect(find.text('Continue as guest'), findsNothing);
+        for (final label in [
+          'Search',
+          'Home',
+          'Events',
+          'Settings',
+          'Get Premium',
+          'Download app',
+        ]) {
+          expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+        }
         final signInIcon = find.byIcon(Icons.login_rounded);
         expect(signInIcon, findsOneWidget);
         final iconRect = tester.getRect(signInIcon);
@@ -330,6 +340,8 @@ void main() {
             }
 
             await tester.tap(settings);
+            // Allow the Forui press delay to elapse even with no pending frames.
+            await tester.pump(const Duration(milliseconds: 250));
             await tester.pumpAndSettle();
             expect(selected, [DesktopPane.settings]);
 

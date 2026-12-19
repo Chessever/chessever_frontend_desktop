@@ -64,6 +64,7 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
               const SizedBox(width: SidebarRailMetrics.iconInset),
               Icon(
                 Icons.workspace_premium_rounded,
+                semanticLabel: expanded ? null : label,
                 size: SidebarRailMetrics.iconSize,
                 color: foreground,
               ),
@@ -103,8 +104,7 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
               showOffer
                   ? '40% off your first monthly or annual payment with code BFC'
                   : (expanded ? '' : 'Get Premium'),
-          // The faded label leaves the semantics tree on the collapsed rail.
-          child: expanded ? button : Semantics(label: label, child: button),
+          child: button,
         ),
       ),
     );
