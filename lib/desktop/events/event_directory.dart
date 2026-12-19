@@ -449,7 +449,7 @@ class _DirectoryCategories extends StatelessWidget {
     final narrow =
         compact && MediaQuery.sizeOf(context).width < 365 && month != null;
     final archive = FButton.raw(
-      style: _eventButtonStyle(border: kDividerColor, radius: 8),
+      style: _eventButtonStyle(context, border: kDividerColor, radius: 8),
       onPress:
           () => openDesktopWebLocation(
             Uri.parse('/events/chesscom'),

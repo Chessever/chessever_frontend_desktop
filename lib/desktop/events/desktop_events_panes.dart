@@ -73,13 +73,26 @@ import 'package:chessever/theme/app_theme.dart';
 
 part 'event_directory.dart';
 
-FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle({
+FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle(
+  BuildContext context, {
   bool selected = false,
   Color fill = Colors.transparent,
   Color border = Colors.transparent,
   double radius = 4,
 }) => FButtonStyle.ghost(
   (style) => style.copyWith(
+    tappableStyle:
+        (tappable) => tappable.copyWith(
+          motion:
+              (_) =>
+                  MediaQuery.disableAnimationsOf(context)
+                      ? FTappableMotion.none
+                      : const FTappableMotion(
+                        bounceDownDuration: DesktopMotion.pressDuration,
+                        bounceUpDuration: DesktopMotion.feedbackDuration,
+                        bounceUpCurve: DesktopMotion.smoothOut,
+                      ),
+        ),
     decoration: FWidgetStateMap({
       WidgetState.hovered | WidgetState.focused: BoxDecoration(
         color: selected ? kPrimaryColor.withValues(alpha: .13) : kBlack2Color,
@@ -108,7 +121,7 @@ class DesktopEventTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FButton.raw(
     selected: selected,
-    style: _eventButtonStyle(selected: selected),
+    style: _eventButtonStyle(context, selected: selected),
     onPress: onPress,
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 36),
@@ -117,13 +130,23 @@ class DesktopEventTab extends StatelessWidget {
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? kActiveCalendarColor : kWhiteColor70,
+          // Font metrics stay fixed across selection so neighbours never
+          // shift under the pointer. Only the label opacity changes.
+          child: AnimatedOpacity(
+            opacity: selected ? 1 : .75,
+            duration:
+                MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : DesktopMotion.feedbackDuration,
+            curve: DesktopMotion.smoothOut,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: selected ? kActiveCalendarColor : kWhiteColor,
+              ),
             ),
           ),
         ),
@@ -2460,7 +2483,7 @@ class _EventEntries extends StatelessWidget {
     return href == null
         ? Text(label, style: style)
         : FButton.raw(
-          style: _eventButtonStyle(),
+          style: _eventButtonStyle(context),
           onPress: () => unawaited(_open(context, href)),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),

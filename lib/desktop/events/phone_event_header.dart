@@ -11,6 +11,7 @@ import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -420,12 +421,16 @@ class _EventStripState extends State<PhoneEventStrip> {
     _tap = null;
     if (_position != index && scroll != null && scroll.hasClients) {
       _tap = (from: _position, to: index.toDouble(), pixels: scroll.offset);
-    } else if (index == _active) {
-      scroll?.animateTo(
-        _offset,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-      );
+    } else if (index == _active && scroll != null && scroll.hasClients) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        scroll.jumpTo(_offset);
+      } else {
+        scroll.animateTo(
+          _offset,
+          duration: DesktopMotion.revealDuration,
+          curve: DesktopMotion.smoothOut,
+        );
+      }
     }
     if (motion != null) {
       motion.select(index);
@@ -463,15 +468,26 @@ class _EventStripState extends State<PhoneEventStrip> {
                     children: [
                       if (!widget.loading)
                         PositionedDirectional(
-                          start: position * width + 2,
+                          start: 2,
                           top: 3,
                           bottom: 3,
                           width: width - 4,
-                          child: const DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: kBlack3Color,
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(8),
+                          child: Transform.translate(
+                            offset: Offset(
+                              position *
+                                  width *
+                                  (Directionality.of(context) ==
+                                          TextDirection.rtl
+                                      ? -1
+                                      : 1),
+                              0,
+                            ),
+                            child: const DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: kBlack3Color,
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(8),
+                                ),
                               ),
                             ),
                           ),
@@ -523,17 +539,16 @@ class _EventStripState extends State<PhoneEventStrip> {
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                item.label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: Color.lerp(kWhiteColor70, kWhiteColor, weight),
-                  fontWeight: FontWeight.lerp(
-                    FontWeight.w500,
-                    FontWeight.w600,
-                    weight,
+              child: Opacity(
+                opacity: .72 + .28 * weight,
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    color: kWhiteColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
                   ),
-                  fontSize: 14,
                 ),
               ),
             ),
