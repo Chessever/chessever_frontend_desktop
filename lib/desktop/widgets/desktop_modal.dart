@@ -2,10 +2,51 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
+
+/// Dialogs open toward the reader from their final bounds. The backdrop is
+/// a separate route layer, so only the contents scale. No height-dependent
+/// travel, including on a tall desktop or while the keyboard is open.
+class DesktopDialogRoute<T> extends RawDialogRoute<T> {
+  DesktopDialogRoute({
+    required bool reduceMotion,
+    required super.barrierDismissible,
+    required super.barrierLabel,
+    required super.barrierColor,
+    required super.pageBuilder,
+    Alignment alignment = Alignment.center,
+  }) : reverseTransitionDuration =
+           reduceMotion ? Duration.zero : DesktopMotion.feedbackDuration,
+       super(
+         transitionDuration:
+             reduceMotion ? Duration.zero : DesktopMotion.revealDuration,
+         transitionBuilder: (context, animation, _, child) {
+           if (reduceMotion ||
+               MediaQuery.maybeDisableAnimationsOf(context) == true) {
+             return child;
+           }
+           final eased = animation.drive(
+             CurveTween(curve: DesktopMotion.smoothOut),
+           );
+           return FadeTransition(
+             opacity: eased,
+             child: ScaleTransition(
+               alignment: alignment,
+               scale: Tween(begin: .96, end: 1.0).animate(eased),
+               child: child,
+             ),
+           );
+         },
+       );
+
+  @override
+  final Duration reverseTransitionDuration;
+}
 
 /// Shared desktop replacement for `showModalBottomSheet`.
 ///
@@ -31,24 +72,42 @@ Future<T?> showDesktopModal<T>(
   String? title,
   ShapeBorder? shape,
 }) {
+  Widget page(
+    BuildContext ctx,
+    Animation<double> animation,
+    Animation<double> secondary,
+  ) {
+    final mq = MediaQuery.of(ctx);
+    final effectiveMaxHeight =
+        maxHeight ?? (mq.size.height * 0.85).clamp(360.0, 920.0);
+    return _DesktopModalShell(
+      title: title,
+      maxWidth: maxWidth,
+      maxHeight: effectiveMaxHeight,
+      shape: shape,
+      child: Builder(builder: builder),
+    );
+  }
+
+  if (!isCompactWebLayout(context)) {
+    return Navigator.of(context, rootNavigator: true).push<T>(
+      DesktopDialogRoute<T>(
+        reduceMotion: MediaQuery.disableAnimationsOf(context),
+        barrierDismissible: barrierDismissible,
+        barrierLabel: title ?? 'modal',
+        barrierColor: Colors.black.withValues(alpha: .55),
+        pageBuilder: page,
+      ),
+    );
+  }
+  // Compact game dialogs keep the phone presentation.
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: title ?? 'modal',
     barrierColor: Colors.black.withValues(alpha: 0.55),
     transitionDuration: const Duration(milliseconds: 160),
-    pageBuilder: (ctx, anim, secondary) {
-      final mq = MediaQuery.of(ctx);
-      final effectiveMaxHeight =
-          maxHeight ?? (mq.size.height * 0.85).clamp(360.0, 920.0);
-      return _DesktopModalShell(
-        title: title,
-        maxWidth: maxWidth,
-        maxHeight: effectiveMaxHeight,
-        shape: shape,
-        child: Builder(builder: builder),
-      );
-    },
+    pageBuilder: page,
     transitionBuilder: (ctx, anim, secondary, child) {
       // Subtle fade + slight upward slide. No bouncy spring — desktop
       // dialogs should feel quick, not playful.

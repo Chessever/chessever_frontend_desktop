@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
@@ -21,6 +20,7 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -82,49 +82,26 @@ class CommandPalette extends HookConsumerWidget {
     }
 
     final historyEntry = openWebOverlayEntry(close);
-    return showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss command palette',
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      transitionDuration: const Duration(milliseconds: 140),
-      pageBuilder: (context, _, __) {
-        route ??= ModalRoute.of(context);
-        return CommandPalette(
-          initialQuery: initialQuery,
-          onSelectPane: onSelectPane,
-          onAction: onAction,
-          onDismiss: () => Navigator.of(context).pop(),
-        );
-      },
-      transitionBuilder: (context, animation, _, child) {
-        final curve = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-        );
-        return FadeTransition(
-          opacity: curve,
-          // Rise through MotionTranslate rather than SlideTransition: the
-          // slow ease-out tail passes through sub-pixel offsets, and an
-          // unfiltered translate steps the glyphs there (flutter#149652).
-          child: LayoutBuilder(
-            builder:
-                (context, constraints) => AnimatedBuilder(
-                  animation: curve,
-                  child: child,
-                  builder:
-                      (context, child) => MotionTranslate(
-                        offset: Offset(
-                          0,
-                          -0.04 * constraints.maxHeight * (1 - curve.value),
-                        ),
-                        child: child,
-                      ),
-                ),
+    return Navigator.of(context, rootNavigator: true)
+        .push<void>(
+          DesktopDialogRoute<void>(
+            alignment: Alignment.topCenter,
+            reduceMotion: MediaQuery.disableAnimationsOf(context),
+            barrierDismissible: true,
+            barrierLabel: 'Dismiss command palette',
+            barrierColor: Colors.black.withValues(alpha: 0.45),
+            pageBuilder: (context, _, __) {
+              route ??= ModalRoute.of(context);
+              return CommandPalette(
+                initialQuery: initialQuery,
+                onSelectPane: onSelectPane,
+                onAction: onAction,
+                onDismiss: () => Navigator.of(context).pop(),
+              );
+            },
           ),
-        );
-      },
-    ).whenComplete(() => closeWebOverlayEntry(historyEntry));
+        )
+        .whenComplete(() => closeWebOverlayEntry(historyEntry));
   }
 
   @override
@@ -398,7 +375,10 @@ class CommandPalette extends HookConsumerWidget {
         if (context == null) return;
         Scrollable.ensureVisible(
           context,
-          duration: const Duration(milliseconds: 110),
+          duration:
+              MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : DesktopMotion.feedbackDuration,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
         );
       });
@@ -1480,12 +1460,8 @@ class _PaletteRow extends StatelessWidget {
   }
 }
 
-/// Highlight motion shared by every palette row: the 1% scale, the tinted
-/// fill and the label colours all follow ONE hover spring, so a row never
-/// snaps its colours while its scale is still easing. The scale is only
-/// rasterized (filterQuality) while it is off 1.0, so idle rows in a long
-/// result list carry no image-filter layer and the motion stays sub-pixel
-/// smooth (flutter#149652).
+/// Keep the selected colours immediate. Only the row scale interpolates,
+/// without changing the scroll extent or rebuilding the contents per frame.
 class _SelectionMotion extends StatelessWidget {
   const _SelectionMotion({required this.selected, required this.builder});
 
@@ -1494,19 +1470,15 @@ class _SelectionMotion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleMotionBuilder(
-      value: selected ? 1.0 : 0.0,
-      motion: DesktopMotion.hover,
-      builder: (context, value, _) {
-        final t = value.clamp(0.0, 1.0);
-        final scale = 1 + 0.01 * value;
-        return Transform.scale(
-          scale: scale,
-          filterQuality:
-              (scale - 1).abs() < 0.0001 ? null : FilterQuality.medium,
-          child: builder(context, t),
-        );
-      },
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: selected && !reduce ? 1.01 : 1),
+      duration: reduce ? Duration.zero : DesktopMotion.feedbackDuration,
+      curve: DesktopMotion.smoothOut,
+      builder:
+          (_, scale, child) =>
+              MotionScale(scale: reduce ? 1 : scale, child: child),
+      child: builder(context, selected ? 1 : 0),
     );
   }
 }
