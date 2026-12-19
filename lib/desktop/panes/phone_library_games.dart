@@ -111,11 +111,11 @@ class _PhoneSavedGames extends HookConsumerWidget {
             onPress: () => showLibraryBookDialog(context, folder: source),
           ),
       ],
-      const Padding(
+      Padding(
         padding: EdgeInsets.fromLTRB(8, 14, 8, 6),
         child: Text(
           'Sort by',
-          style: TextStyle(color: kWhiteColor70, fontSize: 13),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 13),
         ),
       ),
       for (final column in _GamesTableColumn.values.where(
@@ -202,7 +202,10 @@ class _PhoneSavedGames extends HookConsumerWidget {
       label: 'Filter games',
       icon: Icon(
         FIcons.slidersHorizontal,
-        color: filterCount > 0 ? kPrimaryColor : kWhiteColor,
+        color:
+            filterCount > 0
+                ? context.chessColors.accent
+                : context.chessColors.foreground,
       ),
       onPress: () => _filters(context),
     );
@@ -247,9 +250,9 @@ class _PhoneSavedGames extends HookConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Could not load this database',
-                  style: TextStyle(color: kWhiteColor),
+                  style: TextStyle(color: context.chessColors.foreground),
                 ),
                 const SizedBox(height: 10),
                 DesktopToolbarPillButton(
@@ -270,10 +273,10 @@ class _PhoneSavedGames extends HookConsumerWidget {
                 child: Row(
                   children: [
                     if (args.isSubscribed) ...[
-                      const Icon(
+                      Icon(
                         FIcons.lock,
                         size: 14,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                         semanticLabel: 'Read-only',
                       ),
                       const SizedBox(width: 5),
@@ -281,8 +284,8 @@ class _PhoneSavedGames extends HookConsumerWidget {
                     Expanded(
                       child: Text(
                         '${rows.length} ${rows.length == 1 ? 'game' : 'games'}',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -334,8 +337,8 @@ class _PhoneSavedGames extends HookConsumerWidget {
                         hasGames
                             ? 'No matching games'
                             : 'This database is empty',
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                         ),

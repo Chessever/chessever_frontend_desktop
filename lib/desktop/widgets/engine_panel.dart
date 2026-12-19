@@ -314,7 +314,11 @@ class EnginePanel extends ConsumerStatefulWidget {
         14 +
         math.max(
           16.0,
-          desktopTextLineSize(context, '1…Nf6', _PvTokensLine._style).height,
+          desktopTextLineSize(
+            context,
+            '1…Nf6',
+            _PvTokensLine._style(context),
+          ).height,
         );
     final stockfishHeight = 3 * rowHeight + 2 * _kLineGap + 12;
     final tobyHeight =
@@ -879,7 +883,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                         axis: Axis.vertical,
                         storageKey: desktopEngineReportSplitStorageKey,
                         gutterThickness: desktopEngineReportGutterThickness,
-                        gutterColor: kPrimaryColor,
+                        gutterColor: context.chessColors.accent,
                         children: [
                           SplitChild(
                             minSize: _kReportListMinHeight,
@@ -915,7 +919,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               // Engine lines and the report remain independently toggled; when both
               // are visible, either can be resized without moving the notation boundary.
               return Container(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
@@ -1008,10 +1012,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                             top: 0,
                             bottom: 0,
                             left: width / 2,
-                            child: const VerticalDivider(
+                            child: VerticalDivider(
                               width: 1,
                               thickness: 1,
-                              color: kDividerColor,
+                              color: context.chessColors.divider,
                             ),
                           ),
                         // Arrow source is independent of the selected panel.
@@ -1077,10 +1081,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
           _headerLeadingControls(),
           if (analysisPaused && !widget.phoneLayout) ...[
             const SizedBox(width: _kHeaderNameGap),
-            const Expanded(
+            Expanded(
               child: Row(
                 children: [
-                  Icon(Icons.equalizer_rounded, color: kPrimaryColor, size: 20),
+                  Icon(
+                    Icons.equalizer_rounded,
+                    color: context.chessColors.accent,
+                    size: 20,
+                  ),
                   SizedBox(width: 8),
                   Flexible(
                     child: Text(
@@ -1088,7 +1096,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1129,8 +1137,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                                       style: TextStyle(
                                         color:
                                             engineOn
-                                                ? kWhiteColor
-                                                : kWhiteColor70,
+                                                ? context.chessColors.foreground
+                                                : context.chessColors.secondary,
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -1233,11 +1241,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                   _headerLeadingControls(),
                   const SizedBox(width: _kHeaderNameGap),
                   widget.tobyHeaderLabel ??
-                      const Text(
+                      Text(
                         kTobyFeatureLabel,
                         maxLines: 1,
                         softWrap: false,
-                        style: TobyHeaderLabel.style,
+                        style: TobyHeaderLabel.style.copyWith(
+                          color: context.chessColors.foreground,
+                        ),
                       ),
                 ],
               ),
@@ -1247,7 +1257,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               maxLines: 1,
               softWrap: false,
               style: TobyHeaderLabel.style.copyWith(
-                color: engineOn ? kWhiteColor : kWhiteColor70,
+                color:
+                    engineOn
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
               ),
             ),
             Expanded(
@@ -1404,8 +1417,8 @@ class _EngineScoreDepthReadout extends StatelessWidget {
   /// tabs lets it go first.
   final bool showDepth;
 
-  static const TextStyle _scoreStyle = TextStyle(
-    color: kPrimaryColor,
+  static TextStyle _scoreStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.accent,
     fontSize: 22,
     fontWeight: FontWeight.w700,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1416,12 +1429,12 @@ class _EngineScoreDepthReadout extends StatelessWidget {
       desktopTextLineSize(
         context,
         _formatScore(snapshot.evaluation, snapshot.mate),
-        _scoreStyle,
+        _scoreStyle(context),
       );
 
   /// The score's line height, whatever the score.
   static double lineHeight(BuildContext context) =>
-      desktopTextLineSize(context, '+0.00', _scoreStyle).height;
+      desktopTextLineSize(context, '+0.00', _scoreStyle(context)).height;
 
   @override
   Widget build(BuildContext context) {
@@ -1432,7 +1445,7 @@ class _EngineScoreDepthReadout extends StatelessWidget {
           _formatScore(snapshot.evaluation, snapshot.mate),
           maxLines: 1,
           softWrap: false,
-          style: _scoreStyle,
+          style: _scoreStyle(context),
         ),
         if (showDepth) ...[
           const SizedBox(width: 8),
@@ -1560,7 +1573,10 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
             snapshot.isEvaluating
                 ? 'Searching…'
                 : (snapshot.statusText ?? 'No engine line for this position.'),
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
         ),
       );
@@ -1654,7 +1670,7 @@ class _GameReportViewState extends State<GameReportView> {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
         child: _body(),
@@ -1780,16 +1796,16 @@ class _GameReportViewState extends State<GameReportView> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.analytics_outlined,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 size: 17,
               ),
               const SizedBox(width: 7),
-              const Text(
+              Text(
                 'Game report',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1802,7 +1818,10 @@ class _GameReportViewState extends State<GameReportView> {
               opening,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 11,
+              ),
             ),
           ],
           const SizedBox(height: 10),
@@ -1833,14 +1852,14 @@ class _GameReportViewState extends State<GameReportView> {
   ) {
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         borderRadius: BorderRadius.circular(8),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           Container(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               children: [
@@ -1850,7 +1869,10 @@ class _GameReportViewState extends State<GameReportView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 10),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 10,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 104),
@@ -1860,7 +1882,10 @@ class _GameReportViewState extends State<GameReportView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 10),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 10,
+                    ),
                   ),
                 ),
               ],
@@ -1940,13 +1965,13 @@ class _ReportProgress extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Icon(Icons.memory_rounded, color: kPrimaryColor, size: 25),
+        Icon(Icons.memory_rounded, color: context.chessColors.accent, size: 25),
         const SizedBox(height: 10),
         Text(
           state.message ?? 'Analyzing game…',
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -1972,15 +1997,18 @@ class _ReportProgress extends StatelessWidget {
                     height: 6,
                     child: LinearProgressIndicator(
                       value: value,
-                      color: kPrimaryColor,
-                      backgroundColor: kBlack3Color,
+                      color: context.chessColors.accent,
+                      backgroundColor: context.chessColors.hover,
                     ),
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   '$percentage% · ${state.completedPositions}/${state.totalPositions}',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 11,
+                  ),
                 ),
               ],
             );
@@ -2021,13 +2049,13 @@ class _ReportMessage extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: kPrimaryColor, size: 26),
+              Icon(icon, color: context.chessColors.accent, size: 26),
               const SizedBox(height: 9),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -2036,8 +2064,8 @@ class _ReportMessage extends StatelessWidget {
               Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   height: 1.4,
                 ),
@@ -2076,21 +2104,22 @@ class _ReportMetrics extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              Expanded(child: _name(white, true)),
+              Expanded(child: _name(context, white, true)),
               const SizedBox(width: 76),
-              Expanded(child: _name(black, false)),
+              Expanded(child: _name(context, black, false)),
             ],
           ),
           const SizedBox(height: 7),
           _metric(
+            context,
             report.whiteAccuracy.toStringAsFixed(1),
             'Accuracy',
             report.blackAccuracy.toStringAsFixed(1),
@@ -2100,6 +2129,7 @@ class _ReportMetrics extends StatelessWidget {
               report.blackEstimatedRating != null) ...[
             const SizedBox(height: 5),
             _metric(
+              context,
               '${report.whiteEstimatedRating}',
               'Game rating',
               '${report.blackEstimatedRating}',
@@ -2112,6 +2142,7 @@ class _ReportMetrics extends StatelessWidget {
               label: tobyRatingSemanticsLabel(toby, white: white, black: black),
               child: ExcludeSemantics(
                 child: _metric(
+                  context,
                   cells.white,
                   kTobyPerformanceLabel,
                   cells.black,
@@ -2127,19 +2158,23 @@ class _ReportMetrics extends StatelessWidget {
     );
   }
 
-  Widget _name(String value, bool white) => Text(
+  Widget _name(BuildContext context, String value, bool white) => Text(
     value,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     textAlign: TextAlign.center,
     style: TextStyle(
-      color: white ? kWhiteColor : kWhiteColor70,
+      color:
+          white
+              ? context.chessColors.foreground
+              : context.chessColors.secondary,
       fontSize: 11,
       fontWeight: FontWeight.w600,
     ),
   );
 
   Widget _metric(
+    BuildContext context,
     String left,
     String label,
     String right, {
@@ -2148,7 +2183,10 @@ class _ReportMetrics extends StatelessWidget {
     String? labelTooltip,
   }) {
     final valueStyle = TextStyle(
-      color: muted ? kWhiteColor70 : kWhiteColor,
+      color:
+          muted
+              ? context.chessColors.secondary
+              : context.chessColors.foreground,
       fontSize: 13,
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -2156,7 +2194,7 @@ class _ReportMetrics extends StatelessWidget {
     final labelText = Text(
       label,
       textAlign: TextAlign.center,
-      style: const TextStyle(color: kWhiteColor70, fontSize: 9),
+      style: TextStyle(color: context.chessColors.secondary, fontSize: 9),
     );
     return Row(
       children: [
@@ -2242,7 +2280,7 @@ class _MetricHintState extends State<_MetricHint>
             foregroundDecoration:
                 _focused
                     ? BoxDecoration(
-                      border: Border.all(color: kWhiteColor70),
+                      border: Border.all(color: context.chessColors.secondary),
                       borderRadius: BorderRadius.circular(3),
                     )
                     : null,
@@ -2376,6 +2414,7 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
                     child: CustomPaint(
                       key: const ValueKey('game-report-evaluation-graph'),
                       painter: _ReportGraphPainter(
+                        palette: context.chessColors,
                         positions: widget.report.positions,
                         moves: widget.report.moves,
                         activePly: widget.activePly,
@@ -2401,7 +2440,9 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
 }
 
 class _ReportGraphPainter extends CustomPainter {
+  final ChessColors palette;
   const _ReportGraphPainter({
+    required this.palette,
     required this.positions,
     required this.moves,
     required this.activePly,
@@ -2420,14 +2461,14 @@ class _ReportGraphPainter extends CustomPainter {
     final rect = Offset.zero & size;
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(8)),
-      Paint()..color = kBlack3Color,
+      Paint()..color = palette.hover,
     );
     final mid = size.height / 2;
     canvas.drawLine(
       Offset(0, mid),
       Offset(size.width, mid),
       Paint()
-        ..color = kDividerColor
+        ..color = palette.divider
         ..strokeWidth = 1,
     );
     if (positions.isEmpty) return;
@@ -2448,11 +2489,14 @@ class _ReportGraphPainter extends CustomPainter {
           ..lineTo(size.width, size.height)
           ..lineTo(0, size.height)
           ..close();
-    canvas.drawPath(fill, Paint()..color = kWhiteColor.withValues(alpha: 0.10));
+    canvas.drawPath(
+      fill,
+      Paint()..color = palette.foreground.withValues(alpha: 0.10),
+    );
     canvas.drawPath(
       path,
       Paint()
-        ..color = kWhiteColor70
+        ..color = palette.secondary
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -2465,7 +2509,7 @@ class _ReportGraphPainter extends CustomPainter {
     );
     final outline =
         Paint()
-          ..color = kBlack3Color.withValues(alpha: 0.55)
+          ..color = palette.hover.withValues(alpha: 0.55)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1;
     for (final marker in classificationMarkers) {
@@ -2486,7 +2530,7 @@ class _ReportGraphPainter extends CustomPainter {
       Offset(markerX, 0),
       Offset(markerX, size.height),
       Paint()
-        ..color = kPrimaryColor.withValues(alpha: 0.75)
+        ..color = palette.accent.withValues(alpha: 0.75)
         ..strokeWidth = 2,
     );
     final hover = hoveredPly;
@@ -2501,7 +2545,7 @@ class _ReportGraphPainter extends CustomPainter {
         Offset(hoverX, 0),
         Offset(hoverX, size.height),
         Paint()
-          ..color = kWhiteColor.withValues(alpha: 0.28)
+          ..color = palette.foreground.withValues(alpha: 0.28)
           ..strokeWidth = 1,
       );
       canvas.drawCircle(
@@ -2512,13 +2556,14 @@ class _ReportGraphPainter extends CustomPainter {
       canvas.drawCircle(
         Offset(hoverX, hoverY),
         3,
-        Paint()..color = kWhiteColor,
+        Paint()..color = palette.foreground,
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant _ReportGraphPainter oldDelegate) =>
+      oldDelegate.palette != palette ||
       oldDelegate.activePly != activePly ||
       oldDelegate.hoveredPly != hoveredPly ||
       oldDelegate.positions != positions ||
@@ -2573,7 +2618,10 @@ class _ReportGraphHoverLabel extends StatelessWidget {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: const Color(0xFF303034),
+            color:
+                (context.chessColors.isLight
+                    ? context.chessColors.hover
+                    : const Color(0xFF303034)),
             borderRadius: BorderRadius.circular(6),
             boxShadow: const [
               BoxShadow(
@@ -2587,8 +2635,8 @@ class _ReportGraphHoverLabel extends StatelessWidget {
             description,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 10,
               fontWeight: FontWeight.w600,
             ),
@@ -2619,8 +2667,8 @@ class _ReportRecapRow extends StatelessWidget {
     final color = _classificationColor(classification);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         children: [
@@ -2892,7 +2940,7 @@ class _PvLineState extends State<_PvLine> {
     final uciLine = _displayPv!.moves;
     final selected = await showMenu<_PvAction>(
       context: context,
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       position: RelativeRect.fromLTRB(
         globalPos.dx,
         globalPos.dy,
@@ -2973,12 +3021,12 @@ class _PvLineState extends State<_PvLine> {
         (displayPv?.mate ?? 0) > 0 || (displayPv?.evaluation ?? 0) > 0.05;
     final scoreColor =
         (displayPv?.mate ?? 0) != 0
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : (isAdvantage
-                ? kWhiteColor
+                ? context.chessColors.foreground
                 : ((displayPv?.evaluation ?? 0) < -0.05
-                    ? kRedColor
-                    : kWhiteColor70));
+                    ? context.chessColors.error
+                    : context.chessColors.secondary));
 
     if (_cachedFen != widget.fen || _cachedMoves != widget.pv.moves) {
       _refreshCachedLine();
@@ -3008,10 +3056,12 @@ class _PvLineState extends State<_PvLine> {
                     ? const EdgeInsets.symmetric(horizontal: 3, vertical: 2)
                     : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
-              color: kBlack3Color.withValues(alpha: kBlack3Color.a * h),
+              color: context.chessColors.hover.withValues(
+                alpha: kBlack3Color.a * h,
+              ),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(
-                color: kPrimaryColor.withValues(alpha: 0.4 * h),
+                color: context.chessColors.accent.withValues(alpha: 0.4 * h),
               ),
             ),
             child: child,
@@ -3040,8 +3090,8 @@ class _PvLineState extends State<_PvLine> {
                         displayLine,
                         maxLines: _expanded ? 4 : 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.4,
                         ),
@@ -3064,7 +3114,7 @@ class _PvLineState extends State<_PvLine> {
                       ? Icons.keyboard_arrow_down_rounded
                       : Icons.chevron_right_rounded,
                   size: widget.phoneLayout ? 20 : 16,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                 ),
               ),
             ),
@@ -3205,7 +3255,10 @@ class _DepthChip extends StatelessWidget {
         label,
         style: _style.copyWith(
           // Still a step below the score beside it.
-          color: isEvaluating ? kWhiteColor70 : kLightGreyColor,
+          color:
+              isEvaluating
+                  ? context.chessColors.secondary
+                  : context.chessColors.muted,
         ),
       ),
     );
@@ -3247,9 +3300,12 @@ class _MenuRow extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: kWhiteColor70),
+        Icon(icon, size: 14, color: context.chessColors.secondary),
         const SizedBox(width: 10),
-        Text(label, style: const TextStyle(color: kWhiteColor, fontSize: 13)),
+        Text(
+          label,
+          style: TextStyle(color: context.chessColors.foreground, fontSize: 13),
+        ),
       ],
     );
   }
@@ -3306,12 +3362,16 @@ class _EngineStatusMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       padding: const EdgeInsets.all(16),
       alignment: Alignment.topLeft,
       child: Text(
         message,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 12,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -3346,8 +3406,8 @@ class _PvTokensLine extends StatelessWidget {
   final ValueChanged<int> onPreviewToken;
 
   static const _spacing = 5.0;
-  static const _style = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 12,
     height: 1.35,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -3361,7 +3421,7 @@ class _PvTokensLine extends StatelessWidget {
           onEnter: (_) {
             if (!scrollHoverSuppressed) onPreviewToken(i);
           },
-          child: Text(tokens[i].san, style: _style),
+          child: Text(tokens[i].san, style: _style(context)),
         ),
     ];
     final line = Wrap(

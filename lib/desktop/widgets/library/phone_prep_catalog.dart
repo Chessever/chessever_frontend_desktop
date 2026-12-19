@@ -389,9 +389,9 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
             '${picked.length} selected',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
             ),
           ),
         ),
@@ -445,8 +445,8 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
                     '${widget.games.length} ${widget.games.length == 1 ? 'game' : 'games'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontWeight: FontWeight.w600,
                   fontSize: 15,
                 ),
@@ -472,17 +472,17 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
                   right: -10,
                   top: -8,
                   child: DecoratedBox(
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: Text(
                         '$count',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
-                          color: kBlackColor,
+                          color: context.chessColors.background,
                         ),
                       ),
                     ),
@@ -520,7 +520,7 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -530,22 +530,22 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 15,
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                 ),
               ),
             ),
             const SizedBox(width: 8),
             Text(
               '${section.games.length}',
-              style: const TextStyle(color: kWhiteColor70),
+              style: TextStyle(color: context.chessColors.secondary),
             ),
             const SizedBox(width: 8),
             Icon(
               folded ? FIcons.chevronDown : FIcons.chevronUp,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               size: 16,
             ),
           ],
@@ -576,13 +576,15 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: kBlackColor,
-                border: Border.all(color: kWhiteColor),
+                color: context.chessColors.background,
+                border: Border.all(color: context.chessColors.foreground),
               ),
               child: Icon(
                 FIcons.check,
                 color:
-                    _picked.contains(game) ? kPrimaryColor : Colors.transparent,
+                    _picked.contains(game)
+                        ? context.chessColors.accent
+                        : Colors.transparent,
                 size: 16,
               ),
             ),
@@ -678,10 +680,10 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
+                          Text(
                             'No matching games',
                             style: TextStyle(
-                              color: kWhiteColor,
+                              color: context.chessColors.foreground,
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
                             ),
@@ -693,11 +695,13 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
                                 _closeSearch();
                                 widget.onFilter(LocalChessGameFilter.empty);
                               },
-                              child: const Padding(
+                              child: Padding(
                                 padding: EdgeInsets.all(12),
                                 child: Text(
                                   'Clear search and filters',
-                                  style: TextStyle(color: kPrimaryColor),
+                                  style: TextStyle(
+                                    color: context.chessColors.accent,
+                                  ),
                                 ),
                               ),
                             ),

@@ -255,16 +255,16 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Every game that reached this position',
-                                style: RepertoireType.heading,
+                                style: RepertoireType.heading(context),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: RepertoireType.meta,
+                                style: RepertoireType.meta(context),
                               ),
                             ],
                           ),
@@ -613,9 +613,9 @@ class _LockedGames extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Opening games in Repertoire are Premium',
-            style: RepertoireType.heading,
+            style: RepertoireType.heading(context),
           ),
           const SizedBox(height: 8),
           Text(
@@ -624,7 +624,7 @@ class _LockedGames extends StatelessWidget {
                     'games for free.'
                 : 'This opening stays saved. Saved positions show their games '
                     'for free.',
-            style: RepertoireType.note,
+            style: RepertoireType.note(context),
           ),
           const SizedBox(height: 16),
           Wrap(
@@ -668,7 +668,7 @@ class _OlderGames extends StatelessWidget {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text(label, style: RepertoireType.note),
+          Text(label, style: RepertoireType.note(context)),
           if (action case final label? when onPress != null)
             DesktopToolbarPillButton(
               label: label,
@@ -695,7 +695,7 @@ class _FeedNote extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(text, style: RepertoireType.note),
+          Text(text, style: RepertoireType.note(context)),
           if (action case final action?) ...[
             const SizedBox(height: 14),
             action,
@@ -711,14 +711,14 @@ class _FeedSpinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(vertical: 40),
       child: Center(
         child: SizedBox.square(
           dimension: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),

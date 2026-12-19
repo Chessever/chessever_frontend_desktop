@@ -52,8 +52,8 @@ class _CountryRankingDetails extends StatelessWidget {
               children: [
                 Text(
                   question,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),

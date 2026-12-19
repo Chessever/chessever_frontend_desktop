@@ -85,7 +85,7 @@ class _DesktopSidebarDownloadButtonState
         return FButton.raw(
           style:
               (style) => style.copyWith(
-                decoration: _downloadDecoration(t),
+                decoration: _downloadDecoration(context, t),
                 // PressableScale's filtered spring is the only press motion.
                 tappableStyle:
                     (tappable) =>
@@ -104,20 +104,20 @@ class _DesktopSidebarDownloadButtonState
                   child: Icon(
                     widget.iconData,
                     size: SidebarRailMetrics.iconSize,
-                    color: kBackgroundColor,
+                    color: context.chessColors.background,
                   ),
                 ),
                 const SizedBox(width: SidebarRailMetrics.labelGap),
                 Expanded(
                   child: SidebarRailLabel(
                     visible: expanded,
-                    child: const Text(
+                    child: Text(
                       DesktopSidebarDownloadButton.label,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: kBackgroundColor,
+                        color: context.chessColors.background,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                         height: 1,
@@ -133,7 +133,7 @@ class _DesktopSidebarDownloadButtonState
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           SidebarRailMetrics.inset,
@@ -164,16 +164,23 @@ class _DesktopSidebarDownloadButtonState
 
 /// Rest and hovered surfaces of the update chip, without its glow: a solid
 /// [kPrimaryColor] fill that brightens and picks up a warm edge on hover.
-FWidgetStateMap<BoxDecoration> _downloadDecoration(double hover) {
+FWidgetStateMap<BoxDecoration> _downloadDecoration(
+  BuildContext context,
+  double hover,
+) {
   final rest = BoxDecoration(
-    color: kPrimaryColor,
+    color: context.chessColors.accent,
     borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: kPrimaryColor.withValues(alpha: 0.65)),
+    border: Border.all(
+      color: context.chessColors.accent.withValues(alpha: 0.65),
+    ),
   );
   final hovered = BoxDecoration(
-    color: const Color(0xFF22C4F4),
+    color: context.chessColors.accentHover,
     borderRadius: BorderRadius.circular(8),
-    border: Border.all(color: kLightYellowColor.withValues(alpha: 0.58)),
+    border: Border.all(
+      color: context.chessColors.highlight.withValues(alpha: 0.58),
+    ),
   );
   return FWidgetStateMap({
     // Keyboard presses (no pointer hover) still show the full hover look.

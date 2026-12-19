@@ -46,14 +46,16 @@ class EventDirectoryCard extends StatelessWidget {
         (style) => style.copyWith(
           decoration: FWidgetStateMap({
             WidgetState.hovered | WidgetState.focused: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: radius,
-              border: Border.all(color: kPrimaryColor.withValues(alpha: .45)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: .45),
+              ),
             ),
             WidgetState.any: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: radius,
-              border: Border.all(color: kEventCardEdgeColor),
+              border: Border.all(color: context.chessColors.edge),
             ),
           }),
         ),
@@ -83,7 +85,7 @@ class EventDirectoryCard extends StatelessWidget {
                     maxLines: enlarged ? 3 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: titleSize,
                       fontWeight: FontWeight.w600,
                       height: 1.2,
@@ -95,8 +97,8 @@ class EventDirectoryCard extends StatelessWidget {
                       meta,
                       maxLines: enlarged ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                         height: 1.3,
                       ),
@@ -111,8 +113,8 @@ class EventDirectoryCard extends StatelessWidget {
                       style: TextStyle(
                         color:
                             card.state == 'live'
-                                ? kPrimaryColor
-                                : kActiveCalendarColor,
+                                ? context.chessColors.accent
+                                : context.chessColors.active,
                         fontSize: compact ? 11 : 12,
                         fontWeight:
                             card.state == 'live'
@@ -214,14 +216,14 @@ class _EventCover extends StatelessWidget {
                     ),
                   ),
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _fallback(height),
+                  errorBuilder: (_, _, _) => _fallback(context, height),
                 )
-                : _fallback(height),
+                : _fallback(context, height),
       ),
     );
   }
 
-  Widget _fallback(double height) {
+  Widget _fallback(BuildContext context, double height) {
     final country = extractCountryFromLocation(location);
     if (country != null && FlagCode.fromCountryCode(country) != null) {
       return RasterCountryFlag(country, width: width, height: height);
@@ -234,8 +236,10 @@ class _EventCover extends StatelessWidget {
             .join();
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kPopUpColor,
-        border: Border.all(color: kWhiteColor.withValues(alpha: .06)),
+        color: context.chessColors.popup,
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: .06),
+        ),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Center(
@@ -249,10 +253,10 @@ class _EventCover extends StatelessWidget {
                 : Text(
                   initials,
                   textScaler: TextScaler.noScaling,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     letterSpacing: .6,
                   ),
                 ),

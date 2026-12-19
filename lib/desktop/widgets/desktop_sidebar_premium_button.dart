@@ -33,11 +33,15 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return WebBlackFridayOffer(builder: _buildButton);
-    return _buildButton(false);
+    if (kIsWeb) {
+      return WebBlackFridayOffer(
+        builder: (offer) => _buildButton(context, offer),
+      );
+    }
+    return _buildButton(context, false);
   }
 
-  Widget _buildButton(bool showOffer) {
+  Widget _buildButton(BuildContext context, bool showOffer) {
     final label = showOffer ? 'Black Friday · 40% off' : 'Get Premium';
     final press =
         onPress == null
@@ -48,15 +52,18 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
             };
     final foreground =
         press == null
-            ? kBackgroundColor.withValues(alpha: 0.5)
-            : kBackgroundColor;
+            ? context.chessColors.background.withValues(alpha: 0.5)
+            : context.chessColors.background;
     // One layout on both rail widths: the button fills the rail, the glyph
     // keeps the nav icon column and the narrower rail clips the faded label,
     // so collapsing the rail moves nothing.
     final button = SizedBox(
       height: expanded ? expandedHeight : collapsedSize,
       child: FButton.raw(
-        style: _premiumButtonStyle,
+        style:
+            (style) => style.copyWith(
+              decoration: _premiumDecoration(context, radius: 8),
+            ),
         onPress: press,
         child: SidebarRailClip(
           child: Row(
@@ -92,7 +99,7 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: SidebarRailMetrics.inset,
@@ -111,25 +118,31 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle _premiumButtonStyle(FButtonStyle style) =>
-    style.copyWith(decoration: _premiumDecoration(radius: 8));
-
-FWidgetStateMap<BoxDecoration> _premiumDecoration({required double radius}) {
+FWidgetStateMap<BoxDecoration> _premiumDecoration(
+  BuildContext context, {
+  required double radius,
+}) {
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
-      color: kPrimaryColor.withValues(alpha: 0.38),
+      color: context.chessColors.accent.withValues(alpha: 0.38),
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.24)),
+      border: Border.all(
+        color: context.chessColors.accent.withValues(alpha: 0.24),
+      ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-      color: kPrimaryColor,
+      color: context.chessColors.accent,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: kLightYellowColor.withValues(alpha: 0.72)),
+      border: Border.all(
+        color: context.chessColors.highlight.withValues(alpha: 0.72),
+      ),
     ),
     WidgetState.any: BoxDecoration(
-      color: kPrimaryColor.withValues(alpha: 0.92),
+      color: context.chessColors.accent.withValues(alpha: 0.92),
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.46)),
+      border: Border.all(
+        color: context.chessColors.accent.withValues(alpha: 0.46),
+      ),
     ),
   });
 }

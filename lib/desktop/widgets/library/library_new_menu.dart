@@ -29,7 +29,7 @@ class LibraryNewMenu extends StatelessWidget {
       Radius.circular(DesktopButtonMetrics.radius),
     );
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopoverMenu(
         semanticsLabel: 'Add to library',
         autofocus: true,
@@ -50,14 +50,14 @@ class LibraryNewMenu extends StatelessWidget {
               children: [
                 FItem(
                   title: const Text('Database'),
-                  prefix: const Icon(FIcons.database),
+                  prefix: Icon(FIcons.database),
                   autofocus: true,
                   onPress: () => choose(onNewDatabase),
                 ),
                 if (onNewFolder case final createFolder?)
                   FItem(
                     title: const Text('Folder'),
-                    prefix: const Icon(FIcons.folderPlus),
+                    prefix: Icon(FIcons.folderPlus),
                     onPress: () => choose(createFolder),
                   ),
               ],
@@ -66,7 +66,7 @@ class LibraryNewMenu extends StatelessWidget {
               children: [
                 FItem(
                   title: const Text('Paste PGN'),
-                  prefix: const Icon(FIcons.clipboardPaste),
+                  prefix: Icon(FIcons.clipboardPaste),
                   onPress: () => choose(onPastePgn),
                 ),
               ],
@@ -77,15 +77,17 @@ class LibraryNewMenu extends StatelessWidget {
             (context, controller, _) => DesktopTooltip(
               message: compact ? 'Add to library' : '',
               child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  color: kPrimaryColor,
+                decoration: BoxDecoration(
+                  color: context.chessColors.accent,
                   borderRadius: radius,
                 ),
                 child: DesktopTappable(
                   semanticsLabel: 'Add to library',
                   onPress: controller.toggle,
                   borderRadius: radius,
-                  hoverColor: kWhiteColor.withValues(alpha: 0.14),
+                  hoverColor: context.chessColors.foreground.withValues(
+                    alpha: 0.14,
+                  ),
                   // A primary button of the one size (DesktopButtonMetrics):
                   // the same height, padding, icon and label as Import.
                   child: SizedBox(
@@ -103,20 +105,30 @@ class LibraryNewMenu extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         spacing: DesktopButtonMetrics.gap,
                         children: [
-                          const Icon(
+                          Icon(
                             FIcons.plus,
                             size: DesktopButtonMetrics.iconSize,
-                            color: kBlackColor,
+                            color:
+                                (context.chessColors.isLight
+                                    ? context.chessColors.panel
+                                    : kBlackColor),
                           ),
                           if (!compact) ...[
                             Text(
                               'New',
-                              style: DesktopButtonMetrics.label(kBlackColor),
+                              style: DesktopButtonMetrics.label(
+                                context.chessColors.isLight
+                                    ? kWhiteColor
+                                    : kBlackColor,
+                              ),
                             ),
-                            const Icon(
+                            Icon(
                               FIcons.chevronDown,
                               size: 14,
-                              color: kBlackColor,
+                              color:
+                                  (context.chessColors.isLight
+                                      ? context.chessColors.panel
+                                      : kBlackColor),
                             ),
                           ],
                         ],

@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -21,6 +22,106 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// into the card and left a stray white sliver on the edge, and text set
 /// closer to the left edge than the right.
 void main() {
+  testWidgets(
+    'phone pairing names, ratings and result stay legible when switching themes',
+    (tester) async {
+      final card = _finishedCards.first;
+      final content = PhoneTournamentCards(
+        child: SizedBox(
+          width: 355,
+          height: PhoneCardMetrics.pairingHeight,
+          child: DesktopGameCard(
+            data: card,
+            layout: DesktopCardLayout.compact,
+            onTap: () {},
+          ),
+        ),
+      );
+      for (final theme in [
+        AppTheme.darkTheme,
+        AppTheme.lightTheme,
+        AppTheme.darkTheme,
+      ]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              boardSettingsProviderNew.overrideWith(_BoardSettings.new),
+              engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(body: content),
+            ),
+          ),
+        );
+        await tester.pump();
+        final backgrounds =
+            tester
+                .widgetList<Container>(
+                  find.ancestor(
+                    of: find.text(card.whiteName),
+                    matching: find.byType(Container),
+                  ),
+                )
+                .map((c) => c.decoration)
+                .whereType<BoxDecoration>()
+                .map((d) => d.color)
+                .whereType<Color>();
+        final surface = Color.alphaBlend(
+          backgrounds.first,
+          theme.colorScheme.surface,
+        );
+        for (final label in [
+          card.whiteName,
+          card.blackName,
+          'GM 2700',
+          'GM 2650',
+          '0–1',
+        ]) {
+          final ink = tester.widget<Text>(find.text(label)).style!.color!;
+          final a = Color.alphaBlend(ink, surface).computeLuminance() + .05;
+          final b = surface.computeLuminance() + .05;
+          expect(
+            a > b ? a / b : b / a,
+            greaterThanOrEqualTo(4.5),
+            reason: label,
+          );
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'desktop card and list keep the losing player readable in light mode',
+    (tester) async {
+      final card = _finishedCards.first;
+      for (final layout in [
+        DesktopCardLayout.compact,
+        DesktopCardLayout.list,
+      ]) {
+        await _pumpCards(
+          tester,
+          [card],
+          600,
+          layout: layout,
+          theme: AppTheme.lightTheme,
+        );
+        final name = _inCard(card.id, find.textContaining('Xiong'));
+        final ink = tester.widget<Text>(name).style!.color!;
+        for (final fill in [ChessColors.light.panel, ChessColors.light.hover]) {
+          final foreground = Color.alphaBlend(ink, fill);
+          expect(
+            (fill.computeLuminance() + .05) /
+                (foreground.computeLuminance() + .05),
+            greaterThanOrEqualTo(4.5),
+            reason: layout.name,
+          );
+        }
+      }
+    },
+  );
+
   const cardWidth = 395.0;
   const inset = 14.0;
 
@@ -176,6 +277,7 @@ Future<void> _pumpCards(
   List<GameCardData> cards,
   double width, {
   DesktopCardLayout layout = DesktopCardLayout.compact,
+  ThemeData? theme,
   List<Override> overrides = const [],
 }) async {
   await tester.binding.setSurfaceSize(Size(width + 40, 800));
@@ -188,6 +290,7 @@ Future<void> _pumpCards(
         ...overrides,
       ],
       child: MaterialApp(
+        theme: theme,
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,

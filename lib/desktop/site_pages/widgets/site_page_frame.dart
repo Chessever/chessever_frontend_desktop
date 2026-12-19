@@ -224,13 +224,17 @@ const double kSitePageControlHeight = 38;
 
 /// forui chrome for the toolbar selects: the app's dark zinc theme with the
 /// fields filled like the search field and as tall as the row's tabs.
-final FThemeData sitePageControlsTheme = FThemes.zinc.dark.copyWith(
-  textFieldStyle: _fieldStyle,
-  selectStyle: (style) => style.copyWith(selectFieldStyle: _fieldStyle),
-);
+FThemeData sitePageControlsTheme(BuildContext context) =>
+    context.chessColors.forui.copyWith(
+      textFieldStyle: (s) => _fieldStyle(context, s),
+      selectStyle:
+          (style) =>
+              style.copyWith(selectFieldStyle: (s) => _fieldStyle(context, s)),
+    );
 
-FTextFieldStyle _fieldStyle(FTextFieldStyle style) => style.copyWith(
-  filled: true,
-  fillColor: kBlack2Color,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-);
+FTextFieldStyle _fieldStyle(BuildContext context, FTextFieldStyle style) =>
+    style.copyWith(
+      filled: true,
+      fillColor: context.chessColors.panel,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    );

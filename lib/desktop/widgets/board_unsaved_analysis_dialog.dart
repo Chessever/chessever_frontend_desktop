@@ -70,10 +70,10 @@ class _BoardUnsavedAnalysisDialogState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'You have analysis on this game. Are you sure you want to leave? Your analysis will be discarded.',
               style: TextStyle(
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.35,
               ),

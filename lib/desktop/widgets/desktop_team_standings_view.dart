@@ -131,10 +131,13 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
       skipLoadingOnReload: true,
       data: (teams) {
         if (teams.isEmpty) {
-          return const Center(
+          return Center(
             child: Text(
               'No team results yet.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
           );
         }
@@ -168,7 +171,7 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
               if (officialRound != null && index == 0) {
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  child: _officialLabel(officialRound),
+                  child: _officialLabel(context, officialRound),
                 );
               }
               final team = rows[officialRound == null ? index : index - 1];
@@ -202,14 +205,14 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
                             color:
                                 index < lead
                                     ? Colors.transparent
-                                    : kDividerColor,
+                                    : context.chessColors.divider,
                             height: 1,
                           ),
                       itemBuilder: (context, index) {
                         if (officialRound != null && index == 0) {
                           return Padding(
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                            child: _officialLabel(officialRound),
+                            child: _officialLabel(context, officialRound),
                           );
                         }
                         if (index == lead - 1) {
@@ -231,30 +234,30 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
         );
       },
       loading:
-          () => const Center(
+          () => Center(
             child: SizedBox.square(
               dimension: 18,
               child: DesktopSpinner(
                 strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             ),
           ),
       error:
-          (_, _) => const Center(
+          (_, _) => Center(
             child: Text(
               'Could not load team standings.',
-              style: TextStyle(color: kRedColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.error, fontSize: 12),
             ),
           ),
     );
   }
 }
 
-Widget _officialLabel(int round) => Text(
+Widget _officialLabel(BuildContext context, int round) => Text(
   'Official standings · after round $round',
   key: const Key('team-standings-official-line'),
-  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+  style: TextStyle(color: context.chessColors.secondary, fontSize: 12),
 );
 
 List<TeamStandingModel> _matchingTeams(
@@ -324,8 +327,8 @@ class _PhoneTeamRow extends StatelessWidget {
             team.teamName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 15,
               fontWeight: FontWeight.w700,
             ),
@@ -341,19 +344,19 @@ class _PhoneTeamRow extends StatelessWidget {
                     const TextSpan(text: ' · '),
                     TextSpan(
                       text: '${team.matchesWon}',
-                      style: const TextStyle(color: kPrimaryColor),
+                      style: TextStyle(color: context.chessColors.accent),
                     ),
                     TextSpan(text: ' · ${team.matchesDrawn} · '),
                     TextSpan(
                       text: '${team.matchesLost}',
-                      style: const TextStyle(color: kRedColor),
+                      style: TextStyle(color: context.chessColors.error),
                     ),
                   ],
                 ],
               ),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
                 fontFeatures: _tabular,
               ),
             ),
@@ -362,11 +365,11 @@ class _PhoneTeamRow extends StatelessWidget {
       ),
       score: Text(
         '$points MP',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.w700,
           fontFeatures: _tabular,
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
         ),
       ),
     );
@@ -379,8 +382,8 @@ class _TeamHeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(
-      color: kLightGreyColor,
+    final style = TextStyle(
+      color: context.chessColors.muted,
       fontSize: 12,
       fontWeight: FontWeight.w700,
     );
@@ -431,8 +434,8 @@ class _TeamRowState extends State<_TeamRow> {
     final values = {
       for (final value in team.tiebreaks) value.identity: value.formattedPoints,
     };
-    const numberStyle = TextStyle(
-      color: kWhiteColor70,
+    final numberStyle = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 13,
       fontFeatures: _tabular,
     );
@@ -455,7 +458,7 @@ class _TeamRowState extends State<_TeamRow> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onOpen,
         child: ColoredBox(
-          color: _hovered ? kBlack3Color : Colors.transparent,
+          color: _hovered ? context.chessColors.hover : Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
             child: Row(
@@ -464,8 +467,8 @@ class _TeamRowState extends State<_TeamRow> {
                   width: 44,
                   child: Text(
                     '${team.rank}',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 13,
                       fontFeatures: _tabular,
                     ),
@@ -476,7 +479,10 @@ class _TeamRowState extends State<_TeamRow> {
                     team.teamName,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: _hovered ? kPrimaryColor : kWhiteColor,
+                      color:
+                          _hovered
+                              ? context.chessColors.accent
+                              : context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -485,8 +491,8 @@ class _TeamRowState extends State<_TeamRow> {
                 _Cell('${team.matchesPlayed}', style: numberStyle),
                 _Cell(
                   '${team.matchPoints}',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     fontFeatures: _tabular,
@@ -571,7 +577,8 @@ class DesktopCompactTeamStandingsView extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
             itemCount: rows.length,
             separatorBuilder:
-                (_, _) => const Divider(color: kDividerColor, height: 1),
+                (_, _) =>
+                    Divider(color: context.chessColors.divider, height: 1),
             itemBuilder: (context, index) {
               final team = rows[index];
               return _CompactTeamStandingRow(
@@ -583,22 +590,25 @@ class DesktopCompactTeamStandingsView extends ConsumerWidget {
         );
       },
       loading:
-          () => const Center(
+          () => Center(
             child: SizedBox.square(
               dimension: 18,
               child: DesktopSpinner(
                 strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             ),
           ),
       error:
-          (_, _) => const Center(
+          (_, _) => Center(
             child: Padding(
               padding: EdgeInsets.all(24),
               child: Text(
                 'Could not load team standings.',
-                style: TextStyle(color: kRedColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
@@ -637,13 +647,13 @@ class _CompactTeamEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(32),
         child: Text(
           'Team standings appear here once pairings are published.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: kLightGreyColor, fontSize: 12),
+          style: TextStyle(color: context.chessColors.muted, fontSize: 12),
         ),
       ),
     );
@@ -718,7 +728,8 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                 curve: Curves.easeOutCubic,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
                 decoration: BoxDecoration(
-                  color: active ? kBlack3Color : Colors.transparent,
+                  color:
+                      active ? context.chessColors.hover : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
@@ -729,8 +740,8 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                         '${team.rank}',
                         maxLines: 1,
                         softWrap: false,
-                        style: const TextStyle(
-                          color: kLightGreyColor,
+                        style: TextStyle(
+                          color: context.chessColors.muted,
                           fontSize: 11.5,
                           fontFeatures: _tabular,
                         ),
@@ -745,8 +756,8 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                             team.teamName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -758,8 +769,8 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                                 : '${team.gamePointsLabel} pts',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor70,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
                               fontSize: 10.5,
                               fontFeatures: _tabular,
                             ),
@@ -778,8 +789,8 @@ class _CompactTeamStandingRowState extends State<_CompactTeamStandingRow> {
                         maxLines: 1,
                         softWrap: false,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
                           fontFeatures: _tabular,

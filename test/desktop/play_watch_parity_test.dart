@@ -12,8 +12,10 @@ import 'dart:ui' as ui;
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart';
 import 'package:chessever/desktop/services/play/bot_identity.dart';
+import 'package:chessever/desktop/services/play/play_live_move_classifier.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/play_live_move_judgements.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/board_clock_capsule.dart';
@@ -111,6 +113,10 @@ Future<ProviderContainer> _pumpGame(
     ProviderScope(
       overrides: [
         playSessionBootEngineProvider.overrideWithValue(false),
+        // A finished game would otherwise start a real analysis engine.
+        playLiveMoveJudgementsProvider.overrideWith(
+          (_, _) => PlayLiveMoveClassifier(openEvaluator: () async => null),
+        ),
         // A member: the game is admitted with its own clock and colour, not
         // the inert fallback's.
         subscriptionProvider.overrideWith(
@@ -175,6 +181,7 @@ void main() {
 
   test('a play clock reads like the watching board clock', () {
     expect(formatPlayBoardClock(180000), '03:00');
+    expect(formatPlayBoardClock(179400), '02:59');
     expect(formatPlayBoardClock(5400000), '1:30:00');
     expect(formatPlayBoardClock(59999), '00:59');
     expect(formatPlayBoardClock(10000), '00:10');
@@ -256,7 +263,16 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 600)),
     );
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('02:59'), findsOneWidget);
+    // A slow runner can cross another whole second before the frame lands.
+    final remaining = _state(container).blackMillis;
+    expect(remaining, inExclusiveRange(0, 180000));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('play-clock-black')),
+        matching: find.text(formatPlayBoardClock(remaining)),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('03:02'), findsOneWidget);
 
     // Resigning ends the game: the watching board's result segments, and
@@ -274,6 +290,60 @@ void main() {
     // Let the game's end settle (the record, the post-game timers).
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('light board clocks and final results remain readable', (
+    tester,
+  ) async {
+    for (final result in <DesktopBoardPlayerResult?>[
+      null,
+      ...DesktopBoardPlayerResult.values,
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: Builder(
+              builder:
+                  (context) => Center(
+                    child: BoardClockCapsule(
+                      isToMove: result == null,
+                      urgent: result == null,
+                      result:
+                          result == null
+                              ? null
+                              : boardClockResultFor(context, result),
+                      clockBuilder: _digits,
+                    ),
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final segment = find.byKey(
+        Key(
+          result == null
+              ? 'desktop-board-clock-segment'
+              : 'desktop-board-result-status',
+        ),
+      );
+      final label = tester.widget<Text>(
+        find.descendant(of: segment, matching: find.byType(Text)),
+      );
+      final background = Color.alphaBlend(
+        tester.widget<Container>(segment).color!,
+        ChessColors.light.background,
+      );
+      final ink = Color.alphaBlend(label.style!.color!, background);
+      final a = ink.computeLuminance() + .05;
+      final b = background.computeLuminance() + .05;
+      expect(
+        a > b ? a / b : b / a,
+        greaterThanOrEqualTo(4.5),
+        reason: label.data,
+      );
+    }
   });
 
   testWidgets('the last ten seconds turn the running clock red', (

@@ -100,9 +100,9 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     final unread = state.messages.where((m) => m.isUnread).length;
     final errors = [state.syncError, state.cacheError].whereType<String>();
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
@@ -261,10 +261,13 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
 
   Widget _list(InboxState state, String? selected, EdgeInsets padding) =>
       state.loading
-          ? const Center(
+          ? Center(
             child: SizedBox.square(
               dimension: 18,
-              child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+              child: DesktopSpinner(
+                strokeWidth: 2,
+                color: context.chessColors.accent,
+              ),
             ),
           )
           : state.messages.isEmpty
@@ -290,7 +293,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                           state.messages[index].id == selected ||
                                   state.messages[index + 1].id == selected
                               ? null
-                              : const ColoredBox(color: kDividerColor),
+                              : ColoredBox(color: context.chessColors.divider),
                     ),
                   ),
               itemBuilder: (context, index) {
@@ -361,16 +364,20 @@ class _InboxNotice extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Padding(
+      Padding(
         padding: EdgeInsets.only(top: 2),
-        child: Icon(Icons.error_outline, size: 16, color: kWhiteColor70),
+        child: Icon(
+          Icons.error_outline,
+          size: 16,
+          color: context.chessColors.secondary,
+        ),
       ),
       const SizedBox(width: PageGrid.space2),
       Expanded(
         child: Text(
           text,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 13,
             height: 1.5,
           ),
@@ -396,14 +403,16 @@ class _InboxRow extends StatelessWidget {
     BoxDecoration surface({bool hover = false}) => BoxDecoration(
       color:
           selected
-              ? kPrimaryColor.withValues(alpha: hover ? .16 : .10)
+              ? context.chessColors.accent.withValues(alpha: hover ? .16 : .10)
               : hover
-              ? kBlack3Color
+              ? context.chessColors.hover
               : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       border:
           selected
-              ? Border.all(color: kPrimaryColor.withValues(alpha: .45))
+              ? Border.all(
+                color: context.chessColors.accent.withValues(alpha: .45),
+              )
               : null,
     );
 
@@ -434,7 +443,7 @@ class _InboxRow extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         height: 1.35,
                         fontWeight:
@@ -448,8 +457,8 @@ class _InboxRow extends StatelessWidget {
                       message.previewText,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 13,
                         height: 1.4,
                       ),
@@ -463,7 +472,10 @@ class _InboxRow extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: selected ? kPrimaryColor : kWhiteColor70,
+                              color:
+                                  selected
+                                      ? context.chessColors.accent
+                                      : context.chessColors.secondary,
                               fontSize: 12,
                               height: 1.25,
                               fontFeatures: const [
@@ -516,15 +528,15 @@ class _InboxEmpty extends StatelessWidget {
           children: [
             DecoratedBox(
               decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: .1),
+                color: context.chessColors.accent.withValues(alpha: .1),
                 shape: BoxShape.circle,
               ),
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.all(PageGrid.space4),
                 child: Icon(
                   Icons.mail_outline_rounded,
                   size: 28,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                 ),
               ),
             ),
@@ -532,8 +544,8 @@ class _InboxEmpty extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
@@ -544,8 +556,8 @@ class _InboxEmpty extends StatelessWidget {
               child: Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.6,
                 ),

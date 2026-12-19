@@ -7,6 +7,7 @@ import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/widgets/library/image_drop_zone.dart';
 import 'package:chessever/desktop/widgets/library/library_book_dialog.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1425,6 +1426,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'an open collection follows System after its menu has gone away',
+    semanticsEnabled: false,
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final menu = ValueNotifier(true);
+      addTearDown(menu.dispose);
+      final dispatcher = tester.platformDispatcher;
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      dispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            libraryBookPublisherProvider.overrideWithValue(_Publisher()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeAnimationDuration: Duration.zero,
+            home: ValueListenableBuilder(
+              valueListenable: menu,
+              builder:
+                  (_, visible, _) =>
+                      !visible
+                          ? const SizedBox.shrink()
+                          : Builder(
+                            builder:
+                                (context) => TextButton(
+                                  onPressed:
+                                      () => showLibraryBookDialog(
+                                        context,
+                                        folder: _folder(),
+                                      ),
+                                  child: const Text('open'),
+                                ),
+                          ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final book = tester.element(find.byType(LibraryBookDialog));
+      expect(book.theme.colors.brightness, Brightness.dark);
+      menu.value = false;
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsNothing);
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        dispatcher.platformBrightnessTestValue = brightness;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(tester.element(find.byType(LibraryBookDialog)), same(book));
+        expect(book.theme.colors.brightness, brightness);
+        expect(Theme.of(book).brightness, brightness);
+      }
+      Navigator.of(book).pop();
+      await tester.pumpAndSettle();
+    },
+  );
+
   // --- Several authors ------------------------------------------------------
 
   testWidgets(
@@ -1832,7 +1894,12 @@ Future<void> _drop(WidgetTester tester, Key slot, List<String> paths) async {
   final target = find.byKey(slot);
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
-  final at = tester.getCenter(target);
+  // desktop_drop converts Windows and Android events from physical pixels.
+  final scale =
+      Platform.isWindows || Platform.isAndroid
+          ? tester.view.devicePixelRatio
+          : 1.0;
+  final at = tester.getCenter(target) * scale;
   await _dragEvent(tester, 'entered', at);
   await tester.pump();
   await tester.runAsync(() async {

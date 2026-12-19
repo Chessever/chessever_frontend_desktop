@@ -334,6 +334,9 @@ class PhoneDock extends StatelessWidget {
   final VoidCallback onProfile;
   final bool showProfile;
 
+  static EdgeInsets _insets(Size size) =>
+      EdgeInsets.fromLTRB(16, 4, 16, size.height < 500 ? 4 : 12);
+
   @override
   Widget build(BuildContext context) {
     final home = section == PhoneDockSection.home;
@@ -355,7 +358,7 @@ class PhoneDock extends StatelessWidget {
             press();
           },
           borderRadius: BorderRadius.circular(26),
-          hoverColor: kBlack3Color,
+          hoverColor: context.chessColors.hover,
           child: Center(child: ExcludeSemantics(child: mark)),
         ),
       ),
@@ -365,13 +368,15 @@ class PhoneDock extends StatelessWidget {
       width: 28,
       height: 28,
       colorFilter: ColorFilter.mode(
-        selected ? kWhiteColor : kWhiteColor70,
+        selected
+            ? context.chessColors.foreground
+            : context.chessColors.secondary,
         BlendMode.srcIn,
       ),
     );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, short ? 4 : 12),
+      padding: _insets(MediaQuery.sizeOf(context)),
       child: Container(
         height: short ? 44 : 56,
         constraints: const BoxConstraints(maxWidth: 440),
@@ -391,9 +396,17 @@ class PhoneDock extends StatelessWidget {
             filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0xDC28282C),
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.panel.withValues(alpha: .96)
+                        : const Color(0xDC28282C),
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: const Color(0x30FFFFFF)),
+                border: Border.all(
+                  color:
+                      context.chessColors.isLight
+                          ? context.chessColors.divider
+                          : const Color(0x30FFFFFF),
+                ),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -405,7 +418,10 @@ class PhoneDock extends StatelessWidget {
                       Icon(
                         FIcons.house,
                         size: 32,
-                        color: home ? kWhiteColor : kWhiteColor70,
+                        color:
+                            home
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                       ),
                       onHome,
                       selected: home,
@@ -430,10 +446,10 @@ class PhoneDock extends StatelessWidget {
                     else
                       item(
                         'Menu',
-                        const Icon(
+                        Icon(
                           compactMenuIcon,
                           size: 30,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                         onProfile,
                       ),
@@ -747,6 +763,8 @@ class _HomeActions extends StatelessWidget {
         );
         if (besideDock) {
           final side = 2 * disc + 12 + margin;
+          // Align the buttons with the capsule inside its vertical padding.
+          final insets = PhoneDock._insets(size);
           return SizedBox(
             height: dockSlot,
             child: Stack(
@@ -759,7 +777,7 @@ class _HomeActions extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: EdgeInsets.only(bottom: insets.bottom - insets.top),
                   child: buttons,
                 ),
               ],
@@ -810,12 +828,14 @@ class PhoneGlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final ink =
+        context.chessColors.isLight ? context.chessColors.foreground : _ink;
     final glyph = disc * 0.42;
     final plate = Color.lerp(
-      kBackgroundColor,
-      kBlack2Color,
+      context.chessColors.background,
+      context.chessColors.panel,
       .5,
-    )!.withValues(alpha: .58);
+    )!.withValues(alpha: context.chessColors.isLight ? .94 : .58);
     return DesktopTooltip(
       message: label,
       child: Semantics(
@@ -855,7 +875,9 @@ class PhoneGlassButton extends StatelessWidget {
                         filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                         child: ColoredBox(
                           color: Color.alphaBlend(
-                            kPrimaryColor.withValues(alpha: .16 * t),
+                            context.chessColors.accent.withValues(
+                              alpha: .16 * t,
+                            ),
                             plate,
                           ),
                           child: Center(
@@ -865,14 +887,18 @@ class PhoneGlassButton extends StatelessWidget {
                                       'assets/svgs/search.svg',
                                       width: glyph,
                                       height: glyph,
-                                      colorFilter: const ColorFilter.mode(
-                                        _ink,
+                                      colorFilter: ColorFilter.mode(
+                                        ink,
                                         BlendMode.srcIn,
                                       ),
                                     )
                                     : CustomPaint(
                                       size: Size.square(glyph),
-                                      painter: _LiveGlyph(t),
+                                      painter: _LiveGlyph(
+                                        t,
+                                        ink,
+                                        context.chessColors.accent,
+                                      ),
                                     ),
                           ),
                         ),
@@ -918,7 +944,8 @@ class _GlassRim extends CustomPainter {
 /// The phone's 24-unit live mark. The dot stays blue while the waves
 /// spread once on a toggle and take on the active color.
 class _LiveGlyph extends CustomPainter {
-  const _LiveGlyph(this.t);
+  const _LiveGlyph(this.t, this.ink, this.accent);
+  final Color ink, accent;
   final double t;
 
   @override
@@ -926,10 +953,10 @@ class _LiveGlyph extends CustomPainter {
     final unit = size.shortestSide / 24;
     final center = size.center(Offset.zero);
     final spread = math.sin(math.pi * t);
-    canvas.drawCircle(center, 2.9 * unit, Paint()..color = kPrimaryColor);
+    canvas.drawCircle(center, 2.9 * unit, Paint()..color = accent);
     final pen =
         Paint()
-          ..color = Color.lerp(PhoneGlassButton._ink, kPrimaryColor, t)!
+          ..color = Color.lerp(ink, accent, t)!
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4 * unit
           ..strokeCap = StrokeCap.round;
@@ -943,7 +970,10 @@ class _LiveGlyph extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LiveGlyph oldDelegate) => oldDelegate.t != t;
+  bool shouldRepaint(_LiveGlyph oldDelegate) =>
+      oldDelegate.t != t ||
+      oldDelegate.ink != ink ||
+      oldDelegate.accent != accent;
 }
 
 class _RetainedToday extends StatefulWidget {
@@ -987,7 +1017,11 @@ class PhoneSectionTitles extends StatelessWidget {
   final ValueChanged<int> onTap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => Container(
+    color:
+        context.chessColors.isLight
+            ? context.chessColors.navigationSurface
+            : null,
     height: 48,
     child: Stack(
       children: [
@@ -1013,7 +1047,11 @@ class PhoneSectionTitles extends StatelessWidget {
                                   index == selected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
-                              color: kWhiteColor,
+                              color:
+                                  index == selected ||
+                                          !context.chessColors.isLight
+                                      ? context.chessColors.navigationTitle
+                                      : context.chessColors.navigationLabel,
                             ),
                           ),
                         ),
@@ -1031,13 +1069,13 @@ class PhoneSectionTitles extends StatelessWidget {
               final offset = position();
               return Align(
                 alignment: AlignmentDirectional(offset.clamp(0.0, 2.0) - 1, 1),
-                child: const FractionallySizedBox(
+                child: FractionallySizedBox(
                   widthFactor: 1 / 3,
                   child: Center(
                     heightFactor: 1,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                         borderRadius: BorderRadius.all(Radius.circular(3)),
                       ),
                       child: SizedBox(width: 64, height: 3),

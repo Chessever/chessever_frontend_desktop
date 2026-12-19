@@ -111,7 +111,7 @@ class _WheelRangeFilterState extends State<WheelRangeFilter> {
           child: Text(
             '-',
             style: AppTypography.textSmMedium.copyWith(
-              color: kSecondaryTextColor.withValues(alpha: 0.5),
+              color: context.chessColors.hint,
             ),
           ),
         ),
@@ -332,9 +332,9 @@ class _WheelInputState extends State<_WheelInput> {
       child: Container(
         height: 48.h,
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12.br),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12.br),
@@ -398,8 +398,8 @@ class _WheelInputState extends State<_WheelInput> {
                             final opacity = 0.5 + (0.5 * value);
                             final color =
                                 Color.lerp(
-                                  kSecondaryTextColor,
-                                  kWhiteColor,
+                                  context.chessColors.hint,
+                                  context.chessColors.foreground,
                                   value,
                                 )!;
 
@@ -435,8 +435,8 @@ class _WheelInputState extends State<_WheelInput> {
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                kBlack2Color,
-                                kBlack2Color.withValues(alpha: 0),
+                                context.chessColors.panel,
+                                context.chessColors.panel.withValues(alpha: 0),
                               ],
                             ),
                           ),
@@ -450,8 +450,8 @@ class _WheelInputState extends State<_WheelInput> {
                               begin: Alignment.bottomCenter,
                               end: Alignment.topCenter,
                               colors: [
-                                kBlack2Color,
-                                kBlack2Color.withValues(alpha: 0),
+                                context.chessColors.panel,
+                                context.chessColors.panel.withValues(alpha: 0),
                               ],
                             ),
                           ),
@@ -467,7 +467,7 @@ class _WheelInputState extends State<_WheelInput> {
                   child: IgnorePointer(
                     child: Icon(
                       Icons.unfold_more_rounded,
-                      color: kSecondaryTextColor.withValues(alpha: 0.3),
+                      color: context.chessColors.hint,
                       size: 16.ic,
                     ),
                   ),
@@ -481,7 +481,7 @@ class _WheelInputState extends State<_WheelInput> {
                     textAlign: TextAlign.center,
                     autofocus: true,
                     style: AppTypography.textSmMedium.copyWith(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                     ),
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,

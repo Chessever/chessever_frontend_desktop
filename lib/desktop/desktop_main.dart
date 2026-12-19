@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/window_appearance.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -548,6 +549,7 @@ Future<void> _desktopBoot({
     unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
   }
 
+  await initializeWindowAppearance(container, primary: true);
   runApp(
     SentryWidget(
       child: UncontrolledProviderScope(
@@ -703,6 +705,7 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
       );
     }
   }
+  await initializeWindowAppearance(container, primary: false);
   runApp(
     SentryWidget(
       child: UncontrolledProviderScope(

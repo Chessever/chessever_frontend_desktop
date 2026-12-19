@@ -617,8 +617,11 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
       columnWidths: effectiveColumnWidths,
       border:
           widget.enableColumnResizing
-              ? const TableBorder(
-                verticalInside: BorderSide(color: kDividerColor, width: 0.5),
+              ? TableBorder(
+                verticalInside: BorderSide(
+                  color: context.chessColors.divider,
+                  width: 0.5,
+                ),
               )
               : null,
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
@@ -723,8 +726,11 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     };
     final border =
         widget.enableColumnResizing
-            ? const TableBorder(
-              verticalInside: BorderSide(color: kDividerColor, width: 0.5),
+            ? TableBorder(
+              verticalInside: BorderSide(
+                color: context.chessColors.divider,
+                width: 0.5,
+              ),
             )
             : null;
     final bodyKey = (
@@ -783,9 +789,11 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
 
   TableRow _headerRow() {
     return TableRow(
-      decoration: const BoxDecoration(
-        color: kBackgroundColor,
-        border: Border(bottom: BorderSide(color: kDividerColor, width: 1)),
+      decoration: BoxDecoration(
+        color: context.chessColors.background,
+        border: Border(
+          bottom: BorderSide(color: context.chessColors.divider, width: 1),
+        ),
       ),
       children: [for (final col in widget.columns) _headerCell(col)],
     );
@@ -1033,11 +1041,14 @@ class _SingleTableBodyState<T> extends State<_SingleTableBody<T>> {
     final override = widget.rowDecorationBuilder?.call(row, hovered);
     if (override != null) return override;
     return BoxDecoration(
-      color: hovered ? kBlack3Color : Colors.transparent,
+      color: hovered ? context.chessColors.hover : Colors.transparent,
       border:
           includeBottomSeparator && widget.rowSeparator
-              ? const Border(
-                bottom: BorderSide(color: kDividerColor, width: 0.5),
+              ? Border(
+                bottom: BorderSide(
+                  color: context.chessColors.divider,
+                  width: 0.5,
+                ),
               )
               : null,
     );
@@ -1173,7 +1184,10 @@ class _ColumnResizeHandleState extends State<_ColumnResizeHandle> {
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
             width: highlighted ? 2 : 1,
-            color: highlighted ? kPrimaryColor : kDividerColor,
+            color:
+                highlighted
+                    ? context.chessColors.accent
+                    : context.chessColors.divider,
           ),
         ),
       ),
@@ -1320,7 +1334,8 @@ class _HeaderLabel extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: emphasized ? kPrimaryColor : kLightGreyColor,
+        color:
+            emphasized ? context.chessColors.accent : context.chessColors.muted,
         fontSize: 10,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.55,
@@ -1363,19 +1378,19 @@ class _SortableHeaderState extends State<_SortableHeader> {
                   ? Icons.arrow_drop_up_rounded
                   : Icons.arrow_drop_down_rounded,
               size: 14,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             );
     // Hover-only arrow so users can see the affordance before they commit
     // to a sort. The faint outlined glyph hints that the column is
     // sortable without competing with the active sort's filled arrow.
     final hoverHint =
         (dir == null && _hovered)
-            ? const Padding(
+            ? Padding(
               padding: EdgeInsets.only(left: 2),
               child: Icon(
                 Icons.unfold_more_rounded,
                 size: 12,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             )
             : null;

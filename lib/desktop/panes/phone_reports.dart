@@ -100,7 +100,10 @@ class _ReportTypeChipsState extends State<_ReportTypeChips> {
 
   Widget _chip(ReportGameType? type) {
     final selected = widget.selected == type;
-    final ink = selected ? kBackgroundColor : kWhiteColor;
+    final ink =
+        selected
+            ? context.chessColors.background
+            : context.chessColors.foreground;
     return DesktopTooltip(
       key: ValueKey('report_type_${type?.key ?? 'all'}'),
       message:
@@ -117,7 +120,10 @@ class _ReportTypeChipsState extends State<_ReportTypeChips> {
             constraints: const BoxConstraints(minHeight: 40),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: selected ? kWhiteColor : kBlack2Color,
+              color:
+                  selected
+                      ? context.chessColors.foreground
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -173,9 +179,11 @@ class _PhoneReportDay extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kWhiteColor.withValues(alpha: .1)),
+            border: Border.all(
+              color: context.chessColors.foreground.withValues(alpha: .1),
+            ),
           ),
           child: Row(
             spacing: 12,
@@ -184,15 +192,15 @@ class _PhoneReportDay extends StatelessWidget {
                 width: 4,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               Expanded(
                 child: Text(
                   label,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
@@ -202,7 +210,7 @@ class _PhoneReportDay extends StatelessWidget {
                 expanded
                     ? Icons.keyboard_arrow_up_rounded
                     : Icons.keyboard_arrow_down_rounded,
-                color: kWhiteColor.withValues(alpha: .5),
+                color: context.chessColors.subduedText(darkAlpha: .5),
                 size: 20,
               ),
             ],
@@ -215,7 +223,7 @@ class _PhoneReportDay extends StatelessWidget {
 
 /// Reports already group the finished games by date. Use the clocks' strip
 /// for the time-control mark, event name and ECO code.
-Widget _reportPairing(GamesTourModel game, Widget card) {
+Widget _reportPairing(BuildContext context, GamesTourModel game, Widget card) {
   String known(String? raw) {
     final text = raw?.trim() ?? '';
     return text == '?' || text.toLowerCase() == 'unknown' ? '' : text;
@@ -230,7 +238,7 @@ Widget _reportPairing(GamesTourModel game, Widget card) {
   final eco = known(game.eco);
   if (event.isEmpty && eco.isEmpty) return card;
   final category = classifyTimeControlCategory(game.timeControl, event: event);
-  const style = TextStyle(color: kWhiteColor, fontSize: 12);
+  final style = TextStyle(color: context.chessColors.foreground, fontSize: 12);
   return PhonePairingFooter(
     footer: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),

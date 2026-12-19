@@ -222,8 +222,8 @@ class KeyboardShortcutsSection extends HookConsumerWidget {
               changed.isEmpty
                   ? '$total actions'
                   : '$total actions · ${changed.length} changed',
-              style: const TextStyle(
-                color: kSecondaryTextColor,
+              style: TextStyle(
+                color: context.chessColors.hint,
                 fontSize: 12,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -289,7 +289,7 @@ class KeyboardShortcutsSection extends HookConsumerWidget {
                       children: actions.take(half).map(rowFor).toList(),
                     ),
                   ),
-                  Container(width: 1, color: kDividerColor),
+                  Container(width: 1, color: context.chessColors.divider),
                   Expanded(
                     child: Column(
                       children: actions.skip(half).map(rowFor).toList(),
@@ -311,7 +311,7 @@ class KeyboardShortcutsSection extends HookConsumerWidget {
                       ? 'No shortcut has been changed.'
                       : 'No shortcut matches "${query.value}".',
                   textAlign: TextAlign.center,
-                  style: kSettingsDescriptionStyle,
+                  style: kSettingsDescriptionStyle(context),
                 ),
               ),
             );
@@ -327,17 +327,20 @@ class KeyboardShortcutsSection extends HookConsumerWidget {
         padding: const EdgeInsets.all(16),
         child: Text(
           'Shortcuts could not be loaded: ${asyncMap.error}',
-          style: const TextStyle(color: kDangerColor, fontSize: 12.5),
+          style: TextStyle(color: context.chessColors.danger, fontSize: 12.5),
         ),
       );
     } else {
-      body = const Padding(
+      body = Padding(
         padding: EdgeInsets.symmetric(vertical: 32),
         child: Center(
           child: SizedBox(
             width: 18,
             height: 18,
-            child: DesktopSpinner(strokeWidth: 2, color: kWhiteColor70),
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.secondary,
+            ),
           ),
         ),
       );
@@ -389,9 +392,9 @@ class KeyboardShortcutsSection extends HookConsumerWidget {
         ),
         Container(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(kSettingsGroupRadius),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -399,12 +402,12 @@ class KeyboardShortcutsSection extends HookConsumerWidget {
             children: [toolbar, body, const SizedBox(height: 8)],
           ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(4, 10, 4, 0),
           child: Text(
             'Click + to record a key. Click a key to remove it. Shortcuts are '
             'saved on this device.',
-            style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 12),
           ),
         ),
       ],
@@ -423,18 +426,14 @@ class _FilterField extends StatelessWidget {
     return Container(
       height: 32,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
-          const Icon(
-            Icons.search_rounded,
-            size: 15,
-            color: kSecondaryTextColor,
-          ),
+          Icon(Icons.search_rounded, size: 15, color: context.chessColors.hint),
           const SizedBox(width: 8),
           Expanded(
             child: Shortcuts(
@@ -456,15 +455,18 @@ class _FilterField extends StatelessWidget {
                 child: TextField(
                   controller: controller,
                   onChanged: onChanged,
-                  cursorColor: kPrimaryColor,
+                  cursorColor: context.chessColors.accent,
                   cursorHeight: 15,
-                  style: const TextStyle(color: kWhiteColor, fontSize: 13),
-                  decoration: const InputDecoration(
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 13,
+                  ),
+                  decoration: InputDecoration(
                     isCollapsed: true,
                     border: InputBorder.none,
                     hintText: 'Filter by action or key',
                     hintStyle: TextStyle(
-                      color: kTertiaryTextColor,
+                      color: context.chessColors.tertiary,
                       fontSize: 13,
                     ),
                   ),
@@ -494,13 +496,15 @@ class _GroupCaption extends StatelessWidget {
       decoration:
           first
               ? null
-              : const BoxDecoration(
-                border: Border(top: BorderSide(color: kDividerColor)),
+              : BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: context.chessColors.divider),
+                ),
               ),
       child: Text(
         text,
-        style: const TextStyle(
-          color: kSecondaryTextColor,
+        style: TextStyle(
+          color: context.chessColors.hint,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
         ),
@@ -521,11 +525,11 @@ class _ReservedSearchRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Row(
         children: [
-          const Expanded(
+          Expanded(
             child: Text(
               'Search',
               style: TextStyle(
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
               ),
@@ -546,15 +550,15 @@ class _ReservedSearchRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          const Icon(
+          Icon(
             Icons.lock_outline_rounded,
             size: 13,
-            color: kTertiaryTextColor,
+            color: context.chessColors.tertiary,
           ),
           const SizedBox(width: 4),
-          const Text(
+          Text(
             'Reserved',
-            style: TextStyle(color: kTertiaryTextColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.tertiary, fontSize: 12),
           ),
         ],
       ),
@@ -575,16 +579,16 @@ class _Keycap extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: Color.lerp(
-          kBlack3Color,
-          kDangerColor.withValues(alpha: 0.16),
+          context.chessColors.hover,
+          context.chessColors.danger.withValues(alpha: 0.16),
           highlight,
         ),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
           color:
               Color.lerp(
-                kWhiteColor.withValues(alpha: 0.10),
-                kDangerColor.withValues(alpha: 0.55),
+                context.chessColors.foreground.withValues(alpha: 0.10),
+                context.chessColors.danger.withValues(alpha: 0.55),
                 highlight,
               )!,
         ),
@@ -597,7 +601,11 @@ class _Keycap extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           softWrap: false,
           style: TextStyle(
-            color: Color.lerp(kWhiteColor, kDangerColor, highlight),
+            color: Color.lerp(
+              context.chessColors.foreground,
+              context.chessColors.danger,
+              highlight,
+            ),
             fontSize: 12,
             fontWeight: FontWeight.w600,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -652,8 +660,8 @@ class _ShortcutRow extends ConsumerWidget {
                           child: Container(
                             width: 5,
                             height: 5,
-                            decoration: const BoxDecoration(
-                              color: kPrimaryColor,
+                            decoration: BoxDecoration(
+                              color: context.chessColors.accent,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -666,8 +674,8 @@ class _ShortcutRow extends ConsumerWidget {
                   action.label,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w500,
                   ),
@@ -685,12 +693,12 @@ class _ShortcutRow extends ConsumerWidget {
                     runSpacing: 4,
                     children: [
                       if (chords.isEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.symmetric(horizontal: 2),
                           child: Text(
                             'Not set',
                             style: TextStyle(
-                              color: kSecondaryTextColor,
+                              color: context.chessColors.hint,
                               fontSize: 12,
                             ),
                           ),
@@ -810,13 +818,17 @@ class _GhostIconState extends State<_GhostIcon> {
                 height: 26,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: _hovered ? kBlack3Color : Colors.transparent,
+                  color:
+                      _hovered ? context.chessColors.hover : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Icon(
                   widget.icon,
                   size: 16,
-                  color: _hovered ? kWhiteColor : kSecondaryTextColor,
+                  color:
+                      _hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.hint,
                 ),
               ),
             ),
@@ -930,9 +942,9 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
           width: 380,
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.4),
@@ -947,35 +959,41 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
             children: [
               Text(
                 'Record shortcut for ${widget.action.label}',
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Press the keystroke you want to bind. Use Esc to cancel.',
-                style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
               const SizedBox(height: 18),
               Container(
                 height: 64,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color:
                         _captured == null
-                            ? kDividerColor
-                            : kPrimaryColor.withValues(alpha: 0.6),
+                            ? context.chessColors.divider
+                            : context.chessColors.accent.withValues(alpha: 0.6),
                   ),
                 ),
                 child: Text(
                   _captured?.label ?? 'Listening…',
                   style: TextStyle(
-                    color: _captured == null ? kLightGreyColor : kWhiteColor,
+                    color:
+                        _captured == null
+                            ? context.chessColors.muted
+                            : context.chessColors.foreground,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -986,7 +1004,10 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
                 const SizedBox(height: 12),
                 Text(
                   '${_reservedSearch!.label} opens search. Press another key.',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               if (_conflictWith != null) ...[
@@ -997,18 +1018,18 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFABE46).withValues(alpha: 0.12),
+                    color: context.chessColors.warning.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: const Color(0xFFFABE46).withValues(alpha: 0.6),
+                      color: context.chessColors.warning.withValues(alpha: 0.6),
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_rounded,
                         size: 14,
-                        color: Color(0xFFFABE46),
+                        color: context.chessColors.warning,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -1016,8 +1037,8 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
                           'Currently bound to "${_conflictWith!.label}". '
                           'Saving will leave both bindings in place — pick a '
                           'different chord if you want to keep them apart.',
-                          style: const TextStyle(
-                            color: Color(0xFFFABE46),
+                          style: TextStyle(
+                            color: context.chessColors.warning,
                             fontSize: 11,
                             height: 1.4,
                           ),

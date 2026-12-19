@@ -351,7 +351,7 @@ class _DesktopContextMenuSurfaceState<T>
         activeIndex == null ? 0.0 : _submenuTopFor(widget.entries, activeIndex);
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Material(
         color: Colors.transparent,
         child: Row(
@@ -410,9 +410,14 @@ class _DesktopContextMenuBox<T> extends StatelessWidget {
       width: width,
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF101418),
+        color:
+            context.chessColors.isLight
+                ? context.chessColors.popup
+                : const Color(0xFF101418),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.9)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.9),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.42),
@@ -490,25 +495,26 @@ class _DesktopContextMenuRowState<T> extends State<_DesktopContextMenuRow<T>>
   Widget build(BuildContext context) {
     final item = widget.item;
     final disabled = !item.enabled;
-    final destructiveColor = const Color(0xFFEB5757);
+    final destructiveColor = context.chessColors.destructive;
     final active = !disabled && _hovered;
     final restColor =
         disabled
-            ? kLightGreyColor.withValues(alpha: 0.52)
+            ? context.chessColors.muted.withValues(alpha: 0.52)
             : item.destructive
             ? destructiveColor
-            : kWhiteColor70;
+            : context.chessColors.secondary;
     final restIcon =
         disabled
-            ? kLightGreyColor.withValues(alpha: 0.42)
+            ? context.chessColors.muted.withValues(alpha: 0.42)
             : item.destructive
             ? destructiveColor
-            : kWhiteColor70;
-    final hoverColor = item.destructive ? destructiveColor : kWhiteColor;
+            : context.chessColors.secondary;
+    final hoverColor =
+        item.destructive ? destructiveColor : context.chessColors.foreground;
     final hoverFill =
         item.destructive
             ? destructiveColor.withValues(alpha: 0.13)
-            : kWhiteColor.withValues(alpha: 0.075);
+            : context.chessColors.foreground.withValues(alpha: 0.075);
 
     // Fill, label and icon ride one eased value, so the row lights as a
     // unit instead of the text snapping white beside a 110 ms fill fade.
@@ -550,8 +556,8 @@ class _DesktopContextMenuRowState<T> extends State<_DesktopContextMenuRow<T>>
                   style: TextStyle(
                     color:
                         disabled
-                            ? kLightGreyColor.withValues(alpha: 0.42)
-                            : kLightGreyColor,
+                            ? context.chessColors.muted.withValues(alpha: 0.42)
+                            : context.chessColors.muted,
                     fontSize: 11,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -608,25 +614,26 @@ class _DesktopContextSubmenuRowState<T>
   Widget build(BuildContext context) {
     final item = widget.item;
     final disabled = !item.enabled || item.entries.isEmpty;
-    final destructiveColor = const Color(0xFFEB5757);
+    final destructiveColor = context.chessColors.destructive;
     final active = !disabled && _hovered;
     final restColor =
         disabled
-            ? kLightGreyColor.withValues(alpha: 0.52)
+            ? context.chessColors.muted.withValues(alpha: 0.52)
             : item.destructive
             ? destructiveColor
-            : kWhiteColor70;
+            : context.chessColors.secondary;
     final restIcon =
         disabled
-            ? kLightGreyColor.withValues(alpha: 0.42)
+            ? context.chessColors.muted.withValues(alpha: 0.42)
             : item.destructive
             ? destructiveColor
-            : kWhiteColor70;
-    final hoverColor = item.destructive ? destructiveColor : kWhiteColor;
+            : context.chessColors.secondary;
+    final hoverColor =
+        item.destructive ? destructiveColor : context.chessColors.foreground;
     final hoverFill =
         item.destructive
             ? destructiveColor.withValues(alpha: 0.13)
-            : kWhiteColor.withValues(alpha: 0.075);
+            : context.chessColors.foreground.withValues(alpha: 0.075);
 
     // Fill, label and icon ride one eased value, so the row lights as a
     // unit instead of the text snapping white beside a 110 ms fill fade.
@@ -693,7 +700,7 @@ class _DesktopContextDivider extends StatelessWidget {
     return Container(
       height: 1,
       margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 9),
-      color: kDividerColor.withValues(alpha: 0.8),
+      color: context.chessColors.divider.withValues(alpha: 0.8),
     );
   }
 }

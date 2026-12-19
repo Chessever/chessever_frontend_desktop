@@ -44,7 +44,11 @@ class _PhoneRankingBar extends StatelessWidget {
               ),
             ),
             if (parent != null) ...[
-              const Icon(FIcons.chevronRight, size: 14, color: kWhiteColor70),
+              Icon(
+                FIcons.chevronRight,
+                size: 14,
+                color: context.chessColors.secondary,
+              ),
               Flexible(
                 child: _Action(
                   parent.$1,
@@ -219,7 +223,11 @@ class _Breadcrumbs extends StatelessWidget {
         children: [
           for (final (i, (label, onPress)) in trail.indexed) ...[
             if (i > 0)
-              const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
+              Icon(
+                FIcons.chevronRight,
+                size: 13,
+                color: context.chessColors.secondary,
+              ),
             _Action(label, onPress, link: true, compact: true, crumb: true),
           ],
         ],
@@ -275,7 +283,7 @@ class _RankingHero extends HookWidget {
           icon: Icon(
             expanded.value ? FIcons.chevronUp : FIcons.info,
             size: 20,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
           ),
           onPress: () => expanded.value = !expanded.value,
         ),
@@ -328,7 +336,10 @@ class _RankingHero extends HookWidget {
                 if (phone) ...[
                   Text(
                     eyebrow,
-                    style: const TextStyle(color: kPrimaryColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.accent,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -337,7 +348,10 @@ class _RankingHero extends HookWidget {
                   const SizedBox(height: 8),
                   Text(
                     note!,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ],
@@ -367,8 +381,8 @@ class _RankingHero extends HookWidget {
                                   : NumberFormat.decimalPattern(
                                     'en',
                                   ).format(value),
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -496,8 +510,8 @@ class _CategoryCard extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
@@ -507,8 +521,8 @@ class _CategoryCard extends StatelessWidget {
                       description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                       ),
                     ),
@@ -533,8 +547,8 @@ class _RatingIcon extends StatelessWidget {
     width: 40,
     height: 40,
     decoration: BoxDecoration(
-      color: kBackgroundColor,
-      border: Border.all(color: kDividerColor),
+      color: context.chessColors.background,
+      border: Border.all(color: context.chessColors.divider),
       borderRadius: BorderRadius.circular(8),
     ),
     child: Center(child: TempoIcon(category: list.name, size: 22)),
@@ -642,8 +656,8 @@ class _FilterGroup<T> extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -724,8 +738,12 @@ class _Title extends StatelessWidget {
       label,
       style:
           small
-              ? PageTitleRow.sectionStyle
-              : PageTitleRow.sectionStyle.copyWith(fontSize: 22, height: 1.12),
+              ? PageTitleRow.sectionStyle.copyWith(
+                color: context.chessColors.foreground,
+              )
+              : PageTitleRow.sectionStyle
+                  .copyWith(color: context.chessColors.foreground)
+                  .copyWith(fontSize: 22, height: 1.12),
     ),
   );
 }
@@ -739,7 +757,7 @@ class _Eyebrow extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     label.toUpperCase(),
     style: TextStyle(
-      color: muted ? kWhiteColor70 : kPrimaryColor,
+      color: muted ? context.chessColors.secondary : context.chessColors.accent,
       fontSize: muted ? 10 : 11,
       letterSpacing: muted ? .8 : 1.6,
       fontWeight: FontWeight.w700,
@@ -756,7 +774,11 @@ class _BodyCopy extends StatelessWidget {
     constraints: const BoxConstraints(maxWidth: 720),
     child: Text(
       label,
-      style: const TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 13,
+        height: 1.45,
+      ),
     ),
   );
 }
@@ -778,7 +800,7 @@ class _PaneHeading extends StatelessWidget {
     children: [
       Padding(
         padding: const EdgeInsets.only(top: 5),
-        child: Icon(icon, size: 20, color: kPrimaryColor),
+        child: Icon(icon, size: 20, color: context.chessColors.accent),
       ),
       const SizedBox(width: 10),
       Expanded(
@@ -818,9 +840,9 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kDividerColor),
+      border: Border.all(color: context.chessColors.divider),
     ),
     clipBehavior: Clip.antiAlias,
     child: child,
@@ -831,10 +853,10 @@ class _RankingDivider extends StatelessWidget {
   const _RankingDivider();
 
   @override
-  Widget build(BuildContext context) => const SizedBox(
+  Widget build(BuildContext context) => SizedBox(
     height: 1,
     width: double.infinity,
-    child: ColoredBox(color: kDividerColor),
+    child: ColoredBox(color: context.chessColors.divider),
   );
 }
 
@@ -901,10 +923,10 @@ class _Action extends StatelessWidget {
                 style: TextStyle(
                   color:
                       link || (segment && selected)
-                          ? kPrimaryColor
+                          ? context.chessColors.accent
                           : selected
-                          ? kWhiteColor
-                          : kWhiteColor70,
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: compact ? 12 : 13,
                   fontWeight: FontWeight.w600,
                 ),

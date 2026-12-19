@@ -234,10 +234,10 @@ class VisitorNudgeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const message = Text(
+    final message = Text(
       kVisitorNudgeMessage,
       style: TextStyle(
-        color: kWhiteColor70,
+        color: context.chessColors.secondary,
         fontSize: 13,
         fontWeight: FontWeight.w500,
         height: 1.35,
@@ -261,9 +261,9 @@ class VisitorNudgeCard extends StatelessWidget {
       label: 'Create a free ChessEver account',
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
           boxShadow: const [
             BoxShadow(
               color: Color(0x66000000),
@@ -284,9 +284,9 @@ class VisitorNudgeCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Padding(
-                            padding: EdgeInsets.only(top: 4),
+                            padding: const EdgeInsets.only(top: 4),
                             child: message,
                           ),
                         ),
@@ -300,13 +300,13 @@ class VisitorNudgeCard extends StatelessWidget {
               }
               return Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.favorite_border_rounded,
                     size: 18,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(child: message),
+                  Expanded(child: message),
                   const SizedBox(width: 12),
                   create,
                   const SizedBox(width: 4),

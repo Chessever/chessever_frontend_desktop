@@ -490,11 +490,11 @@ class TournamentsPane extends HookConsumerWidget {
       mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
       children: [
         FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: SizedBox(
             height: compact ? 48 : 38,
             child: FButton(
-              style: desktopSegmentButtonStyle(selected: forYou),
+              style: desktopSegmentButtonStyle(context, selected: forYou),
               selected: forYou,
               mainAxisSize: MainAxisSize.min,
               prefix: compact ? null : const Icon(Icons.auto_awesome_outlined),
@@ -515,7 +515,7 @@ class TournamentsPane extends HookConsumerWidget {
         ref.watch(eventVideoOnlyProvider);
     final videoGroups = videoOnly ? ref.watch(watchGroupIdsProvider) : null;
     final formats = FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Wrap(
         spacing: 6,
         runSpacing: 4,
@@ -776,11 +776,11 @@ class TournamentsPane extends HookConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           FTheme(
-            data: FThemes.zinc.dark,
+            data: context.chessColors.forui,
             child: SizedBox(
               height: 40,
               child: FButton(
-                style: desktopSegmentButtonStyle(selected: forYou),
+                style: desktopSegmentButtonStyle(context, selected: forYou),
                 selected: forYou,
                 mainAxisSize: MainAxisSize.min,
                 onPress: () => selectCategory(ge.GroupEventCategory.forYou),
@@ -832,9 +832,12 @@ class TournamentsPane extends HookConsumerWidget {
                         SizedBox(
                           height: 44,
                           child: FTheme(
-                            data: FThemes.zinc.dark,
+                            data: context.chessColors.forui,
                             child: FButton(
-                              style: desktopSegmentButtonStyle(selected: false),
+                              style: desktopSegmentButtonStyle(
+                                context,
+                                selected: false,
+                              ),
                               onPress:
                                   readOnlyPresentation ? null : openExplore,
                               prefix: const Icon(Icons.explore_outlined),
@@ -1111,7 +1114,7 @@ class _SearchResultsBody extends StatelessWidget {
                     ),
                     const SliverToBoxAdapter(child: SizedBox(height: 12)),
                     if (isPending)
-                      const SliverToBoxAdapter(
+                      SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Row(
@@ -1122,7 +1125,7 @@ class _SearchResultsBody extends StatelessWidget {
                                 child: DesktopSpinner(
                                   strokeWidth: 2,
                                   valueColor: AlwaysStoppedAnimation(
-                                    kPrimaryColor,
+                                    context.chessColors.accent,
                                   ),
                                 ),
                               ),
@@ -1130,7 +1133,7 @@ class _SearchResultsBody extends StatelessWidget {
                               Text(
                                 'Refreshing…',
                                 style: TextStyle(
-                                  color: kLightGreyColor,
+                                  color: context.chessColors.metadata,
                                   fontSize: 11,
                                 ),
                               ),
@@ -1230,8 +1233,8 @@ class _SearchResultsHeader extends StatelessWidget {
         Expanded(
           child: Text(
             'Search results for "$query"',
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
@@ -1246,13 +1249,16 @@ class _SearchResultsHeader extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: kBlack3Color,
+                color: context.chessColors.hover,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
-              child: const Text(
+              child: Text(
                 'Clear',
-                style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
@@ -1277,12 +1283,12 @@ class _SectionHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: kWhiteColor70),
+        Icon(icon, size: 14, color: context.chessColors.secondary),
         const SizedBox(width: 8),
         Text(
           label,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
@@ -1291,14 +1297,14 @@ class _SectionHeading extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             borderRadius: BorderRadius.circular(3),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: Text(
             '$count',
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -1357,10 +1363,16 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: _hovered ? kBlack3Color : kBlack2Color,
+                color:
+                    _hovered
+                        ? context.chessColors.hover
+                        : context.chessColors.panel,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: _hovered ? kPrimaryColor : kDividerColor,
+                  color:
+                      _hovered
+                          ? context.chessColors.accent
+                          : context.chessColors.divider,
                 ),
               ),
               child: Row(
@@ -1370,14 +1382,14 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
                     height: 32,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: kBackgroundColor,
+                      color: context.chessColors.background,
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: kDividerColor),
+                      border: Border.all(color: context.chessColors.divider),
                     ),
                     child: Text(
                       p.title ?? p.name.substring(0, 1).toUpperCase(),
-                      style: const TextStyle(
-                        color: kPrimaryColor,
+                      style: TextStyle(
+                        color: context.chessColors.accent,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1406,8 +1418,8 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
                                 p.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -1420,8 +1432,8 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
                           pieces.isEmpty ? 'Player' : pieces.join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kLightGreyColor,
+                          style: TextStyle(
+                            color: context.chessColors.metadata,
                             fontSize: 11,
                           ),
                         ),
@@ -1435,14 +1447,14 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: kBackgroundColor,
+                        color: context.chessColors.background,
                         borderRadius: BorderRadius.circular(3),
-                        border: Border.all(color: kDividerColor),
+                        border: Border.all(color: context.chessColors.divider),
                       ),
                       child: Text(
                         p.rating.toString(),
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 10,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -1526,7 +1538,9 @@ class _DesktopEventCardShellState extends State<_DesktopEventCardShell> {
                         border: Border.all(
                           color:
                               _hovered
-                                  ? kWhiteColor.withValues(alpha: 0.12)
+                                  ? context.chessColors.foreground.withValues(
+                                    alpha: 0.12,
+                                  )
                                   : Colors.transparent,
                           width: 1.5,
                         ),
@@ -1573,8 +1587,10 @@ class _EventPosterCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
-          border: Border.all(color: kWhiteColor.withValues(alpha: 0.06)),
+          color: context.chessColors.panel,
+          border: Border.all(
+            color: context.chessColors.foreground.withValues(alpha: 0.06),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1649,12 +1665,14 @@ class _EventPosterInfoPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _categoryColor(event.tourEventCategory);
+    final color = _categoryInk(context, event.tourEventCategory);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         border: Border(
-          top: BorderSide(color: kWhiteColor.withValues(alpha: 0.08)),
+          top: BorderSide(
+            color: context.chessColors.foreground.withValues(alpha: 0.08),
+          ),
         ),
       ),
       child: Padding(
@@ -1677,8 +1695,8 @@ class _EventPosterInfoPanel extends StatelessWidget {
                       event.timeControl,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1692,8 +1710,8 @@ class _EventPosterInfoPanel extends StatelessWidget {
               event.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
                 height: 1.18,
@@ -1708,8 +1726,8 @@ class _EventPosterInfoPanel extends StatelessWidget {
                     _eventMetaLine(event),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 11,
                       height: 1.2,
                     ),
@@ -1719,8 +1737,8 @@ class _EventPosterInfoPanel extends StatelessWidget {
                   const SizedBox(width: 10),
                   Text(
                     'Avg ${event.maxAvgElo}',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -1755,7 +1773,7 @@ class _DesktopEventVisual extends ConsumerWidget {
     return ClipRRect(
       borderRadius: borderRadius,
       child: ColoredBox(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final presentation = SignedOutEventsPresentationScope.maybeOf(
@@ -1854,7 +1872,9 @@ class _EventImageSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(decoration: BoxDecoration(color: kBlack3Color));
+    return DecoratedBox(
+      decoration: BoxDecoration(color: context.chessColors.hover),
+    );
   }
 }
 
@@ -1926,7 +1946,9 @@ class _EventFallbackVisual extends StatelessWidget {
                   color: secondary.withValues(alpha: 0.22),
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: kWhiteColor.withValues(alpha: 0.06),
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.06,
+                    ),
                   ),
                 ),
               ),
@@ -2077,21 +2099,27 @@ class _EmptySearch extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.search_off_rounded,
               size: 28,
-              color: kLightGreyColor,
+              color: context.chessColors.metadata,
             ),
             const SizedBox(height: 12),
             Text(
               'No matches for "$query"',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'Try a player surname, an event keyword, or a country code.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
@@ -2156,17 +2184,17 @@ class _DesktopEventFilterButton extends StatelessWidget {
       // segment style. So Filters belongs to the same forui chrome instead of
       // reading as a stray, differently-shaped button.
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: Container(
           height: height,
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: FButton(
-            style: desktopSegmentButtonStyle(selected: isActive),
+            style: desktopSegmentButtonStyle(context, selected: isActive),
             mainAxisSize: MainAxisSize.min,
             onPress: onPressed,
             prefix: const Icon(Icons.tune_rounded),
@@ -2216,7 +2244,7 @@ class _CompactEventsExploreDialog extends StatelessWidget {
                 SizedBox(
                   height: 44,
                   child: FButton(
-                    style: desktopSegmentButtonStyle(selected: false),
+                    style: desktopSegmentButtonStyle(context, selected: false),
                     mainAxisAlignment: MainAxisAlignment.start,
                     prefix: Icon(icon),
                     onPress: () {
@@ -2310,18 +2338,18 @@ class _DesktopEventFilterDialog extends ConsumerWidget {
             children: [
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.travel_explore_rounded,
                         size: 16,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -2329,8 +2357,8 @@ class _DesktopEventFilterDialog extends ConsumerWidget {
                           initialCategory == ge.GroupEventCategory.forYou
                               ? 'For You feed'
                               : 'Past, Current and Upcoming events',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -2426,8 +2454,8 @@ class _DesktopFilterSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w700,
       ),
@@ -2481,10 +2509,18 @@ class _DesktopFilterChip extends StatelessWidget {
     // it shifted width on toggle; the tint already signals selection.
     final text = Text(label, maxLines: 2, overflow: TextOverflow.ellipsis);
     final button = FButton(
-      style: desktopSegmentButtonStyle(selected: selected, wrap: true),
+      style: desktopSegmentButtonStyle(context, selected: selected, wrap: true),
       mainAxisSize: MainAxisSize.min,
       selected: selected,
-      prefix: asset == null ? null : Image.asset(asset!, width: 18, height: 18),
+      prefix:
+          asset == null
+              ? null
+              : Image.asset(
+                asset!,
+                color: context.chessColors.tempoAssetTint(asset!),
+                width: 18,
+                height: 18,
+              ),
       onPress: onPressed,
       child: compact ? Flexible(child: text) : text,
     );
@@ -2923,10 +2959,10 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
     }
     final edge =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.96)
+            ? context.chessColors.accent.withValues(alpha: 0.96)
             : _hovered
-            ? kPrimaryColor.withValues(alpha: 0.45)
-            : kEventCardEdgeColor;
+            ? context.chessColors.accent.withValues(alpha: 0.45)
+            : context.chessColors.edge;
     // Home v3 event card: cover, a title, one quiet meta line and one status
     // line. Nothing else competes for the eye.
     return DesktopEventContextMenu(
@@ -2959,7 +2995,7 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: ColoredBox(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -2993,8 +3029,8 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
                                 t.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   height: 1.3,
@@ -3006,7 +3042,9 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: kWhiteColor.withValues(alpha: 0.55),
+                                  color: context.chessColors.subduedText(
+                                    darkAlpha: 0.55,
+                                  ),
                                   fontSize: 12,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
@@ -3025,12 +3063,12 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
                                       ),
                                     ),
                                     if (widget.loading)
-                                      const SizedBox.square(
+                                      SizedBox.square(
                                         dimension: 14,
                                         child: DesktopSpinner(
                                           strokeWidth: 1.6,
                                           valueColor: AlwaysStoppedAnimation(
-                                            kPrimaryColor,
+                                            context.chessColors.accent,
                                           ),
                                         ),
                                       ),
@@ -3092,7 +3130,7 @@ class _CompactEventCardBody extends StatelessWidget {
               : _kCardHoverFade,
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
-        color: pressed ? kBlack3Color : kBlack2Color,
+        color: pressed ? context.chessColors.hover : context.chessColors.panel,
         borderRadius: BorderRadius.circular(9),
       ),
       child: Padding(
@@ -3118,7 +3156,7 @@ class _CompactEventCardBody extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: _categoryColor(event.tourEventCategory),
+                        color: _categoryInk(context, event.tourEventCategory),
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -3127,8 +3165,8 @@ class _CompactEventCardBody extends StatelessWidget {
                     event.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       height: 1.17,
                       fontWeight: FontWeight.w700,
@@ -3139,8 +3177,8 @@ class _CompactEventCardBody extends StatelessWidget {
                       metadata,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                       ),
                     ),
@@ -3172,13 +3210,13 @@ class _EventCardStatus extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     switch (event.tourEventCategory) {
       case TourEventCategory.live:
-        return const Row(
+        return Row(
           children: [
             SizedBox.square(
               dimension: 6,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: kGreenColor2,
+                  color: context.chessColors.success,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -3187,7 +3225,7 @@ class _EventCardStatus extends ConsumerWidget {
             Text(
               'Live',
               style: TextStyle(
-                color: kGreenColor2,
+                color: context.chessColors.success,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -3198,7 +3236,7 @@ class _EventCardStatus extends ConsumerWidget {
         return Text(
           showCompleted ? 'Completed' : '',
           style: TextStyle(
-            color: kWhiteColor.withValues(alpha: 0.6),
+            color: context.chessColors.subduedText(darkAlpha: 0.6),
             fontSize: 12,
             fontWeight: FontWeight.w700,
           ),
@@ -3223,7 +3261,7 @@ class _EventCardStatus extends ConsumerWidget {
               ? 'Upcoming'
               : '',
           style: TextStyle(
-            color: kWhiteColor.withValues(alpha: 0.6),
+            color: context.chessColors.subduedText(darkAlpha: 0.6),
             fontSize: 12,
             fontWeight: FontWeight.w700,
           ),
@@ -3231,6 +3269,16 @@ class _EventCardStatus extends ConsumerWidget {
     }
   }
 }
+
+Color _categoryInk(BuildContext context, TourEventCategory category) =>
+    switch (category) {
+      TourEventCategory.live || TourEventCategory.upcoming =>
+        context.chessColors.isLight
+            ? context.chessColors.active
+            : context.chessColors.accent,
+      TourEventCategory.ongoing ||
+      TourEventCategory.completed => context.chessColors.metadata,
+    };
 
 Color _categoryColor(TourEventCategory category) {
   return switch (category) {
@@ -3293,10 +3341,13 @@ class _StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = switch (category) {
-      TourEventCategory.live => ('LIVE', kPrimaryColor),
+      TourEventCategory.live => ('LIVE', context.chessColors.accent),
       TourEventCategory.ongoing => null,
-      TourEventCategory.upcoming => ('Upcoming', kPrimaryColor),
-      TourEventCategory.completed => ('Completed', kLightGreyColor),
+      TourEventCategory.upcoming => ('Upcoming', context.chessColors.accent),
+      TourEventCategory.completed => (
+        'Completed',
+        context.chessColors.metadata,
+      ),
     };
     if (status == null) return const SizedBox.shrink();
     final (label, color) = status;
@@ -3325,13 +3376,13 @@ class _LoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 24,
         height: 24,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -3352,12 +3403,16 @@ class _ErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: kRedColor, size: 28),
+            Icon(
+              Icons.error_outline_rounded,
+              color: context.chessColors.error,
+              size: 28,
+            ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Could not load tournaments',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -3366,11 +3421,14 @@ class _ErrorState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 12,
+              ),
             ),
             const SizedBox(height: 12),
             FTheme(
-              data: FThemes.zinc.dark,
+              data: context.chessColors.forui,
               child: FButton(
                 style: FButtonStyle.ghost(),
                 onPress: onRetry,
@@ -3389,23 +3447,33 @@ class _EmptyTournamentList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.event_busy_outlined, color: kLightGreyColor, size: 28),
+            Icon(
+              Icons.event_busy_outlined,
+              color: context.chessColors.metadata,
+              size: 28,
+            ),
             SizedBox(height: 12),
             Text(
               'No tournaments in this view',
-              style: TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             SizedBox(height: 6),
             Text(
               'Try a different category or sign in to load For You.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 11,
+              ),
             ),
           ],
         ),
@@ -4271,12 +4339,12 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         },
       );
     } else if (fallback && state.events.isEmpty) {
-      status = const Center(
+      status = Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No current games are available',
-            style: TextStyle(color: kWhiteColor70),
+            style: TextStyle(color: context.chessColors.secondary),
           ),
         ),
       );
@@ -4344,8 +4412,8 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                   await ref.read(forYouEventsProvider.notifier).refresh();
                 }
               },
-              color: kPrimaryColor,
-              backgroundColor: kBlack2Color,
+              color: context.chessColors.accent,
+              backgroundColor: context.chessColors.panel,
               child: ListView.builder(
                 key: PageStorageKey<String>(
                   'desktop_for_you_feed_${widget.tabId}',
@@ -4406,7 +4474,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                   }
                   final eventIndex = index - 1;
                   if (eventIndex >= events.length) {
-                    return const Padding(
+                    return Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
                       child: Center(
                         child: SizedBox(
@@ -4414,7 +4482,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                           height: 18,
                           child: DesktopSpinner(
                             strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                            valueColor: AlwaysStoppedAnimation(
+                              context.chessColors.accent,
+                            ),
                           ),
                         ),
                       ),
@@ -4782,13 +4852,18 @@ class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard> {
                 curve: Curves.easeOutCubic,
                 padding: const EdgeInsets.all(1),
                 decoration: BoxDecoration(
-                  color: highlighted ? kBlack3Color : kBlack2Color,
+                  color:
+                      highlighted
+                          ? context.chessColors.hover
+                          : context.chessColors.panel,
                   borderRadius: BorderRadius.circular(10),
                   boxShadow:
                       widget.selected
                           ? [
                             BoxShadow(
-                              color: kPrimaryColor.withValues(alpha: 0.16),
+                              color: context.chessColors.accent.withValues(
+                                alpha: 0.16,
+                              ),
                               blurRadius: 8,
                               spreadRadius: 0.5,
                             ),
@@ -4800,10 +4875,12 @@ class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard> {
                   border: Border.all(
                     color:
                         widget.selected
-                            ? kPrimaryColor.withValues(alpha: 0.96)
+                            ? context.chessColors.accent.withValues(alpha: 0.96)
                             : _hovered
-                            ? kWhiteColor.withValues(alpha: 0.12)
-                            : kDividerColor,
+                            ? context.chessColors.foreground.withValues(
+                              alpha: 0.12,
+                            )
+                            : context.chessColors.divider,
                     width: widget.selected ? 2 : 1,
                   ),
                 ),
@@ -4872,7 +4949,7 @@ class _ForYouEventInfoPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(color: kBlack2Color),
+      decoration: BoxDecoration(color: context.chessColors.panel),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
         child: Column(
@@ -4887,8 +4964,8 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     event.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                       height: 1.15,
@@ -4904,6 +4981,9 @@ class _ForYouEventInfoPanel extends StatelessWidget {
               children: [
                 Image.asset(
                   _eventTimeControlAsset(event.timeControl),
+                  color: context.chessColors.tempoAssetTint(
+                    _eventTimeControlAsset(event.timeControl),
+                  ),
                   width: 17,
                   height: 17,
                   fit: BoxFit.contain,
@@ -4916,15 +4996,19 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                   const SizedBox(width: 7),
                   Text(
                     'Avg ${event.maxAvgElo}',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Container(width: 1, height: 12, color: kDividerColor),
+                  Container(
+                    width: 1,
+                    height: 12,
+                    color: context.chessColors.divider,
+                  ),
                 ],
                 const SizedBox(width: 8),
                 Expanded(
@@ -4932,8 +5016,8 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     _eventMetaLine(event),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.metadata,
                       fontSize: 10.5,
                       height: 1.2,
                     ),
@@ -4982,14 +5066,15 @@ class _GamesStrip extends ConsumerWidget {
 
   /// The empty card slot: the loading state, and a card a strip has not
   /// built yet.
-  static Widget _cardPlaceholder(BuildContext context, int _) =>
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.all(Radius.circular(10)),
-          border: Border.fromBorderSide(BorderSide(color: kDividerColor)),
-        ),
-      );
+  static Widget _cardPlaceholder(BuildContext context, int _) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: context.chessColors.panel,
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+      border: Border.fromBorderSide(
+        BorderSide(color: context.chessColors.divider),
+      ),
+    ),
+  );
 
   Widget _selectionTarget(String gameId, Widget child) {
     return KeyedSubtree(key: gameItemKeyFor(gameId), child: child);
@@ -5097,13 +5182,16 @@ class _GamesStrip extends ConsumerWidget {
             itemBuilder: _cardPlaceholder,
           ),
       error:
-          (_, __) => const Align(
+          (_, __) => Align(
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
                 'Could not load games',
-                style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.metadata,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
@@ -5471,9 +5559,9 @@ class _ForYouGroupedPanelFrame extends StatelessWidget {
     final metrics = DesktopGameCardsFlow.metricsFor(DesktopCardLayout.compact);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.all(8),
@@ -5524,22 +5612,22 @@ class _ForYouTeamMatchHeader extends StatelessWidget {
     final score = group.score;
     final leftColor =
         score.isDraw
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : score.left > score.right
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
     final rightColor =
         score.isDraw
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : score.right > score.left
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         children: [
@@ -5548,12 +5636,12 @@ class _ForYouTeamMatchHeader extends StatelessWidget {
             label: formatDesktopTeamMatchScore(score.left),
             color: leftColor,
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 7),
             child: Text(
               'VS',
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.metadata,
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.7,
@@ -5581,23 +5669,25 @@ class _ForYouKnockoutMatchHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.12),
+              color: context.chessColors.accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.35),
+              ),
             ),
-            child: const Text(
+            child: Text(
               'MATCH',
               style: TextStyle(
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
@@ -5610,8 +5700,8 @@ class _ForYouKnockoutMatchHeader extends StatelessWidget {
               header.matchTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -5620,8 +5710,8 @@ class _ForYouKnockoutMatchHeader extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             header.scoreDisplay,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 12,
               fontWeight: FontWeight.w800,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -5646,8 +5736,8 @@ class _ForYouTeamName extends StatelessWidget {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       textAlign: textAlign,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 11,
         fontWeight: FontWeight.w700,
         height: 1.1,

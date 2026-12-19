@@ -173,8 +173,10 @@ class _ToggleButtonState extends State<_ToggleButton> {
                   tween: ColorTween(
                     end:
                         selected
-                            ? kPrimaryColor
-                            : (_hovered ? kWhiteColor : kWhiteColor70),
+                            ? context.chessColors.accent
+                            : (_hovered
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary),
                   ),
                   duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOutCubic,

@@ -31,7 +31,7 @@ class DesktopKeyboardAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: FTappable.static(
       semanticsLabel: label,
       excludeSemantics: excludeChildFocus,
@@ -39,7 +39,7 @@ class DesktopKeyboardAction extends StatelessWidget {
       focusedOutlineStyle: switch (focusRingRadius) {
         final radius? =>
           (_) => FFocusedOutlineStyle(
-            color: kPrimaryColor.withValues(alpha: 0.75),
+            color: context.chessColors.accent.withValues(alpha: 0.75),
             borderRadius: BorderRadius.circular(radius),
             spacing: 0,
           ),

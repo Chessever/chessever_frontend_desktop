@@ -70,8 +70,8 @@ class DesktopEventCountdownLine extends ConsumerWidget {
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kPrimaryColor,
+      style: TextStyle(
+        color: context.chessColors.accent,
         fontSize: 10.5,
         fontWeight: FontWeight.w700,
         fontFeatures: [FontFeature.tabularFigures()],

@@ -5,7 +5,8 @@ const _phoneRowExtent = 56.0;
 /// Touch presentation of the same tree, saved markers and ordered selection.
 /// The board supplies a possible additional opening while search is closed.
 extension _PhoneOpeningView on _RepertoireOpeningPickerState {
-  Widget _phonePicker({
+  Widget _phonePicker(
+    BuildContext context, {
     required VoidCallback changeLine,
     required ValueChanged<OpeningSearchSuggestion> choose,
     required ValueChanged<String> fold,
@@ -114,7 +115,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                     Text(
                       hint,
                       textAlign: TextAlign.center,
-                      style: RepertoireType.note,
+                      style: RepertoireType.note(context),
                     )
                   else
                     Row(
@@ -122,13 +123,16 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                         Expanded(
                           child: Text(
                             section,
-                            style: RepertoireType.heading.copyWith(
-                              fontSize: 16,
-                            ),
+                            style: RepertoireType.heading(
+                              context,
+                            ).copyWith(fontSize: 16),
                           ),
                         ),
                         if (resultCount != null)
-                          Text('$resultCount', style: RepertoireType.count),
+                          Text(
+                            '$resultCount',
+                            style: RepertoireType.count(context),
+                          ),
                         if (selectable.isNotEmpty) ...[
                           const SizedBox(width: 8),
                           DesktopDialogButton(
@@ -159,8 +163,11 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                         itemBuilder: (_, index) {
                           final row = _rows[index];
                           final letter = row.volume;
-                          if (letter != null) return _phoneVolume(letter, fold);
+                          if (letter != null) {
+                            return _phoneVolume(context, letter, fold);
+                          }
                           return _phoneRow(
+                            context,
                             row,
                             _treeFocus.hasPrimaryFocus && index == cursor,
                           );
@@ -168,7 +175,8 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                       )
                       : SliverList.builder(
                         itemCount: matches!.length,
-                        itemBuilder: (_, i) => _phoneMatch(matches[i], choose),
+                        itemBuilder:
+                            (_, i) => _phoneMatch(context, matches[i], choose),
                       ),
             ),
         ],
@@ -176,7 +184,11 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
     );
   }
 
-  Widget _phoneVolume(String letter, ValueChanged<String> fold) {
+  Widget _phoneVolume(
+    BuildContext context,
+    String letter,
+    ValueChanged<String> fold,
+  ) {
     final name = _sectionName(letter);
     final expanded = !_collapsedVolumes.contains(letter);
     return DesktopTappable(
@@ -188,21 +200,21 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
           Expanded(
             child: Text(
               name,
-              style: RepertoireType.body.copyWith(fontSize: 15),
+              style: RepertoireType.body(context).copyWith(fontSize: 15),
             ),
           ),
           Text(
             letter == _savedSection
                 ? '${_saved.length}'
                 : '${letter}00–${letter}99',
-            style: RepertoireType.count,
+            style: RepertoireType.count(context),
           ),
           SizedBox.square(
             dimension: 44,
             child: Icon(
               expanded ? FIcons.chevronDown : FIcons.chevronRight,
               size: 18,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
           ),
         ],
@@ -210,7 +222,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
     );
   }
 
-  Widget _phoneRow(_Row row, bool cursor) {
+  Widget _phoneRow(BuildContext context, _Row row, bool cursor) {
     final item = row.suggestion!;
     final saved = _isSaved(item);
     final ticked = _ticked(item);
@@ -235,7 +247,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
             : null;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: cursor ? kBlack3Color : null,
+        color: cursor ? context.chessColors.hover : null,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
@@ -277,10 +289,10 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                               detail,
                               style:
                                   failed || removing
-                                      ? RepertoireType.meta.copyWith(
-                                        color: kRedColor,
+                                      ? RepertoireType.meta(context).copyWith(
+                                        color: context.chessColors.error,
                                       )
-                                      : RepertoireType.meta,
+                                      : RepertoireType.meta(context),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -288,7 +300,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(item.codeLabel, style: RepertoireType.count),
+                    Text(item.codeLabel, style: RepertoireType.count(context)),
                   ],
                 ),
               ),
@@ -313,6 +325,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
   }
 
   Widget _phoneMatch(
+    BuildContext context,
     OpeningSearchSuggestion item,
     ValueChanged<OpeningSearchSuggestion> choose,
   ) {
@@ -328,7 +341,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -345,7 +358,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                   children: [
                     Text(
                       item.hierarchyLabel,
-                      style: RepertoireType.heading,
+                      style: RepertoireType.heading(context),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -357,18 +370,18 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                             case final after?)
                           after,
                       ].join(' · '),
-                      style: RepertoireType.meta,
+                      style: RepertoireType.meta(context),
                     ),
                     if (status != null) status,
                   ],
                 ),
               ),
               if (ticked && (!saved || _editable))
-                const Icon(
+                Icon(
                   Icons.check_rounded,
                   semanticLabel: 'Selected',
                   size: 20,
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                 ),
             ],
           ),
@@ -386,14 +399,18 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
         error,
         key: const ValueKey('repertoire-opening-error'),
         textAlign: TextAlign.center,
-        style: RepertoireType.note.copyWith(color: kRedColor),
+        style: RepertoireType.note(
+          context,
+        ).copyWith(color: context.chessColors.error),
       );
     }
     if (_roomFull || over) {
       return Text(
         'The free plan keeps $freeRepertoireEntries entries. Premium keeps any number.',
         textAlign: TextAlign.center,
-        style: RepertoireType.note.copyWith(color: kRedColor),
+        style: RepertoireType.note(
+          context,
+        ).copyWith(color: context.chessColors.error),
       );
     }
     final note = _note;
@@ -422,7 +439,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
             child: Text(
               _pendingText,
               textAlign: TextAlign.center,
-              style: RepertoireType.count,
+              style: RepertoireType.count(context),
             ),
           ),
           const SizedBox(width: 8),

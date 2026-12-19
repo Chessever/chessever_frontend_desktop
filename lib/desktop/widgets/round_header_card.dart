@@ -53,10 +53,13 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: widget.selected ? kPrimaryColor : kDividerColor,
+                color:
+                    widget.selected
+                        ? context.chessColors.accent
+                        : context.chessColors.divider,
               ),
             ),
             child: Row(
@@ -65,7 +68,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                   width: 4,
                   height: 20,
                   decoration: BoxDecoration(
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -77,20 +80,20 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                         : '${widget.round.name} · $date',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 if (live)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 6),
                     child: Text(
                       'Live',
                       style: TextStyle(
-                        color: kGreenColor2,
+                        color: context.chessColors.success,
                         fontWeight: FontWeight.w600,
                         fontSize: 12,
                       ),
@@ -103,7 +106,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
                     size: 20,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                 ],
               ],
@@ -116,8 +119,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
       widget.round.name,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13.5,
         fontWeight: FontWeight.w700,
       ),
@@ -126,8 +129,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
       '· $date',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.metadata,
         fontSize: 11,
         fontWeight: FontWeight.w500,
       ),
@@ -165,20 +168,22 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
             decoration: BoxDecoration(
               color:
                   widget.selected
-                      ? kBlack3Color
+                      ? context.chessColors.hover
                       : _pressed
-                      ? kBlack3Color
-                      : (_hovered ? kBlack3Color : kBlack2Color),
+                      ? context.chessColors.hover
+                      : (_hovered
+                          ? context.chessColors.hover
+                          : context.chessColors.panel),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color:
                     widget.selected
-                        ? kPrimaryColor.withValues(alpha: 0.58)
+                        ? context.chessColors.accent.withValues(alpha: 0.58)
                         : _pressed
-                        ? kPrimaryColor.withValues(alpha: 0.55)
+                        ? context.chessColors.accent.withValues(alpha: 0.55)
                         : (_hovered
-                            ? kPrimaryColor.withValues(alpha: 0.3)
-                            : kDividerColor),
+                            ? context.chessColors.accent.withValues(alpha: 0.3)
+                            : context.chessColors.divider),
               ),
             ),
             child: Row(
@@ -202,8 +207,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                       widget.gameCount == 1
                           ? '1 game'
                           : '${widget.gameCount} games',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
@@ -224,10 +229,10 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                                 : null,
                         child: child,
                       ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.keyboard_arrow_down_rounded,
                     size: 18,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                 ),
               ],

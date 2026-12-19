@@ -78,10 +78,13 @@ class _PhonePlayerGameRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   color:
                       selected
-                          ? kPrimaryColor.withValues(alpha: 0.1)
-                          : kBlack2Color,
+                          ? context.chessColors.accent.withValues(alpha: 0.1)
+                          : context.chessColors.panel,
                   border: Border.all(
-                    color: selected ? kPrimaryColor : Colors.transparent,
+                    color:
+                        selected
+                            ? context.chessColors.accent
+                            : Colors.transparent,
                   ),
                 ),
                 child: Column(
@@ -104,7 +107,7 @@ class _PhonePlayerGameRow extends StatelessWidget {
                               horizontal: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: kBlack3Color,
+                              color: context.chessColors.hover,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: FittedBox(
@@ -117,8 +120,8 @@ class _PhonePlayerGameRow extends StatelessWidget {
                                   fontWeight: FontWeight.w800,
                                   color:
                                       score == 'Live'
-                                          ? kPrimaryColor
-                                          : kWhiteColor,
+                                          ? context.chessColors.accent
+                                          : context.chessColors.foreground,
                                 ),
                               ),
                             ),
@@ -167,8 +170,8 @@ class _MatchupPlayer extends StatelessWidget {
         DesktopCompactPlayerNameText(
           name: player.displayName,
           textAlign: white ? TextAlign.left : TextAlign.right,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 14,
             height: 1.2,
             fontWeight: FontWeight.w700,
@@ -194,8 +197,8 @@ class _MatchupPlayer extends StatelessWidget {
                 if (player.rating > 0)
                   Text(
                     player.rating.toString(),
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       height: 1.2,
                     ),
@@ -224,7 +227,11 @@ class _MatchupMetadata extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTextStyle.merge(
-      style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.2),
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 12,
+        height: 1.2,
+      ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       child: Row(
@@ -233,7 +240,10 @@ class _MatchupMetadata extends StatelessWidget {
           if (checked != null)
             Icon(
               checked! ? Icons.check_circle : Icons.circle_outlined,
-              color: checked! ? kPrimaryColor : kWhiteColor70,
+              color:
+                  checked!
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
               size: 17,
             ),
           Expanded(child: Text(caption)),

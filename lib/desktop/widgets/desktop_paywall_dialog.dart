@@ -192,7 +192,7 @@ Future<bool> _presentPaywall(
         (kIsWeb || !isMacAppStore)
             ? RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: kDividerColor),
+              side: BorderSide(color: context.chessColors.divider),
             )
             : null,
     builder:
@@ -709,7 +709,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.error, fontSize: 12),
             ),
           ],
         ],
@@ -735,8 +735,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -745,8 +745,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                   const SizedBox(height: 14),
                   Text(
                     copy.capacityLine!,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -761,7 +761,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                   const SizedBox(height: 12),
                   Text(
                     _error!,
-                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ],
@@ -942,8 +945,8 @@ class _Header extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
                 height: 1.3,
@@ -981,27 +984,27 @@ class _PendingTrialConfirm extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
+          Text(
             "You've already used your free trial",
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Continuing starts your subscription today at the price shown above.',
             style: TextStyle(
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               fontSize: 12.5,
               height: 1.35,
             ),
@@ -1038,20 +1041,23 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const SizedBox(
+        SizedBox(
           width: 14,
           height: 14,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-            backgroundColor: kDividerColor,
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
+            backgroundColor: context.chessColors.divider,
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
@@ -1124,8 +1130,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
               children: [
                 Text(
                   copy.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     height: 1.3,
@@ -1139,8 +1145,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
                 else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -1149,8 +1155,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
                   const SizedBox(height: 10),
                   Text(
                     copy.capacityLine!,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],

@@ -39,18 +39,18 @@ class _LibraryShelf extends HookWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.push_pin_outlined,
                         size: 17,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                       const SizedBox(width: 7),
-                      const Text(
+                      Text(
                         'Pinned',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -59,7 +59,7 @@ class _LibraryShelf extends HookWidget {
                             ? Icons.chevron_right_rounded
                             : Icons.expand_more_rounded,
                         size: 17,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                     ],
                   ),
@@ -74,7 +74,10 @@ class _LibraryShelf extends HookWidget {
                   ),
                   Text(
                     ' ${current + 1} / ${last + 1} ',
-                    style: const TextStyle(fontSize: 12, color: kWhiteColor70),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.chessColors.secondary,
+                    ),
                   ),
                   DesktopHeaderIconButton(
                     icon: Icons.chevron_right_rounded,
@@ -108,8 +111,6 @@ class _LibraryShelf extends HookWidget {
   }
 }
 
-const _cloudInk = _LibraryKindChrome.databaseCyan;
-const _localInk = _LibraryKindChrome.localViolet;
 const _cloudHint = 'Stored in ChessEver Cloud';
 const _localHint = 'Stored on this device';
 
@@ -128,7 +129,10 @@ class _CatalogSourceLabel extends StatelessWidget {
           Icon(
             cloud ? Icons.cloud_outlined : FIcons.hardDrive,
             size: 15,
-            color: cloud ? _cloudInk : _localInk,
+            color:
+                cloud
+                    ? _LibraryKindChrome.database(context.chessColors)
+                    : _LibraryKindChrome.local(context.chessColors),
           ),
           const SizedBox(width: 6),
           Flexible(child: _DatabaseBoardMutedCell(label)),
@@ -170,9 +174,10 @@ class _CatalogControls extends StatelessWidget {
           String label,
           LibraryDatabaseCatalogSourceFilter source, {
           IconData? icon,
-          Color ink = kWhiteColor,
+          Color? ink,
           String hint = 'All sources',
         }) {
+          ink ??= context.chessColors.foreground;
           final active = filter == source;
           return DesktopTooltip(
             message: hint,
@@ -201,7 +206,7 @@ class _CatalogControls extends StatelessWidget {
                       Text(
                         label,
                         style: TextStyle(
-                          color: active ? ink : kWhiteColor70,
+                          color: active ? ink : context.chessColors.secondary,
                           fontSize: 12,
                           fontWeight:
                               active ? FontWeight.w600 : FontWeight.w500,
@@ -234,7 +239,7 @@ class _CatalogControls extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: narrow ? 17 : 20,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -.35,
@@ -245,17 +250,17 @@ class _CatalogControls extends StatelessWidget {
             const SizedBox(width: 9),
             DecoratedBox(
               decoration: BoxDecoration(
-                color: kBlack3Color,
+                color: context.chessColors.hover,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Text(
                   '$count',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                 ),
               ),
@@ -288,7 +293,7 @@ class _CatalogControls extends StatelessWidget {
             if (showSources) ...[
               Container(
                 decoration: BoxDecoration(
-                  color: kBlack3Color.withValues(alpha: .8),
+                  color: context.chessColors.hover.withValues(alpha: .8),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 padding: const EdgeInsets.all(3),
@@ -300,24 +305,24 @@ class _CatalogControls extends StatelessWidget {
                       'Cloud',
                       LibraryDatabaseCatalogSourceFilter.cloud,
                       icon: Icons.cloud_outlined,
-                      ink: _cloudInk,
+                      ink: _LibraryKindChrome.database(context.chessColors),
                       hint: _cloudHint,
                     ),
                     segment(
                       'Local',
                       LibraryDatabaseCatalogSourceFilter.local,
                       icon: FIcons.hardDrive,
-                      ink: _localInk,
+                      ink: _LibraryKindChrome.local(context.chessColors),
                       hint: _localHint,
                     ),
                   ],
                 ),
               ),
               SizedBox(width: narrow ? 5 : 12),
-              const SizedBox(
+              SizedBox(
                 width: 1,
                 height: 20,
-                child: ColoredBox(color: kDividerColor),
+                child: ColoredBox(color: context.chessColors.divider),
               ),
               SizedBox(width: narrow ? 5 : 12),
             ],

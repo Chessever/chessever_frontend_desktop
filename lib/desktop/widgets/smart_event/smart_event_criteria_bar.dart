@@ -76,7 +76,7 @@ class _Connector extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        color: kWhiteColor.withValues(alpha: 0.55),
+        color: context.chessColors.subduedText(darkAlpha: 0.55),
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -358,7 +358,7 @@ class _OpeningMenuState extends State<_OpeningMenu> {
                 child: Text(
                   'Type at least $minimumOpeningSearchCharacters characters.',
                   style: TextStyle(
-                    color: kWhiteColor.withValues(alpha: 0.55),
+                    color: context.chessColors.subduedText(darkAlpha: 0.55),
                     fontSize: 12,
                   ),
                 ),
@@ -369,7 +369,7 @@ class _OpeningMenuState extends State<_OpeningMenu> {
                 child: Text(
                   'No opening matches "${_query.trim()}".',
                   style: TextStyle(
-                    color: kWhiteColor.withValues(alpha: 0.55),
+                    color: context.chessColors.subduedText(darkAlpha: 0.55),
                     fontSize: 12,
                   ),
                 ),
@@ -436,15 +436,15 @@ class _ClauseState extends State<_Clause> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder:
             (context, _) => DecoratedBox(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child: widget.menuBuilder(_close),
             ),
@@ -463,18 +463,25 @@ class _ClauseState extends State<_Clause> with SingleTickerProviderStateMixin {
                 motion: DesktopMotion.hover,
                 builder: (context, h, _) {
                   final t = h.clamp(0.0, 1.0);
-                  final fg = Color.lerp(kWhiteColor70, kWhiteColor, t)!;
+                  final fg =
+                      Color.lerp(
+                        context.chessColors.secondary,
+                        context.chessColors.foreground,
+                        t,
+                      )!;
                   return Container(
                     constraints: const BoxConstraints(minHeight: 32),
                     padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
                     decoration: BoxDecoration(
-                      color: kBlack3Color.withValues(alpha: t),
+                      color: context.chessColors.hover.withValues(alpha: t),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color:
                             Color.lerp(
-                              kDividerColor,
-                              kWhiteColor.withValues(alpha: 0.18),
+                              context.chessColors.divider,
+                              context.chessColors.foreground.withValues(
+                                alpha: 0.18,
+                              ),
                               t,
                             )!,
                       ),
@@ -582,7 +589,7 @@ class _OptionState extends State<_Option> {
             constraints: const BoxConstraints(minHeight: 40),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : Colors.transparent,
+              color: _hovered ? context.chessColors.hover : Colors.transparent,
               borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
@@ -599,8 +606,8 @@ class _OptionState extends State<_Option> {
                         style: TextStyle(
                           color:
                               widget.selected || _hovered
-                                  ? kWhiteColor
-                                  : kWhiteColor70,
+                                  ? context.chessColors.foreground
+                                  : context.chessColors.secondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           fontFeatures:
@@ -616,7 +623,9 @@ class _OptionState extends State<_Option> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: kWhiteColor.withValues(alpha: 0.5),
+                            color: context.chessColors.subduedText(
+                              darkAlpha: 0.5,
+                            ),
                             fontSize: 11.5,
                           ),
                         ),
@@ -629,7 +638,10 @@ class _OptionState extends State<_Option> {
                   Icon(
                     trailingIcon,
                     size: 16,
-                    color: widget.selected ? kPrimaryColor : kWhiteColor70,
+                    color:
+                        widget.selected
+                            ? context.chessColors.accent
+                            : context.chessColors.secondary,
                   ),
                 ],
               ],
@@ -671,7 +683,10 @@ class _ResetLinkState extends State<_ResetLink> {
                 // Merged over the ambient style so the label keeps the app
                 // typeface (Inter on web); only the colour animates.
                 TextStyle(
-                  color: _hovered ? kWhiteColor : kWhiteColor70,
+                  color:
+                      _hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),

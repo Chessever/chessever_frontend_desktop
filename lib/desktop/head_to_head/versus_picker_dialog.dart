@@ -86,7 +86,7 @@ Future<VersusSide?> showVersusSidePicker(
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: _VersusPickerDialog(
               kind: kind,
@@ -243,9 +243,9 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
         constraints: const BoxConstraints(maxWidth: 440, maxHeight: 560),
         child: Container(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.4),
@@ -264,8 +264,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
                     Expanded(
                       child: Text(
                         _isPlayers ? 'Choose a player' : 'Choose a country',
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
@@ -306,12 +306,12 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     final suggestions = top == null || top.isEmpty ? _starterPlayers : top;
     final players = _query.isEmpty ? suggestions : _found;
     if (players == null) {
-      return const Center(
+      return Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -381,7 +381,7 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+        style: TextStyle(color: context.chessColors.secondary, fontSize: 12.5),
       ),
     ),
   );
@@ -447,15 +447,15 @@ class _PickerRowState extends State<_PickerRow> {
               decoration: BoxDecoration(
                 color:
                     widget.selected
-                        ? kPrimaryColor.withValues(alpha: 0.10)
+                        ? context.chessColors.accent.withValues(alpha: 0.10)
                         : (_hovered || widget.highlighted
-                            ? kBlack3Color
+                            ? context.chessColors.hover
                             : Colors.transparent),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color:
                       widget.selected
-                          ? kPrimaryColor.withValues(alpha: 0.35)
+                          ? context.chessColors.accent.withValues(alpha: 0.35)
                           : Colors.transparent,
                 ),
               ),
@@ -473,8 +473,8 @@ class _PickerRowState extends State<_PickerRow> {
                       widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
@@ -484,8 +484,8 @@ class _PickerRowState extends State<_PickerRow> {
                     const SizedBox(width: 12),
                     Text(
                       widget.trailing!,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         fontFeatures: [FontFeature.tabularFigures()],

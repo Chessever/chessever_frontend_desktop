@@ -1680,7 +1680,7 @@ class _PlayerRow extends ConsumerWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: kWhiteColor,
+                                  color: context.chessColors.foreground,
                                   fontSize: wide ? 14 : 13,
                                   height: 1.15,
                                   fontWeight: FontWeight.w600,
@@ -1694,7 +1694,7 @@ class _PlayerRow extends ConsumerWidget {
                               Text(
                                 '$rating',
                                 style: detailStyle.copyWith(
-                                  color: kWhiteColor70,
+                                  color: context.chessColors.secondary,
                                   fontWeight: FontWeight.w500,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
@@ -1747,15 +1747,20 @@ class _PlayBotAvatar extends StatelessWidget {
       width: 38,
       height: 38,
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2B2F),
+        color:
+            context.chessColors.isLight
+                ? context.chessColors.hover
+                : const Color(0xFF2A2B2F),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.10)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.10),
+        ),
       ),
       alignment: Alignment.center,
       child: Text(
         initials,
         style: TextStyle(
-          color: kWhiteColor.withValues(alpha: 0.78),
+          color: context.chessColors.foreground.withValues(alpha: 0.78),
           fontSize: 14,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.4,
@@ -1796,7 +1801,7 @@ class _LivePlayClockChip extends ConsumerWidget {
       isToMove: active,
       urgent: active && millis < 10000,
       compact: compact,
-      result: result == null ? null : boardClockResultFor(result),
+      result: result == null ? null : boardClockResultFor(context, result),
       clockBuilder:
           (style) => Text(
             formatPlayBoardClock(millis),
@@ -1855,7 +1860,11 @@ class _EloDeltaPillState extends State<_EloDeltaPill> {
   Widget build(BuildContext context) {
     final delta = widget.delta;
     final color =
-        delta > 0 ? kGreenColor : (delta < 0 ? kRedColor : kWhiteColor70);
+        delta > 0
+            ? context.chessColors.statusGreen
+            : (delta < 0
+                ? context.chessColors.error
+                : context.chessColors.secondary);
     final sign = delta > 0 ? '+' : (delta < 0 ? '−' : '±');
     final magnitude = delta.abs();
     return SingleMotionBuilder(
@@ -2804,7 +2813,7 @@ class _PlayRailSecondaryActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2854,7 +2863,7 @@ class _PlayRailIconAction extends StatelessWidget {
           ),
         ),
         onPress: onPress,
-        child: Icon(icon, size: 21, color: kWhiteColor70),
+        child: Icon(icon, size: 21, color: context.chessColors.secondary),
       ),
     ),
   );
@@ -2874,12 +2883,15 @@ class _BotEngineStatus extends ConsumerWidget {
     if (state.engineFailed) {
       return Row(
         children: [
-          const Icon(Icons.error_outline, size: 14, color: kRedColor),
+          Icon(Icons.error_outline, size: 14, color: context.chessColors.error),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               state.engineStatus,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -2898,16 +2910,19 @@ class _BotEngineStatus extends ConsumerWidget {
     }
     return Row(
       children: [
-        const SizedBox(
+        SizedBox(
           width: 12,
           height: 12,
-          child: DesktopSpinner(strokeWidth: 1.5, color: kPrimaryColor),
+          child: DesktopSpinner(
+            strokeWidth: 1.5,
+            color: context.chessColors.accent,
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             state.engineStatus,
-            style: const TextStyle(color: kSecondaryTextColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 12),
           ),
         ),
       ],
@@ -3281,19 +3296,25 @@ class _PremoveQueue extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.45)),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.45),
+        ),
         borderRadius: BorderRadius.circular(7),
       ),
       child: Row(
         children: [
-          const Icon(Icons.flash_on_outlined, size: 14, color: kPrimaryColor),
+          Icon(
+            Icons.flash_on_outlined,
+            size: 14,
+            color: context.chessColors.accent,
+          ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               'Premoves: ${state.premoves.join(', ')}',
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 fontFamily: 'monospace',
@@ -3301,9 +3322,9 @@ class _PremoveQueue extends ConsumerWidget {
             ),
           ),
           FTheme(
-            data: FThemes.zinc.dark,
+            data: context.chessColors.forui,
             child: FButton.icon(
-              style: _premoveClearButtonStyle(),
+              style: _premoveClearButtonStyle(context),
               onPress:
                   () =>
                       ref
@@ -3318,12 +3339,14 @@ class _PremoveQueue extends ConsumerWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _premoveClearButtonStyle() {
+FBaseButtonStyle Function(FButtonStyle style) _premoveClearButtonStyle(
+  BuildContext context,
+) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kPrimaryColor.withValues(alpha: 0.16),
+          color: context.chessColors.accent.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(6),
         ),
         WidgetState.any: BoxDecoration(
@@ -3335,8 +3358,8 @@ FBaseButtonStyle Function(FButtonStyle style) _premoveClearButtonStyle() {
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             iconStyle: FWidgetStateMap({
-              WidgetState.any: const IconThemeData(
-                color: kPrimaryColor,
+              WidgetState.any: IconThemeData(
+                color: context.chessColors.accent,
                 size: 14,
               ),
             }),
@@ -3398,13 +3421,13 @@ Future<void> _confirmPlayAction(
           body: Text(body),
           actions: [
             FButton(
-              style: playSecondaryActionButtonStyle(),
+              style: playSecondaryActionButtonStyle(context),
               prefix: const Icon(Icons.close_rounded),
               onPress: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
             FButton(
-              style: playDangerActionButtonStyle(),
+              style: playDangerActionButtonStyle(context),
               prefix: const Icon(Icons.warning_amber_rounded),
               onPress: () => Navigator.of(ctx).pop(true),
               child: const Text('Confirm'),

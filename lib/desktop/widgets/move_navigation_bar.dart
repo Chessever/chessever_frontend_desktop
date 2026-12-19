@@ -158,15 +158,15 @@ class MoveNavigationBar extends StatelessWidget {
           compact
               ? const EdgeInsets.fromLTRB(8, 0, 8, 8)
               : const EdgeInsets.fromLTRB(16, 10, 16, 14),
-      decoration: const BoxDecoration(color: kBackgroundColor),
+      decoration: BoxDecoration(color: context.chessColors.background),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (moveLabel != null && moveLabel!.isNotEmpty) ...[
             Text(
               moveLabel!,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -299,7 +299,10 @@ class _LastMoveButton extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: const Color(0xFFE5484D),
                       shape: BoxShape.circle,
-                      border: Border.all(color: kBackgroundColor, width: 1.5),
+                      border: Border.all(
+                        color: context.chessColors.background,
+                        width: 1.5,
+                      ),
                       boxShadow: [
                         BoxShadow(
                           color: const Color(0xFFE5484D).withValues(alpha: 0.6),
@@ -392,17 +395,27 @@ class _NavButtonState extends State<_NavButton> {
                     if (disabled) {
                       bg = Colors.transparent;
                       border = Colors.transparent;
-                      iconColor = kLightGreyColor;
+                      iconColor = context.chessColors.muted;
                       scale = 1.0;
                     } else {
                       bg =
                           Color.lerp(
-                            Color.lerp(_fillRest, kBlack2Color, h),
-                            kBlack3Color,
+                            Color.lerp(_fillRest, context.chessColors.panel, h),
+                            context.chessColors.hover,
                             p,
                           )!;
-                      border = Color.lerp(kDividerColor, _borderHover, h)!;
-                      iconColor = Color.lerp(kWhiteColor70, kWhiteColor, h)!;
+                      border =
+                          Color.lerp(
+                            context.chessColors.divider,
+                            _borderHover,
+                            h,
+                          )!;
+                      iconColor =
+                          Color.lerp(
+                            context.chessColors.secondary,
+                            context.chessColors.foreground,
+                            h,
+                          )!;
                       // Rest 1.0, hover 1.012, pressed 0.97.
                       scale =
                           widget.compact

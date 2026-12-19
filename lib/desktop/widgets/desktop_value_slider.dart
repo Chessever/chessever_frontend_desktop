@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -94,7 +95,7 @@ class _DesktopValueSliderState extends State<DesktopValueSlider> {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FSlider(
         controller: _controller,
         enabled: widget.onChanged != null,

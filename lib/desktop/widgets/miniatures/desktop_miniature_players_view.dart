@@ -166,8 +166,10 @@ class DesktopMiniaturePlayersView extends HookConsumerWidget {
         Expanded(
           flex: 6,
           child: DecoratedBox(
-            decoration: const BoxDecoration(
-              border: Border(left: BorderSide(color: kDividerColor)),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: context.chessColors.divider),
+              ),
             ),
             child:
                 selected.value == null
@@ -193,34 +195,42 @@ const double _kRecordColumn = 76;
 class _PlayerColumnsHeader extends StatelessWidget {
   const _PlayerColumnsHeader();
 
-  static const TextStyle _style = TextStyle(
-    color: kLightGreyColor,
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.chessColors.muted,
     fontSize: 11.5,
     fontWeight: FontWeight.w600,
   );
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.fromLTRB(3, 0, 12, 0),
       child: Row(
         children: [
           SizedBox(
             width: _kRankColumn,
-            child: Text('#', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              '#',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(width: 14),
-          Expanded(child: Text('Player', style: _style)),
+          Expanded(child: Text('Player', style: _style(context))),
           SizedBox(
             width: _kRatingColumn,
-            child: Text('Rating', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              'Rating',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(
             width: _kRecordColumn,
             child: Text(
               'Miniatures',
               textAlign: TextAlign.right,
-              style: _style,
+              style: _style(context),
             ),
           ),
         ],
@@ -275,6 +285,7 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
           constraints: const BoxConstraints(minHeight: 40),
           padding: const EdgeInsets.only(right: 12),
           decoration: librarySelectedRowDecoration(
+            context,
             selected: widget.selected,
             hovered: _hovered,
           ),
@@ -285,8 +296,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                 child: Text(
                   '${widget.rank}',
                   textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
+                  style: TextStyle(
+                    color: context.chessColors.muted,
                     fontSize: 12,
                     fontFeatures: tabular,
                   ),
@@ -308,8 +319,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                 child: Text(
                   player.rating?.toString() ?? '',
                   textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     fontFeatures: tabular,
@@ -321,8 +332,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                 child: Text(
                   record?.winLossLabel ?? '',
                   textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     fontFeatures: tabular,
                   ),
@@ -374,15 +385,15 @@ class DesktopMiniatureScorecard extends ConsumerWidget {
                     if ((player.title ?? '').isNotEmpty)
                       TextSpan(
                         text: '${player.title} ',
-                        style: const TextStyle(color: kLightYellowColor),
+                        style: TextStyle(color: context.chessColors.highlight),
                       ),
                     TextSpan(text: player.name),
                   ],
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                 ),
@@ -391,8 +402,8 @@ class DesktopMiniatureScorecard extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(
                   facts.join('  ·  '),
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12.5,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
@@ -584,8 +595,8 @@ class _ScorecardGameRowState extends State<_ScorecardGameRow> {
     );
     final resultColor =
         widget.locked || won == null
-            ? kWhiteColor70
-            : (won ? kPrimaryColor : kRedColor);
+            ? context.chessColors.secondary
+            : (won ? context.chessColors.accent : context.chessColors.error);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -599,6 +610,7 @@ class _ScorecardGameRowState extends State<_ScorecardGameRow> {
           constraints: const BoxConstraints(minHeight: 40),
           padding: const EdgeInsets.only(right: 12),
           decoration: librarySelectedRowDecoration(
+            context,
             selected: false,
             hovered: _hovered,
           ),
@@ -660,8 +672,8 @@ class _ScorecardGameRowState extends State<_ScorecardGameRow> {
                         child: Text(
                           moves == null ? '' : '$moves moves',
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -731,14 +743,18 @@ class _TitleToggleState extends State<_TitleToggle> {
                   decoration: BoxDecoration(
                     color:
                         selected
-                            ? kPrimaryColor.withValues(alpha: 0.10 + 0.06 * t)
-                            : kBlack3Color.withValues(alpha: t),
+                            ? context.chessColors.accent.withValues(
+                              alpha: 0.10 + 0.06 * t,
+                            )
+                            : context.chessColors.hover.withValues(alpha: t),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color:
                           selected
-                              ? kPrimaryColor.withValues(alpha: 0.35)
-                              : kDividerColor,
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.35,
+                              )
+                              : context.chessColors.divider,
                     ),
                   ),
                   child: Text(
@@ -746,8 +762,12 @@ class _TitleToggleState extends State<_TitleToggle> {
                     style: TextStyle(
                       color:
                           selected
-                              ? kPrimaryColor
-                              : Color.lerp(kWhiteColor70, kWhiteColor, t),
+                              ? context.chessColors.accent
+                              : Color.lerp(
+                                context.chessColors.secondary,
+                                context.chessColors.foreground,
+                                t,
+                              ),
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -767,14 +787,14 @@ class _Spinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.all(24),
       child: Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -806,8 +826,8 @@ class _Message extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -816,7 +836,10 @@ class _Message extends StatelessWidget {
             Text(
               body,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 12),

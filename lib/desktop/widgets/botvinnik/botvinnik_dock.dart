@@ -49,7 +49,10 @@ const double _kDockGutter = 20;
 
 /// Quiet 11-12px captions (disclaimer, keyboard hint, reset time). About 6:1
 /// on the dock surface, still a step below [kWhiteColor70] body copy.
-final Color _captionColor = kWhiteColor.withValues(alpha: 0.55);
+Color _captionColor(BuildContext context) =>
+    context.chessColors.isLight
+        ? context.chessColors.hint
+        : kWhiteColor.withValues(alpha: 0.55);
 
 final botvinnikDockVisibleProvider = Provider<bool>(
   (ref) =>
@@ -283,7 +286,7 @@ class _BotvinnikDockState extends ConsumerState<BotvinnikDock> {
       },
       child: FocusTraversalGroup(
         child: DecoratedBox(
-          decoration: const BoxDecoration(color: kBlack2Color),
+          decoration: BoxDecoration(color: context.chessColors.panel),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -302,7 +305,7 @@ class _BotvinnikDockState extends ConsumerState<BotvinnikDock> {
                       sending: chat.sending,
                     ),
                     if (signedIn) _AllowanceLine(quota: quota),
-                    const Divider(height: 1, color: kDividerColor),
+                    Divider(height: 1, color: context.chessColors.divider),
                     Expanded(
                       child:
                           showingHistory
@@ -387,8 +390,10 @@ class _DockResizeEdgeState extends ConsumerState<_DockResizeEdge> {
                   (context, h, child) => ColoredBox(
                     color:
                         Color.lerp(
-                          kDividerColor,
-                          kWhiteColor.withValues(alpha: 0.22),
+                          context.chessColors.divider,
+                          context.chessColors.foreground.withValues(
+                            alpha: 0.22,
+                          ),
                           h.clamp(0.0, 1.0),
                         )!,
                     child: child,
@@ -434,10 +439,10 @@ class _DockHeader extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Botvinnik',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -449,7 +454,10 @@ class _DockHeader extends ConsumerWidget {
                       : conversationTitle ?? 'New chat',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -495,8 +503,8 @@ class _AllowanceLine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const base = TextStyle(
-      color: kWhiteColor70,
+    final base = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 12,
       height: 1.3,
       fontFeatures: _tabular,
@@ -506,7 +514,7 @@ class _AllowanceLine extends ConsumerWidget {
     if (quota.hasError && value == null) {
       line = Row(
         children: [
-          const Expanded(
+          Expanded(
             child: Text(
               "Couldn't load today's allowance.",
               style: base,
@@ -526,13 +534,16 @@ class _AllowanceLine extends ConsumerWidget {
         ],
       );
     } else if (value == null) {
-      line = const Text(' ', style: base);
+      line = Text(' ', style: base);
     } else {
       line = Row(
         children: [
           Expanded(
             child: Text.rich(
-              botvinnikAllowanceSpan(value),
+              botvinnikAllowanceSpan(
+                value,
+                foreground: context.chessColors.foreground,
+              ),
               style: base,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -542,7 +553,7 @@ class _AllowanceLine extends ConsumerWidget {
             const SizedBox(width: 12),
             Text(
               botvinnikResetLabel(value.resetsAt!, DateTime.now()),
-              style: base.copyWith(color: _captionColor),
+              style: base.copyWith(color: _captionColor(context)),
             ),
           ],
         ],
@@ -564,8 +575,11 @@ class _AllowanceLine extends ConsumerWidget {
 /// only states where the allowance stands; the limit, the reopen time and
 /// the offer live in the composer notice, so no sentence appears twice.
 @visibleForTesting
-TextSpan botvinnikAllowanceSpan(ChatQuotaStatus quota) {
-  const strong = TextStyle(color: kWhiteColor, fontWeight: FontWeight.w600);
+TextSpan botvinnikAllowanceSpan(
+  ChatQuotaStatus quota, {
+  Color foreground = kWhiteColor,
+}) {
+  final strong = TextStyle(color: foreground, fontWeight: FontWeight.w600);
   final access = chatComposerAccess(isSignedIn: true, quota: quota);
   final number = NumberFormat.decimalPattern();
   switch (access) {
@@ -575,7 +589,7 @@ TextSpan botvinnikAllowanceSpan(ChatQuotaStatus quota) {
       // Short enough to sit beside the reset time in a 340px dock.
       return TextSpan(
         children: [
-          const TextSpan(text: 'No', style: strong),
+          TextSpan(text: 'No', style: strong),
           TextSpan(
             text:
                 quota.isPremium
@@ -651,12 +665,12 @@ class _ConversationBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (signedIn && state.loading && state.messages.isEmpty) {
-      return const Center(
+      return Center(
         child: SizedBox.square(
           dimension: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -688,7 +702,7 @@ class _EmptyConversation extends StatelessWidget {
     // that edge, so the last line reads as more below rather than as cut by
     // the Premium notice.
     return ScrollEdgeArrows(
-      background: kBlack2Color,
+      background: context.chessColors.panel,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
         child: Column(
@@ -698,8 +712,8 @@ class _EmptyConversation extends StatelessWidget {
               subject == null ? 'Ask about live chess' : 'Ask about $subject',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
                 height: 1.25,
@@ -707,9 +721,13 @@ class _EmptyConversation extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Events, rounds, games and standings. Ask in any language.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.4),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 22),
             for (final suggestion in suggestions) ...[
@@ -725,7 +743,7 @@ class _EmptyConversation extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               'Botvinnik can make mistakes. Check important results.',
-              style: TextStyle(color: _captionColor, fontSize: 11),
+              style: TextStyle(color: _captionColor(context), fontSize: 11),
             ),
           ],
         ),
@@ -837,12 +855,12 @@ class _SuggestionRowState extends State<_SuggestionRow>
                   padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
                   decoration: BoxDecoration(
                     color: Color.lerp(
-                      kBlack3Color.withValues(alpha: 0),
-                      kBlack3Color,
+                      context.chessColors.hover.withValues(alpha: 0),
+                      context.chessColors.hover,
                       t,
                     ),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: Row(
                     children: [
@@ -853,7 +871,10 @@ class _SuggestionRowState extends State<_SuggestionRow>
                             Text(
                               widget.suggestion.label,
                               style: TextStyle(
-                                color: enabled ? kWhiteColor : kLightGreyColor,
+                                color:
+                                    enabled
+                                        ? context.chessColors.foreground
+                                        : context.chessColors.muted,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -867,7 +888,9 @@ class _SuggestionRowState extends State<_SuggestionRow>
                                 // A muted row dims as one unit, so the prompt
                                 // never outshines its own label.
                                 color:
-                                    enabled ? kWhiteColor70 : kLightGreyColor,
+                                    enabled
+                                        ? context.chessColors.secondary
+                                        : context.chessColors.muted,
                                 fontSize: 12,
                               ),
                             ),
@@ -887,7 +910,11 @@ class _SuggestionRowState extends State<_SuggestionRow>
                         child: Icon(
                           Icons.north_east_rounded,
                           size: 15,
-                          color: Color.lerp(kLightGreyColor, kWhiteColor, t),
+                          color: Color.lerp(
+                            context.chessColors.muted,
+                            context.chessColors.foreground,
+                            t,
+                          ),
                         ),
                       ),
                     ],
@@ -1014,7 +1041,7 @@ class _MessageListState extends ConsumerState<_MessageList> {
             // opaque dock-surface backing instead of the toolbar's clear fill.
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: DesktopToolbarPillButton(
@@ -1049,7 +1076,7 @@ class _UserMessage extends StatelessWidget {
         alignment: Alignment.centerRight,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Padding(
@@ -1057,8 +1084,8 @@ class _UserMessage extends StatelessWidget {
             child: SelectionArea(
               child: Text(
                 message.content,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13.5,
                   height: 1.45,
                 ),
@@ -1111,21 +1138,24 @@ class _AssistantMessage extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
+        Text(
           'Botvinnik',
           style: TextStyle(
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
         ),
         const SizedBox(height: 6),
         if (waiting)
-          const Row(
+          Row(
             children: [
               Text(
                 'Thinking',
-                style: TextStyle(color: kWhiteColor70, fontSize: 13.5),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13.5,
+                ),
               ),
               SizedBox(width: 6),
               _StreamingCaret(),
@@ -1220,38 +1250,51 @@ class _AssistantMessage extends ConsumerWidget {
 }
 
 MarkdownStyleSheet _markdownStyle(BuildContext context) {
-  const body = TextStyle(color: kWhiteColor, fontSize: 13.5, height: 1.5);
+  final body = TextStyle(
+    color: context.chessColors.foreground,
+    fontSize: 13.5,
+    height: 1.5,
+  );
   return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
     p: body,
-    a: const TextStyle(color: kPrimaryColor, fontWeight: FontWeight.w500),
-    strong: const TextStyle(color: kWhiteColor, fontWeight: FontWeight.w600),
-    em: const TextStyle(color: kWhiteColor, fontStyle: FontStyle.italic),
+    a: TextStyle(
+      color: context.chessColors.accent,
+      fontWeight: FontWeight.w500,
+    ),
+    strong: TextStyle(
+      color: context.chessColors.foreground,
+      fontWeight: FontWeight.w600,
+    ),
+    em: TextStyle(
+      color: context.chessColors.foreground,
+      fontStyle: FontStyle.italic,
+    ),
     h1: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600, height: 1.3),
     h2: body.copyWith(fontSize: 15.5, fontWeight: FontWeight.w600, height: 1.3),
     h3: body.copyWith(fontSize: 14, fontWeight: FontWeight.w600, height: 1.3),
-    listBullet: body.copyWith(color: kWhiteColor70),
+    listBullet: body.copyWith(color: context.chessColors.secondary),
     tableHead: body.copyWith(fontWeight: FontWeight.w600, fontSize: 12.5),
     tableBody: body.copyWith(fontSize: 12.5, fontFeatures: _tabular),
     tableHeadAlign: TextAlign.left,
     tableColumnWidth: const _ContentShareColumnWidth(),
-    tableBorder: TableBorder.all(color: kDividerColor),
+    tableBorder: TableBorder.all(color: context.chessColors.divider),
     tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-    code: const TextStyle(
-      color: kWhiteColor,
+    code: TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 12.5,
-      backgroundColor: kBlack3Color,
+      backgroundColor: context.chessColors.hover,
     ),
     codeblockDecoration: BoxDecoration(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kDividerColor),
+      border: Border.all(color: context.chessColors.divider),
     ),
     blockquoteDecoration: BoxDecoration(
-      color: kBlack3Color,
+      color: context.chessColors.hover,
       borderRadius: BorderRadius.circular(8),
     ),
-    horizontalRuleDecoration: const BoxDecoration(
-      border: Border(top: BorderSide(color: kDividerColor)),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: context.chessColors.divider)),
     ),
     blockSpacing: 10,
   );
@@ -1297,12 +1340,12 @@ class _StreamingCaret extends StatelessWidget {
     return SteppedBlink(
       interval: const Duration(milliseconds: 900),
       enabled: !reduceMotion,
-      child: const SizedBox(
+      child: SizedBox(
         width: 7,
         height: 15,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
             borderRadius: BorderRadius.all(Radius.circular(1.5)),
           ),
         ),
@@ -1329,7 +1372,7 @@ class _HistoryList extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
         child: Text(
           loading ? 'Loading your chats' : 'No chats yet.',
-          style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 13),
         ),
       );
     }
@@ -1406,8 +1449,8 @@ class _DeleteChatBody extends StatelessWidget {
               children: [
                 TextSpan(
                   text: name,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1418,8 +1461,8 @@ class _DeleteChatBody extends StatelessWidget {
                 ),
               ],
             ),
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 13,
               height: 1.5,
             ),
@@ -1514,24 +1557,32 @@ class _ConversationRowState extends State<_ConversationRow>
                 final t = h.clamp(0.0, 1.0);
                 final fg =
                     selected
-                        ? kPrimaryColor
-                        : Color.lerp(kWhiteColor70, kWhiteColor, t)!;
+                        ? context.chessColors.accent
+                        : Color.lerp(
+                          context.chessColors.secondary,
+                          context.chessColors.foreground,
+                          t,
+                        )!;
                 return Container(
                   padding: const EdgeInsets.only(left: 12),
                   decoration: BoxDecoration(
                     color:
                         selected
-                            ? kPrimaryColor.withValues(alpha: 0.10 + 0.06 * t)
+                            ? context.chessColors.accent.withValues(
+                              alpha: 0.10 + 0.06 * t,
+                            )
                             : Color.lerp(
-                              kBlack3Color.withValues(alpha: 0),
-                              kBlack3Color,
+                              context.chessColors.hover.withValues(alpha: 0),
+                              context.chessColors.hover,
                               t,
                             ),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color:
                           selected
-                              ? kPrimaryColor.withValues(alpha: 0.35)
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.35,
+                              )
                               : Colors.transparent,
                     ),
                   ),
@@ -1589,14 +1640,21 @@ class _ErrorLine extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(_kDockGutter, 4, 8, 0),
         child: Row(
           children: [
-            const Icon(Icons.error_outline_rounded, size: 15, color: kRedColor),
+            Icon(
+              Icons.error_outline_rounded,
+              size: 15,
+              color: context.chessColors.error,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 message,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ),
             _DockIconButton(
@@ -1662,8 +1720,8 @@ class _Composer extends StatelessWidget {
                   Expanded(
                     child: Text(
                       notice,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 12.5,
                         height: 1.4,
                         fontFeatures: _tabular,
@@ -1699,14 +1757,17 @@ class _Composer extends StatelessWidget {
               children: [
                 Text(
                   'About ',
-                  style: TextStyle(color: _captionColor, fontSize: 12),
+                  style: TextStyle(color: _captionColor(context), fontSize: 12),
                 ),
                 Expanded(
                   child: Text(
                     subject,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
                 // 5px = the composer's 1px border + 4px inset, so this glyph
@@ -1746,7 +1807,10 @@ class _Composer extends StatelessWidget {
                         'Enter to send, Shift+Enter for a new line',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: _captionColor, fontSize: 11),
+                        style: TextStyle(
+                          color: _captionColor(context),
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                   if (showCount)
@@ -1756,8 +1820,8 @@ class _Composer extends StatelessWidget {
                       style: TextStyle(
                         color:
                             count >= kChatComposerMaxLength
-                                ? kRedColor
-                                : _captionColor,
+                                ? context.chessColors.error
+                                : _captionColor(context),
                         fontSize: 11,
                         fontFeatures: _tabular,
                       ),
@@ -1852,11 +1916,13 @@ class _ComposerFieldState extends State<_ComposerField> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color:
-              focused ? kPrimaryColor.withValues(alpha: 0.45) : kDividerColor,
+              focused
+                  ? context.chessColors.accent.withValues(alpha: 0.45)
+                  : context.chessColors.divider,
         ),
       ),
       // Outer radius 12 = send button radius 8 + 4px inset, so the corners
@@ -1886,9 +1952,9 @@ class _ComposerFieldState extends State<_ComposerField> {
                     }) => null,
                 keyboardType: TextInputType.multiline,
                 textInputAction: TextInputAction.newline,
-                cursorColor: kPrimaryColor,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                cursorColor: context.chessColors.accent,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13.5,
                   height: 1.45,
                 ),
@@ -1959,7 +2025,7 @@ class _SendButtonState extends State<_SendButton>
                 decoration: BoxDecoration(
                   color:
                       enabled
-                          ? kPrimaryColor.withValues(
+                          ? context.chessColors.accent.withValues(
                             alpha: hovered ? 0.16 : 0.10,
                           )
                           : Colors.transparent,
@@ -1967,23 +2033,28 @@ class _SendButtonState extends State<_SendButton>
                   border: Border.all(
                     color:
                         enabled
-                            ? kPrimaryColor.withValues(alpha: 0.35)
-                            : kDividerColor,
+                            ? context.chessColors.accent.withValues(alpha: 0.35)
+                            : context.chessColors.divider,
                   ),
                 ),
                 child:
                     widget.sending
-                        ? const SizedBox.square(
+                        ? SizedBox.square(
                           dimension: 16,
                           child: DesktopSpinner(
                             strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                            valueColor: AlwaysStoppedAnimation(
+                              context.chessColors.accent,
+                            ),
                           ),
                         )
                         : Icon(
                           Icons.arrow_upward_rounded,
                           size: 18,
-                          color: enabled ? kPrimaryColor : kLightGreyColor,
+                          color:
+                              enabled
+                                  ? context.chessColors.accent
+                                  : context.chessColors.muted,
                         ),
               ),
             ),
@@ -2063,24 +2134,29 @@ class _DockIconButtonState extends State<_DockIconButton>
                         final s = sv.clamp(0.0, 1.0);
                         final fg =
                             !enabled
-                                ? kLightGreyColor
+                                ? context.chessColors.muted
                                 : Color.lerp(
-                                  Color.lerp(kWhiteColor70, kWhiteColor, t)!,
-                                  kPrimaryColor,
+                                  Color.lerp(
+                                    context.chessColors.secondary,
+                                    context.chessColors.foreground,
+                                    t,
+                                  )!,
+                                  context.chessColors.accent,
                                   s,
                                 )!;
                         final bg = Color.lerp(
                           Color.lerp(
-                            kBlack3Color.withValues(alpha: 0),
-                            kBlack3Color,
+                            context.chessColors.hover.withValues(alpha: 0),
+                            context.chessColors.hover,
                             t,
                           ),
-                          kPrimaryColor.withValues(alpha: 0.10 + 0.06 * t),
+                          context.chessColors.accent.withValues(
+                            alpha: 0.10 + 0.06 * t,
+                          ),
                           s,
                         );
-                        final borderColor = kPrimaryColor.withValues(
-                          alpha: 0.35 * s,
-                        );
+                        final borderColor = context.chessColors.accent
+                            .withValues(alpha: 0.35 * s);
                         return Container(
                           width: 40,
                           height: 40,
@@ -2161,8 +2237,8 @@ class _DockTextButtonState extends State<_DockTextButton>
                         style: TextStyle(
                           color:
                               Color.lerp(
-                                kPrimaryColor,
-                                kWhiteColor,
+                                context.chessColors.accent,
+                                context.chessColors.foreground,
                                 h.clamp(0.0, 1.0),
                               )!,
                           fontSize: 12,

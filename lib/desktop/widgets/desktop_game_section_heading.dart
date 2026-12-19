@@ -19,8 +19,8 @@ class DesktopGameSectionHeading extends StatelessWidget {
   final int liveCount;
   final List<String> details;
 
-  static const _detailStyle = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle _detailStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 13,
     fontWeight: FontWeight.w500,
     height: 1.35,
@@ -42,24 +42,28 @@ class DesktopGameSectionHeading extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 height: 1.35,
               ),
             ),
             if (gameCount case final count?)
-              Text(count == 1 ? '1 game' : '$count games', style: _detailStyle),
+              Text(
+                count == 1 ? '1 game' : '$count games',
+                style: _detailStyle(context),
+              ),
             if (liveCount > 0)
               Text(
                 '$liveCount live',
-                style: _detailStyle.copyWith(
-                  color: kActiveCalendarColor,
+                style: _detailStyle(context).copyWith(
+                  color: context.chessColors.active,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            for (final detail in details) Text(detail, style: _detailStyle),
+            for (final detail in details)
+              Text(detail, style: _detailStyle(context)),
           ],
         ),
       ),

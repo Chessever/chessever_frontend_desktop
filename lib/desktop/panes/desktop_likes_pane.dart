@@ -392,8 +392,8 @@ class _PeriodSteps extends StatelessWidget {
       maxLines: compact ? 2 : 1,
       overflow: TextOverflow.ellipsis,
       semanticsLabel: 'Most liked, ${query.label(now)}',
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w600,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -463,7 +463,7 @@ class _StepButton extends StatelessWidget {
     final button = DesktopTooltip(
       message: tooltip,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: FButton.icon(
           style: FButtonStyle.ghost(),
           onPress: onPress,
@@ -847,8 +847,8 @@ class _LikesFooter extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 11,
           fontWeight: FontWeight.w500,
         ),
@@ -900,8 +900,8 @@ class _LikesMeta extends StatelessWidget {
               const SizedBox(width: 5),
               Text(
                 compactLikeCount(entry.likes),
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12,
                   height: 1,
                   fontWeight: FontWeight.w700,
@@ -948,14 +948,14 @@ class _PlayerFilterBar extends StatelessWidget {
             child: Text.rich(
               TextSpan(
                 children: [
-                  const TextSpan(
+                  TextSpan(
                     text: 'Games with ',
-                    style: TextStyle(color: kWhiteColor70),
+                    style: TextStyle(color: context.chessColors.secondary),
                   ),
                   TextSpan(
                     text: player.player.name,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1089,35 +1089,51 @@ const double _kProfileColumn = 40;
 class _PlayerColumnsHeader extends StatelessWidget {
   const _PlayerColumnsHeader();
 
-  static const TextStyle _style = TextStyle(
-    color: kLightGreyColor,
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.chessColors.muted,
     fontSize: 11.5,
     fontWeight: FontWeight.w600,
   );
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.fromLTRB(3, 0, 0, 0),
       child: Row(
         children: [
           SizedBox(
             width: _kRankColumn,
-            child: Text('#', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              '#',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(width: 14),
-          Expanded(child: Text('Player', style: _style)),
+          Expanded(child: Text('Player', style: _style(context))),
           SizedBox(
             width: _kRatingColumn,
-            child: Text('Rating', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              'Rating',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(
             width: _kGamesColumn,
-            child: Text('Games', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              'Games',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(
             width: _kLikesColumn,
-            child: Text('Likes', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              'Likes',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(width: _kProfileColumn),
         ],
@@ -1211,16 +1227,16 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                     children: [
                       Text(
                         likes,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
                         games,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                         ),
                       ),
@@ -1234,7 +1250,10 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
             label: favorite ? 'Remove favorite player' : 'Favorite this player',
             icon: Icon(
               favorite ? Icons.star_rounded : Icons.star_border_rounded,
-              color: favorite ? kPrimaryColor : kWhiteColor70,
+              color:
+                  favorite
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
             ),
             onPress:
                 () => setDesktopPlayerFavorite(
@@ -1282,6 +1301,7 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
             curve: Curves.easeOutCubic,
             constraints: const BoxConstraints(minHeight: 40),
             decoration: librarySelectedRowDecoration(
+              context,
               selected: widget.selected,
               hovered: _hovered,
             ),
@@ -1292,8 +1312,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                   child: Text(
                     '${row.rank}',
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 12,
                       fontFeatures: tabular,
                     ),
@@ -1314,8 +1334,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                   child: Text(
                     p.rating > 0 ? '${p.rating}' : '',
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       fontFeatures: tabular,
@@ -1327,8 +1347,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                   child: Text(
                     '${row.games}',
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontFeatures: tabular,
                     ),
@@ -1339,8 +1359,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                   child: Text(
                     compactLikeCount(row.likes),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       fontFeatures: tabular,
@@ -1353,7 +1373,7 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                     child: DesktopTooltip(
                       message: 'Open profile',
                       child: FTheme(
-                        data: FThemes.zinc.dark,
+                        data: context.chessColors.forui,
                         child: FButton.icon(
                           style: FButtonStyle.ghost(),
                           onPress: _openProfile,
@@ -1362,8 +1382,8 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                             size: 16,
                             color:
                                 _hovered || widget.selected
-                                    ? kWhiteColor
-                                    : kWhiteColor70,
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary,
                           ),
                         ),
                       ),
@@ -1430,22 +1450,22 @@ class _LikesAboutView extends ConsumerWidget {
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: kBlack3Color,
+                        color: context.chessColors.hover,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           Icon(
                             Icons.favorite_rounded,
                             size: 26,
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                           ),
                           SizedBox(width: 14),
                           Expanded(
                             child: Text(
                               'My Likes',
                               style: TextStyle(
-                                color: kWhiteColor,
+                                color: context.chessColors.foreground,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1454,7 +1474,7 @@ class _LikesAboutView extends ConsumerWidget {
                           Icon(
                             FIcons.chevronRight,
                             size: 19,
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                           ),
                         ],
                       ),
@@ -1462,16 +1482,18 @@ class _LikesAboutView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 24),
                 ],
-                const Text(
+                Text(
                   'Games the community loves.',
-                  style: PageTitleRow.sectionStyle,
+                  style: PageTitleRow.sectionStyle.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   'Every like on ChessEver, on desktop, web and phone, counts '
                   'toward one shared ranking.',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 13.5,
                     height: 1.5,
                   ),
@@ -1493,8 +1515,8 @@ class _LikesAboutView extends ConsumerWidget {
                             ),
                             child: Text(
                               _rules[i].$1,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 height: 1.5,
@@ -1507,8 +1529,8 @@ class _LikesAboutView extends ConsumerWidget {
                             ),
                             child: Text(
                               _rules[i].$2,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 13,
                                 height: 1.5,
                               ),
@@ -1520,11 +1542,11 @@ class _LikesAboutView extends ConsumerWidget {
                 ),
                 if (!isCompactWebLayout(context)) ...[
                   const SizedBox(height: 30),
-                  const Text(
+                  Text(
                     'The games you liked are saved in Library, under My Likes. '
                     'Most liked there brings you back here.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.5,
                     ),
@@ -1630,14 +1652,14 @@ class _Spinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.all(24),
       child: Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -1707,8 +1729,8 @@ class _Message extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -1719,7 +1741,10 @@ class _Message extends StatelessWidget {
               child: Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             if (actionLabel != null && onAction != null) ...[

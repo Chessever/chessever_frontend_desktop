@@ -35,10 +35,10 @@ class EventMonthFilter extends StatelessWidget {
     // like a selected tab. The phone row marks a set month in the accent.
     final color =
         selected == null
-            ? kWhiteColor70
+            ? context.chessColors.secondary
             : compact
-            ? kPrimaryColor
-            : kWhiteColor;
+            ? context.chessColors.accent
+            : context.chessColors.foreground;
     final trigger = Semantics(
       label:
           selected == null
@@ -73,7 +73,7 @@ class EventMonthFilter extends StatelessWidget {
       ),
     );
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         semanticsLabel: 'Filter events by month',
         autofocus: true,
@@ -96,12 +96,16 @@ class EventMonthFilter extends StatelessWidget {
             style:
                 compact
                     ? desktopDialogButtonStyle(
+                      context,
                       tone:
                           selected == null
                               ? DesktopDialogButtonTone.secondary
                               : DesktopDialogButtonTone.primary,
                     )
-                    : desktopSegmentButtonStyle(selected: selected != null),
+                    : desktopSegmentButtonStyle(
+                      context,
+                      selected: selected != null,
+                    ),
             onPress: () {
               FocusScope.of(context).unfocus();
               popover.toggle();
@@ -155,6 +159,7 @@ class _MonthPicker extends HookWidget {
         child: FButton.raw(
           selected: selectedMonth,
           style: desktopDialogButtonStyle(
+            context,
             tone:
                 selectedMonth
                     ? DesktopDialogButtonTone.primary
@@ -172,10 +177,12 @@ class _MonthPicker extends HookWidget {
                   style: TextStyle(
                     color:
                         !enabled
-                            ? kWhiteColor.withValues(alpha: .32)
+                            ? context.chessColors.foreground.withValues(
+                              alpha: .32,
+                            )
                             : selectedMonth
-                            ? kPrimaryColor
-                            : kWhiteColor,
+                            ? context.chessColors.accent
+                            : context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -209,8 +216,8 @@ class _MonthPicker extends HookWidget {
                   child: Center(
                     child: Text(
                       '${year.value}',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),

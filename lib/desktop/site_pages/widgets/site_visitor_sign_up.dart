@@ -70,8 +70,8 @@ class SiteVisitorSignUp extends ConsumerWidget {
         child: DecoratedBox(
           key: const ValueKey('site-visitor-sign-up'),
           decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
+            color: context.chessColors.panel,
+            border: Border.all(color: context.chessColors.divider),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Padding(
@@ -132,9 +132,12 @@ class SiteVisitorSignUp extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: PageGrid.space3),
-                const Text(
+                Text(
                   kVisitorGateTrustLine,
-                  style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -154,8 +157,10 @@ class _BenefitChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: kPrimaryColor.withValues(alpha: 0.10),
-      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+      color: context.chessColors.accent.withValues(alpha: 0.10),
+      border: Border.all(
+        color: context.chessColors.accent.withValues(alpha: 0.35),
+      ),
       borderRadius: BorderRadius.circular(999),
     ),
     child: Padding(
@@ -163,12 +168,12 @@ class _BenefitChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: kPrimaryColor),
+          Icon(icon, size: 15, color: context.chessColors.accent),
           const SizedBox(width: 6),
           Text(
             label,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),

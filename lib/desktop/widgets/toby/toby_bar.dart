@@ -391,7 +391,7 @@ class _TobyBarState extends State<TobyBar> with TickerProviderStateMixin {
   Widget? _figure(BuildContext context, TobyBarSlice slice, int percent) {
     if (!slice.label) return null;
     final text = '$percent';
-    final style = kTobyBarLabelStyle.copyWith(color: _ink(slice.side));
+    final style = kTobyBarLabelStyle.copyWith(color: _ink(context, slice.side));
     if (desktopTextLineSize(context, text, style).width > widget.width) {
       return null;
     }
@@ -479,7 +479,10 @@ class _TobyBarState extends State<TobyBar> with TickerProviderStateMixin {
               foregroundDecoration:
                   _focused
                       ? BoxDecoration(
-                        border: Border.all(color: kWhiteColor70, width: 2),
+                        border: Border.all(
+                          color: context.chessColors.secondary,
+                          width: 2,
+                        ),
                       )
                       : null,
               child: RepaintBoundary(child: bar),
@@ -499,11 +502,12 @@ Color _fill(TobyBarSide side) => switch (side) {
 
 /// Each figure's ink, well clear of its segment: dark on White's and the
 /// draw's, a soft white on Black's.
-Color _ink(TobyBarSide side) => switch (side) {
+Color _ink(BuildContext context, TobyBarSide side) => switch (side) {
   TobyBarSide.white => kTobyBarBlack,
   TobyBarSide.draw => kTobyBarBlack,
-  TobyBarSide.black => kWhiteColor70,
+  TobyBarSide.black => context.chessColors.secondary,
 };
 
 @visibleForTesting
-Color tobyBarInkFor(TobyBarSide side) => _ink(side);
+Color tobyBarInkFor(BuildContext context, TobyBarSide side) =>
+    _ink(context, side);

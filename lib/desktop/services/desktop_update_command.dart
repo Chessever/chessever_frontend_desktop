@@ -180,9 +180,11 @@ class _DesktopUpdateCommandDialog extends StatelessWidget {
         width: 440,
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
         decoration: BoxDecoration(
-          color: kPopUpColor,
+          color: context.chessColors.popup,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.34)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.34),
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.5),
@@ -197,13 +199,13 @@ class _DesktopUpdateCommandDialog extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(icon, size: 20, color: kPrimaryColor),
+                Icon(icon, size: 20, color: context.chessColors.accent),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
@@ -214,8 +216,8 @@ class _DesktopUpdateCommandDialog extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               message,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.45,
               ),
@@ -226,15 +228,15 @@ class _DesktopUpdateCommandDialog extends StatelessWidget {
                 constraints: const BoxConstraints(maxHeight: 150),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: kBlack3Color.withValues(alpha: 0.45),
+                  color: context.chessColors.hover.withValues(alpha: 0.45),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
                 child: SingleChildScrollView(
                   child: Text(
                     releaseNotes.trim(),
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       height: 1.45,
                     ),

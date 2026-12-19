@@ -156,7 +156,8 @@ class _Cover extends StatelessWidget {
         const Color(0xff016775),
       ),
     };
-    final ink = dark ? kWhiteColor : kBlack2Color;
+    final ink =
+        dark ? context.chessColors.foreground : context.chessColors.panel;
     final secondary = Color.lerp(ink, accent, 0.44)!.withValues(alpha: .82);
     final radius = BorderRadius.circular(10);
     return LayoutBuilder(
@@ -178,7 +179,7 @@ class _Cover extends StatelessWidget {
             border: Border.all(
               color:
                   card.selected
-                      ? kPrimaryColor
+                      ? context.chessColors.accent
                       : accent.withValues(alpha: active ? .88 : .22),
               width: card.selected ? 2 : 1,
             ),

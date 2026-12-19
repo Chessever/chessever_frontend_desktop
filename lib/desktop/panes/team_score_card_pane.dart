@@ -96,7 +96,7 @@ class TeamScoreCardPane extends ConsumerWidget {
         teamAverageEloFromStandings(team);
 
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -123,7 +123,7 @@ class TeamScoreCardPane extends ConsumerWidget {
                   shareUrl: shareUrl,
                 ),
           ),
-          const Divider(color: kDividerColor, height: 1),
+          Divider(color: context.chessColors.divider, height: 1),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
@@ -357,8 +357,8 @@ class _Header extends StatelessWidget {
                   team.teamName,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.3,
@@ -369,7 +369,10 @@ class _Header extends StatelessWidget {
                   [rank, if (eventName != null) eventName!].join('  ·  '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 13,
+                  ),
                 ),
               ],
             ),
@@ -416,8 +419,8 @@ class _Stat extends StatelessWidget {
         children: [
           Text(
             value,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w700,
               fontFeatures: _tabular,
@@ -426,7 +429,7 @@ class _Stat extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.muted, fontSize: 12),
           ),
         ],
       ),
@@ -448,8 +451,8 @@ class _SectionTitle extends StatelessWidget {
         children: [
           Text(
             text,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
@@ -458,8 +461,8 @@ class _SectionTitle extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               trailing!,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 13,
                 fontFeatures: _tabular,
               ),
@@ -496,8 +499,10 @@ class _Roster extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 24),
                       itemCount: players.length,
                       separatorBuilder:
-                          (_, _) =>
-                              const Divider(color: kDividerColor, height: 1),
+                          (_, _) => Divider(
+                            color: context.chessColors.divider,
+                            height: 1,
+                          ),
                       itemBuilder: (context, index) {
                         final player = players[index];
                         return _HoverRow(
@@ -507,8 +512,8 @@ class _Roster extends StatelessWidget {
                               if ((player.title ?? '').isNotEmpty) ...[
                                 Text(
                                   player.title!,
-                                  style: const TextStyle(
-                                    color: kPrimaryColor,
+                                  style: TextStyle(
+                                    color: context.chessColors.accent,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -519,8 +524,8 @@ class _Roster extends StatelessWidget {
                                 child: Text(
                                   player.name,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: kWhiteColor,
+                                  style: TextStyle(
+                                    color: context.chessColors.foreground,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -529,8 +534,8 @@ class _Roster extends StatelessWidget {
                               const SizedBox(width: 12),
                               Text(
                                 player.score > 0 ? '${player.score}' : '',
-                                style: const TextStyle(
-                                  color: kWhiteColor70,
+                                style: TextStyle(
+                                  color: context.chessColors.secondary,
                                   fontSize: 13,
                                   fontFeatures: _tabular,
                                 ),
@@ -538,8 +543,8 @@ class _Roster extends StatelessWidget {
                               const SizedBox(width: 16),
                               Text(
                                 player.matchScore ?? '',
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   fontFeatures: _tabular,
@@ -611,9 +616,9 @@ class _MatchBlock extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 14),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
@@ -626,8 +631,8 @@ class _MatchBlock extends StatelessWidget {
                     width: 44,
                     child: Text(
                       teamMatchHasRoundNumber(match) ? match.roundLabel : '',
-                      style: const TextStyle(
-                        color: kLightGreyColor,
+                      style: TextStyle(
+                        color: context.chessColors.muted,
                         fontSize: 13,
                         fontFeatures: _tabular,
                       ),
@@ -639,8 +644,8 @@ class _MatchBlock extends StatelessWidget {
                           ? 'vs ${match.opponentTeam}'
                           : '${match.roundLabel}  ·  vs ${match.opponentTeam}',
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -652,8 +657,8 @@ class _MatchBlock extends StatelessWidget {
                     style: TextStyle(
                       color:
                           result == TeamMatchResult.win
-                              ? kWhiteColor
-                              : kWhiteColor70,
+                              ? context.chessColors.foreground
+                              : context.chessColors.secondary,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                       fontFeatures: _tabular,
@@ -668,8 +673,8 @@ class _MatchBlock extends StatelessWidget {
                       style: TextStyle(
                         color:
                             result == TeamMatchResult.ongoing
-                                ? kLightGreyColor
-                                : kWhiteColor70,
+                                ? context.chessColors.muted
+                                : context.chessColors.secondary,
                         fontSize: 12,
                         fontFeatures: _tabular,
                       ),
@@ -687,8 +692,8 @@ class _MatchBlock extends StatelessWidget {
                         width: 44,
                         child: Text(
                           board.boardNr == null ? '' : '${board.boardNr}',
-                          style: const TextStyle(
-                            color: kLightGreyColor,
+                          style: TextStyle(
+                            color: context.chessColors.muted,
                             fontSize: 12,
                             fontFeatures: _tabular,
                           ),
@@ -698,8 +703,8 @@ class _MatchBlock extends StatelessWidget {
                         child: Text(
                           _playerLabel(board.ourTitle, board.ourName),
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 13,
                           ),
                         ),
@@ -709,8 +714,8 @@ class _MatchBlock extends StatelessWidget {
                         child: Text(
                           _boardResult(board.result),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             fontFeatures: _tabular,
@@ -721,8 +726,8 @@ class _MatchBlock extends StatelessWidget {
                         child: Text(
                           _playerLabel(board.opponentTitle, board.opponentName),
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                           ),
                         ),
@@ -734,8 +739,8 @@ class _MatchBlock extends StatelessWidget {
                               ? ''
                               : '${board.opponentRating}',
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            color: kLightGreyColor,
+                          style: TextStyle(
+                            color: context.chessColors.muted,
                             fontSize: 12,
                             fontFeatures: _tabular,
                           ),
@@ -796,7 +801,7 @@ class _HoverRowState extends State<_HoverRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOutCubic,
-          color: _hovered ? kBlack3Color : Colors.transparent,
+          color: _hovered ? context.chessColors.hover : Colors.transparent,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
           child: widget.child,
         ),
@@ -819,7 +824,7 @@ class _Message extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Text(
           text,
-          style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 13),
         ),
       ),
     );
@@ -848,7 +853,7 @@ class TeamShareImageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(32, 28, 32, 24),
         child: Column(
@@ -858,8 +863,8 @@ class TeamShareImageCard extends StatelessWidget {
               team.teamName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 26,
                 fontWeight: FontWeight.w700,
               ),
@@ -872,7 +877,10 @@ class TeamShareImageCard extends StatelessWidget {
               ].join('  ·  '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 14),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 14,
+              ),
             ),
             const SizedBox(height: 18),
             Row(
@@ -893,8 +901,8 @@ class TeamShareImageCard extends StatelessWidget {
                       width: 48,
                       child: Text(
                         teamMatchHasRoundNumber(match) ? match.roundLabel : '',
-                        style: const TextStyle(
-                          color: kLightGreyColor,
+                        style: TextStyle(
+                          color: context.chessColors.muted,
                           fontSize: 14,
                           fontFeatures: _tabular,
                         ),
@@ -905,16 +913,16 @@ class TeamShareImageCard extends StatelessWidget {
                         'vs ${match.opponentTeam}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                         ),
                       ),
                     ),
                     Text(
                       match.scoreLabel,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                         fontFeatures: _tabular,
@@ -929,7 +937,10 @@ class TeamShareImageCard extends StatelessWidget {
                 footer!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.muted,
+                  fontSize: 12,
+                ),
               ),
             ],
           ],
@@ -954,8 +965,8 @@ class _ShareStat extends StatelessWidget {
         children: [
           Text(
             value,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 20,
               fontWeight: FontWeight.w700,
               fontFeatures: _tabular,
@@ -963,7 +974,7 @@ class _ShareStat extends StatelessWidget {
           ),
           Text(
             label,
-            style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.muted, fontSize: 12),
           ),
         ],
       ),

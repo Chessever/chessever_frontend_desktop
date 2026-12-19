@@ -36,18 +36,18 @@ class _PhonePrepAbout extends StatelessWidget {
   final VoidCallback onReset;
   final ValueChanged<PlayerOverviewFilterRequest>? onFilter;
 
-  static const _title = TextStyle(
-    color: kWhiteColor,
+  static TextStyle _title(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 14,
     fontWeight: FontWeight.w700,
   );
-  static const _caption = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle _caption(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 12,
     fontFeatures: [FontFeature.tabularFigures()],
   );
-  static const _card = BoxDecoration(
-    color: kBlack2Color,
+  static BoxDecoration _card(BuildContext context) => BoxDecoration(
+    color: context.chessColors.panel,
     borderRadius: BorderRadius.all(Radius.circular(12)),
   );
 
@@ -65,7 +65,7 @@ class _PhonePrepAbout extends StatelessWidget {
       stats.valueOrNull?.timeControls ?? const [],
     );
     showPhoneEventSheet(context, [
-      _sectionHeading('Date range'),
+      _sectionHeading(context, 'Date range'),
       for (final value in PlayerStatsWindow.values)
         PhoneEventAction(
           label: value.description ?? value.label,
@@ -74,7 +74,7 @@ class _PhonePrepAbout extends StatelessWidget {
             if (context.mounted) onWindow(value);
           },
         ),
-      _sectionHeading('Time control'),
+      _sectionHeading(context, 'Time control'),
       PhoneEventAction(
         label: 'All time controls',
         selected: request.timeControlCategory == null,
@@ -95,7 +95,7 @@ class _PhonePrepAbout extends StatelessWidget {
 
   void _chooseSource(BuildContext context) {
     showPhoneEventSheet(context, [
-      _sectionHeading('Game source'),
+      _sectionHeading(context, 'Game source'),
       for (final (i, source) in sources.indexed)
         PhoneEventAction(
           label: playerSourceSummary(source),
@@ -127,11 +127,11 @@ class _PhonePrepAbout extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Overall Performance', style: _title),
+              Text('Overall Performance', style: _title(context)),
               if (sources.length > 1)
                 Text(
                   source.description,
-                  style: _caption,
+                  style: _caption(context),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -140,7 +140,7 @@ class _PhonePrepAbout extends StatelessWidget {
         ),
         if (inline)
           DecoratedBox(
-            decoration: _card,
+            decoration: _card(context),
             child: Row(
               children: [
                 for (final (i, choice) in sources.indexed)
@@ -158,7 +158,9 @@ class _PhonePrepAbout extends StatelessWidget {
                           duration: const Duration(milliseconds: 140),
                           decoration: BoxDecoration(
                             color:
-                                i == index ? kDividerColor : Colors.transparent,
+                                i == index
+                                    ? context.chessColors.divider
+                                    : Colors.transparent,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           width: 36,
@@ -191,10 +193,10 @@ class _PhonePrepAbout extends StatelessWidget {
                 children: [
                   PlayerSourceBrandMark(kind: source.kind, box: 21),
                   if (sources.length > 1)
-                    const Icon(
+                    Icon(
                       FIcons.chevronDown,
                       size: 16,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                 ],
               ),
@@ -205,7 +207,10 @@ class _PhonePrepAbout extends StatelessWidget {
           icon: Icon(
             FIcons.slidersHorizontal,
             size: 19,
-            color: _labels.isEmpty ? kWhiteColor70 : kPrimaryColor,
+            color:
+                _labels.isEmpty
+                    ? context.chessColors.secondary
+                    : context.chessColors.accent,
           ),
           onPress: () => _filters(context),
         ),
@@ -235,18 +240,20 @@ class _PhonePrepAbout extends StatelessWidget {
                   vertical: 10,
                 ),
                 constraints: const BoxConstraints(minHeight: 44),
-                decoration: _card.copyWith(
-                  color: kPrimaryColor.withValues(alpha: .1),
+                decoration: _card(context).copyWith(
+                  color: context.chessColors.accent.withValues(alpha: .1),
                 ),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
                         labels.join(' · '),
-                        style: _caption.copyWith(color: kPrimaryColor),
+                        style: _caption(
+                          context,
+                        ).copyWith(color: context.chessColors.accent),
                       ),
                     ),
-                    const Icon(FIcons.x, size: 18, color: kPrimaryColor),
+                    Icon(FIcons.x, size: 18, color: context.chessColors.accent),
                   ],
                 ),
               ),
@@ -275,9 +282,10 @@ class _PhonePrepAbout extends StatelessWidget {
             )
           else ...[
             if (value.openings.isNotEmpty)
-              _details('Opening repertoire', [
+              _details(context, 'Opening repertoire', [
                 for (final opening in value.openings)
                   _line(
+                    context,
                     opening.name ?? opening.eco,
                     opening.tally,
                     meta: opening.name == null ? null : opening.eco,
@@ -292,9 +300,14 @@ class _PhonePrepAbout extends StatelessWidget {
                   ),
               ]),
             if (value.timeControls.isNotEmpty)
-              _details('Time controls', _clocks(value.timeControls)),
+              _details(
+                context,
+                'Time controls',
+                _clocks(context, value.timeControls),
+              ),
             if (value.ratingSeries.length >= 2)
               _details(
+                context,
                 [
                   'Rating history',
                   if (value.ratingTimeControlCategory case final tc?)
@@ -303,63 +316,68 @@ class _PhonePrepAbout extends StatelessWidget {
                 [
                   PlayRatingChart(
                     points: _RatingSection._toPoints(value.ratingSeries),
-                    accent: kPrimaryColor,
+                    accent: context.chessColors.accent,
                     range: PlayRatingChartRange.allTime,
                     axisFontFamily: 'Geist',
                     height: 172,
                   ),
                 ],
               ),
-            _details('More statistics', _more(value)),
+            _details(context, 'More statistics', _more(context, value)),
           ],
         ],
       ),
     );
   }
 
-  Widget _details(String title, List<Widget> rows, {bool expanded = false}) =>
-      Container(
-        key: ValueKey(title),
-        margin: const EdgeInsets.only(top: 12),
-        decoration: _card,
-        child: FTheme(
-          data: FThemes.zinc.dark,
-          child: FAccordion(
-            style:
-                (style) => style.copyWith(
-                  dividerStyle:
-                      (divider) => divider.copyWith(color: Colors.transparent),
-                  titlePadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 17,
-                  ),
-                  childPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                ),
-            children: [
-              FAccordionItem(
-                initiallyExpanded: expanded,
-                title: Text(
-                  title,
-                  style: _title.copyWith(fontWeight: FontWeight.w500),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: rows,
-                ),
+  Widget _details(
+    BuildContext context,
+    String title,
+    List<Widget> rows, {
+    bool expanded = false,
+  }) => Container(
+    key: ValueKey(title),
+    margin: const EdgeInsets.only(top: 12),
+    decoration: _card(context),
+    child: FTheme(
+      data: context.chessColors.forui,
+      child: FAccordion(
+        style:
+            (style) => style.copyWith(
+              dividerStyle:
+                  (divider) => divider.copyWith(color: Colors.transparent),
+              titlePadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 17,
               ),
-            ],
+              childPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            ),
+        children: [
+          FAccordionItem(
+            initiallyExpanded: expanded,
+            title: Text(
+              title,
+              style: _title(context).copyWith(fontWeight: FontWeight.w500),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
           ),
-        ),
-      );
-  Widget _sectionHeading(String text) => Padding(
+        ],
+      ),
+    ),
+  );
+  Widget _sectionHeading(BuildContext context, String text) => Padding(
     padding: const EdgeInsets.only(top: 20, bottom: 8),
-    child: Text(text, style: _title),
+    child: Text(text, style: _title(context)),
   );
 
   String _score(PlayerResultTally tally) =>
       tally.games == 0 ? '–' : '${tally.scorePercent!.round()}%';
 
   Widget _figure(
+    BuildContext context,
     String label,
     String value, {
     CrossAxisAlignment alignment = CrossAxisAlignment.center,
@@ -369,14 +387,14 @@ class _PhonePrepAbout extends StatelessWidget {
       children: [
         Text(
           label,
-          style: _caption,
+          style: _caption(context),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 4),
         Text(
           value,
-          style: _title.copyWith(
+          style: _title(context).copyWith(
             fontSize: alignment == CrossAxisAlignment.center ? 18 : 20,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -418,6 +436,7 @@ class _PhonePrepAbout extends StatelessWidget {
       filter == null || onFilter == null ? null : () => onFilter!(filter);
 
   Widget _line(
+    BuildContext context,
     String name,
     PlayerResultTally tally, {
     required PlayerOverviewFilterRequest? filter,
@@ -433,7 +452,7 @@ class _PhonePrepAbout extends StatelessWidget {
               Expanded(
                 child: Text(
                   name,
-                  style: _title.copyWith(fontWeight: FontWeight.w500),
+                  style: _title(context).copyWith(fontWeight: FontWeight.w500),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -444,7 +463,7 @@ class _PhonePrepAbout extends StatelessWidget {
                   constraints: const BoxConstraints(maxWidth: 78),
                   child: Text(
                     meta,
-                    style: _caption,
+                    style: _caption(context),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -452,7 +471,7 @@ class _PhonePrepAbout extends StatelessWidget {
               ],
               Text(
                 '   ${_formatInt(tally.games)} · ${_score(tally)}',
-                style: _caption,
+                style: _caption(context),
               ),
             ],
           ),
@@ -463,7 +482,10 @@ class _PhonePrepAbout extends StatelessWidget {
     ),
   );
 
-  List<Widget> _clocks(List<PlayerTimeControlStat> clocks) {
+  List<Widget> _clocks(
+    BuildContext context,
+    List<PlayerTimeControlStat> clocks,
+  ) {
     final total = clocks.fold<int>(0, (sum, c) => sum + c.count);
     return clocks.map((c) {
       final category = _canonicalTimeControlKey(c.category);
@@ -489,10 +511,13 @@ class _PhonePrepAbout extends StatelessWidget {
               Expanded(
                 child: Text(
                   category == null ? 'Unknown' : _tempoChipLabel(category),
-                  style: _title.copyWith(fontWeight: FontWeight.w500),
+                  style: _title(context).copyWith(fontWeight: FontWeight.w500),
                 ),
               ),
-              Text('${_formatInt(c.count)} · $share%', style: _caption),
+              Text(
+                '${_formatInt(c.count)} · $share%',
+                style: _caption(context),
+              ),
             ],
           ),
         ),
@@ -500,28 +525,29 @@ class _PhonePrepAbout extends StatelessWidget {
     }).toList();
   }
 
-  List<Widget> _more(PlayerStatsSnapshot s) => [
+  List<Widget> _more(BuildContext context, PlayerStatsSnapshot s) => [
     Row(
       children: [
-        _figure('Peak rating', s.peakRating?.toString() ?? '–'),
-        _figure('Rating now', s.latestRating?.toString() ?? '–'),
-        _figure('Performance', s.performanceRating?.toString() ?? '–'),
+        _figure(context, 'Peak rating', s.peakRating?.toString() ?? '–'),
+        _figure(context, 'Rating now', s.latestRating?.toString() ?? '–'),
+        _figure(context, 'Performance', s.performanceRating?.toString() ?? '–'),
       ],
     ),
     const SizedBox(height: 12),
     Text(
       '${_formatInt(s.decisiveGames)} decisive games · ${s.decisiveRate?.round()}% decisive',
-      style: _caption,
+      style: _caption(context),
     ),
     if (s.averageOpponentRating != null)
       Text(
         'Average opponent rating ${s.averageOpponentRating}',
-        style: _caption,
+        style: _caption(context),
       ),
     if (s.opponents.isNotEmpty) ...[
-      _sectionHeading('Most played opponents'),
+      _sectionHeading(context, 'Most played opponents'),
       for (final o in s.opponents)
         _line(
+          context,
           o.name,
           o.tally,
           meta: o.averageRating == null ? null : 'avg ${o.averageRating}',
@@ -533,11 +559,11 @@ class _PhonePrepAbout extends StatelessWidget {
         ),
     ],
     if (s.years.length >= 2) ...[
-      _sectionHeading('Games by year'),
+      _sectionHeading(context, 'Games by year'),
       _years(s.years),
     ],
     if (_StatsBody._hasLengths(s.lengthBuckets)) ...[
-      _sectionHeading('Game length'),
+      _sectionHeading(context, 'Game length'),
       SizedBox(
         height: 102,
         child: Row(
@@ -555,7 +581,7 @@ class _PhonePrepAbout extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 6),
-      const Text('Moves per game', style: _caption),
+      Text('Moves per game', style: _caption(context)),
     ],
   ];
 
@@ -588,7 +614,7 @@ class _PhonePrepAbout extends StatelessWidget {
                             fit: BoxFit.scaleDown,
                             child: Text(
                               _formatInt(year.games),
-                              style: _caption,
+                              style: _caption(context),
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -629,7 +655,7 @@ class _PhonePrepAbout extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             "'${(year.year % 100).toString().padLeft(2, '0')}",
-                            style: _caption,
+                            style: _caption(context),
                           ),
                         ],
                       ),

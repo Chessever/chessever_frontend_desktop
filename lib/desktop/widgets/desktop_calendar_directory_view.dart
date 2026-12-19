@@ -53,8 +53,8 @@ class DesktopCalendarModeBar extends StatelessWidget {
           const SizedBox(width: 12),
           Text(
             '$eventCount ${eventCount == 1 ? 'event' : 'events'}',
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 11,
               fontWeight: FontWeight.w600,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -133,8 +133,8 @@ class DesktopCalendarDirectoryBody extends StatelessWidget {
     );
     final listPane = DecoratedBox(
       decoration: BoxDecoration(
-        color: kBackgroundColor,
-        border: Border.all(color: kDividerColor),
+        color: context.chessColors.background,
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: SizedBox.expand(
         key: const Key('desktop-calendar-directory-list-pane'),
@@ -223,8 +223,8 @@ class _CompactMonthCalendar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
-        border: Border.all(color: kDividerColor),
+        color: context.chessColors.background,
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -239,8 +239,8 @@ class _CompactMonthCalendar extends StatelessWidget {
               const Spacer(),
               Text(
                 '${_monthNames[month - 1]} $year',
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -261,8 +261,8 @@ class _CompactMonthCalendar extends StatelessWidget {
                   child: Text(
                     label,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 8,
                       fontWeight: FontWeight.w700,
                     ),
@@ -297,7 +297,7 @@ class _CompactMonthCalendar extends StatelessWidget {
               },
             ),
           ),
-          const Divider(height: 17, color: kDividerColor),
+          Divider(height: 17, color: context.chessColors.divider),
           Align(
             alignment: Alignment.centerLeft,
             child: ClickCursor(
@@ -310,7 +310,10 @@ class _CompactMonthCalendar extends StatelessWidget {
                   child: Text(
                     'Today',
                     style: TextStyle(
-                      color: currentMonth ? kPrimaryColor : kWhiteColor70,
+                      color:
+                          currentMonth
+                              ? context.chessColors.accent
+                              : context.chessColors.secondary,
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -362,14 +365,17 @@ class _CompactCalendarNavButtonState extends State<_CompactCalendarNavButton> {
             width: 24,
             height: 24,
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : Colors.transparent,
+              color: _hovered ? context.chessColors.hover : Colors.transparent,
               borderRadius: BorderRadius.circular(4),
             ),
             alignment: Alignment.center,
             child: Icon(
               widget.icon,
               size: 17,
-              color: widget.onTap == null ? kLightGreyColor : kWhiteColor70,
+              color:
+                  widget.onTap == null
+                      ? context.chessColors.muted
+                      : context.chessColors.secondary,
             ),
           ),
         ),
@@ -415,10 +421,10 @@ class _CompactDayCellState extends State<_CompactDayCell> {
           curve: Curves.easeOutCubic,
           margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
           decoration: BoxDecoration(
-            color: _hovered ? kBlack3Color : Colors.transparent,
+            color: _hovered ? context.chessColors.hover : Colors.transparent,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
-              color: selected ? kPrimaryColor : Colors.transparent,
+              color: selected ? context.chessColors.accent : Colors.transparent,
             ),
           ),
           child: Column(
@@ -427,7 +433,10 @@ class _CompactDayCellState extends State<_CompactDayCell> {
               Text(
                 '${widget.day}',
                 style: TextStyle(
-                  color: widget.isToday ? kPrimaryColor : kWhiteColor,
+                  color:
+                      widget.isToday
+                          ? context.chessColors.accent
+                          : context.chessColors.foreground,
                   fontSize: 10.5,
                   fontWeight:
                       selected || widget.isToday
@@ -441,7 +450,10 @@ class _CompactDayCellState extends State<_CompactDayCell> {
                 width: 3.5,
                 height: 3.5,
                 decoration: BoxDecoration(
-                  color: widget.hasEvents ? kPrimaryColor : Colors.transparent,
+                  color:
+                      widget.hasEvents
+                          ? context.chessColors.accent
+                          : Colors.transparent,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -594,10 +606,14 @@ class _LiveCalendarList extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(22, 16, 22, 10),
           child: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Row(
                   children: [
-                    Icon(Icons.sensors_rounded, size: 16, color: kPrimaryColor),
+                    Icon(
+                      Icons.sensors_rounded,
+                      size: 16,
+                      color: context.chessColors.accent,
+                    ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -605,7 +621,7 @@ class _LiveCalendarList extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
@@ -621,22 +637,25 @@ class _LiveCalendarList extends StatelessWidget {
                   if (liveCount > 0) ...[
                     Text(
                       '$liveCount live now',
-                      style: const TextStyle(
-                        color: kPrimaryColor,
+                      style: TextStyle(
+                        color: context.chessColors.accent,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
-                    const Text(
+                    Text(
                       ' · ',
-                      style: TextStyle(color: kLightGreyColor, fontSize: 11),
+                      style: TextStyle(
+                        color: context.chessColors.muted,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                   Text(
                     '${listings.length} current',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -766,18 +785,26 @@ class _DesktopLiveBroadcastRowState extends State<DesktopLiveBroadcastRow> {
                   decoration: BoxDecoration(
                     color:
                         active
-                            ? kPrimaryColor.withValues(alpha: 0.09)
+                            ? context.chessColors.accent.withValues(alpha: 0.09)
                             : _hovered
-                            ? kBlack3Color
-                            : kPrimaryColor.withValues(alpha: 0.035),
+                            ? context.chessColors.hover
+                            : context.chessColors.accent.withValues(
+                              alpha: 0.035,
+                            ),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
                       color:
                           active
-                              ? kPrimaryColor.withValues(alpha: 0.8)
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.8,
+                              )
                               : _hovered
-                              ? kPrimaryColor.withValues(alpha: 0.3)
-                              : kPrimaryColor.withValues(alpha: 0.14),
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.3,
+                              )
+                              : context.chessColors.accent.withValues(
+                                alpha: 0.14,
+                              ),
                     ),
                   ),
                   child: Row(
@@ -804,8 +831,8 @@ class _DesktopLiveBroadcastRowState extends State<DesktopLiveBroadcastRow> {
                                         listing.title,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: kWhiteColor,
+                                        style: TextStyle(
+                                          color: context.chessColors.foreground,
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
                                         ),
@@ -813,10 +840,10 @@ class _DesktopLiveBroadcastRowState extends State<DesktopLiveBroadcastRow> {
                                     ),
                                     if (listing.isLiveNow) ...[
                                       const SizedBox(width: 8),
-                                      const Text(
+                                      Text(
                                         'LIVE',
                                         style: TextStyle(
-                                          color: kPrimaryColor,
+                                          color: context.chessColors.accent,
                                           fontSize: 9,
                                           fontWeight: FontWeight.w900,
                                           letterSpacing: 0.6,
@@ -831,8 +858,8 @@ class _DesktopLiveBroadcastRowState extends State<DesktopLiveBroadcastRow> {
                                     metadata.join('  ·  '),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: kLightGreyColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.muted,
                                       fontSize: 10,
                                       fontFeatures: [
                                         FontFeature.tabularFigures(),
@@ -887,19 +914,27 @@ class _OpenBroadcastButtonState extends State<_OpenBroadcastButton> {
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: _hovered ? 0.16 : 0.10),
+              color: context.chessColors.accent.withValues(
+                alpha: _hovered ? 0.16 : 0.10,
+              ),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.35),
+              ),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.open_in_new_rounded, size: 14, color: kPrimaryColor),
+                Icon(
+                  Icons.open_in_new_rounded,
+                  size: 14,
+                  color: context.chessColors.accent,
+                ),
                 SizedBox(width: 6),
                 Text(
                   'Open broadcast',
                   style: TextStyle(
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                   ),
@@ -927,8 +962,8 @@ class _AgendaHeading extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 14,
               fontWeight: FontWeight.w700,
             ),
@@ -937,13 +972,13 @@ class _AgendaHeading extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: kBlack3Color,
+              color: context.chessColors.hover,
               borderRadius: BorderRadius.circular(4),
             ),
             child: Text(
               '$count',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 10,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -966,8 +1001,8 @@ class _SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(2, 12, 2, 8),
       child: Text(
         label,
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color: context.chessColors.muted,
           fontSize: 10,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.7,
@@ -989,8 +1024,8 @@ class _DateGroupHeading extends StatelessWidget {
       child: Text(
         '${_weekdayNames[date.weekday - 1]}, '
         '${_monthNames[date.month - 1]} ${date.day}, ${date.year}',
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
         ),
@@ -1082,18 +1117,24 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                     decoration: BoxDecoration(
                       color:
                           active
-                              ? kPrimaryColor.withValues(alpha: 0.09)
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.09,
+                              )
                               : _hovered
-                              ? kBlack3Color
-                              : kBlack2Color,
+                              ? context.chessColors.hover
+                              : context.chessColors.panel,
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color:
                             active
-                                ? kPrimaryColor.withValues(alpha: 0.8)
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.8,
+                                )
                                 : _hovered
-                                ? kPrimaryColor.withValues(alpha: 0.3)
-                                : kDividerColor,
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.3,
+                                )
+                                : context.chessColors.divider,
                       ),
                     ),
                     child: Row(
@@ -1106,13 +1147,19 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                           decoration: BoxDecoration(
                             color:
                                 active
-                                    ? kPrimaryColor.withValues(alpha: 0.08)
-                                    : kBackgroundColor.withValues(alpha: 0.35),
+                                    ? context.chessColors.accent.withValues(
+                                      alpha: 0.08,
+                                    )
+                                    : context.chessColors.background.withValues(
+                                      alpha: 0.35,
+                                    ),
                             borderRadius: const BorderRadius.horizontal(
                               left: Radius.circular(5),
                             ),
-                            border: const Border(
-                              right: BorderSide(color: kDividerColor),
+                            border: Border(
+                              right: BorderSide(
+                                color: context.chessColors.divider,
+                              ),
                             ),
                           ),
                           child: Column(
@@ -1120,8 +1167,8 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                             children: [
                               Text(
                                 _monthShort[widget.date.month - 1],
-                                style: const TextStyle(
-                                  color: kLightGreyColor,
+                                style: TextStyle(
+                                  color: context.chessColors.muted,
                                   fontSize: 9,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.5,
@@ -1130,8 +1177,8 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                               const SizedBox(height: 1),
                               Text(
                                 '${widget.date.day}',
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 17,
                                   fontWeight: FontWeight.w800,
                                   fontFeatures: [FontFeature.tabularFigures()],
@@ -1154,8 +1201,8 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                                         listing.title,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: kWhiteColor,
+                                        style: TextStyle(
+                                          color: context.chessColors.foreground,
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
                                         ),
@@ -1163,10 +1210,10 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                                     ),
                                     if (listing.isLiveNow) ...[
                                       const SizedBox(width: 8),
-                                      const Text(
+                                      Text(
                                         'LIVE',
                                         style: TextStyle(
-                                          color: kPrimaryColor,
+                                          color: context.chessColors.accent,
                                           fontSize: 9,
                                           fontWeight: FontWeight.w900,
                                           letterSpacing: 0.6,
@@ -1201,8 +1248,9 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                                               listing.location!,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: kLightGreyColor,
+                                              style: TextStyle(
+                                                color:
+                                                    context.chessColors.muted,
                                                 fontSize: 10.5,
                                               ),
                                             ),
@@ -1217,8 +1265,11 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                                               listing.timeControls.join(' · '),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: kWhiteColor70,
+                                              style: TextStyle(
+                                                color:
+                                                    context
+                                                        .chessColors
+                                                        .secondary,
                                                 fontSize: 10,
                                                 fontWeight: FontWeight.w600,
                                               ),
@@ -1230,8 +1281,8 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                                           const SizedBox(width: 10),
                                           Text(
                                             'Ends ${_monthShort[listing.endDate!.month - 1]} ${listing.endDate!.day}',
-                                            style: const TextStyle(
-                                              color: kLightGreyColor,
+                                            style: TextStyle(
+                                              color: context.chessColors.muted,
                                               fontSize: 9.5,
                                               fontFeatures: [
                                                 FontFeature.tabularFigures(),
@@ -1271,16 +1322,16 @@ class _EmptyCalendar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.event_busy_outlined,
             size: 26,
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
           ),
           const SizedBox(height: 8),
           Text(
             message,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),

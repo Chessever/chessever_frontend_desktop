@@ -284,7 +284,7 @@ class BoardShareCard extends StatelessWidget {
     return Container(
       width: boardShareCardWidth(boardSize, showEvalBar: showEvalBar),
       height: boardShareCardHeight(boardSize: boardSize, event: null),
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -386,10 +386,10 @@ class _BoardSharePlayerBar extends StatelessWidget {
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         border: Border.symmetric(
           horizontal: BorderSide(
-            color: kWhiteColor.withValues(alpha: 0.10),
+            color: context.chessColors.foreground.withValues(alpha: 0.10),
             width: 0.75,
           ),
         ),
@@ -401,8 +401,8 @@ class _BoardSharePlayerBar extends StatelessWidget {
             child: Text(
               score?.trim().isNotEmpty == true ? score!.trim() : '',
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
                 height: 1,
@@ -417,9 +417,11 @@ class _BoardSharePlayerBar extends StatelessWidget {
               height: 42,
               padding: const EdgeInsets.all(1),
               decoration: BoxDecoration(
-                color: kBlack3Color,
+                color: context.chessColors.hover,
                 borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: kWhiteColor.withValues(alpha: 0.24)),
+                border: Border.all(
+                  color: context.chessColors.foreground.withValues(alpha: 0.24),
+                ),
               ),
               child: PlayerInitialsAvatarCompact(
                 photoUrl: photoUrl!.trim(),
@@ -440,8 +442,8 @@ class _BoardSharePlayerBar extends StatelessWidget {
           if (titleText != null && titleText.isNotEmpty) ...[
             Text(
               titleText,
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
@@ -453,8 +455,8 @@ class _BoardSharePlayerBar extends StatelessWidget {
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
@@ -464,8 +466,8 @@ class _BoardSharePlayerBar extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               '$ratingValue',
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontFeatures: [ui.FontFeature.tabularFigures()],
               ),
@@ -478,17 +480,22 @@ class _BoardSharePlayerBar extends StatelessWidget {
               decoration: BoxDecoration(
                 color:
                     isToMove
-                        ? kPrimaryColor.withValues(alpha: 0.18)
-                        : kBlack2Color,
+                        ? context.chessColors.accent.withValues(alpha: 0.18)
+                        : context.chessColors.panel,
                 borderRadius: BorderRadius.circular(5),
                 border: Border.all(
-                  color: isToMove ? kPrimaryColor : Colors.transparent,
+                  color:
+                      isToMove
+                          ? context.chessColors.accent
+                          : Colors.transparent,
                 ),
                 boxShadow:
                     isToMove
                         ? [
                           BoxShadow(
-                            color: kPrimaryColor.withValues(alpha: 0.18),
+                            color: context.chessColors.accent.withValues(
+                              alpha: 0.18,
+                            ),
                             blurRadius: 6,
                             offset: const Offset(0, 1),
                           ),
@@ -499,7 +506,10 @@ class _BoardSharePlayerBar extends StatelessWidget {
                 clockText,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: isToMove ? kWhiteColor : kWhiteColor70,
+                  color:
+                      isToMove
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   fontFeatures: const [ui.FontFeature.tabularFigures()],

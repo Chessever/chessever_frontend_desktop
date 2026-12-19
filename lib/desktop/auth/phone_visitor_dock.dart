@@ -30,12 +30,12 @@ class PhoneVisitorDock extends StatelessWidget {
             ? webOwnUrl(base, SitePage.mobile.path, webMountPathOf(base))
             : SitePage.mobile.websiteUri;
     showPhoneEventSheet(context, [
-      const Padding(
+      Padding(
         padding: EdgeInsets.fromLTRB(8, 16, 8, 8),
         child: Text(
           'Explore ChessEver',
           style: TextStyle(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),

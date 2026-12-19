@@ -99,7 +99,7 @@ class _BoardEditorImportChooserDialogState
               Align(
                 alignment: Alignment.centerRight,
                 child: FButton(
-                  style: _secondaryButtonStyle(),
+                  style: _secondaryButtonStyle(context),
                   prefix: const Icon(Icons.close_rounded, size: 16),
                   onPress: () => Navigator.of(context).pop(),
                   child: const Text('Cancel'),
@@ -128,14 +128,16 @@ class _DialogHeader extends StatelessWidget {
           height: 38,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: kPrimaryColor.withValues(alpha: 0.12),
+            color: context.chessColors.accent.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: kPrimaryColor.withValues(alpha: 0.36)),
+            border: Border.all(
+              color: context.chessColors.accent.withValues(alpha: 0.36),
+            ),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.account_tree_outlined,
             size: 18,
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
           ),
         ),
         const SizedBox(width: 12),
@@ -143,10 +145,10 @@ class _DialogHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Choose entry',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0,
@@ -158,7 +160,10 @@ class _DialogHeader extends StatelessWidget {
                 '${count == 1 ? 'entry' : 'entries'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.muted,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -177,7 +182,7 @@ class _ImportEntryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FButton(
-      style: _entryButtonStyle(),
+      style: _entryButtonStyle(context),
       mainAxisSize: MainAxisSize.max,
       onPress: () => Navigator.of(context).pop(entry),
       child: Row(
@@ -187,16 +192,16 @@ class _ImportEntryButton extends StatelessWidget {
             height: 34,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: kBlack3Color,
+              color: context.chessColors.hover,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
             ),
             child: Icon(
               entry.game.mainline.isEmpty
                   ? Icons.my_location_rounded
                   : Icons.sports_esports_rounded,
               size: 16,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
           ),
           const SizedBox(width: 12),
@@ -208,8 +213,8 @@ class _ImportEntryButton extends StatelessWidget {
                   boardEditorImportEntryTitle(entry),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0,
@@ -220,8 +225,8 @@ class _ImportEntryButton extends StatelessWidget {
                   boardEditorImportEntrySubtitle(entry),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
+                  style: TextStyle(
+                    color: context.chessColors.muted,
                     fontSize: 11.5,
                     height: 1.25,
                   ),
@@ -249,14 +254,16 @@ class _KindPill extends StatelessWidget {
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.34)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.34),
+        ),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: kPrimaryColor,
+        style: TextStyle(
+          color: context.chessColors.accent,
           fontSize: 10,
           fontWeight: FontWeight.w800,
           letterSpacing: 0,
@@ -274,14 +281,14 @@ class _NotImportedBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
-      child: const Text(
+      child: Text(
         'Not imported',
         style: TextStyle(
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           fontSize: 10,
           fontWeight: FontWeight.w800,
           letterSpacing: 0,
@@ -296,24 +303,26 @@ class _EmptyResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Text(
         'No matching entries',
-        style: TextStyle(color: kLightGreyColor, fontSize: 13),
+        style: TextStyle(color: context.chessColors.muted, fontSize: 13),
       ),
     );
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _secondaryButtonStyle() {
+FBaseButtonStyle Function(FButtonStyle style) _secondaryButtonStyle(
+  BuildContext context,
+) {
   return FButtonStyle.outline(
     (style) => style.copyWith(
       contentStyle:
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             textStyle: FWidgetStateMap({
-              WidgetState.any: const TextStyle(
-                color: kWhiteColor,
+              WidgetState.any: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -323,24 +332,30 @@ FBaseButtonStyle Function(FButtonStyle style) _secondaryButtonStyle() {
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _entryButtonStyle() {
+FBaseButtonStyle Function(FButtonStyle style) _entryButtonStyle(
+  BuildContext context,
+) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.36)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.36),
+          ),
         ),
         WidgetState.focused: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.58)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.58),
+          ),
         ),
         WidgetState.any: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
       }),
       contentStyle:

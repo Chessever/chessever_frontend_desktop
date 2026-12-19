@@ -447,7 +447,7 @@ class PhoneAppBanner extends StatelessWidget {
               onPress: onClose,
               semanticsLabel: 'Dismiss app suggestion',
               borderRadius: BorderRadius.circular(22),
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 44,
                 child: Center(
                   child: Icon(FIcons.x, size: 18, color: kWhiteColor70),
@@ -500,7 +500,7 @@ class PhoneAppBanner extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Text.rich(
+                                  Text.rich(
                                     TextSpan(
                                       text: 'Chess',
                                       children: [
@@ -583,7 +583,7 @@ class _Rating extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 color: kWhiteColor,
                 fontFamily: 'Geist',
                 fontSize: 12,

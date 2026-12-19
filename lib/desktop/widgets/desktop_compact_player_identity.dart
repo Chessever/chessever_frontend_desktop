@@ -369,14 +369,14 @@ class DesktopPlainPlayerTitle extends StatelessWidget {
     super.key,
     required this.title,
     this.compact = false,
-    this.color = kPrimaryColor,
+    this.color,
   });
 
   final String title;
   final bool compact;
 
   /// The brand cyan by default; a neutral tone on a card drawn locked.
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -385,7 +385,11 @@ class DesktopPlainPlayerTitle extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.fade,
       softWrap: false,
-      style: desktopPlainPlayerTitleStyle(compact: compact, color: color),
+      style: desktopPlainPlayerTitleStyle(
+        context: context,
+        compact: compact,
+        color: color,
+      ),
     );
   }
 }
@@ -393,11 +397,12 @@ class DesktopPlainPlayerTitle extends StatelessWidget {
 /// The text style of [DesktopPlainPlayerTitle], for a title drawn inline
 /// (each member of a consultation pair).
 TextStyle desktopPlainPlayerTitleStyle({
+  BuildContext? context,
   bool compact = false,
-  Color color = kPrimaryColor,
+  Color? color,
 }) {
   return TextStyle(
-    color: color,
+    color: color ?? context?.chessColors.accent ?? kPrimaryColor,
     fontSize: compact ? 9.5 : 10.5,
     fontWeight: FontWeight.w800,
     letterSpacing: 0.2,

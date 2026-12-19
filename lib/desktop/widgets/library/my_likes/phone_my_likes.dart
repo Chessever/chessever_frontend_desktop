@@ -57,14 +57,14 @@ class _PhoneMyLikes extends HookConsumerWidget {
                 width: 16,
                 height: 16,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: kPrimaryColor,
+                decoration: BoxDecoration(
+                  color: context.chessColors.accent,
                   shape: BoxShape.circle,
                 ),
                 child: Text(
                   '$filterCount',
-                  style: const TextStyle(
-                    color: kBackgroundColor,
+                  style: TextStyle(
+                    color: context.chessColors.background,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
@@ -194,8 +194,8 @@ class _PhoneMyLikes extends HookConsumerWidget {
                           data.lockedCount > 0
                               ? 'Premium opens locked games. You can still browse and organize your likes.'
                               : 'Tap the heart below the moves to like a game.',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                             height: 1.4,
                           ),
@@ -280,9 +280,11 @@ class _PhoneLikesDay extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kWhiteColor.withValues(alpha: .1)),
+          border: Border.all(
+            color: context.chessColors.foreground.withValues(alpha: .1),
+          ),
         ),
         child: Row(
           spacing: 12,
@@ -291,7 +293,7 @@ class _PhoneLikesDay extends StatelessWidget {
               width: 4,
               height: 20,
               decoration: BoxDecoration(
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -300,8 +302,8 @@ class _PhoneLikesDay extends StatelessWidget {
                 '$label • $count ${count == 1 ? "game" : "games"}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
@@ -311,7 +313,7 @@ class _PhoneLikesDay extends StatelessWidget {
               collapsed
                   ? Icons.keyboard_arrow_down_rounded
                   : Icons.keyboard_arrow_up_rounded,
-              color: kWhiteColor.withValues(alpha: .5),
+              color: context.chessColors.subduedText(darkAlpha: .5),
               size: 20,
             ),
           ],
@@ -341,8 +343,8 @@ class _PhoneLikesFilters extends HookConsumerWidget {
           padding: const EdgeInsets.only(top: 18, bottom: 8),
           child: Text(
             title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w600,
               fontSize: 16,
             ),
@@ -365,20 +367,25 @@ class _PhoneLikesFilters extends HookConsumerWidget {
                     decoration: BoxDecoration(
                       color:
                           option == selected
-                              ? kPrimaryColor.withValues(alpha: .1)
-                              : kBlack3Color,
+                              ? context.chessColors.accent.withValues(alpha: .1)
+                              : context.chessColors.hover,
                       border: Border.all(
                         color:
                             option == selected
-                                ? kPrimaryColor.withValues(alpha: .35)
-                                : kDividerColor,
+                                ? context.chessColors.accent.withValues(
+                                  alpha: .35,
+                                )
+                                : context.chessColors.divider,
                       ),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       label(option),
                       style: TextStyle(
-                        color: option == selected ? kPrimaryColor : kWhiteColor,
+                        color:
+                            option == selected
+                                ? context.chessColors.accent
+                                : context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
@@ -452,12 +459,12 @@ class _PhoneLikesFilters extends HookConsumerWidget {
 /// A scrollable sheet also fits all tag choices above a landscape keyboard.
 void _showPhoneTags(BuildContext context, String likeId) {
   showPhoneEventSheet(context, [
-    const Padding(
+    Padding(
       padding: EdgeInsets.symmetric(vertical: 16),
       child: Text(
         'Tags',
         style: TextStyle(
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
           fontSize: 16,
           fontWeight: FontWeight.w700,
         ),

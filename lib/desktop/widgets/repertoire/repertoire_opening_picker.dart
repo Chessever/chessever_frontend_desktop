@@ -1020,6 +1020,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   Widget build(BuildContext context) {
     if (isCompactWebLayout(context)) {
       return _phonePicker(
+        context,
         changeLine:
             () => setState(() {
               _roomFull = false;
@@ -1070,7 +1071,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                     _editable && _saved.isNotEmpty
                         ? 'Edit openings'
                         : 'Add openings',
-                    style: RepertoireType.heading,
+                    style: RepertoireType.heading(context),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -1081,7 +1082,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                         : 'Play moves to find matching openings, or search by '
                             'name or ECO code. Select one or more lines to '
                             'save; the picker stays open to add more.',
-                    style: RepertoireType.meta,
+                    style: RepertoireType.meta(context),
                   ),
                   const SizedBox(height: 16),
                   if (stacked) ...[
@@ -1101,7 +1102,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                       ),
                     ),
                   const SizedBox(height: 14),
-                  const Divider(height: 1, color: kDividerColor),
+                  Divider(height: 1, color: context.chessColors.divider),
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -1169,10 +1170,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                     _lastMatches
                         ? 'Last matching openings'
                         : 'Matching openings',
-                    style: RepertoireType.body,
+                    style: RepertoireType.body(context),
                   ),
                 ),
-                Text('${matches.length}', style: RepertoireType.count),
+                Text('${matches.length}', style: RepertoireType.count(context)),
                 const SizedBox(width: 12),
                 _selectAllButton(),
                 DesktopDialogButton(
@@ -1188,12 +1189,12 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text('Openings', style: RepertoireType.body),
+                Expanded(
+                  child: Text('Openings', style: RepertoireType.body(context)),
                 ),
                 Text(
                   '${_rows.where((row) => row.matched).length}',
-                  style: RepertoireType.count,
+                  style: RepertoireType.count(context),
                 ),
                 const SizedBox(width: 12),
                 _selectAllButton(),
@@ -1236,7 +1237,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return Text(
         error,
         key: const ValueKey('repertoire-opening-error'),
-        style: RepertoireType.meta.copyWith(color: kRedColor),
+        style: RepertoireType.meta(
+          context,
+        ).copyWith(color: context.chessColors.error),
       );
     }
     final note = _note;
@@ -1260,19 +1263,21 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return Text(
         'The free plan keeps $freeRepertoireEntries entries. '
         'Premium keeps any number.',
-        style: RepertoireType.meta.copyWith(color: kRedColor),
+        style: RepertoireType.meta(
+          context,
+        ).copyWith(color: context.chessColors.error),
       );
     }
-    return Text(_pendingText, style: RepertoireType.count);
+    return Text(_pendingText, style: RepertoireType.count(context));
   }
 
   Widget _treeView() {
     if (_boardMatches?.length == 0) {
-      return const Center(
+      return Center(
         child: Text(
           'No named opening yet. Keep playing or search for a line.',
           textAlign: TextAlign.center,
-          style: RepertoireType.note,
+          style: RepertoireType.note(context),
         ),
       );
     }
@@ -1280,7 +1285,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return Center(
         child: Text(
           'No opening matches "${_query.trim()}".',
-          style: RepertoireType.note,
+          style: RepertoireType.note(context),
           textAlign: TextAlign.center,
         ),
       );
@@ -1321,7 +1326,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
         onPress: () => _pressRow(row),
         semanticsLabel: '${suggestion.fullTitle}, ${suggestion.codeLabel}',
         borderRadius: BorderRadius.circular(6),
-        hoverColor: kBlack3Color,
+        hoverColor: context.chessColors.hover,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           padding: EdgeInsets.only(
@@ -1329,7 +1334,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
             right: 10,
           ),
           decoration: BoxDecoration(
-            color: cursor ? kBlack3Color : kBlack3Color.withValues(alpha: 0),
+            color:
+                cursor
+                    ? context.chessColors.hover
+                    : context.chessColors.hover.withValues(alpha: 0),
             borderRadius: BorderRadius.circular(6),
           ),
           child: Row(
@@ -1384,11 +1392,13 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
               const SizedBox(width: 12),
               Text(
                 suggestion.codeLabel,
-                style: RepertoireType.count.copyWith(
+                style: RepertoireType.count(context).copyWith(
                   color:
-                      lead
-                          ? kWhiteColor70
-                          : kWhiteColor70.withValues(alpha: 0.5),
+                      lead || context.chessColors.isLight
+                          ? context.chessColors.secondary
+                          : context.chessColors.secondary.withValues(
+                            alpha: 0.5,
+                          ),
                 ),
               ),
             ],
@@ -1405,17 +1415,21 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     if (_failedIds.contains(id)) {
       return Text(
         'Not saved',
-        style: RepertoireType.meta.copyWith(color: kRedColor),
+        style: RepertoireType.meta(
+          context,
+        ).copyWith(color: context.chessColors.error),
       );
     }
     if (_removing.containsKey(id)) {
       return Text(
         'Will be removed',
-        style: RepertoireType.meta.copyWith(color: kRedColor),
+        style: RepertoireType.meta(
+          context,
+        ).copyWith(color: context.chessColors.error),
       );
     }
     if (_savedIds.contains(id)) {
-      return const Text('In Repertoire', style: RepertoireType.meta);
+      return Text('In Repertoire', style: RepertoireType.meta(context));
     }
     return null;
   }
@@ -1426,10 +1440,13 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     required bool saved,
     bool struck = false,
   }) {
-    final base = RepertoireType.body.copyWith(
-      color: lead && !saved && !struck ? kWhiteColor : kWhiteColor70,
+    final base = RepertoireType.body(context).copyWith(
+      color:
+          lead && !saved && !struck
+              ? context.chessColors.foreground
+              : context.chessColors.secondary,
       decoration: struck ? TextDecoration.lineThrough : null,
-      decorationColor: kWhiteColor70,
+      decorationColor: context.chessColors.secondary,
       fontWeight: lead ? FontWeight.w600 : FontWeight.w500,
     );
     final query = _query.trim().toLowerCase();
@@ -1453,10 +1470,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
           TextSpan(text: label.substring(0, at)),
           TextSpan(
             text: label.substring(at, end),
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w800,
               decoration: TextDecoration.underline,
-              decorationColor: kWhiteColor70,
+              decorationColor: context.chessColors.secondary,
             ),
           ),
           TextSpan(text: label.substring(end)),
@@ -1492,7 +1509,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                     : '${item.codeLabel}  ·  ${item.fullTitle}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: item == null ? RepertoireType.note : RepertoireType.body,
+                style:
+                    item == null
+                        ? RepertoireType.note(context)
+                        : RepertoireType.body(context),
               ),
             ),
           ),
@@ -1523,12 +1543,14 @@ class _VolumeRow extends StatelessWidget {
           Expanded(
             child: Text(
               name,
-              style: RepertoireType.meta.copyWith(fontWeight: FontWeight.w600),
+              style: RepertoireType.meta(
+                context,
+              ).copyWith(fontWeight: FontWeight.w600),
             ),
           ),
           Text(
             trailing ?? '${letter}00-${letter}99',
-            style: RepertoireType.count,
+            style: RepertoireType.count(context),
           ),
         ],
       ),
@@ -1555,16 +1577,16 @@ class _Disclosure extends StatelessWidget {
       onPress: onPress,
       semanticsLabel: '${expanded ? 'Collapse' : 'Expand'} $label',
       borderRadius: BorderRadius.circular(6),
-      hoverColor: kBlack3Color,
+      hoverColor: context.chessColors.hover,
       child: Center(
         child: AnimatedRotation(
           turns: expanded ? 0.25 : 0,
           duration: const Duration(milliseconds: 160),
           curve: Curves.easeOutCubic,
-          child: const Icon(
+          child: Icon(
             Icons.chevron_right_rounded,
             size: 18,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
           ),
         ),
       ),

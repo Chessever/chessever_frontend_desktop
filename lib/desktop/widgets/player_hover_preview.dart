@@ -91,11 +91,7 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
     this.isLoading = false,
     this.openAbove = false,
     this.contextKey = '',
-    this.textStyle = const TextStyle(
-      color: kWhiteColor,
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-    ),
+    this.textStyle,
     this.label,
   });
 
@@ -123,7 +119,7 @@ class PlayerHoverPreview extends ConsumerStatefulWidget {
   final bool isLoading;
   final bool openAbove;
   final String contextKey;
-  final TextStyle textStyle;
+  final TextStyle? textStyle;
 
   /// Shown in the trigger in place of the plain name (a consultation pair's
   /// members). Null draws [PlayerHoverPreviewIdentity.name] as always.
@@ -340,7 +336,7 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
         widget.openAbove ? Alignment.bottomLeft : Alignment.topLeft;
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         childAnchor: triggerAnchor,
@@ -420,7 +416,7 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
             decoration: BoxDecoration(
               color:
                   _active
-                      ? kPrimaryColor.withValues(alpha: 0.18)
+                      ? context.chessColors.accent.withValues(alpha: 0.18)
                       : Colors.transparent,
               borderRadius: BorderRadius.circular(4),
             ),
@@ -429,7 +425,7 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
               border: Border.all(
                 color:
                     _active
-                        ? kPrimaryColor.withValues(alpha: 0.50)
+                        ? context.chessColors.accent.withValues(alpha: 0.50)
                         : Colors.transparent,
               ),
             ),
@@ -439,7 +435,13 @@ class _PlayerHoverPreviewState extends ConsumerState<PlayerHoverPreview>
                   widget.triggerLabel ?? widget.player.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: widget.textStyle,
+                  style:
+                      widget.textStyle ??
+                      TextStyle(
+                        color: context.chessColors.foreground,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                 ),
           ),
         ),
@@ -592,9 +594,9 @@ class _PlayerPreviewCard extends StatelessWidget {
         key: const ValueKey<String>('player-hover-preview-card'),
         width: 420,
         decoration: BoxDecoration(
-          color: kPopUpColor,
+          color: context.chessColors.popup,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.48),
@@ -608,24 +610,31 @@ class _PlayerPreviewCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _PlayerPreviewHeader(player: player, onOpenPlayer: onOpenScoreCard),
-            const Divider(height: 1, thickness: 1, color: kDividerColor),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: context.chessColors.divider,
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     'Games',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
 
                   const Spacer(),
-                  const Text(
+                  Text(
                     'Opponent · result',
-                    style: TextStyle(color: kLightGreyColor, fontSize: 10),
+                    style: TextStyle(
+                      color: context.chessColors.muted,
+                      fontSize: 10,
+                    ),
                   ),
                 ],
               ),
@@ -641,12 +650,15 @@ class _PlayerPreviewCard extends StatelessWidget {
                 ),
               )
             else if (rows.isEmpty)
-              const SizedBox(
+              SizedBox(
                 height: 82,
                 child: Center(
                   child: Text(
                     'No games available in this context.',
-                    style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.muted,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               )
@@ -668,10 +680,10 @@ class _PlayerPreviewCard extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 8),
                     itemCount: rows.length,
                     separatorBuilder:
-                        (_, __) => const Divider(
+                        (_, __) => Divider(
                           height: 1,
                           thickness: 1,
-                          color: kDividerColor,
+                          color: context.chessColors.divider,
                         ),
                     itemBuilder: (context, index) {
                       final row = rows[index];
@@ -810,13 +822,13 @@ class _PlayerPreviewHeader extends StatelessWidget {
                   DesktopConsultationPairLines(
                     key: const ValueKey<String>('player-hover-header-pair'),
                     pair: pair,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
-                    titleStyle: const TextStyle(
-                      color: kPrimaryColor,
+                    titleStyle: TextStyle(
+                      color: context.chessColors.accent,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
@@ -839,8 +851,8 @@ class _PlayerPreviewHeader extends StatelessWidget {
                       if (player.title.trim().isNotEmpty) ...[
                         Text(
                           player.title.trim(),
-                          style: const TextStyle(
-                            color: kPrimaryColor,
+                          style: TextStyle(
+                            color: context.chessColors.accent,
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
                           ),
@@ -860,8 +872,8 @@ class _PlayerPreviewHeader extends StatelessWidget {
                                 player.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -879,8 +891,8 @@ class _PlayerPreviewHeader extends StatelessWidget {
                       if (player.rating > 0)
                         Text(
                           '${player.rating}',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -892,13 +904,19 @@ class _PlayerPreviewHeader extends StatelessWidget {
                               ? Icons.trending_up_rounded
                               : Icons.trending_down_rounded,
                           size: 14,
-                          color: ratingChange > 0 ? kGreenColor : kRedColor,
+                          color:
+                              ratingChange > 0
+                                  ? context.chessColors.statusGreen
+                                  : context.chessColors.error,
                         ),
                         const SizedBox(width: 2),
                         Text(
                           ratingChange > 0 ? '+$ratingChange' : '$ratingChange',
                           style: TextStyle(
-                            color: ratingChange > 0 ? kGreenColor : kRedColor,
+                            color:
+                                ratingChange > 0
+                                    ? context.chessColors.statusGreen
+                                    : context.chessColors.error,
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -912,8 +930,8 @@ class _PlayerPreviewHeader extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     'Score $score',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -1001,8 +1019,8 @@ class _PreviewGameRow extends StatelessWidget {
                       maxLines: 1,
                       softWrap: false,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -1046,13 +1064,13 @@ class _PreviewGameRow extends StatelessWidget {
                 child: DesktopConsultationPairName(
                   key: ValueKey<String>('opponent-pair-${game.id}'),
                   pair: opponentPair!,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
-                  titleStyle: const TextStyle(
-                    color: kPrimaryColor,
+                  titleStyle: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1073,8 +1091,8 @@ class _PreviewGameRow extends StatelessWidget {
               if (opponent.title.trim().isNotEmpty) ...[
                 Text(
                   opponent.title,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1092,8 +1110,8 @@ class _PreviewGameRow extends StatelessWidget {
                       opponent.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -1107,8 +1125,8 @@ class _PreviewGameRow extends StatelessWidget {
               Text(
                 key: ValueKey<String>('opponent-rating-${game.id}'),
                 '${opponent.rating}',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),

@@ -78,11 +78,15 @@ class PhoneLibraryGameCard extends StatelessWidget {
     final more = DesktopTappable(
       onPress: onMore,
       semanticsLabel: 'Game actions',
-      child: const SizedBox(
+      child: SizedBox(
         width: 44,
         height: 30,
         child: Center(
-          child: Icon(FIcons.ellipsis, color: kWhiteColor70, size: 17),
+          child: Icon(
+            FIcons.ellipsis,
+            color: context.chessColors.secondary,
+            size: 17,
+          ),
         ),
       ),
     );
@@ -93,9 +97,9 @@ class PhoneLibraryGameCard extends StatelessWidget {
         onPress: onTap,
         borderRadius: const BorderRadius.all(radius),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.all(radius),
-            color: kBlack2Color,
+            color: context.chessColors.panel,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,8 +145,8 @@ class PhoneLibraryGameCard extends StatelessWidget {
                 child: DefaultTextStyle.merge(
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12,
                     height: 1.3,
                   ),
@@ -187,10 +191,10 @@ class PhoneLibraryGameCard extends StatelessWidget {
                         ),
                       ),
                       if (locked)
-                        const Icon(
+                        Icon(
                           FIcons.lock,
                           size: 14,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           semanticLabel: 'Locked',
                         ),
                       more,
@@ -265,7 +269,7 @@ class _Tag extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) {
-    final color = likeTagByLabel(label)?.color ?? kWhiteColor70;
+    final color = likeTagByLabel(label)?.color ?? context.chessColors.secondary;
     return Container(
       constraints: const BoxConstraints(maxWidth: 160),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -278,8 +282,8 @@ class _Tag extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 10,
           fontWeight: FontWeight.w500,
         ),
@@ -303,7 +307,7 @@ class PhoneLibraryTagFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = likeTagByLabel(label)?.color ?? kWhiteColor70;
+    final color = likeTagByLabel(label)?.color ?? context.chessColors.secondary;
     return Semantics(
       selected: selected,
       child: DesktopTappable(
@@ -329,7 +333,10 @@ class PhoneLibraryTagFilter extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: selected ? kWhiteColor : kWhiteColor70,
+                    color:
+                        selected
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                     fontSize: 12,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
@@ -339,7 +346,10 @@ class PhoneLibraryTagFilter extends StatelessWidget {
               Text(
                 '$count',
                 style: TextStyle(
-                  color: selected ? kWhiteColor : kWhiteColor70,
+                  color:
+                      selected
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 12,
                 ),
               ),

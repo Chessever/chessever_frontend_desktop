@@ -482,6 +482,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     }
     if (SitePage.marketingPages.contains(document.page)) {
       final marketing = siteMarketingSections(
+        context,
         document,
         _openHref,
         premiumPlans:
@@ -957,7 +958,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       );
 
       return ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child:
             toc
                 ? Stack(
@@ -1029,8 +1030,8 @@ class _SitePageHeader extends StatelessWidget {
     final subtitle =
         description.isNotEmpty && description.length <= _subtitleMaxLength;
     final compact = isCompactWebLayout(context);
-    const meta = TextStyle(
-      color: kWhiteColor70,
+    final meta = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 13,
       height: 1.5,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -1044,11 +1045,21 @@ class _SitePageHeader extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: Text(document.title, style: PageTitleRow.titleStyle),
+            child: Text(
+              document.title,
+              style: PageTitleRow.titleStyle.copyWith(
+                color: context.chessColors.foreground,
+              ),
+            ),
           ),
           if (subtitle) ...[
             const SizedBox(height: 6),
-            Text(description, style: PageTitleRow.subtitleStyle),
+            Text(
+              description,
+              style: PageTitleRow.subtitleStyle.copyWith(
+                color: context.chessColors.secondary,
+              ),
+            ),
           ],
           const SizedBox(height: PageGrid.space2),
           Wrap(
@@ -1064,7 +1075,9 @@ class _SitePageHeader extends StatelessWidget {
             const SizedBox(height: PageGrid.space4),
             Text(
               description,
-              style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+              style: kSiteBodyStyle(
+                context,
+              ).copyWith(color: context.chessColors.secondary),
             ),
           ],
         ],
@@ -1084,7 +1097,10 @@ class _WebsiteLink extends StatelessWidget {
     label: 'Open this page on chessever.com',
     onPress: () => unawaited(openSitePageInBrowser(context, uri)),
     builder: (hovered) {
-      final color = hovered ? kWhiteColor : kWhiteColor70;
+      final color =
+          hovered
+              ? context.chessColors.foreground
+              : context.chessColors.secondary;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
@@ -1117,7 +1133,7 @@ class SitePageUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: Center(
       child: SingleChildScrollView(
         primary: false,
@@ -1125,11 +1141,11 @@ class SitePageUnavailable extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
+            Text(
               "This page isn't available",
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -1137,11 +1153,14 @@ class SitePageUnavailable extends StatelessWidget {
             const SizedBox(height: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: const Text(
+              child: Text(
                 'It may have moved. The website always has the current '
                 'version.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             const SizedBox(height: 14),

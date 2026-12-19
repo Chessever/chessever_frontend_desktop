@@ -350,12 +350,12 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               children: [
                 if (entries.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
                       'No saved lines match your search.',
                       textAlign: TextAlign.center,
-                      style: RepertoireType.note,
+                      style: RepertoireType.note(context),
                     ),
                   ),
                 if (widget.search.trim().isEmpty)
@@ -460,15 +460,15 @@ class _SelectBar extends StatelessWidget {
                 key: const ValueKey('repertoire_select_done'),
                 semanticsLabel: 'Done selecting',
                 borderRadius: BorderRadius.circular(8),
-                hoverColor: kBlack3Color,
+                hoverColor: context.chessColors.hover,
                 onPress: onDone,
-                child: const SizedBox.square(
+                child: SizedBox.square(
                   dimension: 30,
                   child: Center(
                     child: Icon(
                       Icons.close_rounded,
                       size: 18,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                   ),
                 ),
@@ -493,9 +493,9 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
       child: Row(
         children: [
-          Text(title, style: RepertoireType.heading),
+          Text(title, style: RepertoireType.heading(context)),
           const SizedBox(width: 8),
-          Text('$count', style: RepertoireType.count),
+          Text('$count', style: RepertoireType.count(context)),
         ],
       ),
     );
@@ -556,15 +556,19 @@ class _RowSurfaceState extends State<_RowSurface> {
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     final fill =
         selected
-            ? kPrimaryColor.withValues(alpha: hovered ? 0.16 : 0.10)
+            ? context.chessColors.accent.withValues(
+              alpha: hovered ? 0.16 : 0.10,
+            )
             : hovered
-            ? kBlack2Color
+            ? context.chessColors.panel
             : Colors.transparent;
     final edge =
         selected
-            ? kPrimaryColor.withValues(alpha: showFocus ? 0.6 : 0.35)
+            ? context.chessColors.accent.withValues(
+              alpha: showFocus ? 0.6 : 0.35,
+            )
             : showFocus
-            ? kWhiteColor.withValues(alpha: 0.32)
+            ? context.chessColors.foreground.withValues(alpha: 0.32)
             : Colors.transparent;
     final onRemove = widget.onRemove;
     final focusNode = widget.focusNode;
@@ -660,15 +664,19 @@ class _WholeRow extends StatelessWidget {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    color: (selected ? kPrimaryColor : kWhiteColor).withValues(
-                      alpha: .08,
-                    ),
+                    color: (selected
+                            ? context.chessColors.accent
+                            : context.chessColors.foreground)
+                        .withValues(alpha: .08),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Icon(
                     Icons.grid_view_rounded,
                     size: 24,
-                    color: selected ? kPrimaryColor : kWhiteColor70,
+                    color:
+                        selected
+                            ? context.chessColors.accent
+                            : context.chessColors.secondary,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -676,7 +684,7 @@ class _WholeRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('All games', style: RepertoireType.body),
+                      Text('All games', style: RepertoireType.body(context)),
                       const SizedBox(height: 2),
                       Text(
                         entries.length == 1
@@ -684,7 +692,7 @@ class _WholeRow extends StatelessWidget {
                             : 'All ${entries.length} saved lines',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: RepertoireType.meta,
+                        style: RepertoireType.meta(context),
                       ),
                     ],
                   ),
@@ -795,7 +803,7 @@ class _EntryRow extends StatelessWidget {
                       entry.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: RepertoireType.body,
+                      style: RepertoireType.body(context),
                     ),
                     if (entry.caption.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -803,7 +811,7 @@ class _EntryRow extends StatelessWidget {
                         entry.caption,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: RepertoireType.meta,
+                        style: RepertoireType.meta(context),
                       ),
                     ],
                     if (entry.moves.isNotEmpty) ...[
@@ -851,7 +859,7 @@ class _EntryRow extends StatelessWidget {
                           (buttonContext) => DesktopTappable(
                             semanticsLabel: 'More for ${entry.title}',
                             borderRadius: BorderRadius.circular(6),
-                            hoverColor: kBlack3Color,
+                            hoverColor: context.chessColors.hover,
                             onPress: () {
                               final box =
                                   buttonContext.findRenderObject()
@@ -867,13 +875,13 @@ class _EntryRow extends StatelessWidget {
                                 ),
                               );
                             },
-                            child: const SizedBox.square(
+                            child: SizedBox.square(
                               dimension: _kMenuSlot,
                               child: Center(
                                 child: Icon(
                                   Icons.more_vert_rounded,
                                   size: 18,
-                                  color: kWhiteColor70,
+                                  color: context.chessColors.secondary,
                                 ),
                               ),
                             ),
@@ -893,11 +901,15 @@ class _LockMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(horizontal: 6),
       child: DesktopTooltip(
         message: 'Opening games are Premium',
-        child: Icon(Icons.lock_outline_rounded, size: 15, color: kWhiteColor70),
+        child: Icon(
+          Icons.lock_outline_rounded,
+          size: 15,
+          color: context.chessColors.secondary,
+        ),
       ),
     );
   }
@@ -916,12 +928,12 @@ class _PrivacyNote extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 1),
             child: Icon(
               Icons.lock_outline_rounded,
               size: 13,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
           ),
           const SizedBox(width: 6),
@@ -940,7 +952,7 @@ class _PrivacyNote extends StatelessWidget {
                 ],
               ),
               key: const ValueKey('repertoire_privacy_note'),
-              style: RepertoireType.meta,
+              style: RepertoireType.meta(context),
             ),
           ),
         ],

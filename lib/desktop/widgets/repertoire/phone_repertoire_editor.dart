@@ -226,7 +226,7 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
               child: Icon(
                 icon,
                 size: 22,
-                color: kWhiteColor.withValues(alpha: .28),
+                color: context.chessColors.foreground.withValues(alpha: .28),
               ),
             )
             : PhoneEventButton(
@@ -246,7 +246,7 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                       widget.fixed || !line.atStart
                           ? 'Set-up position'
                           : 'Play moves',
-                      style: RepertoireType.note,
+                      style: RepertoireType.note(context),
                     )
                     : SingleChildScrollView(
                       controller: _notation,
@@ -268,14 +268,17 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: i == line._index ? kBlack3Color : null,
+                                  color:
+                                      i == line._index
+                                          ? context.chessColors.hover
+                                          : null,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   line.notation(i),
-                                  style: RepertoireType.body.copyWith(
-                                    fontSize: 15,
-                                  ),
+                                  style: RepertoireType.body(
+                                    context,
+                                  ).copyWith(fontSize: 15),
                                 ),
                               ),
                             ),
@@ -304,7 +307,7 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
   Widget build(BuildContext context) {
     final enabled = widget.onSave != null;
     return Scaffold(
-      backgroundColor: kBackgroundColor,
+      backgroundColor: context.chessColors.background,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -329,9 +332,9 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                             textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: RepertoireType.heading.copyWith(
-                              fontSize: 18,
-                            ),
+                            style: RepertoireType.heading(
+                              context,
+                            ).copyWith(fontSize: 18),
                           ),
                         ),
                         PhoneEventButton(
@@ -363,13 +366,19 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                           height: 48,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: enabled ? kWhiteColor : kBlack2Color,
+                            color:
+                                enabled
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.panel,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
                             widget.saveLabel,
-                            style: RepertoireType.heading.copyWith(
-                              color: enabled ? kBackgroundColor : kWhiteColor70,
+                            style: RepertoireType.heading(context).copyWith(
+                              color:
+                                  enabled
+                                      ? context.chessColors.background
+                                      : context.chessColors.secondary,
                             ),
                           ),
                         ),

@@ -97,11 +97,8 @@ const double _kAttributionTightGap = 2;
 const double _kAttributionTightBottom = 4;
 
 /// Toby's attribution, under the list.
-const TextStyle _kAttributionStyle = TextStyle(
-  color: kSecondaryTextColor,
-  fontSize: 11,
-  height: 1.2,
-);
+TextStyle _kAttributionStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.hint, fontSize: 11, height: 1.2);
 
 /// The outcome bar after each move, and the taller box it is painted in.
 const double _kWdlBarWidth = 40;
@@ -181,27 +178,24 @@ const TextStyle _kSanStyle = TextStyle(
   fontSize: 13,
   fontWeight: FontWeight.w600,
 );
-const TextStyle _kDetailStyle = TextStyle(
-  color: kSecondaryTextColor,
+TextStyle _kDetailStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.hint,
   fontSize: 12,
   fontFeatures: [FontFeature.tabularFigures()],
 );
-const TextStyle _kVerdictStyle = TextStyle(
-  color: kWhiteColor70,
+TextStyle _kVerdictStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.secondary,
   fontSize: 12,
   fontWeight: FontWeight.w500,
   fontFeatures: [FontFeature.tabularFigures()],
 );
-const TextStyle _kMetaStyle = TextStyle(
-  color: kSecondaryTextColor,
+TextStyle _kMetaStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.hint,
   fontSize: 12,
   fontFeatures: [FontFeature.tabularFigures()],
 );
-const TextStyle _kMessageStyle = TextStyle(
-  color: kWhiteColor70,
-  fontSize: 12,
-  height: 1.4,
-);
+TextStyle _kMessageStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.4);
 
 /// The width [text] takes on one line in [style], laid out as a [Text]
 /// here would lay it out.
@@ -223,7 +217,11 @@ double _tobyRowExtent(BuildContext context, {required bool showBars}) {
 
 /// The attribution's line height.
 double _tobyCreditLineHeight(BuildContext context) =>
-    desktopTextLineSize(context, kTobyAttribution, _kAttributionStyle).height;
+    desktopTextLineSize(
+      context,
+      kTobyAttribution,
+      _kAttributionStyle(context),
+    ).height;
 
 /// The candidates the view lists: up to six, each at least 0.5%, and never
 /// fewer than the top three. Readings arrive most likely first.
@@ -799,7 +797,12 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
             final top = items.last.$2 + _kFooterGap;
             items.add((
               top,
-              top + desktopTextLineSize(context, others, _kMetaStyle).height,
+              top +
+                  desktopTextLineSize(
+                    context,
+                    others,
+                    _kMetaStyle(context),
+                  ).height,
             ));
           }
           // Whether the rows outrun the pane and scroll. The list then ends
@@ -1071,7 +1074,7 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.fade,
-              style: _kMetaStyle,
+              style: _kMetaStyle(context),
             ),
           ],
         ),
@@ -1121,7 +1124,7 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
     final room = width - 2 * _kContentInset;
     final leftWidth =
         busy
-            ? _textWidth(context, _kBusy, _kMetaStyle) +
+            ? _textWidth(context, _kBusy, _kMetaStyle(context)) +
                 _kMetaGap +
                 _textWidth(context, _kTryAgain, _TobyTextAction.strongStyle)
             : inputs == null
@@ -1131,19 +1134,19 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
     final showVerdict =
         verdict != null &&
         (leftWidth == 0 ? 0 : leftWidth + _kVerdictGap) +
-                _textWidth(context, verdict, _kVerdictStyle) +
+                _textWidth(context, verdict, _kVerdictStyle(context)) +
                 1 <=
             room;
 
     Widget busyNotice() => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Flexible(
+        Flexible(
           child: Text(
             _kBusy,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: _kMetaStyle,
+            style: _kMetaStyle(context),
           ),
         ),
         const SizedBox(width: _kMetaGap),
@@ -1208,7 +1211,7 @@ class _WhatTobyThinksState extends ConsumerState<WhatTobyThinks> {
                   verdict,
                   maxLines: 1,
                   softWrap: false,
-                  style: _kVerdictStyle,
+                  style: _kVerdictStyle(context),
                 ),
               ),
           ],
@@ -1324,7 +1327,10 @@ class _TobyRow extends StatelessWidget {
                     message: detail,
                     child: _RowLine(
                       san: move,
-                      sanColor: muted ? kWhiteColor70 : kWhiteColor,
+                      sanColor:
+                          muted
+                              ? context.chessColors.secondary
+                              : context.chessColors.foreground,
                       classification: classification,
                       instinct: null,
                     ),
@@ -1352,7 +1358,10 @@ class _TobyRow extends StatelessWidget {
                 Expanded(
                   child: _RowLine(
                     san: candidate.san,
-                    sanColor: muted ? kWhiteColor70 : kWhiteColor,
+                    sanColor:
+                        muted
+                            ? context.chessColors.secondary
+                            : context.chessColors.foreground,
                     classification: classification,
                     instinct:
                         !muted && prior != null && candidate.priorDiffers
@@ -1379,6 +1388,7 @@ class _TobyRow extends StatelessWidget {
         builder:
             (context, value, child) => CustomPaint(
               painter: _TobyRowPainter(
+                palette: context.chessColors,
                 chance: showProbabilityFill ? candidate.probability : 0,
                 fill: _rowFillHue(
                   classification,
@@ -1473,7 +1483,7 @@ class _RowLine extends StatelessWidget {
             _textWidth(context, san, _kSanStyle) +
                     markWidth +
                     _kDetailGap +
-                    _textWidth(context, instinct, _kDetailStyle) +
+                    _textWidth(context, instinct, _kDetailStyle(context)) +
                     1 <=
                 constraints.maxWidth;
         return Row(
@@ -1499,7 +1509,7 @@ class _RowLine extends StatelessWidget {
                 instinct,
                 maxLines: 1,
                 softWrap: false,
-                style: _kDetailStyle,
+                style: _kDetailStyle(context),
               ),
             ],
           ],
@@ -1592,7 +1602,9 @@ class _WdlPainter extends CustomPainter {
 /// itself is the bar), and a Stockfish row's 1 px edge while hovered, or
 /// Toby's while pinned.
 class _TobyRowPainter extends CustomPainter {
+  final ChessColors palette;
   const _TobyRowPainter({
+    required this.palette,
     required this.chance,
     required this.fill,
     this.hover = 0,
@@ -1615,7 +1627,8 @@ class _TobyRowPainter extends CustomPainter {
     if (lift > 0) {
       canvas.drawRRect(
         box,
-        Paint()..color = kBlack3Color.withValues(alpha: kBlack3Color.a * lift),
+        Paint()
+          ..color = palette.hover.withValues(alpha: palette.hover.a * lift),
       );
     }
     final width = (size.width * chance.clamp(0.0, 1.0)).roundToDouble();
@@ -1633,10 +1646,10 @@ class _TobyRowPainter extends CustomPainter {
         pinned
             ? Color.lerp(
               kTobyAccent.withValues(alpha: 0.5),
-              kPrimaryColor.withValues(alpha: 0.4),
+              palette.accent.withValues(alpha: 0.4),
               hover,
             )!
-            : kPrimaryColor.withValues(alpha: 0.4 * hover);
+            : palette.accent.withValues(alpha: 0.4 * hover);
     if (edge.a > 0) {
       canvas.drawRRect(
         box.deflate(0.5),
@@ -1650,6 +1663,7 @@ class _TobyRowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TobyRowPainter old) =>
+      old.palette != palette ||
       old.chance != chance ||
       old.fill != fill ||
       old.hover != hover ||
@@ -1671,10 +1685,10 @@ class _TobyVisitorTeaser extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
+          Text(
             'Toby predicts the move a human at this level plays next.',
             textAlign: TextAlign.center,
-            style: _kMessageStyle,
+            style: _kMessageStyle(context),
           ),
           const SizedBox(height: 10),
           // A narrow engine pane scales the pill down rather than cut it.
@@ -1715,7 +1729,11 @@ class _TobyMessage extends StatelessWidget {
       spacing: 12,
       runSpacing: 4,
       children: [
-        Text(message, textAlign: TextAlign.center, style: _kMessageStyle),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: _kMessageStyle(context),
+        ),
         if (onRetry != null)
           _TobyTextAction(label: action, strong: true, onPress: onRetry!),
       ],
@@ -1776,15 +1794,15 @@ class _TobyTextAction extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: (strong ? strongStyle : style).copyWith(
             decoration: underlined ? TextDecoration.underline : null,
-            decorationColor: kSecondaryTextColor,
+            decorationColor: context.chessColors.hint,
             color:
                 strong
-                    ? (hovered ? kTobyAccent : kWhiteColor)
+                    ? (hovered ? kTobyAccent : context.chessColors.foreground)
                     : hovered
-                    ? kWhiteColor
+                    ? context.chessColors.foreground
                     : emphasized
-                    ? kWhiteColor70
-                    : kSecondaryTextColor,
+                    ? context.chessColors.secondary
+                    : context.chessColors.hint,
           ),
         );
       },
@@ -1936,7 +1954,11 @@ class _TobyAboutState extends State<_TobyAbout> {
                     // Resolved here, outside forui's own text defaults, so
                     // the name is set exactly as the header's "Stockfish".
                     style: DefaultTextStyle.of(this.context).style
-                        .merge(TobyHeaderLabel.style)
+                        .merge(
+                          TobyHeaderLabel.style.copyWith(
+                            color: context.chessColors.foreground,
+                          ),
+                        )
                         .merge(TobyHeaderLabel.tappable),
                     onPress: () => _toggle(popover),
                   )
@@ -2088,8 +2110,8 @@ class _TobyWhatIfLine extends StatelessWidget {
         // and the line under the pointer do.
         final color =
             states.contains(WidgetState.hovered) || open || emphasized
-                ? kWhiteColor
-                : kWhiteColor70;
+                ? context.chessColors.foreground
+                : context.chessColors.secondary;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2149,7 +2171,7 @@ class _TobyAttributionState extends State<_TobyAttribution> {
       alignment: Alignment.centerLeft,
       child: Text.rich(
         TextSpan(
-          style: _kAttributionStyle,
+          style: _kAttributionStyle(context),
           children: [
             TextSpan(text: prefix),
             TextSpan(
@@ -2159,9 +2181,12 @@ class _TobyAttributionState extends State<_TobyAttribution> {
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
               style: TextStyle(
-                color: _hovered ? kWhiteColor : kSecondaryTextColor,
+                color:
+                    _hovered
+                        ? context.chessColors.foreground
+                        : context.chessColors.hint,
                 decoration: TextDecoration.underline,
-                decorationColor: kSecondaryTextColor,
+                decorationColor: context.chessColors.hint,
               ),
             ),
           ],
@@ -2239,9 +2264,9 @@ class _TobyWhatIfMenu extends StatelessWidget {
           width: 360,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: choices,
         );
@@ -2259,8 +2284,8 @@ class _WhatIfLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
@@ -2420,7 +2445,7 @@ class _TobyTab extends StatelessWidget {
       // Keyboard focus only: a click never moves focus to a tab.
       focusedOutlineStyle:
           (_) => FFocusedOutlineStyle(
-            color: kPrimaryColor.withValues(alpha: 0.8),
+            color: context.chessColors.accent.withValues(alpha: 0.8),
             borderRadius: BorderRadius.circular(6),
             width: 1.5,
             spacing: 0,
@@ -2444,7 +2469,11 @@ class _TobyTab extends StatelessWidget {
                 child: CustomPaint(
                   painter:
                       selected
-                          ? _TabRulePainter(left: padding.left, width: width)
+                          ? _TabRulePainter(
+                            palette: context.chessColors,
+                            left: padding.left,
+                            width: width,
+                          )
                           : null,
                   child: Padding(
                     padding: padding,
@@ -2459,8 +2488,12 @@ class _TobyTab extends StatelessWidget {
                               selected ? FontWeight.w600 : FontWeight.w500,
                           color:
                               selected
-                                  ? kWhiteColor
-                                  : Color.lerp(kWhiteColor70, kWhiteColor, t),
+                                  ? context.chessColors.foreground
+                                  : Color.lerp(
+                                    context.chessColors.secondary,
+                                    context.chessColors.foreground,
+                                    t,
+                                  ),
                         ),
                       ),
                     ),
@@ -2476,7 +2509,12 @@ class _TobyTab extends StatelessWidget {
 /// The chosen tab's rule: as wide as its label, 2 px tall with round caps,
 /// under the label. Static: it never grows, slides or fades.
 class _TabRulePainter extends CustomPainter {
-  const _TabRulePainter({required this.left, required this.width});
+  final ChessColors palette;
+  const _TabRulePainter({
+    required this.palette,
+    required this.left,
+    required this.width,
+  });
 
   final double left;
   final double width;
@@ -2489,11 +2527,11 @@ class _TabRulePainter extends CustomPainter {
         Rect.fromLTWH(left, top, width, _TobyTab._ruleHeight),
         const Radius.circular(_TobyTab._ruleHeight / 2),
       ),
-      Paint()..color = kWhiteColor,
+      Paint()..color = palette.foreground,
     );
   }
 
   @override
   bool shouldRepaint(_TabRulePainter old) =>
-      old.left != left || old.width != width;
+      old.palette != palette || old.left != left || old.width != width;
 }

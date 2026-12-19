@@ -15,18 +15,20 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const _heading = TextStyle(
-  color: kWhiteColor,
+TextStyle _heading(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontWeight: FontWeight.w700,
   fontSize: 18,
 );
-const _label = TextStyle(
-  color: kWhiteColor,
+TextStyle _label(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontWeight: FontWeight.w600,
   fontSize: 14,
 );
-const _body = TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.5);
-const _paragraph = TextStyle(color: kWhiteColor, fontSize: 15, height: 1.6);
+TextStyle _body(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 14, height: 1.5);
+TextStyle _paragraph(BuildContext context) =>
+    TextStyle(color: context.chessColors.foreground, fontSize: 15, height: 1.6);
 
 EdgeInsets _editorialPadding(BuildContext context) =>
     isCompactWebLayout(context)
@@ -60,7 +62,7 @@ class PlayerBiographyView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Player biography', style: _heading),
+              Text('Player biography', style: _heading(context)),
               if (facts.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Wrap(
@@ -71,8 +73,8 @@ class PlayerBiographyView extends StatelessWidget {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(label, style: _body),
-                          Text(value, style: _label),
+                          Text(label, style: _body(context)),
+                          Text(value, style: _label(context)),
                         ],
                       ),
                   ],
@@ -80,18 +82,21 @@ class PlayerBiographyView extends StatelessWidget {
               ],
               for (final paragraph in biography.summary) ...[
                 const SizedBox(height: 12),
-                Text(paragraph, style: _paragraph),
+                Text(paragraph, style: _paragraph(context)),
               ],
               if (biography.achievements.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                const Text('Career highlights', style: _heading),
+                Text('Career highlights', style: _heading(context)),
                 for (final achievement in biography.achievements)
                   Container(
                     margin: const EdgeInsets.only(top: 12),
                     padding: const EdgeInsetsDirectional.only(start: 12),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: BorderDirectional(
-                        start: BorderSide(color: kPrimaryColor, width: 2),
+                        start: BorderSide(
+                          color: context.chessColors.accent,
+                          width: 2,
+                        ),
                       ),
                     ),
                     child: Text(
@@ -99,13 +104,13 @@ class PlayerBiographyView extends StatelessWidget {
                         if (achievement.year case final year?) year,
                         achievement.label,
                       ].join(' · '),
-                      style: _paragraph,
+                      style: _paragraph(context),
                     ),
                   ),
               ],
               if (biography.sources.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                const Text('Sources', style: _heading),
+                Text('Sources', style: _heading(context)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -191,10 +196,10 @@ class PlayerRelatedNewsView extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('News about $playerName', style: _heading),
+                  Text('News about $playerName', style: _heading(context)),
                   if (groups.isEmpty) ...[
                     const SizedBox(height: 12),
-                    const Text('No related news yet.', style: _body),
+                    Text('No related news yet.', style: _body(context)),
                   ],
                 ],
               );
@@ -243,8 +248,8 @@ class _PlayerNewsCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: kBlack2Color,
-      border: Border.all(color: kDividerColor),
+      color: context.chessColors.panel,
+      border: Border.all(color: context.chessColors.divider),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
@@ -330,8 +335,8 @@ class _ArticleLink extends StatelessWidget {
               children: [
                 Text(
                   credit,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -341,14 +346,16 @@ class _ArticleLink extends StatelessWidget {
                   article.title,
                   style:
                       story == null
-                          ? _label
-                          : _heading.copyWith(fontSize: 16, height: 1.3),
+                          ? _label(context)
+                          : _heading(
+                            context,
+                          ).copyWith(fontSize: 16, height: 1.3),
                 ),
                 if (story != null && story.description.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
                     story.description,
-                    style: _body,
+                    style: _body(context),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -392,7 +399,11 @@ class PlayerEditorialStatus extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(message, style: _body, textAlign: TextAlign.center),
+                  Text(
+                    message,
+                    style: _body(context),
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 8),
                   _EditorialAction('Retry', onRetry),
                 ],
@@ -423,11 +434,19 @@ class _EditorialAction extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Flexible(
-              child: Text(label, style: _label, textAlign: TextAlign.center),
+              child: Text(
+                label,
+                style: _label(context),
+                textAlign: TextAlign.center,
+              ),
             ),
             if (external) ...[
               const SizedBox(width: 8),
-              const Icon(FIcons.externalLink, size: 14, color: kWhiteColor70),
+              Icon(
+                FIcons.externalLink,
+                size: 14,
+                color: context.chessColors.secondary,
+              ),
             ],
           ],
         ),

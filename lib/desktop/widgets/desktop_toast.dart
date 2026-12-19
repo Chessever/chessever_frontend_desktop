@@ -39,7 +39,8 @@ void showDesktopToast(
           icon ??
           Icon(
             error ? Icons.error_outline_rounded : Icons.check_circle_outline,
-            color: error ? kRedColor : kPrimaryColor,
+            color:
+                error ? context.chessColors.error : context.chessColors.accent,
             size: 18,
           ),
       title: Text(message),
@@ -58,7 +59,9 @@ void showDesktopToast(
           error
               ? (style) => style.copyWith(
                 decoration: style.decoration.copyWith(
-                  border: Border.all(color: kRedColor.withValues(alpha: 0.62)),
+                  border: Border.all(
+                    color: context.chessColors.error.withValues(alpha: 0.62),
+                  ),
                 ),
               )
               : null,

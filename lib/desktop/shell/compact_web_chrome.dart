@@ -55,9 +55,11 @@ class CompactWebToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: kBlack2Color,
-      border: Border(bottom: BorderSide(color: kDividerColor)),
+    decoration: BoxDecoration(
+      color: context.chessColors.navigationSurface,
+      border: Border(
+        bottom: BorderSide(color: context.chessColors.navigationEdge),
+      ),
     ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -90,8 +92,8 @@ class CompactWebToolbar extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.navigationTitle,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
@@ -214,7 +216,7 @@ class _CompactWebMenu extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Material(
-            color: kBlack2Color,
+            color: context.chessColors.navigationSurface,
             borderRadius: BorderRadius.circular(12),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
@@ -231,7 +233,7 @@ class _CompactWebMenu extends ConsumerWidget {
                             profile && ref.watch(phoneHasAccountProvider)
                                 ? 'Profile'
                                 : 'Menu',
-                            style: _sectionStyle,
+                            style: _sectionStyle(context),
                           ),
                         ),
                       ),
@@ -362,7 +364,7 @@ class _CompactWebMenu extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  const Divider(height: 1, color: kDividerColor),
+                  Divider(height: 1, color: context.chessColors.navigationEdge),
                   DesktopSidebarFooter(
                     touch: true,
                     onHelp: () => select(onHelp),
@@ -378,8 +380,8 @@ class _CompactWebMenu extends ConsumerWidget {
   }
 }
 
-const _sectionStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _sectionStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.navigationTitle,
   fontSize: 15,
   fontWeight: FontWeight.w700,
 );
@@ -392,7 +394,10 @@ class _MenuSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 14, 8, 4),
-    child: Semantics(header: true, child: Text(title, style: _sectionStyle)),
+    child: Semantics(
+      header: true,
+      child: Text(title, style: _sectionStyle(context)),
+    ),
   );
 }
 
@@ -414,6 +419,7 @@ class _MenuButton extends StatelessWidget {
     selected: selected,
     child: FButton.raw(
       style: desktopDialogButtonStyle(
+        context,
         tone: DesktopDialogButtonTone.ghost,
         padding: EdgeInsets.zero,
       ),
@@ -427,7 +433,10 @@ class _MenuButton extends StatelessWidget {
               Icon(
                 icon,
                 size: 19,
-                color: selected ? kPrimaryColor : kWhiteColor70,
+                color:
+                    selected
+                        ? context.chessColors.navigationActiveInk
+                        : context.chessColors.navigationLabel,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -436,7 +445,7 @@ class _MenuButton extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.navigationTitle,
                     fontSize: 15,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
@@ -467,7 +476,7 @@ class _ToolbarButton extends StatelessWidget {
     child: Semantics(
       label: label,
       child: FButton.icon(
-        style: desktopDialogIconButtonStyle(),
+        style: desktopDialogIconButtonStyle(context),
         onPress: onPress,
         child: Icon(icon, size: 21),
       ),

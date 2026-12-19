@@ -133,7 +133,7 @@ class ResizableSplitView extends StatefulWidget {
     required this.axis,
     required this.children,
     this.gutterThickness = 8,
-    this.gutterColor = kDividerColor,
+    this.gutterColor,
     this.collapsedRailThickness = 48,
     this.storageKey,
     this.controller,
@@ -144,7 +144,7 @@ class ResizableSplitView extends StatefulWidget {
   final Axis axis;
   final List<SplitChild> children;
   final double gutterThickness;
-  final Color gutterColor;
+  final Color? gutterColor;
   final double collapsedRailThickness;
 
   /// Stable key for persistence. When null, layout resets every time the
@@ -612,7 +612,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                 _StaticDivider(
                   axis: widget.axis,
                   thickness: widget.gutterThickness,
-                  color: widget.gutterColor,
+                  color: widget.gutterColor ?? context.chessColors.divider,
                 ),
               );
             } else if (leftCollapsed || rightCollapsed) {
@@ -620,7 +620,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                 _StaticDivider(
                   axis: widget.axis,
                   thickness: widget.gutterThickness,
-                  color: widget.gutterColor,
+                  color: widget.gutterColor ?? context.chessColors.divider,
                 ),
               );
             } else {
@@ -628,7 +628,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                 _Gutter(
                   axis: widget.axis,
                   thickness: widget.gutterThickness,
-                  color: widget.gutterColor,
+                  color: widget.gutterColor ?? context.chessColors.divider,
                   leftDismissible: widget.children[i].dismissible,
                   rightDismissible: widget.children[i + 1].dismissible,
                   leftLabel: widget.children[i].label,
@@ -1238,12 +1238,13 @@ class _GutterChevronState extends State<_GutterChevron>
             width: 16,
             height: 16,
             decoration: BoxDecoration(
-              color: (_hover ? kWhiteColor : kLightGreyColor).withValues(
-                alpha: _hover ? 0.18 : 0.10,
-              ),
+              color: (_hover
+                      ? context.chessColors.foreground
+                      : context.chessColors.muted)
+                  .withValues(alpha: _hover ? 0.18 : 0.10),
               borderRadius: BorderRadius.circular(3),
             ),
-            child: Icon(icon, size: 14, color: kWhiteColor70),
+            child: Icon(icon, size: 14, color: context.chessColors.secondary),
           ),
         ),
       ),
@@ -1288,7 +1289,10 @@ class _CollapsedRailState extends State<_CollapsedRail>
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
-        color: _hover ? kBlack2Color : kBlack2Color.withValues(alpha: 0.62),
+        color:
+            _hover
+                ? context.chessColors.panel
+                : context.chessColors.panel.withValues(alpha: 0.62),
         child: Center(
           child: TweenAnimationBuilder<double>(
             key: ValueKey('${widget.axis}:${widget.label}:${widget.icon}'),
@@ -1341,13 +1345,13 @@ class _CollapsedPaneButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: 'Show $label',
         child: SizedBox.square(
           dimension: 40,
           child: FButton.icon(
-            style: _collapsedPaneButtonStyle(highlighted: hovered),
+            style: _collapsedPaneButtonStyle(context, highlighted: hovered),
             onPress: onPressed,
             child: Icon(icon),
           ),
@@ -1380,7 +1384,8 @@ IconData _fallbackCollapsedIcon(String? label) {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _collapsedPaneButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _collapsedPaneButtonStyle(
+  BuildContext context, {
   required bool highlighted,
 }) {
   return FButtonStyle.ghost(
@@ -1391,12 +1396,14 @@ FBaseButtonStyle Function(FButtonStyle style) _collapsedPaneButtonStyle({
           borderRadius: BorderRadius.circular(8),
         ),
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-          color: kPrimaryColor.withValues(alpha: 0.18),
+          color: context.chessColors.accent.withValues(alpha: 0.18),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.46)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.46),
+          ),
           boxShadow: [
             BoxShadow(
-              color: kPrimaryColor.withValues(alpha: 0.12),
+              color: context.chessColors.accent.withValues(alpha: 0.12),
               blurRadius: 16,
               offset: const Offset(0, 6),
             ),
@@ -1405,14 +1412,14 @@ FBaseButtonStyle Function(FButtonStyle style) _collapsedPaneButtonStyle({
         WidgetState.any: BoxDecoration(
           color:
               highlighted
-                  ? kBlack3Color.withValues(alpha: 0.94)
-                  : kBlack3Color.withValues(alpha: 0.58),
+                  ? context.chessColors.hover.withValues(alpha: 0.94)
+                  : context.chessColors.hover.withValues(alpha: 0.58),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color:
                 highlighted
-                    ? kWhiteColor.withValues(alpha: 0.16)
-                    : kWhiteColor.withValues(alpha: 0.08),
+                    ? context.chessColors.foreground.withValues(alpha: 0.16)
+                    : context.chessColors.foreground.withValues(alpha: 0.08),
           ),
         ),
       }),
@@ -1421,15 +1428,18 @@ FBaseButtonStyle Function(FButtonStyle style) _collapsedPaneButtonStyle({
             padding: const EdgeInsets.all(10),
             iconStyle: FWidgetStateMap({
               WidgetState.disabled: IconThemeData(
-                color: kWhiteColor.withValues(alpha: 0.28),
+                color: context.chessColors.foreground.withValues(alpha: 0.28),
                 size: 18,
               ),
-              WidgetState.hovered | WidgetState.pressed: const IconThemeData(
-                color: kLightYellowColor,
+              WidgetState.hovered | WidgetState.pressed: IconThemeData(
+                color: context.chessColors.highlight,
                 size: 18,
               ),
               WidgetState.any: IconThemeData(
-                color: highlighted ? kWhiteColor : kWhiteColor70,
+                color:
+                    highlighted
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
                 size: 18,
               ),
             }),

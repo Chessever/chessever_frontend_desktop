@@ -546,18 +546,24 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
           if (widget.selectedIds.contains(game.gameId) ||
               _highlightedGameId == game.gameId) {
             return BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.16),
-              border: const Border(
-                left: BorderSide(color: kPrimaryColor, width: 2),
-                bottom: BorderSide(color: kDividerColor, width: 0.5),
+              color: context.chessColors.accent.withValues(alpha: 0.16),
+              border: Border(
+                left: BorderSide(color: context.chessColors.accent, width: 2),
+                bottom: BorderSide(
+                  color: context.chessColors.divider,
+                  width: 0.5,
+                ),
               ),
             );
           }
           if (hovered) {
-            return const BoxDecoration(
-              color: kBlack3Color,
+            return BoxDecoration(
+              color: context.chessColors.hover,
               border: Border(
-                bottom: BorderSide(color: kDividerColor, width: 0.5),
+                bottom: BorderSide(
+                  color: context.chessColors.divider,
+                  width: 0.5,
+                ),
               ),
             );
           }
@@ -673,7 +679,7 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         cellBuilder:
             (_, game) => _DefaultGamesTextCell(
               value: defaultGameDateLabel(game),
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               maxWidth: 88,
               align: TextAlign.right,
             ),
@@ -685,7 +691,7 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         cellBuilder:
             (_, game) => _DefaultGamesTextCell(
               value: defaultGameEventLabel(game),
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               maxWidth: 240,
             ),
       ),
@@ -695,7 +701,7 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         cellBuilder:
             (_, game) => _DefaultGamesTextCell(
               value: defaultGameRoundLabel(game),
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               maxWidth: 96,
             ),
       ),
@@ -706,7 +712,7 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         cellBuilder:
             (_, game) => _DefaultGamesTextCell(
               value: game.eco ?? '',
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               maxWidth: 44,
             ),
       ),
@@ -717,7 +723,7 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         cellBuilder:
             (_, game) => _DefaultGamesTextCell(
               value: game.openingName ?? '',
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               maxWidth: 260,
             ),
       ),
@@ -728,7 +734,7 @@ class _DefaultGamesTableState extends ConsumerState<DefaultGamesTable> {
         cellBuilder:
             (_, game) => _DefaultGamesTextCell(
               value: defaultGameSite(game),
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               maxWidth: 160,
             ),
       ),
@@ -790,8 +796,8 @@ class _DefaultGamesNumberCell extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.right,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 11.5,
         height: 1.1,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -813,17 +819,17 @@ class _DefaultGamesResultCell extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 34),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       alignment: Alignment.center,
       child: Text(
         text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 11,
           fontWeight: FontWeight.w700,
           height: 1,
@@ -865,8 +871,8 @@ class _DefaultGamesPlayerCell extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
                 height: 1.1,
@@ -879,8 +885,8 @@ class _DefaultGamesPlayerCell extends StatelessWidget {
               playerName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 height: 1.1,

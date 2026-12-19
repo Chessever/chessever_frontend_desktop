@@ -179,8 +179,10 @@ class _MemorialPage extends HookConsumerWidget {
                           ),
                           DecoratedSliver(
                             decoration: BoxDecoration(
-                              color: kBlack2Color,
-                              border: Border.all(color: kDividerColor),
+                              color: context.chessColors.panel,
+                              border: Border.all(
+                                color: context.chessColors.divider,
+                              ),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             sliver: SliverMainAxisGroup(

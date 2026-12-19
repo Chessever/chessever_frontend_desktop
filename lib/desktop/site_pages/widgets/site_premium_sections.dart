@@ -2,6 +2,7 @@ part of 'site_marketing_layout.dart';
 
 extension on _MarketingLayout {
   List<SiteMarketingSection> premium(
+    BuildContext context,
     _Copy plans,
     _Copy features,
     _Copy benefits,
@@ -17,7 +18,12 @@ extension on _MarketingLayout {
       features,
       (width) => _stack(
         [
-          _premiumIntro(features, _sectionSize(width), 'Explore ChessEver'),
+          _premiumIntro(
+            context,
+            features,
+            _sectionSize(width),
+            'Explore ChessEver',
+          ),
           Builder(
             builder:
                 (context) => FutureBuilder<Map<String, String>>(
@@ -27,13 +33,14 @@ extension on _MarketingLayout {
                   ),
                   builder:
                       (_, videos) => _premiumGrid(
+                        context,
                         features,
                         width,
                         demos: videos.data ?? const {},
                       ),
                 ),
           ),
-          _premiumAction(features, filled: false),
+          _premiumAction(context, features, filled: false),
         ],
         alignment: CrossAxisAlignment.center,
         gap: PageGrid.space6,
@@ -43,8 +50,8 @@ extension on _MarketingLayout {
       benefits,
       (width) => _stack(
         [
-          _premiumIntro(benefits, _sectionSize(width)),
-          _premiumGrid(benefits, width),
+          _premiumIntro(context, benefits, _sectionSize(width)),
+          _premiumGrid(context, benefits, width),
         ],
         alignment: CrossAxisAlignment.center,
         gap: PageGrid.space6,
@@ -57,18 +64,18 @@ extension on _MarketingLayout {
           width < 640 ? PageGrid.space5 : PageGrid.space8,
         ),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kEventCardEdgeColor),
+          border: Border.all(color: context.chessColors.edge),
         ),
         child: _columns(
           width,
           [
             _stack([
-              _label('ChessEver Desktop'),
-              _title(desktop.title, _sectionSize(width)),
-              _paragraph(desktop.of<SiteParagraph>().single),
-              _premiumAction(desktop),
+              _label(context, 'ChessEver Desktop'),
+              _title(context, desktop.title, _sectionSize(width)),
+              _paragraph(context, desktop.of<SiteParagraph>().single),
+              _premiumAction(context, desktop),
             ]),
             const _Screenshot(_workspace, zoom: true),
           ],
@@ -82,17 +89,22 @@ extension on _MarketingLayout {
       faq,
       (width) => _stack(
         [
-          _title(faq.title, _sectionSize(width), alignment: TextAlign.center),
+          _title(
+            context,
+            faq.title,
+            _sectionSize(width),
+            alignment: TextAlign.center,
+          ),
           _stack(
             [
-              const ColoredBox(
-                color: kDividerColor,
+              ColoredBox(
+                color: context.chessColors.divider,
                 child: SizedBox(height: 1),
               ),
               for (final item in faq.of<SiteFaqs>().single.items) ...[
                 SiteFaqItem(faq: item, onLink: onLink),
-                const ColoredBox(
-                  color: kDividerColor,
+                ColoredBox(
+                  color: context.chessColors.divider,
                   child: SizedBox(height: 1),
                 ),
               ],
@@ -111,11 +123,12 @@ extension on _MarketingLayout {
       (width) => _stack(
         [
           _title(
+            context,
             closing.title,
             _sectionSize(width),
             alignment: TextAlign.center,
           ),
-          _premiumAction(closing),
+          _premiumAction(context, closing),
         ],
         alignment: CrossAxisAlignment.center,
         gap: PageGrid.space6,
@@ -123,18 +136,32 @@ extension on _MarketingLayout {
     ),
   ];
 
-  Widget _premiumIntro(_Copy section, double size, [String? label]) => _stack(
+  Widget _premiumIntro(
+    BuildContext context,
+    _Copy section,
+    double size, [
+    String? label,
+  ]) => _stack(
     [
-      if (label != null) _label(label),
+      if (label != null) _label(context, label),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
-        child: _title(section.title, size, alignment: TextAlign.center),
+        child: _title(
+          context,
+          section.title,
+          size,
+          alignment: TextAlign.center,
+        ),
       ),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
         child: DefaultTextStyle.merge(
           textAlign: TextAlign.center,
-          child: _paragraph(section.of<SiteParagraph>().single, size: 16),
+          child: _paragraph(
+            context,
+            section.of<SiteParagraph>().single,
+            size: 16,
+          ),
         ),
       ),
     ],
@@ -142,9 +169,14 @@ extension on _MarketingLayout {
     gap: 12,
   );
 
-  Widget _premiumAction(_Copy copy, {bool filled = true}) {
+  Widget _premiumAction(
+    BuildContext context,
+    _Copy copy, {
+    bool filled = true,
+  }) {
     final action = copy.of<SiteCallToAction>().single;
     return _button(
+      context,
       action.label,
       () => onLink(action.href),
       filled: filled,
@@ -153,6 +185,7 @@ extension on _MarketingLayout {
   }
 
   Widget _premiumGrid(
+    BuildContext context,
     _Copy section,
     double width, {
     Map<String, String>? demos,
@@ -169,17 +202,19 @@ extension on _MarketingLayout {
       [
         for (final fact in facts)
           _panel(
+            context,
             Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: PageGrid.space3,
               children: [
                 _stack([
-                  _cardTitle(fact.label),
-                  _body(fact.value, size: 14),
+                  _cardTitle(context, fact.label),
+                  _body(context, fact.value, size: 14),
                 ], gap: PageGrid.space2),
                 if (demos?[fact.label] case final href?)
                   _textLink(
+                    context,
                     SiteLink(label: 'Watch how it works', href: href),
                     onLink,
                   ),

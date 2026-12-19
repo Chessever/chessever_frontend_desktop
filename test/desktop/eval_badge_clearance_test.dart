@@ -68,6 +68,19 @@ void main() {
           final label = find.byWidgetPredicate(
             (w) => w is Container && w.color == kPrimaryColor,
           );
+          final text = tester.widget<Text>(
+            find.descendant(of: label, matching: find.byType(Text)),
+          );
+          final fill = tester.widget<Container>(label).color!;
+          final ink = text.style!.color!;
+          final ratio =
+              (fill.computeLuminance() + .05) / (ink.computeLuminance() + .05);
+          expect(
+            ratio >= 1 ? ratio : 1 / ratio,
+            greaterThanOrEqualTo(4.5),
+            reason:
+                'Small evaluation labels must stay legible on the cyan badge',
+          );
           final origin = tester.getTopLeft(reference);
           final labelBounds = tester.getRect(label).shift(-origin);
           final paint = tester.widget<CustomPaint>(

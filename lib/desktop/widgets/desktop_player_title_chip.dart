@@ -24,17 +24,17 @@ class DesktopPlayerTitleChip extends StatelessWidget {
         vertical: compact ? 1 : 1.5,
       ),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.14),
+        color: context.chessColors.accent.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(3),
         border: Border.all(
-          color: kPrimaryColor.withValues(alpha: 0.38),
+          color: context.chessColors.accent.withValues(alpha: 0.38),
           width: 0.7,
         ),
       ),
       child: Text(
         title,
         style: TextStyle(
-          color: kPrimaryColor,
+          color: context.chessColors.accent,
           fontSize: compact ? 9.5 : 10.5,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.4,

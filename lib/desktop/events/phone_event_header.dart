@@ -161,9 +161,12 @@ class PhoneEventHeader extends ConsumerWidget {
                           child: DecoratedBox(
                             key: const ValueKey('event-competition'),
                             decoration: BoxDecoration(
-                              color: kWhiteColor.withValues(alpha: .06),
+                              color: context.chessColors.foreground.withValues(
+                                alpha: .06,
+                              ),
                               border: Border.all(
-                                color: kWhiteColor.withValues(alpha: .13),
+                                color: context.chessColors.foreground
+                                    .withValues(alpha: .13),
                               ),
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -178,9 +181,9 @@ class PhoneEventHeader extends ConsumerWidget {
                                   if (live) ...[
                                     Semantics(
                                       label: 'Live',
-                                      child: const DecoratedBox(
+                                      child: DecoratedBox(
                                         decoration: BoxDecoration(
-                                          color: kPrimaryColor,
+                                          color: context.chessColors.accent,
                                           shape: BoxShape.circle,
                                           boxShadow: [
                                             BoxShadow(
@@ -199,8 +202,8 @@ class PhoneEventHeader extends ConsumerWidget {
                                       chipLabel,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: kWhiteColor,
+                                      style: TextStyle(
+                                        color: context.chessColors.foreground,
                                         fontSize: 13,
                                         height: 1.5,
                                         letterSpacing: .3,
@@ -210,10 +213,10 @@ class PhoneEventHeader extends ConsumerWidget {
                                   ),
                                   if (canSelect) ...[
                                     const SizedBox(width: 6),
-                                    const Icon(
+                                    Icon(
                                       FIcons.chevronDown,
                                       size: 16,
-                                      color: kWhiteColor70,
+                                      color: context.chessColors.secondary,
                                     ),
                                   ],
                                 ],
@@ -272,7 +275,10 @@ class PhoneEventButton extends StatelessWidget {
         dimension: 44,
         child: Center(
           child: IconTheme(
-            data: const IconThemeData(size: 22, color: kWhiteColor),
+            data: IconThemeData(
+              size: 22,
+              color: context.chessColors.foreground,
+            ),
             child: icon,
           ),
         ),
@@ -329,7 +335,10 @@ class PhoneGameViewButton extends ConsumerWidget {
           SvgAsset.chase_grid,
           width: 18,
           height: 18,
-          colorFilter: const ColorFilter.mode(kWhiteColor, BlendMode.srcIn),
+          colorFilter: ColorFilter.mode(
+            context.chessColors.foreground,
+            BlendMode.srcIn,
+          ),
         ),
       ),
       onPress: () => ref.read(gamesListViewModeSwitcher).toggleViewMode(),
@@ -458,7 +467,7 @@ class _EventStripState extends State<PhoneEventStrip> {
         return ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: ColoredBox(
-            color: kPopUpColor,
+            color: context.chessColors.popup,
             child: SingleChildScrollView(
               controller: _scroll,
               scrollDirection: Axis.horizontal,
@@ -475,9 +484,9 @@ class _EventStripState extends State<PhoneEventStrip> {
                           top: 3,
                           bottom: 3,
                           width: width - 4,
-                          child: const DecoratedBox(
+                          child: DecoratedBox(
                             decoration: BoxDecoration(
-                              color: kBlack3Color,
+                              color: context.chessColors.hover,
                               borderRadius: BorderRadius.all(
                                 Radius.circular(8),
                               ),
@@ -514,7 +523,7 @@ class _EventStripState extends State<PhoneEventStrip> {
           width: _width * .62,
           height: 9,
           decoration: BoxDecoration(
-            color: kDividerColor,
+            color: context.chessColors.divider,
             borderRadius: BorderRadius.circular(5),
           ),
         ),
@@ -535,7 +544,11 @@ class _EventStripState extends State<PhoneEventStrip> {
                 item.label,
                 maxLines: 1,
                 style: TextStyle(
-                  color: Color.lerp(kWhiteColor70, kWhiteColor, weight),
+                  color: Color.lerp(
+                    context.chessColors.secondary,
+                    context.chessColors.foreground,
+                    weight,
+                  ),
                   fontWeight: FontWeight.lerp(
                     FontWeight.w500,
                     FontWeight.w600,
@@ -561,7 +574,7 @@ void showPhoneEventSheet(BuildContext context, List<Widget> children) {
       useSafeArea: true,
       builder:
           (context) => ColoredBox(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             child: SafeArea(
               top: false,
               child: SingleChildScrollView(
@@ -575,7 +588,7 @@ void showPhoneEventSheet(BuildContext context, List<Widget> children) {
                         width: 36,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
@@ -599,9 +612,9 @@ class _SheetTitle extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(8, 16, 8, 5),
     child: Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         fontWeight: FontWeight.w600,
-        color: kWhiteColor70,
+        color: context.chessColors.secondary,
         fontSize: 14,
       ),
     ),
@@ -639,7 +652,10 @@ class PhoneEventAction extends StatelessWidget {
                 Icon(
                   selected ? FIcons.check : icon,
                   size: 19,
-                  color: selected ? kPrimaryColor : kWhiteColor70,
+                  color:
+                      selected
+                          ? context.chessColors.accent
+                          : context.chessColors.secondary,
                 ),
                 const SizedBox(width: 12),
               ],
@@ -647,7 +663,10 @@ class PhoneEventAction extends StatelessWidget {
                 child: Text(
                   label,
                   style: TextStyle(
-                    color: selected ? kPrimaryColor : kWhiteColor,
+                    color:
+                        selected
+                            ? context.chessColors.accent
+                            : context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
                   ),

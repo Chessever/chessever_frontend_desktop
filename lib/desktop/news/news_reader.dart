@@ -131,7 +131,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                             right: 8,
                             top: 8,
                             child: ColoredBox(
-                              color: kBlack2Color,
+                              color: context.chessColors.panel,
                               child: NewsIconButton(
                                 'Close photo',
                                 Icons.close_rounded,
@@ -335,7 +335,8 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                   right: 12,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xB3151517),
+                      color: context.chessColors.panel,
+                      border: Border.all(color: context.chessColors.divider),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: NewsIconButton(
@@ -357,7 +358,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           child: Text(
             news.title,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: (column * 0.049).clamp(27.0, 32.0),
               height: 1.16,
               fontWeight: FontWeight.w700,
@@ -375,15 +376,18 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                 const TextSpan(text: 'By '),
                 TextSpan(
                   text: author.displayName,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 TextSpan(text: '  ·  ${author.role}'),
               ],
             ),
-            style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13.5,
+            ),
           ),
         ),
       if (document.showLead)
@@ -391,7 +395,10 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           28,
           Text(
             news.summary,
-            style: kNewsBodyStyle.copyWith(color: kWhiteColor70, height: 1.55),
+            style: kNewsBodyStyle.copyWith(
+              color: context.chessColors.secondary,
+              height: 1.55,
+            ),
           ),
         ),
       for (final block in document.blocks) () => gap(22, _block(block, column)),
@@ -491,10 +498,10 @@ class _PublisherLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      const SizedBox(
+      SizedBox(
         width: 20,
         height: 2,
-        child: ColoredBox(color: kPrimaryColor),
+        child: ColoredBox(color: context.chessColors.accent),
       ),
       const SizedBox(width: 8),
       Expanded(
@@ -503,15 +510,18 @@ class _PublisherLine extends StatelessWidget {
             children: [
               TextSpan(
                 text: news.publisher.name,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               TextSpan(text: '   ·   ${formatNewsDate(news.publishedAt)}'),
             ],
           ),
-          style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
+          style: TextStyle(
+            color: context.chessColors.secondary,
+            fontSize: 13.5,
+          ),
         ),
       ),
     ],
@@ -598,19 +608,23 @@ class _FooterLink extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           decoration: BoxDecoration(
-            color: hovered ? kBlack3Color : kBlack2Color,
-            border: Border.all(color: kDividerColor),
+            color:
+                hovered ? context.chessColors.hover : context.chessColors.panel,
+            border: Border.all(color: context.chessColors.divider),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: kWhiteColor70),
+              Icon(icon, size: 18, color: context.chessColors.secondary),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   label,
                   style: TextStyle(
-                    color: hovered ? kWhiteColor : kWhiteColor70,
+                    color:
+                        hovered
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -620,10 +634,18 @@ class _FooterLink extends StatelessWidget {
                 Icon(
                   open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                   size: 20,
-                  color: hovered ? kWhiteColor : kWhiteColor70,
+                  color:
+                      hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                 )
               else
-                NewsOutArrow(color: hovered ? kWhiteColor : kWhiteColor70),
+                NewsOutArrow(
+                  color:
+                      hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
+                ),
             ],
           ),
         ),
@@ -727,7 +749,10 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: hovered ? kBlack3Color : Colors.transparent,
+                        color:
+                            hovered
+                                ? context.chessColors.hover
+                                : Colors.transparent,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Column(
@@ -737,8 +762,8 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                             item.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                               height: 1.4,
@@ -747,8 +772,8 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                           const SizedBox(height: 3),
                           Text(
                             time.format(item.publishedAt.toLocal()),
-                            style: const TextStyle(
-                              color: kWhiteColor70,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
                               fontSize: 12,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
@@ -758,12 +783,15 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                     ),
               ),
             if (_loading)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(16),
                 child: Center(
                   child: SizedBox.square(
                     dimension: 18,
-                    child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+                    child: DesktopSpinner(
+                      strokeWidth: 2,
+                      color: context.chessColors.accent,
+                    ),
                   ),
                 ),
               )
@@ -853,10 +881,13 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
     return article.when(
       loading:
           () => status(
-            const Center(
+            Center(
               child: SizedBox.square(
                 dimension: 20,
-                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+                child: DesktopSpinner(
+                  strokeWidth: 2,
+                  color: context.chessColors.accent,
+                ),
               ),
             ),
           ),
@@ -918,8 +949,8 @@ class NewsPaneMessage extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -930,7 +961,10 @@ class NewsPaneMessage extends StatelessWidget {
               child: Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             if (actionLabel != null && onAction != null) ...[

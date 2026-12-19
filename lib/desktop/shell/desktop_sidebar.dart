@@ -253,9 +253,14 @@ class DesktopSidebar extends StatelessWidget {
       width: width,
       // The edge paints over the rail instead of insetting it, so the content
       // is the full 72 / 240 px and the collapsed pills centre on x = 36.
-      color: kBlack2Color,
-      foregroundDecoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: kDividerColor, width: 1)),
+      color: context.chessColors.navigationSurface,
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+          right: BorderSide(
+            color: context.chessColors.navigationEdge,
+            width: 1,
+          ),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -268,9 +273,12 @@ class DesktopSidebar extends StatelessWidget {
           SizedBox(
             height: kDesktopChromeBarHeight,
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
-                  bottom: BorderSide(color: kDividerColor, width: 1),
+                  bottom: BorderSide(
+                    color: context.chessColors.navigationEdge,
+                    width: 1,
+                  ),
                 ),
               ),
               child: _SidebarHeader(
@@ -417,7 +425,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                                   thickness: 1,
                                   indent: 16,
                                   endIndent: 16,
-                                  color: kDividerColor,
+                                  color: context.chessColors.navigationEdge,
                                 ),
                               _navRow(
                                 context,
@@ -466,7 +474,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                       padding: const EdgeInsets.only(bottom: 4),
                       child: DesktopActivityRow(expanded: widget.expanded),
                     ),
-                  const Divider(height: 1, color: kDividerColor),
+                  Divider(height: 1, color: context.chessColors.navigationEdge),
                   _SidebarItem(
                     entry: _settingsEntry,
                     expanded: widget.expanded,
@@ -660,7 +668,10 @@ class _SidebarNavViewportState extends State<_SidebarNavViewport> {
               gradient: LinearGradient(
                 begin: top ? Alignment.topCenter : Alignment.bottomCenter,
                 end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
+                colors: [
+                  context.chessColors.navigationSurface,
+                  context.chessColors.navigationSurface.withValues(alpha: 0),
+                ],
               ),
             ),
           ),
@@ -866,13 +877,19 @@ class _SidebarHeaderButtonState extends State<_SidebarHeaderButton>
                 final t = h.clamp(0.0, 1.0);
                 return Container(
                   decoration: BoxDecoration(
-                    color: Color.lerp(Colors.transparent, kBlack3Color, t),
+                    color: Color.lerp(
+                      Colors.transparent,
+                      context.chessColors.navigationHover,
+                      t,
+                    ),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color:
                           Color.lerp(
                             Colors.transparent,
-                            kWhiteColor.withValues(alpha: 0.10),
+                            context.chessColors.navigationTitle.withValues(
+                              alpha: 0.10,
+                            ),
                             t,
                           )!,
                     ),
@@ -881,7 +898,11 @@ class _SidebarHeaderButtonState extends State<_SidebarHeaderButton>
                   child: Icon(
                     widget.icon,
                     size: 19,
-                    color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                    color: Color.lerp(
+                      context.chessColors.navigationLabel,
+                      context.chessColors.navigationTitle,
+                      t,
+                    ),
                   ),
                 );
               },
@@ -1014,12 +1035,20 @@ class _SidebarItemState extends State<_SidebarItem>
                   final t = h.clamp(0.0, 1.0);
                   final fg =
                       selected || widget.accent
-                          ? kPrimaryColor
-                          : Color.lerp(kWhiteColor70, kWhiteColor, t)!;
+                          ? context.chessColors.navigationActiveInk
+                          : Color.lerp(
+                            context.chessColors.navigationLabel,
+                            context.chessColors.navigationTitle,
+                            t,
+                          )!;
                   final bg =
                       selected
-                          ? kPrimaryColor.withValues(alpha: 0.10)
-                          : Color.lerp(Colors.transparent, kBlack3Color, t)!;
+                          ? context.chessColors.navigationSelected
+                          : Color.lerp(
+                            Colors.transparent,
+                            context.chessColors.navigationHover,
+                            t,
+                          )!;
                   return Container(
                     height: widget.density.rowHeight,
                     decoration: BoxDecoration(
@@ -1036,7 +1065,9 @@ class _SidebarItemState extends State<_SidebarItem>
                       border: Border.all(
                         color:
                             selected
-                                ? kPrimaryColor.withValues(alpha: 0.35)
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.35,
+                                )
                                 : Colors.transparent,
                       ),
                     ),
@@ -1099,8 +1130,11 @@ class _SidebarItemState extends State<_SidebarItem>
                                     if (shortcut != null)
                                       Text(
                                         shortcut,
-                                        style: const TextStyle(
-                                          color: kLightGreyColor,
+                                        style: TextStyle(
+                                          color:
+                                              context
+                                                  .chessColors
+                                                  .navigationLabel,
                                           fontSize: 11,
                                           fontFeatures: [
                                             FontFeature.tabularFigures(),

@@ -37,9 +37,10 @@ import 'package:chessever/desktop/widgets/library/collection_offer_fields.dart';
 import 'package:chessever/desktop/widgets/library/cover_crop_dialog.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-const _noteStyle = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5);
-const _headingStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _noteStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.5);
+TextStyle _headingStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 15,
   fontWeight: FontWeight.w600,
 );
@@ -58,8 +59,8 @@ Future<bool> showCollectionBookEditor(
     barrierColor: Colors.black.withValues(alpha: 0.55),
     transitionDuration: const Duration(milliseconds: 180),
     pageBuilder:
-        (_, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+        (dialogContext, _, _) => FTheme(
+          data: dialogContext.chessColors.forui,
           child: _CollectionBookEditor(
             bookId: bookId,
             isSuperadmin: isSuperadmin,
@@ -727,8 +728,8 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                                   : detail.isPublished
                                   ? 'Edit collection'
                                   : 'Publish collection',
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 20,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -746,11 +747,14 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                       ),
                     ),
                     if (_loading)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.fromLTRB(28, 8, 28, 40),
                         child: Text(
                           'Loading collection details…',
-                          style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 13,
+                          ),
                         ),
                       )
                     else if (detail == null)
@@ -761,8 +765,8 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                           children: [
                             Text(
                               _error ?? 'Could not load this collection.',
-                              style: const TextStyle(
-                                color: kRedColor,
+                              style: TextStyle(
+                                color: context.chessColors.error,
                                 fontSize: 13,
                                 height: 1.5,
                               ),
@@ -807,10 +811,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
           _staffReviewPanel(detail),
           const SizedBox(height: 14),
         ] else ...[
-          Text(own.stageLine, style: _headingStyle),
+          Text(own.stageLine, style: _headingStyle(context)),
           if (detail.changesRequested && detail.review.note.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(detail.review.note, style: _noteStyle),
+            Text(detail.review.note, style: _noteStyle(context)),
           ],
           const SizedBox(height: 10),
         ],
@@ -836,7 +840,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             () => setState(() => _confirmArchive = false),
           ),
         const SizedBox(height: 18),
-        const Text('Details', style: _headingStyle),
+        Text('Details', style: _headingStyle(context)),
         const SizedBox(height: 4),
         Text(
           staff
@@ -844,7 +848,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
               : 'Everything is needed to submit unless marked Optional. Saving '
                   'a change to a published collection takes it out of Collections '
                   'until ChessEver approves it again.',
-          style: _noteStyle,
+          style: _noteStyle(context),
         ),
         const SizedBox(height: 14),
         _field(
@@ -946,7 +950,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
           },
         ),
         const SizedBox(height: 22),
-        const Text('Contents', style: _headingStyle),
+        Text('Contents', style: _headingStyle(context)),
         const SizedBox(height: 10),
         CollectionSectionsEditor(
           key: ValueKey(
@@ -989,7 +993,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
           _gamesPreviewSection(detail),
         ],
         const SizedBox(height: 22),
-        const Text('Readers and sales', style: _headingStyle),
+        Text('Readers and sales', style: _headingStyle(context)),
         const SizedBox(height: 10),
         CollectionBookStats(
           bookId: widget.bookId,
@@ -1012,7 +1016,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(question, style: _noteStyle),
+          Text(question, style: _noteStyle(context)),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -1040,12 +1044,12 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     final canApprove = !_busy && !_hasUnsavedDetails && issues.isEmpty;
     final accent =
         detail.inReview
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : detail.changesRequested
-            ? kRedColor
+            ? context.chessColors.error
             : detail.isPublished
-            ? kGreenColor2
-            : kDividerColor;
+            ? context.chessColors.success
+            : context.chessColors.divider;
     final subtitle =
         detail.inReview
             ? [
@@ -1067,11 +1071,14 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       decoration: BoxDecoration(
         color:
             detail.inReview
-                ? kPrimaryColor.withValues(alpha: 0.08)
-                : kWhiteColor.withValues(alpha: 0.03),
+                ? context.chessColors.accent.withValues(alpha: 0.08)
+                : context.chessColors.foreground.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: detail.inReview ? accent.withValues(alpha: 0.35) : kDividerColor,
+          color:
+              detail.inReview
+                  ? accent.withValues(alpha: 0.35)
+                  : context.chessColors.divider,
         ),
       ),
       child: Column(
@@ -1088,9 +1095,12 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                     ? Icons.edit_note_rounded
                     : Icons.menu_book_outlined,
                 size: 18,
-                color: detail.inReview || detail.isPublished || detail.changesRequested
-                    ? accent
-                    : kWhiteColor70,
+                color:
+                    detail.inReview ||
+                            detail.isPublished ||
+                            detail.changesRequested
+                        ? accent
+                        : context.chessColors.secondary,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -1101,14 +1111,14 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                       detail.inReview
                           ? 'Pending review · Superadmin decision'
                           : 'Superadmin · ${detail.ownBook.statusLabel}',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(subtitle, style: _noteStyle),
+                    Text(subtitle, style: _noteStyle(context)),
                   ],
                 ),
               ),
@@ -1119,17 +1129,17 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'What readers get',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1139,12 +1149,12 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                     'Access & price: ${collectionOfferSummary(offer)} · '
                     '${detail.collection.gameCount} '
                     '${detail.collection.gameCount == 1 ? 'game' : 'games'}',
-                    style: _noteStyle,
+                    style: _noteStyle(context),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     'PGN policy: ${collectionCopySummary(offer.copyRules)}',
-                    style: _noteStyle,
+                    style: _noteStyle(context),
                   ),
                 ],
               ),
@@ -1155,23 +1165,25 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: kRedColor.withValues(alpha: 0.08),
+                color: context.chessColors.error.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kRedColor.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: context.chessColors.error.withValues(alpha: 0.3),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Sent back to author',
                     style: TextStyle(
-                      color: kRedColor,
+                      color: context.chessColors.error,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(detail.review.note, style: _noteStyle),
+                  Text(detail.review.note, style: _noteStyle(context)),
                 ],
               ),
             ),
@@ -1180,14 +1192,14 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             const SizedBox(height: 10),
             Text(
               'Before publishing, add ${issues.join(', ')} in Details.',
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.error, fontSize: 12),
             ),
           ],
           if (!detail.isPublished && detail.collection.gameCount == 0) ...[
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'Heads up: this collection has 0 games imported yet.',
-              style: _noteStyle,
+              style: _noteStyle(context),
             ),
           ],
           if (detail.inReview) ...[
@@ -1202,8 +1214,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   icon: Icons.check_circle_outline_rounded,
                   height: 30,
                   tone: DesktopToolbarPillTone.primary,
-                  onPress:
-                      canApprove ? () => _approveAndPublish(detail) : null,
+                  onPress: canApprove ? () => _approveAndPublish(detail) : null,
                   tooltip:
                       _hasUnsavedDetails
                           ? 'Save your edits in Details first'
@@ -1251,7 +1262,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                 const SizedBox(height: 4),
                 Text(
                   _reviewNoteError!,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               const SizedBox(height: 8),
@@ -1278,7 +1292,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   const Spacer(),
                   Text(
                     '${_reviewNote.text.length} / 1000',
-                    style: _noteStyle,
+                    style: _noteStyle(context),
                   ),
                 ],
               ),
@@ -1295,8 +1309,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   icon: Icons.publish_rounded,
                   height: 30,
                   tone: DesktopToolbarPillTone.primary,
-                  onPress:
-                      canApprove ? () => _approveAndPublish(detail) : null,
+                  onPress: canApprove ? () => _approveAndPublish(detail) : null,
                   tooltip:
                       _hasUnsavedDetails
                           ? 'Save your edits in Details first'
@@ -1316,9 +1329,9 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: kWhiteColor.withValues(alpha: 0.03),
+        color: context.chessColors.foreground.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1331,12 +1344,12 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   children: [
                     Text(
                       'Games preview (${detail.collection.gameCount})',
-                      style: _headingStyle,
+                      style: _headingStyle(context),
                     ),
                     const SizedBox(height: 2),
-                    const Text(
+                    Text(
                       'Inspect games and their PGN annotations before publishing.',
-                      style: _noteStyle,
+                      style: _noteStyle(context),
                     ),
                   ],
                 ),
@@ -1361,9 +1374,9 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
           if (_gamesOpen) ...[
             const SizedBox(height: 12),
             if (_gamesLoading && _games.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('Loading games…', style: _noteStyle),
+                child: Text('Loading games…', style: _noteStyle(context)),
               )
             else if (_gamesError != null && _games.isEmpty)
               Column(
@@ -1371,7 +1384,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                 children: [
                   Text(
                     _gamesError!,
-                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   DesktopToolbarPillButton(
@@ -1385,7 +1401,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             else ...[
               for (final row in _games) ...[
                 _gamePreviewRow(row),
-                Divider(height: 1, color: kWhiteColor.withValues(alpha: 0.06)),
+                Divider(
+                  height: 1,
+                  color: context.chessColors.foreground.withValues(alpha: 0.06),
+                ),
               ],
               if (_games.length < _gamesTotal) ...[
                 const SizedBox(height: 10),
@@ -1441,8 +1460,8 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1452,7 +1471,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                         meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: _noteStyle,
+                        style: _noteStyle(context),
                       ),
                   ],
                 ),
@@ -1460,10 +1479,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
               const SizedBox(width: 8),
               DesktopToolbarPillButton(
                 label: expanded ? 'Hide PGN' : 'View PGN',
-                icon:
-                    expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.code_rounded,
+                icon: expanded ? Icons.expand_less_rounded : Icons.code_rounded,
                 height: 26,
                 onPress: () => unawaited(_toggleGamePgn(row.id)),
               ),
@@ -1474,22 +1490,25 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: kBackgroundColor,
+                color: context.chessColors.background,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child:
                   loadingPgn
-                      ? const Text('Loading PGN…', style: _noteStyle)
+                      ? Text('Loading PGN…', style: _noteStyle(context))
                       : _pgnError != null && pgn == null
                       ? Text(
                         _pgnError!,
-                        style: const TextStyle(color: kRedColor, fontSize: 12),
+                        style: TextStyle(
+                          color: context.chessColors.error,
+                          fontSize: 12,
+                        ),
                       )
                       : SelectableText(
                         (pgn ?? '').trim().isEmpty ? '(Empty PGN)' : pgn!,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 11.5,
                           height: 1.45,
                           fontFamily: 'monospace',
@@ -1512,7 +1531,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (!staff && !detail.isArchived && !detail.isPublished && !detail.inReview)
+        if (!staff &&
+            !detail.isArchived &&
+            !detail.isPublished &&
+            !detail.inReview)
           DesktopToolbarPillButton(
             label:
                 detail.changesRequested ? 'Submit again' : 'Submit for review',
@@ -1581,7 +1603,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_coAuthors.isNotEmpty) ...[
-          const Text('More authors', style: _headingStyle),
+          Text('More authors', style: _headingStyle(context)),
           const SizedBox(height: 10),
         ],
         for (var i = 0; i < _coAuthors.length; i++) ...[
@@ -1645,17 +1667,17 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            Text('Cover', style: _headingStyle),
+            Text('Cover', style: _headingStyle(context)),
             SizedBox(width: 6),
-            Text('Optional', style: _noteStyle),
+            Text('Optional', style: _noteStyle(context)),
           ],
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Shown on the collection card and page. You frame it as a 2:3 portrait after choosing.',
-          style: _noteStyle,
+          style: _noteStyle(context),
         ),
         const SizedBox(height: 10),
         Row(
@@ -1720,9 +1742,9 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                   ],
                   if (detail.isPublished) ...[
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'A new cover goes to ChessEver for review.',
-                      style: _noteStyle,
+                      style: _noteStyle(context),
                     ),
                   ],
                   const SizedBox(height: 16),
@@ -1741,17 +1763,17 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            Text('Author photo', style: _headingStyle),
+            Text('Author photo', style: _headingStyle(context)),
             SizedBox(width: 6),
-            Text('Optional', style: _noteStyle),
+            Text('Optional', style: _noteStyle(context)),
           ],
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'A square photo of the author, shown with their name in Collections.',
-          style: _noteStyle,
+          style: _noteStyle(context),
         ),
         const SizedBox(height: 10),
         Row(
@@ -1821,7 +1843,9 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
-          top: BorderSide(color: kWhiteColor.withValues(alpha: 0.06)),
+          top: BorderSide(
+            color: context.chessColors.foreground.withValues(alpha: 0.06),
+          ),
         ),
       ),
       child: Column(
@@ -1834,8 +1858,10 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                 _busy
                     ? DesktopLinearProgress(
                       minHeight: 2,
-                      color: kPrimaryColor,
-                      backgroundColor: kPrimaryColor.withValues(alpha: 0.12),
+                      color: context.chessColors.accent,
+                      backgroundColor: context.chessColors.accent.withValues(
+                        alpha: 0.12,
+                      ),
                     )
                     : null,
           ),
@@ -1853,8 +1879,8 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
                       style: TextStyle(
                         color:
                             !_busy && _error != null
-                                ? kRedColor
-                                : kWhiteColor70,
+                                ? context.chessColors.error
+                                : context.chessColors.secondary,
                         fontSize: 13,
                         height: 18 / 13,
                       ),
@@ -1910,7 +1936,7 @@ class _CollectionBookEditorState extends ConsumerState<_CollectionBookEditor> {
             Text(label),
             if (optional) ...[
               const SizedBox(width: 6),
-              const Text('Optional', style: _noteStyle),
+              Text('Optional', style: _noteStyle(context)),
             ],
           ],
         ),
@@ -1947,5 +1973,5 @@ class _InReviewLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      const Text('Waiting for ChessEver approval', style: _noteStyle);
+      Text('Waiting for ChessEver approval', style: _noteStyle(context));
 }

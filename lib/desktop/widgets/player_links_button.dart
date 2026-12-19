@@ -34,19 +34,19 @@ class PlayerLinksButton extends StatelessWidget {
   Widget build(BuildContext context) => DesktopRankingsButton(
     outlined: true,
     onPress: () => showDesktopDialog<void>(context, builder: _links),
-    child: const Padding(
+    child: Padding(
       padding: EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(FIcons.link, size: 14, color: kPrimaryColor),
+          Icon(FIcons.link, size: 14, color: context.chessColors.accent),
           SizedBox(width: 5),
           Text(
             'Links',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
           ),
         ],
@@ -60,9 +60,9 @@ class PlayerLinksButton extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 380),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         padding: const EdgeInsets.all(8),
         child: Column(
@@ -76,9 +76,9 @@ class PlayerLinksButton extends StatelessWidget {
                     name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -86,11 +86,15 @@ class PlayerLinksButton extends StatelessWidget {
                 DesktopTappable(
                   semanticsLabel: 'Close player links',
                   onPress: () => Navigator.of(context).pop(),
-                  hoverColor: kBlack3Color,
+                  hoverColor: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(8),
-                  child: const SizedBox.square(
+                  child: SizedBox.square(
                     dimension: 44,
-                    child: Icon(FIcons.x, size: 18, color: kWhiteColor70),
+                    child: Icon(
+                      FIcons.x,
+                      size: 18,
+                      color: context.chessColors.secondary,
+                    ),
                   ),
                 ),
               ],
@@ -105,7 +109,7 @@ class PlayerLinksButton extends StatelessWidget {
                   final account = accounts[index];
                   return DesktopTappable(
                     onPress: () => _open(context, account.url),
-                    hoverColor: kBlack3Color,
+                    hoverColor: context.chessColors.hover,
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 50),
@@ -113,26 +117,28 @@ class PlayerLinksButton extends StatelessWidget {
                         horizontal: 10,
                         vertical: 10,
                       ),
-                      decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: kDividerColor)),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: context.chessColors.divider),
+                        ),
                       ),
                       child: Row(
                         children: [
                           Expanded(
                             child: Text(
                               account.label,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
                           const SizedBox(width: 12),
-                          const Icon(
+                          Icon(
                             FIcons.externalLink,
                             size: 16,
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                           ),
                         ],
                       ),

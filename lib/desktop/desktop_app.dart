@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
@@ -23,19 +24,21 @@ final _desktopNavigatorKey = GlobalKey<NavigatorState>();
 /// Desktop text falls back to the OS UI font (SF on macOS, Segoe on Windows).
 /// A browser has no such font to draw with, so the web build uses Inter, the
 /// SF-like face forui already bundles for the desktop chrome.
-final ThemeData _appTheme =
+final _dark = _withFonts(AppTheme.darkTheme);
+final _light = _withFonts(AppTheme.lightTheme);
+ThemeData _withFonts(ThemeData base) =>
     kIsWeb
-        ? AppTheme.darkTheme.copyWith(
-          textTheme: AppTheme.darkTheme.textTheme.apply(
+        ? base.copyWith(
+          textTheme: base.textTheme.apply(
             fontFamily: _webFontFamily,
             fontFamilyFallback: _webFontFallback,
           ),
-          primaryTextTheme: AppTheme.darkTheme.primaryTextTheme.apply(
+          primaryTextTheme: base.primaryTextTheme.apply(
             fontFamily: _webFontFamily,
             fontFamilyFallback: _webFontFallback,
           ),
         )
-        : AppTheme.darkTheme;
+        : base;
 
 const String _webFontFamily = 'packages/forui/Inter';
 const List<String> _webFontFallback = ['Noto Sans Math', 'Noto Sans Symbols 2'];
@@ -47,7 +50,7 @@ GlobalKey<NavigatorState> get desktopRootNavigatorKey => _desktopNavigatorKey;
 /// Top-level widget for the desktop build of ChessEver.
 ///
 /// Mirrors `MyApp` from the mobile path but ships only the desktop-relevant
-/// pieces: dark theme, no native splash, no upgrader dialog, no Material
+/// pieces: no native splash, no upgrader dialog, no Material
 /// orientation lock. The shell handles navigation; we do not push routes for
 /// primary navigation on desktop.
 class DesktopApp extends ConsumerStatefulWidget {
@@ -79,7 +82,9 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
 
   @override
   void dispose() {
-    if (CbhConversionGateway.handler == _convertCbh) CbhConversionGateway.handler = null;
+    if (CbhConversionGateway.handler == _convertCbh) {
+      CbhConversionGateway.handler = null;
+    }
     super.dispose();
   }
 
@@ -91,9 +96,10 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
       onGenerateTitle:
           (_) => pageTitle == null ? appName : '$pageTitle | $appName',
       debugShowCheckedModeBanner: false,
-      theme: _appTheme,
-      darkTheme: _appTheme,
-      themeMode: ThemeMode.dark,
+      theme: _light,
+      darkTheme: _dark,
+      themeMode: ref.watch(themeModeProvider),
+      themeAnimationDuration: Duration.zero,
       navigatorKey: _desktopNavigatorKey,
       scrollBehavior: const DesktopScrollBehavior(),
       navigatorObservers: [
@@ -119,7 +125,7 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
           // desktop browsers report no insets, so nothing moves there.
           child: SafeArea(
             child: FTheme(
-              data: FThemes.zinc.dark,
+              data: context.chessColors.forui,
               child: FToaster(
                 child: DesktopNativeUpdateMenuBridge(
                   navigatorKey: _desktopNavigatorKey,

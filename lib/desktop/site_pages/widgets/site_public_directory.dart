@@ -91,15 +91,15 @@ class SitePublicDirectory extends HookConsumerWidget {
     final category = useState<String?>(null);
     final limit = useState(20);
     return data.when(
-      loading: () => const Text('Loading…', style: kSiteBodyStyle),
+      loading: () => Text('Loading…', style: kSiteBodyStyle(context)),
       error:
           (_, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: PageGrid.space3,
             children: [
-              const Text(
+              Text(
                 'This directory is temporarily unavailable.',
-                style: kSiteBodyStyle,
+                style: kSiteBodyStyle(context),
               ),
               _DirectoryPill(
                 label: 'Retry',
@@ -145,9 +145,9 @@ class SitePublicDirectory extends HookConsumerWidget {
               level: 2,
             ),
             const SizedBox(height: PageGrid.space3),
-            const Text(
+            Text(
               'Follow the written steps, then open the video when you want to see them in action.',
-              style: kSiteBodyStyle,
+              style: kSiteBodyStyle(context),
             ),
             const SizedBox(height: PageGrid.space5),
             Semantics(
@@ -196,13 +196,15 @@ class SitePublicDirectory extends HookConsumerWidget {
             const SizedBox(height: PageGrid.space5),
             Text(
               '${filtered.length} ${filtered.length == 1 ? 'feature' : 'features'}',
-              style: PageTitleRow.subtitleStyle,
+              style: PageTitleRow.subtitleStyle.copyWith(
+                color: context.chessColors.secondary,
+              ),
             ),
             const SizedBox(height: PageGrid.space3),
             if (filtered.isEmpty)
-              const Text(
+              Text(
                 'No features match your search.',
-                style: kSiteBodyStyle,
+                style: kSiteBodyStyle(context),
               ),
             for (final (index, row) in filtered.take(limit.value).indexed) ...[
               if (index > 0) const SizedBox(height: PageGrid.space3),
@@ -242,9 +244,9 @@ class _GuideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kDividerColor),
+      border: Border.all(color: context.chessColors.divider),
     ),
     child: Padding(
       padding: EdgeInsets.only(
@@ -264,7 +266,9 @@ class _GuideCard extends StatelessWidget {
                 if (row.summary.isNotEmpty)
                   Text(
                     row.summary,
-                    style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+                    style: kSiteBodyStyle(
+                      context,
+                    ).copyWith(color: context.chessColors.secondary),
                   ),
                 SiteInlineLinks(
                   links: row.links,

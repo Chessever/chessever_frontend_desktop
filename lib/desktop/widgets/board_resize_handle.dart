@@ -104,11 +104,11 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
           decoration: BoxDecoration(
             color:
                 _active
-                    ? kPrimaryColor.withValues(alpha: 0.94)
+                    ? context.chessColors.accent.withValues(alpha: 0.94)
                     : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
-              color: _active ? kPrimaryColor : Colors.transparent,
+              color: _active ? context.chessColors.accent : Colors.transparent,
             ),
             boxShadow:
                 _active
@@ -124,12 +124,19 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
           // The grip ink fades with the fill (same duration and curve)
           // instead of snapping dark on the first frame of a 120 ms fade.
           child: TweenAnimationBuilder<Color?>(
-            tween: ColorTween(end: _active ? kBackgroundColor : kWhiteColor70),
+            tween: ColorTween(
+              end:
+                  _active
+                      ? context.chessColors.background
+                      : context.chessColors.secondary,
+            ),
             duration: _kGrabFade,
             curve: Curves.easeOutCubic,
             builder:
                 (context, color, _) => CustomPaint(
-                  painter: _ResizeGripPainter(color: color ?? kWhiteColor70),
+                  painter: _ResizeGripPainter(
+                    color: color ?? context.chessColors.secondary,
+                  ),
                 ),
           ),
         ),

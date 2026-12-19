@@ -58,16 +58,18 @@ class CollectionCoverThumb extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.12),
+        color: context.chessColors.accent.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.35),
+        ),
       ),
       child: Icon(
         kind == CollectionKind.event
             ? Icons.emoji_events_outlined
             : Icons.auto_stories_outlined,
         size: size * 0.56,
-        color: kPrimaryColor,
+        color: context.chessColors.accent,
       ),
     );
     final url = coverUrl?.trim() ?? '';
@@ -118,14 +120,19 @@ class CollectionStarButton extends ConsumerWidget {
                   // Gold, as the phone draws it.
                   ? const DesktopIcon(SvgAsset.starFilledIcon, size: _glyphSize)
                   : TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(end: lit ? kWhiteColor : kWhiteColor70),
+                    tween: ColorTween(
+                      end:
+                          lit
+                              ? context.chessColors.foreground
+                              : context.chessColors.secondary,
+                    ),
                     duration: const Duration(milliseconds: 120),
                     curve: Curves.easeOut,
                     builder:
                         (context, color, _) => _LineGlyph(
                           SvgAsset.starIcon,
                           size: _glyphSize,
-                          color: color ?? kWhiteColor70,
+                          color: color ?? context.chessColors.secondary,
                         ),
                   ),
       onPress: () => unawaited(pressCollectionStar(context, collection)),
@@ -161,14 +168,19 @@ class CollectionShareButton extends StatelessWidget {
             debugLabel: 'collection-share',
             glyph:
                 (lit) => TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: lit ? kWhiteColor : kWhiteColor70),
+                  tween: ColorTween(
+                    end:
+                        lit
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
+                  ),
                   duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOut,
                   builder:
                       (context, color, _) => Icon(
                         Icons.ios_share_rounded,
                         size: _glyphSize,
-                        color: color ?? kWhiteColor70,
+                        color: color ?? context.chessColors.secondary,
                       ),
                 ),
             onPress: () {
@@ -709,14 +721,15 @@ class _SortHeaderCellState extends State<_SortHeaderCell>
             widget.column == CollectionSortColumn.lastGameAdded);
     final ascending = widget.sort.ascending;
     final color =
-        active
-            ? kWhiteColor
-            : (_hovered || _focused ? kWhiteColor70 : kLightGreyColor);
+        active || _hovered || _focused
+            ? context.chessColors.foreground
+            : context.chessColors.metadata;
     // The label's line is as tall as the direction mark, with its capitals
     // in the middle of it. A typeface sets its capitals off the centre of
     // its line box, each by its own amount; anchored on the baseline, the
     // label and the mark share a centre on every platform.
-    final capitals = (kLibraryCatalogHeaderStyle.fontSize ?? 10.5) * 0.7;
+    final capitals =
+        (kLibraryCatalogHeaderStyle(context).fontSize ?? 10.5) * 0.7;
     final label = Flexible(
       child: SizedBox(
         height: _SortMark.size,
@@ -728,9 +741,9 @@ class _SortHeaderCellState extends State<_SortHeaderCell>
             key: ValueKey(active),
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
-            style: DefaultTextStyle.of(
-              context,
-            ).style.merge(kLibraryCatalogHeaderStyle.copyWith(color: color)),
+            style: DefaultTextStyle.of(context).style.merge(
+              kLibraryCatalogHeaderStyle(context).copyWith(color: color),
+            ),
             child: Text(
               widget.label,
               maxLines: 1,
@@ -812,10 +825,10 @@ class _SortMark extends StatelessWidget {
       quarterTurns: ascending ? 2 : 0,
       child: Transform.translate(
         offset: const Offset(-size * _drawnOffCentre, 0),
-        child: const _LineGlyph(
+        child: _LineGlyph(
           SvgAsset.arrowDown,
           size: size,
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
         ),
       ),
     );
@@ -927,8 +940,8 @@ class _CollectionDateCell extends StatelessWidget {
     value,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
-    style: const TextStyle(
-      color: kWhiteColor70,
+    style: TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 11.5,
       fontWeight: FontWeight.w600,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -966,7 +979,7 @@ class CollectionTitleLine extends StatelessWidget {
     final note = caption?.trim() ?? '';
     return Text.rich(
       TextSpan(
-        style: libraryCatalogTitleStyle(selected: selected),
+        style: libraryCatalogTitleStyle(context, selected: selected),
         children: [
           TextSpan(text: title),
           if (locked)
@@ -981,7 +994,10 @@ class CollectionTitleLine extends StatelessWidget {
             TextSpan(
               text: '   $note',
               style: TextStyle(
-                color: note == 'Owned' ? kWhiteColor : kWhiteColor70,
+                color:
+                    note == 'Owned'
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -990,8 +1006,8 @@ class CollectionTitleLine extends StatelessWidget {
           if (note.isNotEmpty)
             TextSpan(
               text: '   $note',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.metadata,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
               ),

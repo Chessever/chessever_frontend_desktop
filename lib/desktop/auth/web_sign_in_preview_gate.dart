@@ -217,7 +217,7 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
     final content = _content(context, appUri, compact);
     if (!compact) return content;
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [
           Expanded(child: content),
@@ -331,7 +331,7 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
                       // This preview is only entered from the web sign-in gate.
                       enabled: true,
                       child: ColoredBox(
-                        color: kBackgroundColor,
+                        color: context.chessColors.background,
                         child: LayoutBuilder(
                           builder: (context, constraints) {
                             final destination = _destination(location);
@@ -475,22 +475,31 @@ class _PreviewTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: kDesktopChromeBarHeight,
-    decoration: const BoxDecoration(
-      color: kBlack2Color,
-      border: Border(bottom: BorderSide(color: kDividerColor)),
+    decoration: BoxDecoration(
+      color: context.chessColors.panel,
+      border: Border(bottom: BorderSide(color: context.chessColors.divider)),
     ),
     child: Row(
       children: [
         const SizedBox(width: 14),
-        const Icon(Icons.arrow_back_rounded, color: kWhiteColor70, size: 18),
+        Icon(
+          Icons.arrow_back_rounded,
+          color: context.chessColors.secondary,
+          size: 18,
+        ),
         const SizedBox(width: 22),
-        const Icon(Icons.arrow_forward_rounded, color: kWhiteColor70, size: 18),
+        Icon(
+          Icons.arrow_forward_rounded,
+          color: context.chessColors.secondary,
+          size: 18,
+        ),
         const SizedBox(width: 24),
         Expanded(
           child: Row(
             children: [
               Flexible(
                 child: _tab(
+                  context,
                   'Events',
                   Icons.emoji_events_outlined,
                   title == 'Events',
@@ -499,6 +508,7 @@ class _PreviewTabs extends StatelessWidget {
               if (title != 'Events')
                 Flexible(
                   child: _tab(
+                    context,
                     title,
                     title == 'Likes'
                         ? Icons.favorite_border
@@ -507,54 +517,67 @@ class _PreviewTabs extends StatelessWidget {
                   ),
                 ),
               if (MediaQuery.sizeOf(context).width >= 1100)
-                Flexible(child: _tab('How to use', Icons.help_outline, false)),
+                Flexible(
+                  child: _tab(context, 'How to use', Icons.help_outline, false),
+                ),
             ],
           ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 18),
           child: Icon(
             Icons.account_circle_outlined,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
             size: 28,
           ),
         ),
       ],
     ),
   );
-  Widget _tab(String label, IconData icon, bool active) => Container(
-    width: 212,
-    margin: const EdgeInsets.fromLTRB(0, 5, 8, 0),
-    padding: const EdgeInsets.symmetric(horizontal: 18),
-    decoration: BoxDecoration(
-      color: active ? kBackgroundColor : kBlack3Color,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
-      border: Border(
-        top: BorderSide(
-          color: active ? kPrimaryColor : Colors.transparent,
-          width: 2,
-        ),
-      ),
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, size: 16, color: active ? kPrimaryColor : kWhiteColor70),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Text(
-            label,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: kWhiteColor,
+  Widget _tab(BuildContext context, String label, IconData icon, bool active) =>
+      Container(
+        width: 212,
+        margin: const EdgeInsets.fromLTRB(0, 5, 8, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        decoration: BoxDecoration(
+          color:
+              active
+                  ? context.chessColors.background
+                  : context.chessColors.hover,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+          border: Border(
+            top: BorderSide(
+              color: active ? context.chessColors.accent : Colors.transparent,
+              width: 2,
             ),
           ),
         ),
-      ],
-    ),
-  );
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color:
+                  active
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: context.chessColors.foreground,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _PreviewPage extends StatelessWidget {
@@ -633,37 +656,40 @@ class _PreviewPage extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                   borderRadius: BorderRadius.circular(5),
                 ),
-                child: const Text(
+                child: Text(
                   'Preview',
-                  style: TextStyle(color: kWhiteColor70, fontSize: 11),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 11,
+                  ),
                 ),
               ),
               if (MediaQuery.sizeOf(context).width >= 800) ...[
                 const SizedBox(width: 16),
-                const Icon(
+                Icon(
                   Icons.view_agenda_outlined,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                   size: 19,
                 ),
                 const SizedBox(width: 18),
-                const Icon(
+                Icon(
                   Icons.table_rows_outlined,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                   size: 19,
                 ),
                 const SizedBox(width: 18),
-                const Icon(
+                Icon(
                   Icons.grid_view_rounded,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   size: 19,
                 ),
                 const SizedBox(width: 18),
-                const Icon(
+                Icon(
                   Icons.refresh_rounded,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                   size: 19,
                 ),
               ],
@@ -690,26 +716,26 @@ class _PreviewPage extends StatelessWidget {
                 ),
                 if (MediaQuery.sizeOf(context).width >= 800) ...[
                   const SizedBox(width: 22),
-                  const Icon(
+                  Icon(
                     Icons.chevron_left,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     size: 20,
                   ),
                   const SizedBox(width: 18),
                   Flexible(
                     child: Text(
                       data?.labels[location.period] ?? '',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                       ),
                     ),
                   ),
                   const SizedBox(width: 18),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     size: 20,
                   ),
                 ],
@@ -777,25 +803,28 @@ class _PrivateLayout extends StatelessWidget {
                   width: 190,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: kBlack2Color,
+                    color: context.chessColors.panel,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Icon(Icons.folder_outlined, color: kWhiteColor70),
+                      Icon(
+                        Icons.folder_outlined,
+                        color: context.chessColors.secondary,
+                      ),
                       const SizedBox(height: 12),
-                      const Divider(color: kDividerColor),
+                      Divider(color: context.chessColors.divider),
                     ],
                   ),
                 ),
@@ -804,26 +833,26 @@ class _PrivateLayout extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: kBlack2Color,
+                    color: context.chessColors.panel,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.search_rounded,
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                             size: 18,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Search $title',
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -831,12 +860,12 @@ class _PrivateLayout extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 18),
-                      const Divider(color: kDividerColor),
+                      Divider(color: context.chessColors.divider),
                       const SizedBox(height: 24),
                       Text(
                         'Your ${title.toLowerCase()} will appear after sign-in.',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 13,
                         ),
                       ),
@@ -882,15 +911,18 @@ class _PlayersPreview extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       itemCount: rows.length,
       separatorBuilder:
-          (_, i) => const Divider(height: 1, color: kDividerColor),
+          (_, i) => Divider(height: 1, color: context.chessColors.divider),
       itemBuilder:
           (_, i) => SizedBox(
             height: 58,
             child: Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: kBlack3Color,
-                  child: Icon(Icons.person_outline, color: kWhiteColor70),
+                CircleAvatar(
+                  backgroundColor: context.chessColors.hover,
+                  child: Icon(
+                    Icons.person_outline,
+                    color: context.chessColors.secondary,
+                  ),
                 ),
                 const SizedBox(width: 16),
                 FederationFlag(
@@ -903,8 +935,8 @@ class _PlayersPreview extends StatelessWidget {
                   width: 38,
                   child: Text(
                     rows[i].title,
-                    style: const TextStyle(
-                      color: kPrimaryColor,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -912,12 +944,15 @@ class _PlayersPreview extends StatelessWidget {
                 Expanded(
                   child: Text(
                     rows[i].name,
-                    style: const TextStyle(color: kWhiteColor, fontSize: 14),
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontSize: 14,
+                    ),
                   ),
                 ),
                 Text(
                   rows[i].rating > 0 ? '${rows[i].rating}' : '',
-                  style: const TextStyle(color: kWhiteColor70),
+                  style: TextStyle(color: context.chessColors.secondary),
                 ),
               ],
             ),
@@ -1008,10 +1043,10 @@ class _CalendarPreview extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
+                        Text(
                           'Events',
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1021,14 +1056,16 @@ class _CalendarPreview extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: kBlack2Color,
+                              color: context.chessColors.panel,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: kDividerColor),
+                              border: Border.all(
+                                color: context.chessColors.divider,
+                              ),
                             ),
                             child: Text(
                               name,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 13,
                               ),
                             ),
@@ -1043,8 +1080,8 @@ class _CalendarPreview extends StatelessWidget {
                     children: [
                       Text(
                         '${months[date.month - 1]} ${date.year}',
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1067,8 +1104,8 @@ class _CalendarPreview extends StatelessWidget {
                                 child: Text(
                                   day,
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: kWhiteColor70,
+                                  style: TextStyle(
+                                    color: context.chessColors.secondary,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -1094,19 +1131,18 @@ class _CalendarPreview extends StatelessWidget {
                                     decoration: BoxDecoration(
                                       color:
                                           day == date.day
-                                              ? kPrimaryColor.withValues(
-                                                alpha: .08,
-                                              )
-                                              : kBlack2Color,
+                                              ? context.chessColors.accent
+                                                  .withValues(alpha: .08)
+                                              : context.chessColors.panel,
                                       border: Border.all(
-                                        color: kDividerColor,
+                                        color: context.chessColors.divider,
                                         width: .5,
                                       ),
                                     ),
                                     child: Text(
                                       day >= 1 && day <= count ? '$day' : '',
-                                      style: const TextStyle(
-                                        color: kWhiteColor70,
+                                      style: TextStyle(
+                                        color: context.chessColors.secondary,
                                         fontSize: 13,
                                       ),
                                     ),

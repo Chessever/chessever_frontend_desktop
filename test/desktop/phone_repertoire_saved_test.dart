@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show Theme;
 import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart' show FIcons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -76,6 +78,7 @@ Future<void> _show(
   WidgetTester tester, {
   List<RepertoireEntry>? entries,
   bool subscribed = false,
+  bool light = false,
   Size size = const Size(390, 760),
   VoidCallback? onAdd,
   ValueChanged<RepertoireEntry>? onSelect,
@@ -93,6 +96,7 @@ Future<void> _show(
       ),
     );
   }
+  final colors = light ? ChessColors.light : ChessColors.dark;
   final saved = PhoneRepertoireSaved(
     entries: entries ?? [_position, _najdorf, _lopez],
     subscribed: subscribed,
@@ -105,7 +109,7 @@ Future<void> _show(
     ProviderScope(
       overrides: [boardSettingsProviderNew.overrideWith(_Board.new)],
       child: WidgetsApp(
-        color: kBackgroundColor,
+        color: colors.background,
         textStyle: const TextStyle(fontFamily: 'Geist'),
         pageRouteBuilder:
             <T>(settings, builder) => PageRouteBuilder<T>(
@@ -113,10 +117,12 @@ Future<void> _show(
               pageBuilder: (context, _, _) => builder(context),
             ),
         builder:
-            (context, child) =>
-                RepaintBoundary(key: phoneShotKey, child: child!),
+            (context, child) => Theme(
+              data: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+              child: RepaintBoundary(key: phoneShotKey, child: child!),
+            ),
         home: ColoredBox(
-          color: kBackgroundColor,
+          color: colors.background,
           child:
               onGames == null
                   ? saved
@@ -243,6 +249,21 @@ void main() {
     await _settle(tester);
     expect(removed, unorderedEquals([_najdorf, _position]));
     expect(find.text('Done'), findsNothing);
+  });
+
+  testWidgets('a light swipe action shows a contrasting delete icon', (
+    tester,
+  ) async {
+    await _show(tester, light: true);
+    final row = find.byKey(ValueKey('repertoire_row:${_lopez.id}'));
+    final gesture = await tester.startGesture(tester.getCenter(row));
+    await gesture.moveBy(const Offset(-40, 0));
+    await gesture.moveBy(const Offset(-50, 0));
+    await tester.pump();
+    final icon = find.descendant(of: row, matching: find.byIcon(FIcons.trash2));
+    expect(tester.widget<Icon>(icon).color, ChessColors.light.background);
+    await gesture.cancel();
+    await _settle(tester);
   });
 
   testWidgets(

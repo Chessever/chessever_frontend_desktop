@@ -80,7 +80,7 @@ class RankingsPane extends ConsumerWidget {
       ),
     };
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [
           if (isCompactWebLayout(context))
@@ -1394,7 +1394,10 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
               icon: Icon(
                 _expanded ? FIcons.x : FIcons.search,
                 size: 19,
-                color: _expanded ? kPrimaryColor : kWhiteColor,
+                color:
+                    _expanded
+                        ? context.chessColors.accent
+                        : context.chessColors.foreground,
               ),
               onPress: _toggleSearch,
             )
@@ -1407,8 +1410,8 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                     widget.countryName == null
                         ? 'Search this list'
                         : 'Search in ${widget.countryName}',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1455,9 +1458,11 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                           ),
                           DecoratedSliver(
                             decoration: BoxDecoration(
-                              color: kBlack2Color,
+                              color: context.chessColors.panel,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: kDividerColor),
+                              border: Border.all(
+                                color: context.chessColors.divider,
+                              ),
                             ),
                             sliver: SliverMainAxisGroup(
                               slivers: [
@@ -1695,8 +1700,8 @@ class _FederationRow extends StatelessWidget {
 
 const _wideRankingTable = 850.0;
 const _tableWidths = [76.0, 112.0, 102.0];
-const _ratingText = TextStyle(
-  color: kPrimaryColor,
+TextStyle _ratingText(BuildContext context) => TextStyle(
+  color: context.chessColors.accent,
   fontWeight: FontWeight.w700,
   fontFeatures: [FontFeature.tabularFigures()],
 );
@@ -1734,7 +1739,7 @@ class _Row extends StatelessWidget {
       border:
           directory
               ? null
-              : const Border(bottom: BorderSide(color: kDividerColor)),
+              : Border(bottom: BorderSide(color: context.chessColors.divider)),
     ),
     child: Padding(
       padding: EdgeInsets.symmetric(
@@ -1766,7 +1771,7 @@ class _Row extends StatelessWidget {
                 child: Text(
                   rank!,
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: header ? 11 : 13,
                     fontWeight: FontWeight.w700,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -1792,7 +1797,10 @@ class _Row extends StatelessWidget {
                         child: Text.rich(
                           TextSpan(
                             style: TextStyle(
-                              color: header ? kWhiteColor70 : kWhiteColor,
+                              color:
+                                  header
+                                      ? context.chessColors.secondary
+                                      : context.chessColors.foreground,
                               fontSize: header ? 11 : 14,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1800,7 +1808,9 @@ class _Row extends StatelessWidget {
                               if (title case final title? when title.isNotEmpty)
                                 TextSpan(
                                   text: '$title ',
-                                  style: const TextStyle(color: kPrimaryColor),
+                                  style: TextStyle(
+                                    color: context.chessColors.accent,
+                                  ),
                                 ),
                               TextSpan(
                                 text: header ? label.toUpperCase() : label,
@@ -1831,8 +1841,8 @@ class _Row extends StatelessWidget {
                               ? 2
                               : 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                       ),
                     ),
@@ -1853,14 +1863,14 @@ class _Row extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style:
                           header
-                              ? const TextStyle(
-                                color: kWhiteColor70,
+                              ? TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                               )
-                              : _ratingText.copyWith(
-                                fontSize: compact ? 14 : 16,
-                              ),
+                              : _ratingText(
+                                context,
+                              ).copyWith(fontSize: compact ? 14 : 16),
                     ),
                     if (inactive && isCompactWebLayout(context))
                       const _Eyebrow('Inactive', muted: true),
@@ -1877,7 +1887,7 @@ class _Row extends StatelessWidget {
                     header ? text.toUpperCase() : text,
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: header ? 11 : 13,
                       fontWeight: header ? FontWeight.w700 : FontWeight.w500,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1910,7 +1920,7 @@ class _Message extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (label != null)
-          Text(label!, style: const TextStyle(color: kWhiteColor70)),
+          Text(label!, style: TextStyle(color: context.chessColors.secondary)),
         if (action != null) action!,
       ],
     ),

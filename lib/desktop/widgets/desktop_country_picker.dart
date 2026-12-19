@@ -21,7 +21,7 @@ Future<Country?> showDesktopCountryPicker(
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, __) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: _DesktopCountryPickerDialog(initialCountry: initialCountry),
           ),
@@ -98,9 +98,9 @@ class _DesktopCountryPickerDialogState
         constraints: const BoxConstraints(maxWidth: 440, maxHeight: 560),
         child: Container(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.48),
@@ -157,13 +157,17 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 16, 10, 14),
       child: Row(
         children: [
-          const Icon(Icons.public_rounded, color: kPrimaryColor, size: 18),
+          Icon(
+            Icons.public_rounded,
+            color: context.chessColors.accent,
+            size: 18,
+          ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
               'Choose country',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.2,
@@ -210,15 +214,15 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.search_off_rounded,
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
             size: 28,
           ),
           const SizedBox(height: 10),
           Text(
             'No countries for "$query"',
-            style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.muted, fontSize: 12),
           ),
         ],
       ),
@@ -263,13 +267,15 @@ class _CountryRowState extends State<_CountryRow> {
             decoration: BoxDecoration(
               color:
                   widget.selected
-                      ? kPrimaryColor.withValues(alpha: 0.14)
-                      : (_hovered ? kBlack3Color : Colors.transparent),
+                      ? context.chessColors.accent.withValues(alpha: 0.14)
+                      : (_hovered
+                          ? context.chessColors.hover
+                          : Colors.transparent),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color:
                     widget.selected
-                        ? kPrimaryColor.withValues(alpha: 0.45)
+                        ? context.chessColors.accent.withValues(alpha: 0.45)
                         : Colors.transparent,
               ),
             ),
@@ -287,8 +293,8 @@ class _CountryRowState extends State<_CountryRow> {
                     widget.country.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -296,8 +302,8 @@ class _CountryRowState extends State<_CountryRow> {
                 ),
                 Text(
                   code,
-                  style: const TextStyle(
-                    color: kLightGreyColor,
+                  style: TextStyle(
+                    color: context.chessColors.muted,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -305,10 +311,10 @@ class _CountryRowState extends State<_CountryRow> {
                 ),
                 if (widget.selected) ...[
                   const SizedBox(width: 8),
-                  const Icon(
+                  Icon(
                     Icons.check_rounded,
                     size: 16,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                   ),
                 ],
               ],

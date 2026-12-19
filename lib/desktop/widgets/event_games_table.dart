@@ -3077,7 +3077,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) => _railFocusNode.requestFocus(),
         child: Container(
-          decoration: const BoxDecoration(color: kBlack2Color),
+          decoration: BoxDecoration(color: context.chessColors.panel),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -3090,8 +3090,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                       pendingOpenLabel,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kPrimaryColor,
+                      style: TextStyle(
+                        color: context.chessColors.accent,
                         fontSize: 12,
                       ),
                     ),
@@ -3109,9 +3109,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                       Container(
                         height: 48,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           border: Border(
-                            bottom: BorderSide(color: kDividerColor),
+                            bottom: BorderSide(
+                              color: context.chessColors.divider,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -3153,8 +3155,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                     : _railHeading(resolved.kind),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
                                   height: 1.15,
@@ -3166,8 +3168,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                             const SizedBox(width: 8),
                             Text(
                               countText,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: [FontFeature.tabularFigures()],
@@ -3221,8 +3223,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           child: DesktopSearchField(
                             key: const ValueKey('event-rail-search'),
                             controller: _searchController,
-                            fillColor: kBackgroundColor,
-                            hintColor: kWhiteColor.withValues(alpha: 0.60),
+                            fillColor: context.chessColors.background,
+                            hintColor: context.chessColors.subduedText(
+                              darkAlpha: 0.60,
+                            ),
                             focusNode: _searchFocus,
                             hintText: 'Search players or teams…',
                             onChanged: _updateSearch,
@@ -3540,7 +3544,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                                   _localScrollBoundary == 1) ||
                                               (label == 'Previous' &&
                                                   _localScrollBoundary == -1))
-                                      ? kPrimaryColor
+                                      ? context.chessColors.accent
                                       : null,
                             ),
                           ),
@@ -3551,8 +3555,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         );
     return Container(
       key: const ValueKey('local-page-footer'),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         children: [
@@ -5539,8 +5543,7 @@ class _EventRoundSegment {
   final String id;
   final String? title;
   final _MatchScore? score;
-  String? get scoreLabel =>
-      title == null ? null : score?.span.toPlainText() ?? '';
+  String? get scoreLabel => title == null ? null : score?.label ?? '';
   final List<TournamentGameSummary> games;
 
   /// Match-play knockout matches only (`lib/desktop/knockout/match_play.dart`):
@@ -6244,19 +6247,25 @@ class _MatchScore {
   final double left;
   final double right;
 
-  TextSpan _side(double points, double opponent) {
-    final color = points > opponent ? kPrimaryColor : kRedColor;
+  TextSpan _side(BuildContext context, double points, double opponent) {
+    final color =
+        points > opponent
+            ? context.chessColors.accent
+            : context.chessColors.error;
     return TextSpan(
       text: _formatMatchPoints(points),
       style: points == opponent ? null : TextStyle(color: color),
     );
   }
 
-  TextSpan get span => TextSpan(
+  String get label =>
+      '${_formatMatchPoints(left)}–${_formatMatchPoints(right)}';
+
+  TextSpan span(BuildContext context) => TextSpan(
     children: [
-      _side(left, right),
+      _side(context, left, right),
       const TextSpan(text: '–'),
-      _side(right, left),
+      _side(context, right, left),
     ],
   );
 }
@@ -6517,10 +6526,10 @@ class _EventGamePlayerLine extends StatelessWidget {
     final trailingStyle = TextStyle(
       color:
           result != null
-              ? _eventGameResultColor(result)
+              ? _eventGameResultColor(context.chessColors, result)
               : clockSeconds != null && clockActive
-              ? kPrimaryColor
-              : kWhiteColor70,
+              ? context.chessColors.accent
+              : context.chessColors.secondary,
       fontSize: 12.5,
       fontWeight:
           result == null && clockSeconds != null && clockActive
@@ -6642,12 +6651,12 @@ class _FixedLineSlot extends StatelessWidget {
   }
 }
 
-Color _eventGameResultColor(String result) {
+Color _eventGameResultColor(ChessColors palette, String result) {
   return switch (result) {
-    '1' => kPrimaryColor,
-    '0' => kRedColor,
-    '½' => kWhiteColor70,
-    _ => kLightGreyColor,
+    '1' => palette.accent,
+    '0' => palette.error,
+    '½' => palette.secondary,
+    _ => palette.muted,
   };
 }
 
@@ -8113,10 +8122,12 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
     final selected = widget.selected;
     final bg =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.18)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.18)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final border =
-        selected ? kPrimaryColor.withValues(alpha: 0.72) : Colors.transparent;
+        selected
+            ? context.chessColors.accent.withValues(alpha: 0.72)
+            : Colors.transparent;
 
     final payload = widget.dragPayload;
     Widget draggable(Widget row) =>
@@ -8177,7 +8188,9 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                       selected
                           ? [
                             BoxShadow(
-                              color: kPrimaryColor.withValues(alpha: 0.18),
+                              color: context.chessColors.accent.withValues(
+                                alpha: 0.18,
+                              ),
                               blurRadius: 14,
                               offset: const Offset(0, 3),
                             ),
@@ -8442,22 +8455,24 @@ class _EventRoundTable extends StatelessWidget {
             rowDecorationBuilder: (game, hovered) {
               final selected = _isSelected(game);
               final hasFollowingGame = game.id != games.last.id;
-              final selection = kPrimaryColor.withValues(
+              final selection = context.chessColors.accent.withValues(
                 alpha: hovered ? 0.22 : 0.17,
               );
               return BoxDecoration(
                 color:
                     selected
                         ? null
-                        : (hovered ? kBlack3Color : Colors.transparent),
+                        : (hovered
+                            ? context.chessColors.hover
+                            : Colors.transparent),
                 gradient:
                     selected
                         ? LinearGradient(
                           begin: Alignment.centerLeft,
                           end: Alignment.centerRight,
                           colors: <Color>[
-                            kPrimaryColor,
-                            kPrimaryColor,
+                            context.chessColors.accent,
+                            context.chessColors.accent,
                             selection,
                             selection,
                           ],
@@ -8468,7 +8483,7 @@ class _EventRoundTable extends StatelessWidget {
                 border: Border(
                   bottom:
                       hasFollowingGame && !selected
-                          ? const BorderSide(color: kDividerColor)
+                          ? BorderSide(color: context.chessColors.divider)
                           : BorderSide.none,
                 ),
               );
@@ -8592,13 +8607,14 @@ class _BoardEventRailTabState extends State<_BoardEventRailTab> {
                 curve: Curves.easeOutCubic,
                 padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
                 decoration: BoxDecoration(
-                  color: _hovered ? kBlack3Color : Colors.transparent,
+                  color:
+                      _hovered ? context.chessColors.hover : Colors.transparent,
                   border: Border(
                     bottom: BorderSide(
                       width: 2,
                       color:
                           widget.selected || _focused
-                              ? kPrimaryColor
+                              ? context.chessColors.accent
                               : Colors.transparent,
                     ),
                   ),
@@ -8611,7 +8627,10 @@ class _BoardEventRailTabState extends State<_BoardEventRailTab> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: active ? kWhiteColor : kWhiteColor70,
+                        color:
+                            active
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                         fontSize: 13.5,
                         fontWeight: weight,
                       ),
@@ -8656,12 +8675,12 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
       child: Row(
         children: [
           if (loading) ...[
-            const SizedBox(
+            SizedBox(
               width: 12,
               height: 12,
               child: CircularProgressIndicator(
                 strokeWidth: 1.6,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             ),
             const SizedBox(width: 8),
@@ -8671,7 +8690,10 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+              ),
             ),
           ),
           if (!loading && onRefresh != null)
@@ -8687,8 +8709,8 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
                   ),
                   child: Text(
                     actionLabel,
-                    style: const TextStyle(
-                      color: kPrimaryColor,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -8780,7 +8802,7 @@ class _GamesPaginationSection extends StatelessWidget {
                     "Couldn't load more games",
                     key: const ValueKey('database-pagination-error'),
                     style: TextStyle(
-                      color: kRedColor.withValues(alpha: 0.82),
+                      color: context.chessColors.error.withValues(alpha: 0.82),
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -8794,20 +8816,22 @@ class _GamesPaginationSection extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (isLoading) ...[
-                        const SizedBox(
+                        SizedBox(
                           width: 13,
                           height: 13,
                           child: DesktopSpinner(
                             strokeWidth: 1.6,
-                            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                            valueColor: AlwaysStoppedAnimation(
+                              context.chessColors.accent,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                       ],
                       Text(
                         isLoading ? 'Loading more games' : 'More games below',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -8965,9 +8989,9 @@ class _LoadingRoundHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: const Row(
         children: [
@@ -8991,7 +9015,7 @@ class _LoadingGameRow extends StatelessWidget {
       height: 50,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.36),
+        color: context.chessColors.hover.withValues(alpha: 0.36),
         borderRadius: BorderRadius.circular(6),
       ),
       child: const Row(
@@ -9043,7 +9067,7 @@ class _ShimmerBlock extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        color: kWhiteColor.withValues(alpha: 0.08),
+        color: context.chessColors.foreground.withValues(alpha: 0.08),
       ),
     );
   }
@@ -9140,13 +9164,21 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                   decoration: BoxDecoration(
                     color: Color.lerp(
                       widget.expanded
-                          ? Color.lerp(kBlack3Color, kDividerColor, 0.4)
-                          : Color.lerp(kBlack2Color, kBlack3Color, 0.6),
-                      kDividerColor,
+                          ? Color.lerp(
+                            context.chessColors.hover,
+                            context.chessColors.divider,
+                            0.4,
+                          )
+                          : Color.lerp(
+                            context.chessColors.panel,
+                            context.chessColors.hover,
+                            0.6,
+                          ),
+                      context.chessColors.divider,
                       t,
                     ),
                     borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: child,
                 );
@@ -9172,8 +9204,8 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 group.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -9183,17 +9215,17 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                               const SizedBox(width: 6),
                               Semantics(
                                 label: showLiveLabel ? null : 'Live',
-                                child: const LiveFirstMark(
+                                child: LiveFirstMark(
                                   size: 16,
-                                  color: kRedColor,
+                                  color: context.chessColors.error,
                                 ),
                               ),
                               if (showLiveLabel) ...[
                                 const SizedBox(width: 3),
-                                const Text(
+                                Text(
                                   'LIVE',
                                   style: TextStyle(
-                                    color: kRedColor,
+                                    color: context.chessColors.error,
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.35,
@@ -9214,7 +9246,9 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 subtitle,
                                 maxLines: 1,
                                 style: TextStyle(
-                                  color: kWhiteColor.withValues(alpha: 0.63),
+                                  color: context.chessColors.subduedText(
+                                    darkAlpha: 0.63,
+                                  ),
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w500,
                                   fontFeatures: const [
@@ -9292,8 +9326,8 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                   color:
                                       widget.allMatchupsExpanded &&
                                               !_toggleAllFocused
-                                          ? kWhiteColor70
-                                          : kPrimaryColor,
+                                          ? context.chessColors.secondary
+                                          : context.chessColors.accent,
                                 ),
                               ),
                             ),
@@ -9313,10 +9347,10 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                           filterQuality: _chevronTurnQuality(t),
                           child: child,
                         ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.keyboard_arrow_down_rounded,
                       size: 17,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                   ),
                 ],
@@ -9406,7 +9440,7 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                   decoration: BoxDecoration(
                     color:
                         _hovered || _focused
-                            ? kBlack3Color
+                            ? context.chessColors.hover
                             : Colors.transparent,
                     borderRadius: BorderRadius.circular(5),
                   ),
@@ -9421,10 +9455,10 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                               filterQuality: _chevronTurnQuality(t),
                               child: child,
                             ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.keyboard_arrow_down_rounded,
                           size: 15,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                       const SizedBox(width: 3),
@@ -9433,8 +9467,8 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                           widget.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.2,
@@ -9444,10 +9478,10 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                       if (score != null) ...[
                         const SizedBox(width: 8),
                         Text.rich(
-                          score.span,
+                          score.span(context),
                           maxLines: 1,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                             fontFeatures: [FontFeature.tabularFigures()],
@@ -9483,7 +9517,10 @@ class _BoardBadge extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: selected ? kPrimaryColor : kWhiteColor70,
+        color:
+            selected
+                ? context.chessColors.accent
+                : context.chessColors.secondary,
         fontSize: 11,
         fontWeight: FontWeight.w800,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -9548,12 +9585,15 @@ class _PlayerCell extends StatelessWidget {
     final ratingText = rating > 0 ? rating.toString() : '';
     final pair = this.pair;
     final nameStyle = TextStyle(
-      color: selected ? kWhiteColor : kWhiteColor.withValues(alpha: 0.94),
+      color:
+          selected
+              ? context.chessColors.foreground
+              : context.chessColors.foreground.withValues(alpha: 0.94),
       fontSize: 13,
       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
     );
-    const titleStyle = TextStyle(
-      color: kPrimaryColor,
+    final titleStyle = TextStyle(
+      color: context.chessColors.accent,
       fontSize: 11,
       fontWeight: FontWeight.w700,
     );
@@ -9623,7 +9663,7 @@ class _PlayerCell extends StatelessWidget {
                 overflow: TextOverflow.fade,
                 softWrap: false,
                 style: TextStyle(
-                  color: kWhiteColor.withValues(alpha: 0.60),
+                  color: context.chessColors.subduedText(darkAlpha: 0.60),
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -9668,7 +9708,7 @@ class _StatusPill extends StatelessWidget {
         maxLines: 1,
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: kWhiteColor.withValues(alpha: 0.55),
+          color: context.chessColors.subduedText(darkAlpha: 0.55),
           fontSize: 11,
           fontWeight: FontWeight.w600,
           fontFeatures: const [FontFeature.tabularFigures()],
@@ -9684,10 +9724,10 @@ class _LiveBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Text(
+    return Text(
       'LIVE',
       style: TextStyle(
-        color: kPrimaryColor,
+        color: context.chessColors.accent,
         fontSize: 12,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.35,
@@ -9719,15 +9759,20 @@ class _ResultText extends StatelessWidget {
       height: 1.0,
     );
     final strong = base.copyWith(
-      color: kPrimaryColor,
+      color: context.chessColors.accent,
       fontWeight: FontWeight.w700,
     );
-    final weak = base.copyWith(color: kRedColor, fontWeight: FontWeight.w700);
+    final weak = base.copyWith(
+      color: context.chessColors.error,
+      fontWeight: FontWeight.w700,
+    );
     final neutral = base.copyWith(
-      color: kWhiteColor.withValues(alpha: 0.62),
+      color: context.chessColors.subduedText(darkAlpha: 0.62),
       fontWeight: FontWeight.w600,
     );
-    final sep = base.copyWith(color: kWhiteColor.withValues(alpha: 0.28));
+    final sep = base.copyWith(
+      color: context.chessColors.subduedText(darkAlpha: 0.28),
+    );
     final whiteStyle = switch (outcome) {
       _ResultOutcome.white => strong,
       _ResultOutcome.black => weak,
@@ -9783,7 +9828,12 @@ class _GameRailCloseButtonState extends State<_GameRailCloseButton> {
               height: 22,
               child: Center(
                 child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: _hover ? kWhiteColor : kWhiteColor70),
+                  tween: ColorTween(
+                    end:
+                        _hover
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
+                  ),
                   duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOutCubic,
                   builder:

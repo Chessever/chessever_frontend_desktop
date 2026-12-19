@@ -181,7 +181,7 @@ class _PlayerDownloadOptionsDialogState
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Material(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(10),
             child: DesktopScrollHost(
               child: SingleChildScrollView(
@@ -194,11 +194,11 @@ class _PlayerDownloadOptionsDialogState
                     children: [
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               'Download games',
                               style: TextStyle(
-                                color: kWhiteColor,
+                                color: context.chessColors.foreground,
                                 fontSize: 20,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -214,16 +214,16 @@ class _PlayerDownloadOptionsDialogState
                       const SizedBox(height: 6),
                       Text(
                         '${widget.account.source.label} · ${widget.account.username}',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 13,
                         ),
                       ),
                       const SizedBox(height: 22),
-                      const Text(
+                      Text(
                         'Time controls',
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -299,10 +299,10 @@ class _PlayerDownloadOptionsDialogState
                         },
                       ),
                       const SizedBox(height: 10),
-                      const Text(
+                      Text(
                         'Leave the starting date blank for all history. An end date of today keeps future syncs open. Dates include the whole selected day (UTC).',
                         style: TextStyle(
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.4,
                         ),
@@ -312,8 +312,8 @@ class _PlayerDownloadOptionsDialogState
                         replacesGames
                             ? 'Applying new options replaces this profile’s local games and updates Combined. Only matching games will remain.'
                             : 'These options are saved for this profile and used for future syncs.',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.5,
                         ),
@@ -322,8 +322,8 @@ class _PlayerDownloadOptionsDialogState
                         const SizedBox(height: 12),
                         Text(
                           error,
-                          style: const TextStyle(
-                            color: kRedColor,
+                          style: TextStyle(
+                            color: context.chessColors.error,
                             fontSize: 12,
                           ),
                         ),

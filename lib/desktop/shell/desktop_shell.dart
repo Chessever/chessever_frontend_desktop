@@ -1070,7 +1070,7 @@ class DesktopShell extends HookConsumerWidget {
                 ),
               },
               child: Scaffold(
-                backgroundColor: kBackgroundColor,
+                backgroundColor: context.chessColors.background,
                 body: DesktopBillingIssueGate(
                   child: Stack(
                     children: [
@@ -1319,13 +1319,15 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
     final title = _localProgressTitle(phase);
     return Positioned.fill(
       child: ColoredBox(
-        color: kBackgroundColor.withValues(alpha: 0.72),
+        color: context.chessColors.background.withValues(alpha: 0.72),
         child: Center(
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: kBlack2Color.withValues(alpha: 0.96),
+              color: context.chessColors.panel.withValues(alpha: 0.96),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.28)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.28),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.28),
@@ -1347,8 +1349,11 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                       child: DesktopSpinner(
                         value: fraction,
                         strokeWidth: 2.5,
-                        valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
-                        backgroundColor: kWhiteColor.withValues(alpha: 0.12),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
+                        backgroundColor: context.chessColors.foreground
+                            .withValues(alpha: 0.12),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -1363,8 +1368,8 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                                 : '$title $percentLabel',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                             ),
@@ -1376,7 +1381,8 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: kWhiteColor.withValues(alpha: 0.72),
+                                color: context.chessColors.foreground
+                                    .withValues(alpha: 0.72),
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -1388,12 +1394,11 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                             child: DesktopLinearProgress(
                               value: fraction,
                               minHeight: 4,
-                              valueColor: const AlwaysStoppedAnimation(
-                                kPrimaryColor,
+                              valueColor: AlwaysStoppedAnimation(
+                                context.chessColors.accent,
                               ),
-                              backgroundColor: kWhiteColor.withValues(
-                                alpha: 0.12,
-                              ),
+                              backgroundColor: context.chessColors.foreground
+                                  .withValues(alpha: 0.12),
                             ),
                           ),
                         ],
@@ -1521,8 +1526,8 @@ Future<void> showDesktopHowToUseDialog(
             width: size.width > 1000 ? 1000 : size.width - 32,
             height: size.height * 0.88,
             decoration: BoxDecoration(
-              color: kBlack2Color,
-              border: Border.all(color: kDividerColor),
+              color: dialogContext.chessColors.panel,
+              border: Border.all(color: dialogContext.chessColors.divider),
               borderRadius: BorderRadius.circular(12),
             ),
             clipBehavior: Clip.antiAlias,
@@ -1532,11 +1537,11 @@ Future<void> showDesktopHowToUseDialog(
                   padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'How to use',
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: dialogContext.chessColors.foreground,
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),

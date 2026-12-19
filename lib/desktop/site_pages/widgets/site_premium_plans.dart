@@ -23,9 +23,9 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The paid plan's tint over the app's card colour.
-final _premiumCard = Color.alphaBlend(
-  kPrimaryColor.withValues(alpha: .06),
-  kBlack2Color,
+Color _premiumCard(BuildContext context) => Color.alphaBlend(
+  context.chessColors.accent.withValues(alpha: .06),
+  context.chessColors.panel,
 );
 
 /// Wait before the page retries a failed price lookup: 10 s, doubling, at
@@ -291,7 +291,11 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       _cutoff = Timer(next.difference(now), _refresh);
     }
     return DefaultTextStyle.merge(
-      style: const TextStyle(fontSize: 14, color: kWhiteColor, height: 1.45),
+      style: TextStyle(
+        fontSize: 14,
+        color: context.chessColors.foreground,
+        height: 1.45,
+      ),
       child: SitePremiumScene(
         winter: phase == HolidayPhase.sale || phase == HolidayPhase.gift,
         child: LayoutBuilder(
@@ -319,10 +323,10 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
               child: Column(
                 key: kSiteSectionBodyKey,
                 children: [
-                  const Text(
+                  Text(
                     'CHESSEVER PREMIUM',
                     style: TextStyle(
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 1.2,
@@ -336,11 +340,13 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                           ? widget.document.title.replaceFirst('. ', '.\n')
                           : widget.document.title,
                       textAlign: TextAlign.center,
-                      style: PageTitleRow.titleStyle.copyWith(
-                        fontSize: titleSize,
-                        letterSpacing: -titleSize * 0.015,
-                        height: 1.12,
-                      ),
+                      style: PageTitleRow.titleStyle
+                          .copyWith(color: context.chessColors.foreground)
+                          .copyWith(
+                            fontSize: titleSize,
+                            letterSpacing: -titleSize * 0.015,
+                            height: 1.12,
+                          ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -350,7 +356,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                       widget.document.description,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                         fontSize: phone ? 14 : 16,
                         height: 1.55,
                       ),
@@ -384,10 +390,13 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                             ),
                   ),
                   const SizedBox(height: 20),
-                  const Text(
+                  Text(
                     'Prices in USD. Confirm the final amount and availability at checkout.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: kWhiteColor70),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.chessColors.secondary,
+                    ),
                   ),
                 ],
               ),
@@ -410,9 +419,9 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       constraints: const BoxConstraints(maxWidth: 420),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         spacing: 3,
@@ -436,13 +445,17 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                     decoration: BoxDecoration(
                       color:
                           plan == _plan
-                              ? kPrimaryColor.withValues(alpha: 0.06)
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.06,
+                              )
                               : const Color(0x00000000),
                       borderRadius: BorderRadius.circular(7),
                       border: Border.all(
                         color:
                             plan == _plan
-                                ? kPrimaryColor.withValues(alpha: 0.18)
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.18,
+                                )
                                 : const Color(0x00000000),
                       ),
                     ),
@@ -468,13 +481,17 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                                       ? FontWeight.w700
                                       : FontWeight.w600,
                               color:
-                                  plan == _plan ? kWhiteColor : kWhiteColor70,
+                                  plan == _plan
+                                      ? context.chessColors.foreground
+                                      : context.chessColors.secondary,
                             ),
                           ),
                           if (plan != _Plan.monthly)
                             Container(
                               decoration: BoxDecoration(
-                                color: kPrimaryColor.withValues(alpha: 0.14),
+                                color: context.chessColors.accent.withValues(
+                                  alpha: 0.14,
+                                ),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               padding: const EdgeInsets.symmetric(
@@ -483,10 +500,10 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                               ),
                               child: Text(
                                 plan == _Plan.annual ? 'BEST VALUE' : badge,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 9,
                                   fontWeight: FontWeight.w700,
-                                  color: kPrimaryColor,
+                                  color: context.chessColors.accent,
                                 ),
                               ),
                             ),
@@ -544,13 +561,13 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: paid ? _premiumCard : kBlack2Color,
+            color: paid ? _premiumCard(context) : context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color:
                   paid
-                      ? kPrimaryColor.withValues(alpha: 0.45)
-                      : kEventCardEdgeColor,
+                      ? context.chessColors.accent.withValues(alpha: 0.45)
+                      : context.chessColors.edge,
             ),
           ),
           child: Column(
@@ -562,7 +579,10 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 1.2,
-                  color: paid ? kPrimaryColor : kWhiteColor70,
+                  color:
+                      paid
+                          ? context.chessColors.accent
+                          : context.chessColors.secondary,
                 ),
               ),
               const SizedBox(height: 16),
@@ -571,29 +591,29 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
               else ...[
                 const Text('Free', style: _amount),
                 const SizedBox(height: 6),
-                const Text('No card required', style: _note),
+                Text('No card required', style: _note(context)),
               ],
               if (lifetime && seats != null) ...[
                 const SizedBox(height: 28),
                 if (seats.valueOrNull case final int count)
                   LifetimeSeatBoard(remaining: count)
                 else if (seats.isLoading)
-                  const Text('Checking founding seats…', style: _note)
+                  Text('Checking founding seats…', style: _note(context))
                 else
                   Wrap(
                     spacing: 12,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text('Seat count unavailable', style: _note),
+                      Text('Seat count unavailable', style: _note(context)),
                       DesktopKeyboardAction(
                         label: 'Retry seat count',
                         focusRingRadius: 4,
                         onPress: _retrySeats,
-                        child: const Padding(
+                        child: Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Text(
                             'Retry',
-                            style: TextStyle(color: kPrimaryColor),
+                            style: TextStyle(color: context.chessColors.accent),
                           ),
                         ),
                       ),
@@ -621,7 +641,10 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                         child: Icon(
                           FIcons.check,
                           size: 14,
-                          color: paid ? kPrimaryColor : kWhiteColor70,
+                          color:
+                              paid
+                                  ? context.chessColors.accent
+                                  : context.chessColors.secondary,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -629,7 +652,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                         child: Text(
                           feature,
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontWeight:
                                 paid && i == 0
                                     ? FontWeight.w700
@@ -641,15 +664,16 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                   ),
                 ),
               if (!paid)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 6),
                   child: Text(
                     'On mobile, unlock selected advanced tools by watching an ad.',
-                    style: _note,
+                    style: _note(context),
                   ),
                 ),
               const SizedBox(height: 22),
               _button(
+                context,
                 paid
                     ? (_busy && !_signingIn
                         ? 'Opening checkout…'
@@ -659,7 +683,9 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                         ? 'Check Lifetime availability'
                         : 'Upgrade to Premium')
                     : 'Get the app',
-                paid && !soldOut ? kPrimaryColor : kBlack3Color,
+                paid && !soldOut
+                    ? context.chessColors.accent
+                    : context.chessColors.hover,
                 paid
                     ? (_busy || soldOut ? null : _upgrade)
                     : () => widget.onLink('/apps#download'),
@@ -672,7 +698,9 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                     liveRegion: true,
                     child: Text(
                       _problem!,
-                      style: _note.copyWith(color: kRedColor),
+                      style: _note(
+                        context,
+                      ).copyWith(color: context.chessColors.error),
                     ),
                   ),
                 ),
@@ -683,7 +711,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                       ? 'Secure checkout · One payment · Final sale'
                       : 'Secure checkout · Cancel anytime · Every device',
                   textAlign: TextAlign.center,
-                  style: _note,
+                  style: _note(context),
                 ),
               ],
             ],
@@ -696,13 +724,13 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               decoration: BoxDecoration(
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 borderRadius: BorderRadius.circular(4),
               ),
-              child: const Text(
+              child: Text(
                 'BEST VALUE',
                 style: TextStyle(
-                  color: kBackgroundColor,
+                  color: context.chessColors.background,
                   fontWeight: FontWeight.w800,
                   fontSize: 10,
                 ),
@@ -719,10 +747,10 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     height: 1.1,
     letterSpacing: -0.8,
   );
-  static const _note = TextStyle(
+  static TextStyle _note(BuildContext context) => TextStyle(
     fontSize: 12,
     height: 1.5,
-    color: kWhiteColor70,
+    color: context.chessColors.secondary,
   );
   String _money(double value) => '\$${value.toStringAsFixed(2)}';
 
@@ -737,7 +765,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             : prices.valueOrNull?.monthly;
     if (regular == null) {
       if (prices.isLoading || !prices.hasError) {
-        return const Text('Checking local prices…', style: _note);
+        return Text('Checking local prices…', style: _note(context));
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -755,15 +783,15 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                 label: 'Retry loading prices',
                 focusRingRadius: 4,
                 onPress: _retryPrices,
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 2),
                   child: Text(
                     'Retry',
                     style: TextStyle(
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                       fontWeight: FontWeight.w700,
                       decoration: TextDecoration.underline,
-                      decorationColor: kPrimaryColor,
+                      decorationColor: context.chessColors.accent,
                     ),
                   ),
                 ),
@@ -771,9 +799,9 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'You can still upgrade. Checkout shows your exact price before you pay.',
-            style: _note,
+            style: _note(context),
           ),
         ],
       );
@@ -805,15 +833,15 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             ),
             Padding(
               padding: const EdgeInsets.only(bottom: 5),
-              child: Text(lifetime ? 'once' : '/month', style: _note),
+              child: Text(lifetime ? 'once' : '/month', style: _note(context)),
             ),
             if (discount)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
                   _money(regular / divisor),
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     decoration: TextDecoration.lineThrough,
                     fontWeight: FontWeight.w600,
                     fontSize: 16,
@@ -823,13 +851,14 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
           ],
         ),
         const SizedBox(height: 6),
-        Text(description, style: _note),
+        Text(description, style: _note(context)),
       ],
     );
   }
 }
 
 Widget _button(
+  BuildContext context,
   String text,
   Color background,
   VoidCallback? onPress, {
@@ -847,9 +876,9 @@ Widget _button(
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
-            background == kPrimaryColor
-                ? kPrimaryColor.withValues(alpha: 0.5)
-                : kDividerColor,
+            background == context.chessColors.accent
+                ? context.chessColors.accent.withValues(alpha: 0.5)
+                : context.chessColors.divider,
       ),
     ),
     child: Text(
@@ -858,7 +887,10 @@ Widget _button(
       style: TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.w700,
-        color: darkText ? kBackgroundColor : kWhiteColor,
+        color:
+            darkText
+                ? context.chessColors.background
+                : context.chessColors.foreground,
       ),
     ),
   ),
@@ -898,7 +930,7 @@ class _CouponState extends State<_Coupon> {
 
   @override
   Widget build(BuildContext context) {
-    const offer = Column(
+    final offer = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
@@ -908,7 +940,11 @@ class _CouponState extends State<_Coupon> {
         SizedBox(height: 7),
         Text(
           'Off your first Premium payment, monthly or annual, and off gifts. Lifetime excluded. Enter the code at checkout. Ends Thursday, Dec 31 at 11:59 p.m. CT.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.55),
+          style: TextStyle(
+            color: context.chessColors.secondary,
+            fontSize: 12,
+            height: 1.55,
+          ),
         ),
       ],
     );
@@ -922,9 +958,11 @@ class _CouponState extends State<_Coupon> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.5)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.5),
+              ),
             ),
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -941,8 +979,8 @@ class _CouponState extends State<_Coupon> {
                 ),
                 Text(
                   _label,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontWeight: FontWeight.w600,
                     fontSize: 12,
                   ),
@@ -953,8 +991,9 @@ class _CouponState extends State<_Coupon> {
         ),
         const SizedBox(height: 8),
         _button(
+          context,
           'Gift Premium',
-          kBlack3Color,
+          context.chessColors.hover,
           () => widget.onLink('/gift'),
           darkText: false,
         ),
@@ -964,9 +1003,11 @@ class _CouponState extends State<_Coupon> {
       constraints: const BoxConstraints(maxWidth: 576),
       padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
       decoration: BoxDecoration(
-        color: _premiumCard,
+        color: _premiumCard(context),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.3)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.3),
+        ),
       ),
       child: LayoutBuilder(
         builder:
@@ -981,7 +1022,7 @@ class _CouponState extends State<_Coupon> {
                     : Row(
                       spacing: 24,
                       children: [
-                        const Expanded(child: offer),
+                        Expanded(child: offer),
                         SizedBox(width: 217, child: actions),
                       ],
                     ),

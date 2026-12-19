@@ -218,12 +218,15 @@ class SettingsUpdatesSection extends HookConsumerWidget {
                   runSpacing: 6,
                   children: [
                     SettingsStatusChip(label: chip, tone: tone),
-                    Text(description, style: kSettingsDescriptionStyle),
+                    Text(
+                      description,
+                      style: kSettingsDescriptionStyle(context),
+                    ),
                     if (error.value != null)
                       Text(
                         error.value!,
-                        style: const TextStyle(
-                          color: kDangerColor,
+                        style: TextStyle(
+                          color: context.chessColors.danger,
                           fontSize: 12.5,
                         ),
                       ),
@@ -251,10 +254,10 @@ class SettingsUpdatesSection extends HookConsumerWidget {
                 trailing: AnimatedRotation(
                   turns: notesOpen.value ? 0.25 : 0,
                   duration: const Duration(milliseconds: 160),
-                  child: const Icon(
+                  child: Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
-                    color: kTertiaryTextColor,
+                    color: context.chessColors.tertiary,
                   ),
                 ),
               ),
@@ -268,8 +271,8 @@ class SettingsUpdatesSection extends HookConsumerWidget {
                   child: SingleChildScrollView(
                     child: SelectableText(
                       notes,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12.5,
                         height: 1.5,
                       ),
@@ -319,8 +322,8 @@ class SettingsAboutSection extends ConsumerWidget {
                 children: [
                   Text(
                     versionText,
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 13,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -348,10 +351,7 @@ class SettingsAboutSection extends ConsumerWidget {
               trailing: Text(
                 system,
                 textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: context.chessColors.hint, fontSize: 13),
               ),
             ),
           ],
@@ -471,8 +471,8 @@ class SettingsImportantLinks extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
                             title,
-                            style: const TextStyle(
-                              color: kSecondaryTextColor,
+                            style: TextStyle(
+                              color: context.chessColors.hint,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -532,7 +532,10 @@ class _FooterLinkState extends State<_FooterLink> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: _hovered ? kWhiteColor : kWhiteColor70,
+                        color:
+                            _hovered
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                         fontSize: 13,
                       ),
                     ),
@@ -542,10 +545,10 @@ class _FooterLinkState extends State<_FooterLink> {
                     AnimatedOpacity(
                       opacity: _hovered ? 1 : 0,
                       duration: const Duration(milliseconds: 120),
-                      child: const Icon(
+                      child: Icon(
                         Icons.north_east_rounded,
                         size: 12,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                     ),
                   ],

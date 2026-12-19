@@ -47,7 +47,7 @@ class PhoneGamePicker extends StatelessWidget {
                 : onLoadMore == null
                 ? const Text('No other games in this round')
                 : FTheme(
-                  data: FThemes.zinc.dark,
+                  data: context.chessColors.forui,
                   child: FButton(
                     onPress: onLoadMore,
                     child: const Text('Retry'),
@@ -71,7 +71,7 @@ class PhoneGamePicker extends StatelessWidget {
           side: side,
         );
         return FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child:
               box.maxHeight < side + 94
                   ? SingleChildScrollView(
@@ -169,9 +169,9 @@ class _GameStripState extends State<_GameStrip> {
               key: const ValueKey('phone-picker-heading'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w600,
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 13,
               ),
             ),
@@ -255,12 +255,14 @@ class _GameStripState extends State<_GameStrip> {
                     return Stack(
                       children: [
                         if (roundStarts.contains(i))
-                          const Positioned(
+                          Positioned(
                             left: 0,
                             top: 6,
                             bottom: 6,
                             width: 1,
-                            child: ColoredBox(color: kPrimaryColor),
+                            child: ColoredBox(
+                              color: context.chessColors.accent,
+                            ),
                           ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/web/browser_picture_in_picture_window.dart';
+import 'package:chessever/web/web_appearance.dart';
 
 export 'package:chessever/web/browser_picture_in_picture_window.dart';
 
@@ -52,8 +53,6 @@ extension type _AddViewOptions._(JSObject _) implements JSObject {
   external factory _AddViewOptions({web.Element hostElement});
 }
 
-const String _kBackground = '#141416'; // kBackgroundColor
-
 bool get browserPictureInPictureSupported =>
     _documentPictureInPicture != null && _flutterApp != null;
 
@@ -86,16 +85,16 @@ Future<BrowserPictureInPictureWindow> openBrowserPictureInPictureWindow({
   try {
     final doc = pip.document;
     doc.title = title;
-    doc.documentElement?.setAttribute(
-      'style',
-      'height:100%;background:$_kBackground;color-scheme:dark',
+    applyPictureInPictureAppearance(
+      doc,
+      web.document.documentElement?.getAttribute('data-theme') == 'light',
     );
     final body = doc.body;
     if (body == null) throw StateError('The PiP window has no body');
     body.setAttribute(
       'style',
       'margin:0;padding:0;height:100%;overflow:hidden;'
-          'background:$_kBackground',
+          'background:inherit',
     );
     final host = doc.createElement('div') as web.HTMLDivElement;
     // Pixel sizes, set before the host joins the tree: Flutter measures it
@@ -113,7 +112,7 @@ Future<BrowserPictureInPictureWindow> openBrowserPictureInPictureWindow({
       viewId = app.addView(_AddViewOptions(hostElement: host)).toDartInt;
     } catch (e) {
       // Debug builds keep the engine's assert that addView needs multi-view
-      // mode; release and profile builds (app.chessever.com) do not.
+      // mode; release and profile builds (chessever.com) do not.
       throw StateError(
         'Flutter could not add the picture-in-picture view: $e. '
         'Debug web builds cannot; use a profile or release build.',
@@ -190,6 +189,16 @@ class _WebPictureInPictureWindow implements BrowserPictureInPictureWindow {
     try {
       _window.document.title = title;
     } catch (_) {}
+  }
+
+  @override
+  void setLightMode(bool light) {
+    if (!_open) return;
+    try {
+      applyPictureInPictureAppearance(_window.document, light);
+    } catch (_) {
+      // The browser can close the document before delivering pagehide.
+    }
   }
 
   @override

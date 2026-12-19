@@ -45,7 +45,7 @@ void pressGameListLiveFirst({
     showDesktopToast(
       context,
       kNoLiveGamesRightNowMessage,
-      icon: const LiveFirstMark(size: 18, color: kWhiteColor70),
+      icon: LiveFirstMark(size: 18, color: context.chessColors.secondary),
     );
     return;
   }

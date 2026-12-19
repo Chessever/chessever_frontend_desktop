@@ -158,10 +158,10 @@ class _WatchAbout extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Browse chess event videos, choose your commentary language, and watch with associated boards where available.',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 17,
                   height: 1.55,
                   fontWeight: FontWeight.w500,
@@ -173,8 +173,10 @@ class _WatchAbout extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                     vertical: PageGrid.space5,
                   ),
-                  decoration: const BoxDecoration(
-                    border: Border(top: BorderSide(color: kDividerColor)),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: context.chessColors.divider),
+                    ),
                   ),
                   child: Flex(
                     direction: compact ? Axis.vertical : Axis.horizontal,
@@ -187,7 +189,9 @@ class _WatchAbout extends StatelessWidget {
                           header: true,
                           child: Text(
                             heading,
-                            style: PageTitleRow.sectionStyle,
+                            style: PageTitleRow.sectionStyle.copyWith(
+                              color: context.chessColors.foreground,
+                            ),
                           ),
                         ),
                       ),
@@ -195,7 +199,9 @@ class _WatchAbout extends StatelessWidget {
                         flex: compact ? 0 : 1,
                         child: Text(
                           body,
-                          style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+                          style: kSiteBodyStyle(
+                            context,
+                          ).copyWith(color: context.chessColors.secondary),
                         ),
                       ),
                     ],
@@ -220,9 +226,12 @@ class _WatchAbout extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: PageGrid.space6),
-              const Text(
+              Text(
                 'Videos remain on their original channels. Availability depends on the provider.',
-                style: TextStyle(fontSize: 12, color: kWhiteColor70),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.chessColors.secondary,
+                ),
               ),
             ],
           );

@@ -314,42 +314,42 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
             constraints: const BoxConstraints(maxWidth: 940),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _HeroImage(about: about, loading: widget.loading),
-              const SizedBox(height: 22),
-              if (about.hasDescription) ...[
-                Text(
-                  about.description,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
-                    fontSize: 14,
-                    height: 1.55,
-                    fontWeight: FontWeight.w500,
+              children: [
+                _HeroImage(about: about, loading: widget.loading),
+                const SizedBox(height: 22),
+                if (about.hasDescription) ...[
+                  Text(
+                    about.description,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 14,
+                      height: 1.55,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                _DetailsPanel(about: about),
+                if (about.hasTourUrl || about.hasWebsite || about.hasStandings)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: _EventLinks(
+                      about: about,
+                      urlLauncher: widget.urlLauncher,
+                    ),
+                  ),
+                // The published collections about this event, when there are
+                // any. Drawn at the reading width of a collection's own page.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: CollectionsBoundToEvent(
+                    anchors: CollectionEventAnchors(groups: [widget.eventId]),
                   ),
                 ),
-                const SizedBox(height: 20),
               ],
-              _DetailsPanel(about: about),
-              if (about.hasTourUrl || about.hasWebsite || about.hasStandings)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: _EventLinks(
-                    about: about,
-                    urlLauncher: widget.urlLauncher,
-                  ),
-                ),
-              // The published collections about this event, when there are
-              // any. Drawn at the reading width of a collection's own page.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: CollectionsBoundToEvent(
-                  anchors: CollectionEventAnchors(groups: [widget.eventId]),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -369,8 +369,8 @@ class _HeroImage extends StatelessWidget {
         aspectRatio: 3.1,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
+            color: context.chessColors.panel,
+            border: Border.all(color: context.chessColors.divider),
           ),
           child:
               loading
@@ -454,10 +454,10 @@ class _DetailsPanel extends StatelessWidget {
           description: about.locationDescription,
           leading:
               about.isOnlineLocation
-                  ? const Icon(
+                  ? Icon(
                     Icons.language_rounded,
                     size: 15,
-                    color: kLightGreyColor,
+                    color: context.chessColors.muted,
                   )
                   : (about.countryCode.isEmpty
                       ? null
@@ -475,10 +475,10 @@ class _DetailsPanel extends StatelessWidget {
     }
 
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          top: BorderSide(color: kDividerColor),
-          bottom: BorderSide(color: kDividerColor),
+          top: BorderSide(color: context.chessColors.divider),
+          bottom: BorderSide(color: context.chessColors.divider),
         ),
       ),
       child: Column(children: rows),
@@ -501,8 +501,8 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 13),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,8 +511,8 @@ class _DetailRow extends StatelessWidget {
             width: 124,
             child: Text(
               title,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.2,
@@ -528,8 +528,8 @@ class _DetailRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     description,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       height: 1.45,
                       fontWeight: FontWeight.w500,
@@ -602,8 +602,8 @@ class _InlineLinkRow extends StatelessWidget {
       children: [
         Text(
           '$prefix ',
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -638,7 +638,9 @@ class _InlineLinkState extends State<_InlineLink> {
   Widget build(BuildContext context) {
     final active = _hovered || _focused || _pressed;
     final color =
-        _pressed ? kPrimaryColor.withValues(alpha: 0.78) : kPrimaryColor;
+        _pressed
+            ? context.chessColors.accent.withValues(alpha: 0.78)
+            : context.chessColors.accent;
 
     return Semantics(
       button: true,
@@ -685,7 +687,7 @@ class _InlineLinkState extends State<_InlineLink> {
                           active
                               ? TextDecoration.underline
                               : TextDecoration.none,
-                      decorationColor: kPrimaryColor,
+                      decorationColor: context.chessColors.accent,
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -705,13 +707,13 @@ class _LoadingAbout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 18,
         height: 18,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );

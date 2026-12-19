@@ -1304,8 +1304,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     final player =
         showPlayer ? _playerSlot(stream, source, mayLoad: mayLoad) : null;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1500,14 +1500,17 @@ class _VideoPlayerFallback extends StatelessWidget {
           children: [
             Text(
               stream.label,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
             ),
             if (!tooNarrow || !offersExternalLink)
-              Text(message, style: const TextStyle(color: kWhiteColor70)),
+              Text(
+                message,
+                style: TextStyle(color: context.chessColors.secondary),
+              ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1542,7 +1545,10 @@ class _VideoPlayerFallback extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(fontSize: 11.5, color: kWhiteColor70),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: context.chessColors.secondary,
+              ),
             ),
           ),
           if (onRetry != null)

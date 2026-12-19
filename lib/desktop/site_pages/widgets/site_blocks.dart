@@ -19,7 +19,7 @@ import 'package:chessever/theme/app_theme.dart';
 const double _radius = 8;
 
 /// A section (level 2) or subsection (level 3) heading. A section takes
-/// the app's body heading ([PageTitleRow.sectionStyle]), under the page
+/// the app's body heading ([PageTitleRow.sectionStyle.copyWith(color: context.chessColors.foreground)]), under the page
 /// title; a subsection is the prose size in bold.
 class SiteHeadingText extends StatelessWidget {
   const SiteHeadingText({super.key, required this.text, this.level = 2});
@@ -27,8 +27,8 @@ class SiteHeadingText extends StatelessWidget {
   final String text;
   final int level;
 
-  static const TextStyle _subsectionStyle = TextStyle(
-    color: kWhiteColor,
+  static TextStyle _subsectionStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 15.5,
     fontWeight: FontWeight.w700,
     height: 1.45,
@@ -39,7 +39,12 @@ class SiteHeadingText extends StatelessWidget {
     header: true,
     child: Text(
       text,
-      style: level <= 2 ? PageTitleRow.sectionStyle : _subsectionStyle,
+      style:
+          level <= 2
+              ? PageTitleRow.sectionStyle.copyWith(
+                color: context.chessColors.foreground,
+              )
+              : _subsectionStyle(context),
     ),
   );
 }
@@ -68,8 +73,8 @@ class SiteListItem extends StatelessWidget {
         width: 26,
         child: Text(
           number == null ? '•' : '$number.',
-          style: kSiteBodyStyle.copyWith(
-            color: kWhiteColor70,
+          style: kSiteBodyStyle(context).copyWith(
+            color: context.chessColors.secondary,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -120,8 +125,8 @@ class _SiteFaqItemState extends State<SiteFaqItem>
             (context, t, _) => DecoratedBox(
               decoration: BoxDecoration(
                 color: Color.lerp(
-                  kBlack2Color.withValues(alpha: 0),
-                  kBlack2Color,
+                  context.chessColors.panel.withValues(alpha: 0),
+                  context.chessColors.panel,
                   t,
                 ),
                 borderRadius: BorderRadius.circular(_radius),
@@ -143,10 +148,9 @@ class _SiteFaqItemState extends State<SiteFaqItem>
                                   style: TextStyle(
                                     color:
                                         hovered || _open
-                                            ? kWhiteColor
-                                            : kWhiteColor.withValues(
-                                              alpha: 0.88,
-                                            ),
+                                            ? context.chessColors.foreground
+                                            : context.chessColors.foreground
+                                                .withValues(alpha: 0.88),
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.w600,
                                     height: 1.45,
@@ -159,7 +163,9 @@ class _SiteFaqItemState extends State<SiteFaqItem>
                                 child: CustomPaint(
                                   size: const Size(12, 8),
                                   painter: _ChevronPainter(
-                                    hovered ? kWhiteColor : kWhiteColor70,
+                                    hovered
+                                        ? context.chessColors.foreground
+                                        : context.chessColors.secondary,
                                   ),
                                 ),
                               ),
@@ -178,8 +184,10 @@ class _SiteFaqItemState extends State<SiteFaqItem>
                           child: SiteRichText(
                             spans: widget.faq.answer,
                             onLink: widget.onLink,
-                            style: kSiteBodyStyle.copyWith(
-                              color: kWhiteColor.withValues(alpha: 0.86),
+                            style: kSiteBodyStyle(context).copyWith(
+                              color: context.chessColors.foreground.withValues(
+                                alpha: 0.86,
+                              ),
                             ),
                           ),
                         ),
@@ -265,8 +273,8 @@ class SiteFactsView extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(0, 9, 20, 9),
                       child: Text(
                         fact.label,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                           height: 1.5,
@@ -277,8 +285,8 @@ class SiteFactsView extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 9),
                       child: Text(
                         fact.value,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           height: 1.55,
                         ),
@@ -357,8 +365,8 @@ class SiteTableView extends StatelessWidget {
                     for (final cell in data.header)
                       _TableCell(
                         cell,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           height: 1.4,
@@ -371,7 +379,7 @@ class SiteTableView extends StatelessWidget {
                     decoration:
                         r.isEven
                             ? BoxDecoration(
-                              color: kBlack2Color,
+                              color: context.chessColors.panel,
                               borderRadius: BorderRadius.circular(6),
                             )
                             : null,
@@ -384,8 +392,10 @@ class SiteTableView extends StatelessWidget {
                           style: TextStyle(
                             color:
                                 c == 0
-                                    ? kWhiteColor
-                                    : kWhiteColor.withValues(alpha: 0.86),
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.foreground.withValues(
+                                      alpha: 0.86,
+                                    ),
                             fontSize: 14,
                             fontWeight:
                                 c == 0 ? FontWeight.w600 : FontWeight.w400,
@@ -467,7 +477,12 @@ class SiteLinkRow extends StatelessWidget {
       label: link.label,
       onPress: () => onLink(link.href),
       builder: (hovered) {
-        final color = hovered ? kSiteLinkHoverColor : kPrimaryColor;
+        final color =
+            hovered
+                ? (context.chessColors.isLight
+                    ? context.chessColors.foreground
+                    : kSiteLinkHoverColor)
+                : context.chessColors.accent;
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
@@ -483,8 +498,8 @@ class SiteLinkRow extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     description,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 14,
                       height: 1.5,
                     ),
@@ -529,7 +544,12 @@ class SiteInlineLinks extends StatelessWidget {
                 child: _LinkLabel(
                   label: link.label,
                   external: _external(resolve(link.href)),
-                  color: hovered ? kSiteLinkHoverColor : kPrimaryColor,
+                  color:
+                      hovered
+                          ? (context.chessColors.isLight
+                              ? context.chessColors.foreground
+                              : kSiteLinkHoverColor)
+                          : context.chessColors.accent,
                 ),
               ),
         ),

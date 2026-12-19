@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -46,9 +47,10 @@ class DesktopBoardWindowApp extends ConsumerWidget {
       // gets its own document title instead.
       title: browserWindow ? null : payload.title,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.dark,
+      themeMode: ref.watch(themeModeProvider),
+      themeAnimationDuration: Duration.zero,
       navigatorKey: navigatorKey,
       // One observer serves one navigator, and on the web the page's
       // navigator already has the shared analytics observer.
@@ -60,7 +62,7 @@ class DesktopBoardWindowApp extends ConsumerWidget {
         if (!browserWindow) ResponsiveHelper.init(context);
         final content = child ?? const SizedBox.shrink();
         return FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: FToaster(
             child: DesktopPaywallHost(
               navigatorKey: navigatorKey,
@@ -112,7 +114,7 @@ class _BoardWindowHome extends StatelessWidget {
       ),
     );
     return Scaffold(
-      backgroundColor: kBackgroundColor,
+      backgroundColor: context.chessColors.background,
       body:
           browserWindow
               ? content

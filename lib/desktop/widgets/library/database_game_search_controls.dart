@@ -71,11 +71,11 @@ class DatabasePlayerChips extends ConsumerWidget {
           separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (context, index) {
             if (index == 0) {
-              return const Center(
+              return Center(
                 child: Text(
                   'Players',
                   style: TextStyle(
-                    color: kLightGreyColor,
+                    color: context.chessColors.muted,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -140,16 +140,20 @@ class _DatabasePlayerChipState extends State<DatabasePlayerChip> {
       decoration: BoxDecoration(
         color:
             widget.selected
-                ? kPrimaryColor.withValues(alpha: active ? 0.16 : 0.10)
-                : (active && onPress != null ? kBlack3Color : null),
+                ? context.chessColors.accent.withValues(
+                  alpha: active ? 0.16 : 0.10,
+                )
+                : (active && onPress != null
+                    ? context.chessColors.hover
+                    : null),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color:
               _focused
-                  ? kPrimaryColor.withValues(alpha: 0.75)
+                  ? context.chessColors.accent.withValues(alpha: 0.75)
                   : widget.selected
-                  ? kPrimaryColor.withValues(alpha: 0.35)
-                  : kDividerColor,
+                  ? context.chessColors.accent.withValues(alpha: 0.35)
+                  : context.chessColors.divider,
         ),
       ),
       child: Row(
@@ -177,7 +181,9 @@ class _DatabasePlayerChipState extends State<DatabasePlayerChip> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color:
-                      active || widget.selected ? kWhiteColor : kWhiteColor70,
+                      active || widget.selected
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -188,8 +194,8 @@ class _DatabasePlayerChipState extends State<DatabasePlayerChip> {
             const SizedBox(width: 6),
             Text(
               '$rating',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 12,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -279,17 +285,24 @@ class _RemoveButtonState extends State<_RemoveButton> {
             height: 22,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: active ? kBlack3Color : null,
+              color: active ? context.chessColors.hover : null,
               borderRadius: BorderRadius.circular(6),
               border:
                   _focused
-                      ? Border.all(color: kPrimaryColor.withValues(alpha: 0.75))
+                      ? Border.all(
+                        color: context.chessColors.accent.withValues(
+                          alpha: 0.75,
+                        ),
+                      )
                       : null,
             ),
             child: Icon(
               Icons.close_rounded,
               size: 14,
-              color: active ? kWhiteColor : kLightGreyColor,
+              color:
+                  active
+                      ? context.chessColors.foreground
+                      : context.chessColors.muted,
             ),
           ),
         ),
@@ -451,7 +464,7 @@ class _FilterChip extends StatelessWidget {
       padding: const EdgeInsets.only(left: 12, right: 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -463,8 +476,8 @@ class _FilterChip extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -496,19 +509,19 @@ class DatabaseSearchScoreLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const nameStyle = TextStyle(
-      color: kWhiteColor,
+    final nameStyle = TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 13,
       fontWeight: FontWeight.w600,
     );
-    const numberStyle = TextStyle(
-      color: kWhiteColor,
+    final numberStyle = TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 15,
       fontWeight: FontWeight.w800,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    const mutedStyle = TextStyle(
-      color: kLightGreyColor,
+    final mutedStyle = TextStyle(
+      color: context.chessColors.muted,
       fontSize: 12,
       fontFeatures: [FontFeature.tabularFigures()],
     );
@@ -524,9 +537,9 @@ class DatabaseSearchScoreLine extends StatelessWidget {
           children: [
             Text(player, style: nameStyle),
             Text('${score.wins}', style: numberStyle),
-            const Text('–', style: mutedStyle),
+            Text('–', style: mutedStyle),
             Text('${score.draws}', style: numberStyle),
-            const Text('–', style: mutedStyle),
+            Text('–', style: mutedStyle),
             Text('${score.losses}', style: numberStyle),
             Text(opponent, style: nameStyle),
             Text(
@@ -603,11 +616,11 @@ class _DatabaseAdvancedSearchButtonState
         icon: Badge.count(
           count: count,
           isLabelVisible: active,
-          backgroundColor: kPrimaryColor,
-          textColor: kBackgroundColor,
+          backgroundColor: context.chessColors.accent,
+          textColor: context.chessColors.background,
           child: Icon(
             Icons.manage_search_rounded,
-            color: active ? kPrimaryColor : null,
+            color: active ? context.chessColors.accent : null,
           ),
         ),
         onPress: () => unawaited(_openModal()),
@@ -632,9 +645,9 @@ class _DatabaseAdvancedSearchButtonState
             width: kDatabaseAdvancedPanelWidth,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child: DatabaseAdvancedSearchPanel(
                 initial: widget.search,
@@ -738,7 +751,7 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label, style: _labelStyle),
+              Text(label, style: _labelStyle(context)),
               const SizedBox(height: 6),
               child,
             ],
@@ -775,19 +788,22 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!compact) ...[
-                    const Text(
+                    Text(
                       'Advanced search',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
+                    Text(
                       'Every game of a player, or of two players against '
                       'each other.',
-                      style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                      style: TextStyle(
+                        color: context.chessColors.muted,
+                        fontSize: 12,
+                      ),
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -858,9 +874,9 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
                                 onSubmit: submit,
                               ),
                             ),
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Text('–', style: _labelStyle),
+                              child: Text('–', style: _labelStyle(context)),
                             ),
                             Expanded(
                               child: _PanelTextField(
@@ -965,8 +981,8 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
   }
 }
 
-const TextStyle _labelStyle = TextStyle(
-  color: kLightGreyColor,
+TextStyle _labelStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.muted,
   fontSize: 12,
   fontWeight: FontWeight.w600,
 );
@@ -1082,14 +1098,14 @@ class DatabasePlayerPicker extends HookConsumerWidget {
           },
         ),
         if (lookup != null && lookup.isLoading && players.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 8, left: 4),
-            child: Text('Searching…', style: _labelStyle),
+            child: Text('Searching…', style: _labelStyle(context)),
           )
         else if (lookup != null && !lookup.isLoading && players.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 8, left: 4),
-            child: Text('No player found', style: _labelStyle),
+            child: Text('No player found', style: _labelStyle(context)),
           ),
         if (players.isNotEmpty) ...[
           const SizedBox(height: 6),

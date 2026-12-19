@@ -53,7 +53,10 @@ class PrepareChecksPainter extends CustomPainter {
     final paint =
         Paint()
           ..shader = LinearGradient(
-            colors: [ink.withValues(alpha: 0), ink.withValues(alpha: maxOpacity)],
+            colors: [
+              ink.withValues(alpha: 0),
+              ink.withValues(alpha: maxOpacity),
+            ],
           ).createShader(
             Rect.fromCenter(
               center: Offset.zero,
@@ -128,7 +131,8 @@ class PrepareEmptyHeroCard extends StatelessWidget {
         const Color(0xff016775),
       ),
     };
-    final ink = dark ? kWhiteColor : kBlack2Color;
+    final ink =
+        dark ? context.chessColors.foreground : context.chessColors.panel;
     final secondary = Color.lerp(ink, accent, 0.36)!.withValues(alpha: 0.86);
     const radius = BorderRadius.all(Radius.circular(12));
 
@@ -362,9 +366,11 @@ class _HighlightTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.55),
+        color: context.chessColors.hover.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.07)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.07),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -385,8 +391,8 @@ class _HighlightTile extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               item.title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 height: 1.2,
@@ -395,8 +401,8 @@ class _HighlightTile extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               item.subtitle,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 11.5,
                 height: 1.35,
               ),

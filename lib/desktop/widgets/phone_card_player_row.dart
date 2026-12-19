@@ -59,7 +59,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
       fontWeight: grid ? FontWeight.w600 : FontWeight.w500,
       letterSpacing: grid ? -0.15 : 0,
       height: 1.15,
-      color: kWhiteColor,
+      color: context.chessColors.foreground,
     );
 
     final pair = data.pairFor(isWhite: isWhite);
@@ -72,7 +72,10 @@ class PhoneCardPlayerRow extends StatelessWidget {
               style: nameStyle,
               titleStyle: nameStyle.copyWith(
                 fontWeight: FontWeight.w600,
-                color: locked ? kWhiteColor70 : kLightYellowColor,
+                color:
+                    locked
+                        ? context.chessColors.secondary
+                        : context.chessColors.highlight,
               ),
               flag: ConsultationPairFlagSize(
                 width: grid ? 16 : 12,
@@ -103,7 +106,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
                       constraints: BoxConstraints(
                         maxWidth: constraints.maxWidth * .17,
                       ),
-                      child: _result(gaugeWidth),
+                      child: _result(context, gaugeWidth),
                     )
                   else if (showEvaluationBar &&
                       data.hasStarted &&
@@ -150,7 +153,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
     );
   }
 
-  Widget _result(double gaugeWidth) {
+  Widget _result(BuildContext context, double gaugeWidth) {
     final label = desktopGamePointsLabel(
       data.status,
       isWhite: isWhite,
@@ -160,10 +163,10 @@ class PhoneCardPlayerRow extends StatelessWidget {
         data.status == (isWhite ? GameStatus.whiteWins : GameStatus.blackWins);
     final color =
         locked || data.status == GameStatus.draw
-            ? kWhiteColor70
+            ? context.chessColors.secondary
             : won
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
     return SizedBox(
       // Give custom points (e.g. 1½) extra space instead of clipping them.
       width: gaugeWidth + (label.length - 1) * 8,
@@ -231,21 +234,22 @@ class PhoneCardClock extends StatelessWidget {
         letterSpacing: grid ? -0.2 : 0,
         color:
             compactPairing && data.status.isFinished
-                ? kWhiteColor
+                ? context.chessColors.foreground
                 : !onMove
-                ? kWhiteColor70
+                ? context.chessColors.secondary
                 : compactPairing
-                ? kPrimaryColor
-                : kWhiteColor,
+                ? context.chessColors.accent
+                : context.chessColors.foreground,
       ),
     );
     final text = ticking ? RepaintBoundary(child: clock) : clock;
     final pill = Container(
       padding: EdgeInsets.symmetric(horizontal: grid ? 4 : 6, vertical: 1),
       decoration: BoxDecoration(
-        color: onMove ? kPrimaryColor.withValues(alpha: 0.12) : null,
+        color:
+            onMove ? context.chessColors.accent.withValues(alpha: 0.12) : null,
         border: Border.all(
-          color: kPrimaryColor.withValues(alpha: onMove ? 0.4 : 0),
+          color: context.chessColors.accent.withValues(alpha: onMove ? 0.4 : 0),
           width: 0.7,
         ),
         borderRadius: BorderRadius.circular(grid ? 3 : 4),
@@ -311,10 +315,13 @@ class _PlayerLabel extends StatelessWidget {
     final ratingSuffix = rating > 0 ? ' $rating' : '';
     final titleStyle = style.copyWith(
       fontWeight: FontWeight.w600,
-      color: locked ? kWhiteColor70 : kLightYellowColor,
+      color:
+          locked
+              ? context.chessColors.secondary
+              : context.chessColors.highlight,
     );
     final ratingStyle = style.copyWith(
-      color: kWhiteColor70,
+      color: context.chessColors.secondary,
       fontWeight: FontWeight.w500,
     );
 

@@ -21,8 +21,8 @@ class DesktopSearchField extends StatefulWidget {
     required this.onChanged,
     this.hintText = 'Search…',
     this.autofocus = false,
-    this.fillColor = kBlack2Color,
-    this.hintColor = kLightGreyColor,
+    this.fillColor,
+    this.hintColor,
     this.trailing,
     this.onClear,
     this.maxWidth,
@@ -36,8 +36,8 @@ class DesktopSearchField extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final String hintText;
   final bool autofocus;
-  final Color fillColor;
-  final Color hintColor;
+  final Color? fillColor;
+  final Color? hintColor;
   final Widget? trailing;
 
   /// If provided, a clear (×) button is shown when text is non-empty. The
@@ -103,6 +103,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
 
   @override
   Widget build(BuildContext context) {
+    final hintColor = widget.hintColor ?? context.chessColors.metadata;
     final hasText = widget.controller.text.isNotEmpty;
     final maxWidth =
         widget.maxWidth ??
@@ -123,20 +124,27 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
             height: desktopToolbarControlHeight,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: widget.fillColor,
+              color: widget.fillColor ?? context.chessColors.panel,
               borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
               // Layout border stays 1 px so the icon, text and caret never
               // shift while the focus spring runs; the extra 0.2 px of
               // focused weight is painted over it below without insetting
               // the content.
               border: Border.all(
-                color: Color.lerp(kDividerColor, kPrimaryColor, t)!,
+                color:
+                    Color.lerp(
+                      context.chessColors.divider,
+                      context.chessColors.accent,
+                      t,
+                    )!,
               ),
               boxShadow:
                   t > 0.02
                       ? [
                         BoxShadow(
-                          color: kPrimaryColor.withValues(alpha: 0.18 * t),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.18 * t,
+                          ),
                           blurRadius: 12 * t,
                         ),
                       ]
@@ -149,7 +157,11 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
               border: Border.all(
                 color:
                     t > 0.02
-                        ? Color.lerp(kDividerColor, kPrimaryColor, t)!
+                        ? Color.lerp(
+                          context.chessColors.divider,
+                          context.chessColors.accent,
+                          t,
+                        )!
                         : Colors.transparent,
                 width: 1 + 0.2 * t,
               ),
@@ -159,7 +171,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
         },
         child: Row(
           children: [
-            Icon(Icons.search, size: 16, color: widget.hintColor),
+            Icon(Icons.search, size: 16, color: hintColor),
             const SizedBox(width: 10),
             Expanded(
               child: Shortcuts(
@@ -196,16 +208,16 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                         // Keep clear button in sync with text changes.
                         setState(() {});
                       },
-                      cursorColor: kPrimaryColor,
-                      style: const TextStyle(color: kWhiteColor, fontSize: 13),
+                      cursorColor: context.chessColors.accent,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
+                        fontSize: 13,
+                      ),
                       decoration: InputDecoration(
                         isCollapsed: true,
                         border: InputBorder.none,
                         hintText: widget.hintText,
-                        hintStyle: TextStyle(
-                          color: widget.hintColor,
-                          fontSize: 13,
-                        ),
+                        hintStyle: TextStyle(color: hintColor, fontSize: 13),
                       ),
                     ),
                   ),
@@ -288,14 +300,22 @@ class _ClearButtonState extends State<_ClearButton>
                   width: 18,
                   height: 18,
                   decoration: BoxDecoration(
-                    color: Color.lerp(Colors.transparent, kBlack3Color, t),
+                    color: Color.lerp(
+                      Colors.transparent,
+                      context.chessColors.hover,
+                      t,
+                    ),
                     borderRadius: BorderRadius.circular(9),
                   ),
                   alignment: Alignment.center,
                   child: Icon(
                     Icons.close_rounded,
                     size: 12,
-                    color: Color.lerp(kLightGreyColor, kWhiteColor, t),
+                    color: Color.lerp(
+                      context.chessColors.muted,
+                      context.chessColors.foreground,
+                      t,
+                    ),
                   ),
                 );
               },

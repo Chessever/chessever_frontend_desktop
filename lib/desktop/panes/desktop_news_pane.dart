@@ -473,7 +473,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       focusNode: _focus,
       onKeyEvent: _onKey,
       child: ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: DesktopWidthBreakpoint(
           breakpoint: kNewsSplitBreakpoint,
           child: Builder(builder: _layout),
@@ -579,8 +579,11 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     );
     final placeholder = favorites?.when<Widget?>(
       loading:
-          () => const Center(
-            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          () => Center(
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.accent,
+            ),
           ),
       error:
           (_, _) => NewsPaneMessage(
@@ -685,7 +688,10 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
             width: inset - _rowBleed + _listWidth + PageGrid.space3,
             child: list,
           ),
-          const SizedBox(width: 1, child: ColoredBox(color: kDividerColor)),
+          SizedBox(
+            width: 1,
+            child: ColoredBox(color: context.chessColors.divider),
+          ),
         ],
         Expanded(
           key: const ValueKey('news_reading_column'),
@@ -731,10 +737,10 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
                   active: _collapsed,
                 ),
                 const SizedBox(width: 8),
-                const SizedBox(
+                SizedBox(
                   width: 1,
                   height: 18,
-                  child: ColoredBox(color: kDividerColor),
+                  child: ColoredBox(color: context.chessColors.divider),
                 ),
                 const SizedBox(width: 8),
                 NewsIconButton(
@@ -1179,7 +1185,7 @@ class _PhoneStorySkeleton extends StatelessWidget {
   const _PhoneStorySkeleton();
 
   @override
-  Widget build(BuildContext context) => const Padding(
+  Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: 20),
     child: ClipRRect(
       borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -1188,9 +1194,12 @@ class _PhoneStorySkeleton extends StatelessWidget {
         children: [
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: ColoredBox(color: kBlack3Color),
+            child: ColoredBox(color: context.chessColors.hover),
           ),
-          SizedBox(height: 152, child: ColoredBox(color: kBlack2Color)),
+          SizedBox(
+            height: 152,
+            child: ColoredBox(color: context.chessColors.panel),
+          ),
         ],
       ),
     ),
@@ -1210,9 +1219,12 @@ class _ListFooter extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
           children: [
-            const Text(
+            Text(
               "Couldn't load more news",
-              style: TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 10),
             _Pill(
@@ -1226,12 +1238,15 @@ class _ListFooter extends StatelessWidget {
     }
     if (state.hasMore) {
       // The next page is asked for before the reader reaches this row.
-      return const SizedBox(
+      return SizedBox(
         height: 64,
         child: Center(
           child: SizedBox.square(
             dimension: 18,
-            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.accent,
+            ),
           ),
         ),
       );
@@ -1302,20 +1317,24 @@ class _StoryRowState extends State<_StoryRow> {
               decoration: BoxDecoration(
                 color:
                     selected
-                        ? kPrimaryColor.withValues(
+                        ? context.chessColors.accent.withValues(
                           alpha: _hovered ? 0.16 : 0.10,
                         )
                         : _hovered
-                        ? kBlack3Color
+                        ? context.chessColors.hover
                         : null,
                 borderRadius: BorderRadius.circular(8),
                 border:
                     selected
                         ? Border.all(
-                          color: kPrimaryColor.withValues(alpha: 0.45),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.45,
+                          ),
                         )
-                        : const Border(
-                          bottom: BorderSide(color: kDividerColor),
+                        : Border(
+                          bottom: BorderSide(
+                            color: context.chessColors.divider,
+                          ),
                         ),
               ),
               child: Padding(
@@ -1344,8 +1363,8 @@ class _StoryRowState extends State<_StoryRow> {
                               news.title,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                                 height: 1.3,
@@ -1358,7 +1377,10 @@ class _StoryRowState extends State<_StoryRow> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: selected ? kPrimaryColor : kWhiteColor70,
+                              color:
+                                  selected
+                                      ? context.chessColors.accent
+                                      : context.chessColors.secondary,
                               fontSize: 12,
                               height: 1.2,
                               fontFeatures: const [
@@ -1386,7 +1408,7 @@ class _StorySkeleton extends StatelessWidget {
   const _StorySkeleton();
 
   @override
-  Widget build(BuildContext context) => const Padding(
+  Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(vertical: 3, horizontal: 10),
     child: Row(
       children: [
@@ -1395,7 +1417,7 @@ class _StorySkeleton extends StatelessWidget {
           child: SizedBox(
             width: _thumbWidth,
             height: _thumbHeight,
-            child: ColoredBox(color: kBlack3Color),
+            child: ColoredBox(color: context.chessColors.hover),
           ),
         ),
         SizedBox(width: 14),
@@ -1408,7 +1430,7 @@ class _StorySkeleton extends StatelessWidget {
                 widthFactor: 0.9,
                 child: SizedBox(
                   height: 12,
-                  child: ColoredBox(color: kBlack3Color),
+                  child: ColoredBox(color: context.chessColors.hover),
                 ),
               ),
               SizedBox(height: 8),
@@ -1416,7 +1438,7 @@ class _StorySkeleton extends StatelessWidget {
                 widthFactor: 0.55,
                 child: SizedBox(
                   height: 10,
-                  child: ColoredBox(color: kBlack3Color),
+                  child: ColoredBox(color: context.chessColors.hover),
                 ),
               ),
             ],
