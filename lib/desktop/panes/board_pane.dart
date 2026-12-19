@@ -11274,7 +11274,7 @@ class _RailIconAction extends StatelessWidget {
               ),
             ),
             onPress: onPress,
-            child: Icon(icon, size: 21, color: color),
+            child: Icon(icon, size: 21, color: color, semanticLabel: tooltip),
           ),
         ),
       ),

@@ -89,6 +89,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -9795,28 +9796,21 @@ class _GameRailCloseButtonState extends State<_GameRailCloseButton> {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopTooltip(
-      message: 'Hide games',
-      child: ClickCursor(
+    return DesktopKeyboardAction(
+      label: 'Hide games',
+      onPress: widget.onClose,
+      focusRingRadius: 6,
+      child: DesktopTooltip(
+        message: 'Hide games',
         child: MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onClose,
-            child: SizedBox(
-              width: 22,
-              height: 22,
-              child: Center(
-                child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: _hover ? kWhiteColor : kWhiteColor70),
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  builder:
-                      (context, color, _) =>
-                          Icon(FIcons.panelLeftClose, size: 15, color: color),
-                ),
-              ),
+          child: SizedBox.square(
+            dimension: 28,
+            child: Icon(
+              FIcons.panelLeftClose,
+              size: 16,
+              color: _hover ? kWhiteColor : kWhiteColor70,
             ),
           ),
         ),
