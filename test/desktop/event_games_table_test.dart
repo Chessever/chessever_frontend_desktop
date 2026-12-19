@@ -2984,6 +2984,44 @@ void main() {
     expect(find.byType(LiveFirstMark), findsNothing);
   });
 
+  testWidgets('opening the last rail round brings its boards into view', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        BoardTabGameArgs(
+          gameId: '2-1',
+          gameListSelectedId: '2-1',
+          pgn: '1. e4 e5 *',
+          label: 'Event game',
+          whiteName: 'White',
+          blackName: 'Black',
+          tournamentTitle: 'Event',
+          eventGames: [
+            for (final round in [2, 1])
+              for (var board = 1; board <= 12; board++)
+                _summary(
+                  id: '$round-$board',
+                  boardNumber: board,
+                  roundLabel: 'R$round',
+                  whitePlayer: 'White $round-$board',
+                  startsAt: DateTime(2026, 1, round),
+                ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final heading = find.text('Round 1');
+    await tester.drag(find.byType(ListView).first, const Offset(0, -680));
+    await tester.pumpAndSettle();
+    final before = tester.getCenter(heading).dy;
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(heading).dy, lessThan(before));
+    expect(find.text('White 1-3').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('selected top event round stays collapsed after header tap', (
     tester,
   ) async {

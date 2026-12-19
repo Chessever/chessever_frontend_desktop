@@ -31,7 +31,8 @@ import 'package:chessever/utils/awarded_points.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -9079,6 +9080,31 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
   bool _pressed = false;
   bool _toggleAllFocused = false;
 
+  void _toggleRound() {
+    final opening = !widget.expanded && !isCompactWebLayout(context);
+    widget.onToggle?.call();
+    if (!opening) return;
+
+    // Only a deliberate expansion near the bottom should move the list.
+    // Use this rail's position so the main board and outer scrollables stay put.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.expanded) return;
+      final position =
+          Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+      final header = context.findRenderObject();
+      if (position == null || header is! RenderBox || !header.hasSize) return;
+      final viewport = RenderAbstractViewport.maybeOf(header);
+      if (viewport == null) return;
+      final top =
+          viewport.getOffsetToReveal(header, 0).offset - position.pixels;
+      final space = position.viewportDimension - top - header.size.height;
+      // Leave at least three typical rows below the newly opened heading.
+      if (space < math.min(position.viewportDimension * .5, 3 * 57.0)) {
+        unawaited(position.ensureVisible(header, alignment: .1));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
@@ -9109,7 +9135,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onToggle,
+          onTap: widget.onToggle == null ? null : _toggleRound,
           onTapDown: (_) => setState(() => _pressed = true),
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
