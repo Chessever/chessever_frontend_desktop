@@ -1615,41 +1615,39 @@ class _EventOption extends StatelessWidget {
         (MediaQuery.sizeOf(context).width - 16).clamp(0.0, 360.0).toDouble();
     final select = _EventOptionField(
       key: ValueKey((label, selection)),
+      label: label,
       options: options,
       selection: selection,
       onChange: onChange,
       fieldWidth: width,
       menuWidth: menuWidth,
     );
-    return Semantics(
-      label: label,
-      child: Stack(
-        children: [
-          Padding(padding: const EdgeInsets.only(top: 7), child: select),
-          PositionedDirectional(
-            top: 0,
-            start: 12,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: ColoredBox(
-                  color: kBlack2Color,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      label,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
+    return Stack(
+      children: [
+        Padding(padding: const EdgeInsets.only(top: 7), child: select),
+        PositionedDirectional(
+          top: 0,
+          start: 12,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: ColoredBox(
+                color: kBlack2Color,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      color: kWhiteColor70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1657,6 +1655,7 @@ class _EventOption extends StatelessWidget {
 class _EventOptionField extends StatefulWidget {
   const _EventOptionField({
     required super.key,
+    required this.label,
     required this.options,
     required this.selection,
     required this.onChange,
@@ -1664,6 +1663,7 @@ class _EventOptionField extends StatefulWidget {
     required this.menuWidth,
   });
 
+  final String label;
   final Map<String, String> options;
   final String? selection;
   final ValueChanged<String> onChange;
@@ -1731,6 +1731,13 @@ class _EventOptionFieldState extends State<_EventOptionField>
             width: widget.fieldWidth,
             child: FSelect<String>.rich(
               controller: _select,
+              // Keep the floating border label inside Forui’s field semantics.
+              builder:
+                  (context, _, _, field) => Semantics(
+                    label: widget.label,
+                    onTap: _select.popover.toggle,
+                    child: field,
+                  ),
               format: (value) => titles[value] ?? '',
               popoverConstraints: FPortalConstraints(
                 minWidth: math.min(widget.fieldWidth, widget.menuWidth),

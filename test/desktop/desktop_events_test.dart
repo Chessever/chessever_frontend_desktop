@@ -2793,6 +2793,13 @@ void main() {
         ('Section', sectionPicker),
         ('Round', roundPicker),
       ]) {
+        final input = find.descendant(
+          of: picker,
+          matching: find.byType(EditableText),
+        );
+        final field = tester.getSemantics(input).getSemanticsData();
+        expect(field.label, contains(label));
+        if (label == 'Round') expect(field.value, 'All rounds');
         final labelBounds = tester.getRect(find.text(label));
         final pickerBounds = tester.getRect(picker);
         expect(labelBounds.center.dy, closeTo(pickerBounds.top, 2));
