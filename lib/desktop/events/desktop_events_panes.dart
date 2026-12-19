@@ -37,6 +37,7 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
@@ -2688,10 +2689,13 @@ class EventLoadFailure extends StatelessWidget {
                       color: kPrimaryColor.withValues(alpha: 0.35),
                     ),
                   ),
-                  child: const Icon(
-                    FIcons.hourglass,
-                    size: 22,
-                    color: kPrimaryColor,
+                  child: const DesktopFeedbackTransition(
+                    onMount: true,
+                    child: Icon(
+                      FIcons.hourglass,
+                      size: 22,
+                      color: kPrimaryColor,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -2829,13 +2833,17 @@ class _EventsMessage extends StatelessWidget {
         children: [
           Semantics(
             liveRegion: true,
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+            child: DesktopFeedbackTransition(
+              onMount: true,
+              change: text,
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: kWhiteColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),

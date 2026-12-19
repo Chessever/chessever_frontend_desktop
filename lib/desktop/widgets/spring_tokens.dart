@@ -22,6 +22,13 @@ import 'package:motor/motor.dart';
 class DesktopMotion {
   DesktopMotion._();
 
+  // Timed feedback for discrete state changes. These are paint-only:
+  // controls keep their bounds, hit targets and focus throughout.
+  static const pressDuration = Duration(milliseconds: 80);
+  static const feedbackDuration = Duration(milliseconds: 150);
+  static const revealDuration = Duration(milliseconds: 250);
+  static const smoothOut = Cubic(.22, 1, .36, 1);
+
   /// Press / release feedback on buttons, chips, list items.
   ///
   /// Very short and slightly damped — the user's finger comes back up

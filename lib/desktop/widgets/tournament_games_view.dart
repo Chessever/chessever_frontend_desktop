@@ -103,6 +103,7 @@ import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart'
     show pgnHasMoves;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 /// Per-round expansion for the desktop Games tab.
@@ -4818,24 +4819,30 @@ class TournamentGamesLoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_outlined,
-              size: 32,
-              color: kLightGreyColor,
+            const DesktopFeedbackTransition(
+              onMount: true,
+              child: Icon(
+                Icons.cloud_off_outlined,
+                size: 32,
+                color: kWhiteColor70,
+              ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Could not load games',
-              style: TextStyle(
-                color: kWhiteColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+            Semantics(
+              liveRegion: true,
+              child: const Text(
+                'Could not load games',
+                style: TextStyle(
+                  color: kWhiteColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 6),
             const Text(
               'The tournament feed did not respond. Check your connection and try again.',
-              style: TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(color: kWhiteColor70, fontSize: 14),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
@@ -4911,7 +4918,11 @@ class TournamentGamesEmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 28, color: kWhiteColor70),
+              DesktopFeedbackTransition(
+                change: icon,
+                onMount: true,
+                child: Icon(icon, size: 28, color: kWhiteColor70),
+              ),
               const SizedBox(height: 12),
               Semantics(
                 liveRegion: true,
