@@ -87,6 +87,7 @@ class BoardTabGameArgs {
     this.blackRating = 0,
     this.whiteFideId,
     this.blackFideId,
+    this.archivePlayerIds,
     this.initialBoardFlipped = false,
     this.fenSeed,
     this.initialFen,
@@ -144,6 +145,9 @@ class BoardTabGameArgs {
   final int blackRating;
   final int? whiteFideId;
   final int? blackFideId;
+
+  /// Direct archive links can lack a source game and both PGN FIDE tags.
+  final ({String? white, String? black})? archivePlayerIds;
 
   /// Initial board orientation for callers that know the user's point of view.
   /// User/session state wins after the Board pane has mounted.
@@ -500,6 +504,8 @@ class BoardTabGameArgs {
       blackRating: blackRating ?? this.blackRating,
       whiteFideId: whiteFideId ?? this.whiteFideId,
       blackFideId: blackFideId ?? this.blackFideId,
+      archivePlayerIds:
+          gameId == null || gameId == this.gameId ? archivePlayerIds : null,
       initialBoardFlipped: initialBoardFlipped ?? this.initialBoardFlipped,
       fenSeed: clearFenSeed ? null : fenSeed ?? this.fenSeed,
       initialFen: initialFen ?? this.initialFen,

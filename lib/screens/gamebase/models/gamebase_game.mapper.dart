@@ -2,6 +2,7 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 // ignore_for_file: type=lint
+// ignore_for_file: invalid_use_of_protected_member
 // ignore_for_file: unused_element, unnecessary_cast, override_on_non_overriding_member
 // ignore_for_file: strict_raw_type, inference_failure_on_untyped_parameter
 
@@ -249,7 +250,7 @@ extension GamebaseGameValueCopy<$R, $Out>
 
 abstract class GamebaseGameCopyWith<$R, $In extends GamebaseGame, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>>?
+  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
   get data;
   $R call({
     String? id,
@@ -272,7 +273,7 @@ class _GamebaseGameCopyWithImpl<$R, $Out>
   late final ClassMapperBase<GamebaseGame> $mapper =
       GamebaseGameMapper.ensureInitialized();
   @override
-  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>>?
+  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
   get data => $value.data != null
       ? MapCopyWith(
           $value.data!,
@@ -362,6 +363,18 @@ class GamebaseGameWithPgnMapper extends ClassMapperBase<GamebaseGameWithPgn> {
     _$blackPlayerId,
     opt: true,
   );
+  static int? _$whiteFideId(GamebaseGameWithPgn v) => v.whiteFideId;
+  static const Field<GamebaseGameWithPgn, int> _f$whiteFideId = Field(
+    'whiteFideId',
+    _$whiteFideId,
+    opt: true,
+  );
+  static int? _$blackFideId(GamebaseGameWithPgn v) => v.blackFideId;
+  static const Field<GamebaseGameWithPgn, int> _f$blackFideId = Field(
+    'blackFideId',
+    _$blackFideId,
+    opt: true,
+  );
   static Map<String, dynamic>? _$data(GamebaseGameWithPgn v) => v.data;
   static const Field<GamebaseGameWithPgn, Map<String, dynamic>> _f$data = Field(
     'data',
@@ -437,6 +450,8 @@ class GamebaseGameWithPgnMapper extends ClassMapperBase<GamebaseGameWithPgn> {
     #timeControl: _f$timeControl,
     #whitePlayerId: _f$whitePlayerId,
     #blackPlayerId: _f$blackPlayerId,
+    #whiteFideId: _f$whiteFideId,
+    #blackFideId: _f$blackFideId,
     #data: _f$data,
     #pgn: _f$pgn,
     #eco: _f$eco,
@@ -458,6 +473,8 @@ class GamebaseGameWithPgnMapper extends ClassMapperBase<GamebaseGameWithPgn> {
       timeControl: data.dec(_f$timeControl),
       whitePlayerId: data.dec(_f$whitePlayerId),
       blackPlayerId: data.dec(_f$blackPlayerId),
+      whiteFideId: data.dec(_f$whiteFideId),
+      blackFideId: data.dec(_f$blackFideId),
       data: data.dec(_f$data),
       pgn: data.dec(_f$pgn),
       eco: data.dec(_f$eco),
@@ -542,7 +559,7 @@ abstract class GamebaseGameWithPgnCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
-  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>>?
+  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
   get data;
   $R call({
     String? id,
@@ -551,6 +568,8 @@ abstract class GamebaseGameWithPgnCopyWith<
     TimeControl? timeControl,
     String? whitePlayerId,
     String? blackPlayerId,
+    int? whiteFideId,
+    int? blackFideId,
     Map<String, dynamic>? data,
     String? pgn,
     String? eco,
@@ -577,7 +596,7 @@ class _GamebaseGameWithPgnCopyWithImpl<$R, $Out>
   late final ClassMapperBase<GamebaseGameWithPgn> $mapper =
       GamebaseGameWithPgnMapper.ensureInitialized();
   @override
-  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>>?
+  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
   get data => $value.data != null
       ? MapCopyWith(
           $value.data!,
@@ -593,6 +612,8 @@ class _GamebaseGameWithPgnCopyWithImpl<$R, $Out>
     TimeControl? timeControl,
     Object? whitePlayerId = $none,
     Object? blackPlayerId = $none,
+    Object? whiteFideId = $none,
+    Object? blackFideId = $none,
     Object? data = $none,
     Object? pgn = $none,
     Object? eco = $none,
@@ -612,6 +633,8 @@ class _GamebaseGameWithPgnCopyWithImpl<$R, $Out>
       if (timeControl != null) #timeControl: timeControl,
       if (whitePlayerId != $none) #whitePlayerId: whitePlayerId,
       if (blackPlayerId != $none) #blackPlayerId: blackPlayerId,
+      if (whiteFideId != $none) #whiteFideId: whiteFideId,
+      if (blackFideId != $none) #blackFideId: blackFideId,
       if (data != $none) #data: data,
       if (pgn != $none) #pgn: pgn,
       if (eco != $none) #eco: eco,
@@ -633,6 +656,8 @@ class _GamebaseGameWithPgnCopyWithImpl<$R, $Out>
     timeControl: data.get(#timeControl, or: $value.timeControl),
     whitePlayerId: data.get(#whitePlayerId, or: $value.whitePlayerId),
     blackPlayerId: data.get(#blackPlayerId, or: $value.blackPlayerId),
+    whiteFideId: data.get(#whiteFideId, or: $value.whiteFideId),
+    blackFideId: data.get(#blackFideId, or: $value.blackFideId),
     data: data.get(#data, or: $value.data),
     pgn: data.get(#pgn, or: $value.pgn),
     eco: data.get(#eco, or: $value.eco),
