@@ -1483,6 +1483,8 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                                       (_, index) => _PlayerRow(
                                         rows.players[index],
                                         widget.query.list,
+                                        countryRanking:
+                                            widget.query.country != null,
                                         rank:
                                             rows.term.isEmpty
                                                 ? index + 1
@@ -1538,6 +1540,7 @@ class _PlayerRow extends ConsumerWidget {
     this.player,
     this.list, {
     this.rank,
+    this.countryRanking = false,
     this.compact = false,
     this.showDetails = false,
     this.wide = false,
@@ -1546,6 +1549,7 @@ class _PlayerRow extends ConsumerWidget {
   final RankedPlayer player;
   final RankingList list;
   final int? rank;
+  final bool countryRanking;
   final bool compact;
   final bool showDetails;
   final bool wide;
@@ -1553,10 +1557,11 @@ class _PlayerRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = stripDesktopPlayerTitlePrefix(player.name, player.title);
+    final countryPath = countryRanking ? player.countryProfilePath : null;
     void open() {
       WebEvent.playerSelect.track(WebPlacement.player);
       final path = player.profilePath;
-      if (path != null) {
+      if (!countryRanking && path != null) {
         final uri = Uri.tryParse(path);
         if (uri != null &&
             !uri.hasScheme &&
@@ -1576,6 +1581,7 @@ class _PlayerRow extends ConsumerWidget {
         PlayerProfileArgs(
           playerName: name,
           fideId: player.id,
+          canonicalPath: countryPath,
           title: player.title,
           federation: player.federation,
           rating: player.classical,
@@ -1597,25 +1603,23 @@ class _PlayerRow extends ConsumerWidget {
       if (peak.rating != null) 'Peak $peakRating',
       if (peak.period != null) peakPeriod,
     ].join(' · ');
-    final row = DesktopRankingsButton(
-      onPress: open,
-      child: _Row(
-        rank: rank == null ? null : desktopPlayerRankLabel(rank!),
-        label: displayName,
-        title: player.title,
-        flag: player.federation,
-        value: player.rating(list)?.toString() ?? '–',
-        inactive: showDetails && player.inactive,
-        subtitle:
-            !showDetails || wide
-                ? null
-                : isCompactWebLayout(context)
-                ? (phoneDetails.isEmpty ? null : phoneDetails)
-                : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
-        extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
-        compact: compact,
-      ),
+    final row = _Row(
+      rank: rank == null ? null : desktopPlayerRankLabel(rank!),
+      label: displayName,
+      title: player.title,
+      flag: player.federation,
+      value: player.rating(list)?.toString() ?? '–',
+      inactive: showDetails && player.inactive,
+      subtitle:
+          !showDetails || wide
+              ? null
+              : isCompactWebLayout(context)
+              ? (phoneDetails.isEmpty ? null : phoneDetails)
+              : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
+      extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
+      compact: compact,
     );
+    if (countryRanking && countryPath == null) return row;
     return GestureDetector(
       onSecondaryTapUp: (event) async {
         final favorites = ref.read(favoritePlayersProviderNew).valueOrNull;
@@ -1659,7 +1663,7 @@ class _PlayerRow extends ConsumerWidget {
           );
         }
       },
-      child: row,
+      child: DesktopRankingsButton(onPress: open, child: row),
     );
   }
 }

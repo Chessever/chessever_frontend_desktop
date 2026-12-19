@@ -13,11 +13,19 @@ export function rankingNav(path) {
     `<a href="${url.slice(1)}"${url === active ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
 }
 
-function playerName(player) {
+function playerName(player, country = false) {
   const name = [player.title, player.name].filter(Boolean).map(escape).join(' ');
   const path = player.profilePath;
-  return typeof path === 'string' && /^\/player\/[a-z0-9-]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/overview)?$/.test(path)
-    ? `<a href="${path.slice(1)}">${name}</a>` : name;
+  // A missing path can mean a suppressed profile. Never infer one from the name.
+  if (typeof path !== 'string') return name;
+  if (country) {
+    const id = player.fideid ?? player.fideId;
+    const match = /^\/player\/[a-z0-9][a-z0-9-]{0,119}\/([1-9]\d{0,15})(?:\/overview)?$/.exec(path);
+    if (!Number.isSafeInteger(id) || match?.[1] !== String(id)) return name;
+  } else if (!/^\/player\/[a-z0-9-]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/overview)?$/.test(path)) {
+    return name;
+  }
+  return `<a href="${path.slice(1)}">${name}</a>`;
 }
 
 function table(headings, rows) {
@@ -57,9 +65,9 @@ export async function rankingTable(site, page) {
   return players && page.path === '/rankings' ? '<h2>Classical rating leaders</h2>' + players : players;
 }
 
-function playerTable(players) {
+function playerTable(players, country = false) {
   return table(['Rank', 'Player', 'Federation', 'Classical', 'Rapid', 'Blitz'],
-    players.map((p, i) => [escape(p.rank ?? i + 1), playerName(p), ...[p.country, p.rating, p.rapid_rating, p.blitz_rating].map(escape)]));
+    players.map((p, i) => [escape(p.rank ?? i + 1), playerName(p, country), ...[p.country, p.rating, p.rapid_rating, p.blitz_rating].map(escape)]));
 }
 
 // Read the same release map as preloadRankings. Unknown slugs still go
@@ -88,7 +96,7 @@ export async function countryPreview(country, page, origin, site, ctx, crawler) 
     const data = await boundedJson(response, 1_000_000);
     if (!Array.isArray(data.players) || data.error || !data.players.every(p =>
       typeof p?.name === 'string' && Number.isInteger(p.fideid ?? p.fideId))) throw new Error('Invalid players');
-    const tableHtml = playerTable(data.players.slice(0, 50));
+    const tableHtml = playerTable(data.players.slice(0, 50), true);
     if (tableHtml) markup = appShell(page.path, country.title, rankingNav(page.path) +
       '<section><h1>' + escape(country.title) + '</h1>' + tableHtml + '</section>');
     // Keep the complete API page and cursor for Flutter pagination.

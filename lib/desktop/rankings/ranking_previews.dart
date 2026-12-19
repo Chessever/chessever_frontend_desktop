@@ -84,10 +84,11 @@ class RankingPreviews {
   }
 
   static String pageKey(RankingQuery query) {
+    // Match preloadRankings. Earlier country snapshots lack profile paths.
     final path =
         query.country == null
             ? 'category/${query.category}'
-            : 'country/${query.country}';
+            : 'country-v2/${query.country}';
     final params = [
       if (query.country != null && query.list != RankingList.classical)
         'list=${query.list.name}',

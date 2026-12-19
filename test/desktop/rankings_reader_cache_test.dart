@@ -38,6 +38,34 @@ const _overview = {
 void main() {
   final base = rankingsApiBase(inBrowser: false);
 
+  test(
+    'country profiles require a public path for the exact FIDE identity',
+    () {
+      String? path(Object? value) =>
+          RankedPlayer.fromJson({
+            'fideid': 42,
+            'name': 'García, José',
+            'profilePath': value,
+          }).countryProfilePath;
+      const valid = '/player/jose-garcia/42';
+      expect(path(valid), valid);
+      expect(path('$valid/overview'), valid);
+      for (final invalid in [
+        null,
+        false,
+        '/player/jose-garcia/43',
+        'https://example.org$valid',
+        '//example.org$valid',
+        '/player/../42',
+        '$valid?redirect=other',
+        '$valid-reused',
+        '$valid/games',
+      ]) {
+        expect(path(invalid), isNull, reason: '$invalid');
+      }
+    },
+  );
+
   group('publication-backed rankings', () {
     final rapid = rankingCategory(RankingList.rapid, RankingGroup.women);
     final query = (
@@ -55,6 +83,8 @@ void main() {
     var count = 5;
     var unavailable = false;
     var verified = true;
+    var legacy = false;
+    String? profile(int i) => i == 1 ? null : '/player/player-$i/$i';
     RankingsReader open({bool denied = false, String release = ''}) =>
         RankingsReader(
           MockClient((request) async {
@@ -71,6 +101,7 @@ void main() {
               );
             }
             final directory = endpoint == 'federations';
+            final country = request.url.pathSegments.contains('country');
             return http.Response(
               jsonEncode(
                 directory
@@ -96,6 +127,7 @@ void main() {
                           {
                             'fideid': i,
                             'name': 'Player $i',
+                            if (!legacy && country) 'profilePath': profile(i),
                             'rank': i,
                             'rating': 2800 - i,
                             'rapid_rating':
@@ -141,6 +173,7 @@ void main() {
       policy = 'public';
       unavailable = false;
       verified = true;
+      legacy = false;
     });
 
     String seed({DateTime? saved, int rows = 5}) => jsonEncode({
@@ -222,7 +255,7 @@ void main() {
         final dec = seed(saved: DateTime.utc(2026, 12, 31));
         now = DateTime.utc(2027);
         final reader = open(release: dec, denied: true);
-          expect(reader.previews.releaseTopTen(), isNull);
+        expect(reader.previews.releaseTopTen(), isNull);
         expect(
           reader.previews.players(
             rankingCategory(RankingList.blitz, RankingGroup.girls),
@@ -260,6 +293,8 @@ void main() {
         expect(reader.previews.federations(), hasLength(11));
         final cached = reader.previews.page(_country(list: RankingList.rapid))!;
         expect(cached.nextCursor, 'second-page');
+        expect(cached.players.first.profilePath, isNull);
+        expect(cached.players[1].profilePath, '/player/player-2/2');
         expect(cached.players.first.classicalPeak.rating, 2801);
         expect(
           cached.players.first.classicalPeak.period,
@@ -294,6 +329,21 @@ void main() {
           'federations',
         ]);
         expect(open().previews.federations()!.first.average, 2701);
+      },
+    );
+
+    test(
+      'a legacy country response cannot pin rows without paths to the current revision',
+      () async {
+        legacy = true;
+        final reader = open();
+        final rows = await reader.players(_country());
+        expect(rows.players, hasLength(5));
+        expect(reader.previews.page(_country()), isNull);
+        legacy = false;
+        final refreshed = await open().players(_country());
+        expect(refreshed.players[1].countryProfilePath, '/player/player-2/2');
+        expect(calls.map((u) => u.pathSegments.last), ['POL', 'POL']);
       },
     );
 

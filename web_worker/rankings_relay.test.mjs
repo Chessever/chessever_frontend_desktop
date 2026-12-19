@@ -243,7 +243,7 @@ function rankingsSite(policy = rankingPolicy) {
         path.endsWith('/memorial') ? { launchCount: 1, contributionUrl: '/memorial',
           players: [{ rank: 1, name: 'Player', title: 'GM', lastFederationCode: 'POL' }] } :
         request.url.endsWith('?limit=5') ? { players: previewPlayers } :
-        { players: [{ fideid: 1, name: 'Player' }] };
+        { players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }] };
       return Response.json({ ...data, revision: calls.length }, {
         headers: { 'Cache-Control': policy, 'X-Site': 'private' },
       });
@@ -302,6 +302,27 @@ function publicationSite() {
     },
   };
 }
+
+test('a verified country list from before profile paths cannot hide new links', async () => {
+  const cache = fakeCache();
+  const ctx = waiter();
+  const path = ranking + 'country/POL';
+  const old = { players: [{ fideid: 1, name: 'Player' }] };
+  const headers = { 'Cache-Control': rankingPolicy, [revision]: playerRevision };
+  const site = publicationSite();
+  const legacy = { fetch: () => Response.json(old, { headers }) };
+  await relay(path, legacy, ctx, cache, 1_000);
+  await Promise.all(ctx.pending);
+  assert.equal(cache.entries.size, 0, 'do not persist an old API response during rollout');
+  cache.entries.set('https://chessever.com/_rankings/list-cache/v2/api/chess-players/country/POL', {
+    body: JSON.stringify(old), headers: new Headers({ ...headers,
+      'X-Ranking-Cache-Control': rankingPolicy, 'X-Directory-Stored-At': '1000' }),
+  });
+  const result = await relay(path, site, ctx, cache, 2_000);
+  assert.equal((await result.json()).players[0].profilePath, '/player/player/1');
+  assert.equal(site.lists.length, 1);
+  assert.equal(site.checks, 0);
+});
 
 test('a single short-lived publication verifies category, country and federation data independently', async () => {
   const cache = fakeCache();
@@ -672,6 +693,8 @@ test('the ranking cache ignores private, malformed and failed replies and tolera
   assert.equal(cache.entries.size, 0);
   cache.match = cache.put = async () => { throw new Error('cache down'); };
   const response = await relay(path, rankingsSite(), ctx, cache, 1_000);
-  assert.deepEqual(await response.json(), { players: [{ fideid: 1, name: 'Player' }], revision: 1 });
+  assert.deepEqual(await response.json(), {
+    players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }], revision: 1,
+  });
   await Promise.all(ctx.pending);
 });

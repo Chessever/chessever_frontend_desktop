@@ -169,6 +169,7 @@ void main() {
                     'rank': 127,
                     'fideid': 1503026,
                     'name': 'Moen, Ingrid',
+                    'profilePath': '/player/ingrid-moen/1503026',
                     'title': 'WIM',
                     'rapid_rating': 2084,
                     'country': 'NOR',
@@ -225,6 +226,7 @@ void main() {
                     {
                       'fideid': 1503014 + i,
                       'name': name,
+                      'profilePath': '/player/player-$i/${1503014 + i}',
                       'title': 'GM',
                       'rating': 2800 - i * 15,
                       'peak_rating': 2840 - i * 14,
@@ -433,6 +435,10 @@ void main() {
           container.read(desktopTabsProvider).active?.kind,
           TabKind.playerProfile,
         );
+        expect(
+          container.read(desktopWebLocationProvider),
+          '/player/player-4/1503018/overview',
+        );
         expect(dock.hitTestable(), findsOneWidget);
         back();
         await tester.pumpAndSettle();
@@ -522,7 +528,26 @@ void main() {
         return http.Response(
           jsonEncode({
             'players': [
-              {'fideid': id, 'name': 'Player $id', 'rating': 2700 - id},
+              {
+                'fideid': id,
+                'name': 'Player $id',
+                'rating': 2700 - id,
+                'profilePath': '/player/player-$id/$id',
+              },
+              if (cursor == null) ...[
+                {
+                  'fideid': 3,
+                  'name': 'Unavailable',
+                  'rating': 2698,
+                  'profilePath': null,
+                },
+                {
+                  'fideid': 4,
+                  'name': 'Mismatched',
+                  'rating': 2697,
+                  'profilePath': '/player/other/1',
+                },
+              ],
             ],
             if (cursor == null) 'nextCursor': 'next',
           }),
@@ -559,6 +584,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Player 1'), findsOneWidget);
       expect(cursors, [null]);
+      for (final label in ['Unavailable', 'Mismatched']) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(container.read(desktopTabsProvider).activeId, tabId);
+        expect(container.read(playerProfileByTabIdProvider), isEmpty);
+      }
       directory.complete();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Load more'));
@@ -574,6 +605,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Player 2'), findsOneWidget);
       }
+      expect(cursors, [null, 'next']);
+      await tester.tap(find.text('Player 2'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/player/player-2/2/overview',
+      );
       expect(cursors, [null, 'next']);
     },
   );
@@ -609,6 +647,8 @@ void main() {
               {
                 'fideid': cursor == null ? 1 : 2,
                 'name': '$name Player',
+                'profilePath':
+                    '/player/${name.toLowerCase()}-player/${cursor == null ? 1 : 2}',
                 'rating': 2700,
               },
             ],
@@ -663,6 +703,13 @@ void main() {
       await tester.tap(find.text('Load more'));
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
+      expect(cursors, [null, null, 'New']);
+      await tester.tap(find.text('New Player').first);
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/player/new-player/1/overview',
+      );
       expect(cursors, [null, null, 'New']);
     },
   );
