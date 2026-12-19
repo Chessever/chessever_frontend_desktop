@@ -1287,6 +1287,13 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
     final matches =
         knockoutPresentation == DesktopKnockoutGamesPresentation.matchSeries;
+    // Keep the search field under the pointer as filtering narrows the list.
+    final canFoldAll = displayRounds.length > 1;
+    final showFoldAll =
+        canFoldAll ||
+        (!compact && buildHeader != null && grouped.rounds.length > 1);
+    final toggleAll =
+        canFoldAll ? () => setAllRoundsExpanded(allRoundsCollapsed) : null;
     final roundActions =
         compact && buildHeader != null
             ? Column(
@@ -1343,24 +1350,28 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                   ),
               ],
             )
-            : displayRounds.length <= 1
+            : !showFoldAll
             ? null
             : DesktopKeyboardAction(
               label: collapseAllLabel,
               focusRingRadius: 6,
-              onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+              onPress: toggleAll,
               child: SizedBox(
                 width: compact ? 44 : null,
                 height: compact ? 44 : null,
                 child: header_icon.DesktopHeaderIconButton(
                   key: const ValueKey<String>('tournament-games-collapse-all'),
                   unboxed: true,
-                  message: collapseAllLabel,
+                  disabled: !canFoldAll,
+                  message:
+                      canFoldAll
+                          ? collapseAllLabel
+                          : 'No other rounds to collapse',
                   icon:
                       allRoundsCollapsed
                           ? Icons.unfold_more_rounded
                           : Icons.unfold_less_rounded,
-                  onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                  onPress: toggleAll,
                 ),
               ),
             );
