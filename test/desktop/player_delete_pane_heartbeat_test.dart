@@ -288,21 +288,24 @@ void main() {
         isTrue,
       );
 
-      final targetRow = find.ancestor(
-        of: find.text(targetName),
-        matching: find.byType(AnimatedContainer),
-      );
+      final targetRow = find.byKey(const ValueKey('player-row-$targetId'));
       expect(targetRow, findsOneWidget);
-      final trashButton = find.descendant(
+      final actions = find.descendant(
         of: targetRow,
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is DesktopDialogIconButton &&
-              widget.tooltip == 'Remove player',
+              widget.tooltip == 'Player actions',
         ),
       );
-      expect(trashButton, findsOneWidget);
-      await tester.tap(trashButton);
+      expect(actions, findsOneWidget);
+      await tester.tap(actions);
+      // Keep rendering throughout the popover transition. The live binding
+      // measures elapsed wall time between frames, including test delays.
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.tap(find.text('Remove player'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       expect(find.text('Remove $targetName'), findsOneWidget);

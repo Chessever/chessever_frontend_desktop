@@ -9,6 +9,7 @@ import 'package:chessever/desktop/models/player_stats.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/desktop/state/player_stats_provider.dart';
+import 'package:chessever/desktop/widgets/play_rating_chart.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
 
 void main() {
@@ -17,8 +18,20 @@ void main() {
     asWhite: PlayerResultTally(wins: 3, draws: 1, losses: 1),
     asBlack: PlayerResultTally(wins: 2, draws: 1, losses: 2),
     ratingSeries: <PlayerRatingSpot>[],
-    openings: <PlayerOpeningStat>[],
-    opponents: <PlayerOpponentStat>[],
+    openings: <PlayerOpeningStat>[
+      PlayerOpeningStat(
+        eco: 'B90',
+        name: 'Najdorf',
+        tally: PlayerResultTally(wins: 3, losses: 2),
+      ),
+    ],
+    opponents: <PlayerOpponentStat>[
+      PlayerOpponentStat(
+        name: 'Moreau, Elise',
+        averageRating: 2421,
+        tally: PlayerResultTally(wins: 2, draws: 1),
+      ),
+    ],
     years: <PlayerYearStat>[
       PlayerYearStat(
         year: 2023,
@@ -62,18 +75,24 @@ void main() {
   Future<void> pumpDashboard(
     WidgetTester tester, {
     ValueChanged<PlayerOverviewFilterRequest>? onOverviewFilter,
+    Size size = const Size(1000, 680),
+    PlayerStatsSnapshot data = snapshot,
+    ValueChanged<PlayerStatsRequest>? onRequest,
   }) async {
-    await tester.binding.setSurfaceSize(const Size(1000, 680));
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          playerStatsProvider.overrideWith((ref, request) async => snapshot),
+          playerStatsProvider.overrideWith((ref, request) async {
+            onRequest?.call(request);
+            return data;
+          }),
         ],
         child: MaterialApp(
           home: SizedBox(
-            width: 1000,
-            height: 680,
+            width: size.width,
+            height: size.height,
             child: PlayerStatsDashboard(
               sources: const <PlayerStatsSource>[
                 PlayerStatsSource(
@@ -93,6 +112,92 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('wide Overview shows the rating chart beside the colour split', (
+    tester,
+  ) async {
+    await pumpDashboard(
+      tester,
+      size: const Size(1280, 640),
+      data: PlayerStatsSnapshot(
+        overall: snapshot.overall,
+        asWhite: snapshot.asWhite,
+        asBlack: snapshot.asBlack,
+        ratingSeries: [
+          PlayerRatingSpot(date: DateTime(2023), rating: 2430),
+          PlayerRatingSpot(date: DateTime(2024), rating: 2485),
+        ],
+        ratingTimeControlCategory: 'classical',
+        latestRating: 2485,
+        peakRating: 2485,
+        opponents: snapshot.opponents,
+        openings: snapshot.openings,
+        years: snapshot.years,
+        lengthBuckets: snapshot.lengthBuckets,
+        timeControls: const [],
+      ),
+    );
+    final rating = tester.getRect(find.byType(PlayRatingChart));
+    expect(rating.bottom, lessThan(640));
+    expect(
+      tester.getTopLeft(find.text('As White')).dx,
+      greaterThan(rating.right),
+    );
+    expect(
+      tester.getTopLeft(find.text('Time control')).dy,
+      tester.getTopLeft(find.text('Source')).dy,
+    );
+    expect(find.text('Wins'), findsOneWidget);
+    expect(find.text('Draws'), findsOneWidget);
+    expect(find.text('Losses'), findsOneWidget);
+  });
+
+  testWidgets(
+    'narrow Overview wraps filters and keeps result and side usable',
+    (tester) async {
+      final requests = <PlayerStatsRequest>[];
+      await pumpDashboard(
+        tester,
+        size: const Size(480, 820),
+        onRequest: requests.add,
+      );
+      expect(
+        tester.getTopLeft(find.text('Time control')).dy,
+        greaterThan(tester.getTopLeft(find.text('Source')).dy),
+      );
+      await tester.tap(find.text('Wins'));
+      await tester.pumpAndSettle();
+      expect(requests.last.playerOutcome, PlayerStatsOutcomeFilter.win);
+      await tester.ensureVisible(find.text('As White'));
+      await tester.tap(find.text('As White'));
+      await tester.pumpAndSettle();
+      expect(requests.last.playerColor, 'w');
+      expect(requests.last.playerOutcome, PlayerStatsOutcomeFilter.win);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('opening and opponent rows open the exact games in this source', (
+    tester,
+  ) async {
+    final emitted = <PlayerOverviewFilterRequest>[];
+    await pumpDashboard(tester, onOverviewFilter: emitted.add);
+    for (final row in [
+      find.textContaining('Najdorf'),
+      find.text('E. Moreau'),
+    ]) {
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+    }
+    expect(emitted, hasLength(2));
+    expect(emitted.first.facet, PlayerOverviewFilterFacet.eco);
+    expect(emitted.first.ecoCode, 'B90');
+    expect(emitted.last.facet, PlayerOverviewFilterFacet.opponent);
+    expect(emitted.last.opponentName, 'Moreau, Elise');
+    expect(emitted.map((e) => e.sourcePath), everyElement('/tmp/combined.pgn'));
+  });
 
   testWidgets('year hover is an overlay and never changes scroll geometry', (
     tester,
