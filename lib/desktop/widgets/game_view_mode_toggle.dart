@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -149,41 +150,38 @@ class _ToggleButtonState extends State<_ToggleButton> {
   @override
   Widget build(BuildContext context) {
     final selected = widget.selected;
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          // forui-backed tooltip — Material's Tooltip leaks tickers under
-          // RawTooltip's SingleTickerProviderStateMixin when the chip is
-          // reparented (tab swap). DesktopTooltip wraps FTooltip so the
-          // assert never fires. See CLAUDE.md §3.
+    return DesktopKeyboardAction(
+      label: widget.tooltip,
+      selected: selected,
+      focusRingRadius: 6,
+      onPress: widget.onTap,
+      child: ClickCursor(
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
           child: DesktopTooltip(
             message: widget.tooltip,
-            // Unboxed, like the rest of the list chrome: no tile or edge
-            // around the glyph. Ink alone carries the state: cyan when
-            // selected, white on hover, dimmed at rest. The square stays as
-            // the hit target only.
             child: SizedBox.square(
               dimension: widget.size,
-              child: Center(
-                child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(
-                    end:
-                        selected
-                            ? kPrimaryColor
-                            : (_hovered ? kWhiteColor : kWhiteColor70),
-                  ),
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  builder:
-                      (context, color, _) => Icon(
-                        widget.icon,
-                        size: widget.size >= 34 ? 18 : 16,
-                        color: color,
-                      ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color:
+                      selected
+                          ? kPrimaryColor.withValues(alpha: .12)
+                          : _hovered
+                          ? kBlack3Color
+                          : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(
+                  widget.icon,
+                  size: widget.size >= 34 ? 18 : 16,
+                  color:
+                      selected
+                          ? kPrimaryColor
+                          : _hovered
+                          ? kWhiteColor
+                          : kWhiteColor70,
                 ),
               ),
             ),
