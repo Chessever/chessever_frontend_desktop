@@ -230,8 +230,13 @@ class DesktopGameCard extends ConsumerWidget {
     final Widget card;
     switch (layout) {
       case DesktopCardLayout.grid:
+        final preview =
+            !isCompactWebLayout(context) ||
+            PhoneTournamentCards.of(context) ||
+            PhonePreviewGrid.of(context);
         card = _GridLayout(
           data: data,
+          onOpen: preview && !visualPreviewOnly ? onDoubleTap ?? onTap : null,
           selected: selected,
           allowStockfishFallback: allowStockfishFallback,
           showEvaluationBar: showEvaluationBar,
@@ -1488,12 +1493,14 @@ class _CardPlayerLine extends StatelessWidget {
 
 class _GridLayout extends StatelessWidget {
   const _GridLayout({
+    required this.onOpen,
     required this.data,
     required this.selected,
     required this.allowStockfishFallback,
     required this.showEvaluationBar,
     this.lockedReason,
   });
+  final VoidCallback? onOpen;
   final GameCardData data;
   final bool selected;
   final bool allowStockfishFallback;
@@ -1505,6 +1512,7 @@ class _GridLayout extends StatelessWidget {
     final miniature = PhonePreviewGrid.of(context);
     if (miniature || PhoneTournamentCards.of(context)) {
       return _PhoneBoard(
+        onOpen: onOpen,
         data: data,
         grid: miniature,
         selected: selected,
@@ -1623,6 +1631,7 @@ class _GridLayout extends StatelessWidget {
                                   ),
                                 Expanded(
                                   child: _BoardPreview(
+                                    onOpen: onOpen,
                                     data: data,
                                     size: boardSide,
                                     // The names sit on the board's edges, so
@@ -1807,11 +1816,13 @@ class _ScrollGatedEvalFallbackState
 /// game cards as the "second visual cue" beside the eval bar.
 class _BoardPreview extends ConsumerWidget {
   const _BoardPreview({
+    required this.onOpen,
     required this.data,
     required this.size,
     required this.flipped,
   });
 
+  final VoidCallback? onOpen;
   final GameCardData data;
   final double size;
   final bool flipped;
@@ -1857,7 +1868,7 @@ class _BoardPreview extends ConsumerWidget {
             : preferences;
     final likes = DesktopBoardLikeBadge.maybeOf(context);
     final side = size;
-    final board = DesktopEndgameBoard(
+    Widget board = DesktopEndgameBoard(
       size: side,
       fen: resolvedFen,
       orientation: flipped ? Side.black : Side.white,
@@ -1865,6 +1876,22 @@ class _BoardPreview extends ConsumerWidget {
       settings: settings,
       lastMove: _uciToMove(data.lastMove ?? ''),
     );
+    // Player links are siblings, not children of the action to open a game.
+    // Pointer modifiers and grouped keyboard navigation stay on the card.
+    if (onOpen != null) {
+      final white = data.whitePair?.shortLabel ?? data.whiteName;
+      final black = data.blackPair?.shortLabel ?? data.blackName;
+      final pairing =
+          white.isEmpty || black.isEmpty ? data.title : '$white versus $black';
+      board = Semantics(
+        container: true,
+        excludeSemantics: true,
+        button: true,
+        label: pairing.isEmpty ? 'Open game' : 'Open game, $pairing',
+        onTap: onOpen,
+        child: board,
+      );
+    }
     if (likes == null) return Center(child: board);
     // The Likes ranking sets each game's count on its board's top-left
     // corner, as the phone does.

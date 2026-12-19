@@ -67,6 +67,7 @@ class PhoneTournamentCards extends InheritedWidget {
 
 class _PhoneBoard extends StatelessWidget {
   const _PhoneBoard({
+    required this.onOpen,
     required this.data,
     required this.grid,
     required this.selected,
@@ -74,6 +75,7 @@ class _PhoneBoard extends StatelessWidget {
     required this.showEvaluationBar,
     this.lockedReason,
   });
+  final VoidCallback? onOpen;
   final GameCardData data;
   final bool grid;
   final bool selected;
@@ -174,6 +176,7 @@ class _PhoneBoard extends StatelessWidget {
                               fit: StackFit.expand,
                               children: [
                                 _BoardPreview(
+                                  onOpen: onOpen,
                                   data: data,
                                   size: side,
                                   flipped: topIsWhite,

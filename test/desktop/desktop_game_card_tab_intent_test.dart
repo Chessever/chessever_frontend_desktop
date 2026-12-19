@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -25,6 +26,51 @@ void main() {
     expect(desktopCompactPlayerName('Gukesh D'), 'Gukesh, D.');
     expect(desktopCompactPlayerName('Praggnanandhaa R'), 'Praggnanandhaa, R.');
   });
+
+  for (final phone in [false, true]) {
+    testWidgets(
+      'preview opens the board without opening either player (phone: $phone)',
+      (tester) async {
+        var opens = 0;
+        bool? player;
+        final card = DesktopGameCard(
+          data: _data,
+          layout: DesktopCardLayout.grid,
+          onTap: () => opens++,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: _cardProviderOverrides(),
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: phone ? 177 : 320,
+                    height: phone ? 260 : 390,
+                    child: GameCardPlayerActions(
+                      open: (white) => player = white,
+                      child: phone ? PhoneTournamentCards(child: card) : card,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final node = tester.getSemantics(
+          find.bySemanticsLabel('Open game, Carlsen versus Ding'),
+        );
+        node.owner!.performAction(node.id, SemanticsAction.tap);
+        expect(opens, 1);
+        expect(player, isNull);
+        await tester.tap(find.bySemanticsLabel(RegExp('Open Carlsen')).first);
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(player, isTrue);
+        expect(opens, 1);
+      },
+    );
+  }
 
   testWidgets('Command-click opens a draggable game card in a background tab', (
     tester,
@@ -182,9 +228,9 @@ List<Override> _cardProviderOverrides() {
 
 const _data = GameCardData(
   id: 'game-1',
-  title: 'White vs Black',
-  whiteName: 'White',
-  blackName: 'Black',
+  title: 'Carlsen vs Ding',
+  whiteName: 'Carlsen',
+  blackName: 'Ding',
   whiteFederation: '',
   blackFederation: '',
   whiteTitle: '',
