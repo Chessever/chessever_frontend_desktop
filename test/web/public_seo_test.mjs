@@ -17,7 +17,7 @@ globalThis.HTMLRewriter = class {
     const handlers = this.handlers;
     return new Response(new ReadableStream({
       async start(controller) {
-        const { title, canonical, fields, schema } = await response.json();
+        const { title, heading, canonical, fields, schema } = await response.json();
         function send(selector, attrs, text) {
           let end;
           const handler = handlers.get(selector);
@@ -30,6 +30,7 @@ globalThis.HTMLRewriter = class {
           end?.();
         }
         send('title', {}, title);
+        if (heading) send('h1', {}, heading);
         send('link[rel="canonical"]', { href: canonical });
         send('link[rel="alternate"]', { href: '/rss.xml', type: 'application/rss+xml' });
         for (const field of fields) send('meta[content]', field);
@@ -53,10 +54,14 @@ async function render(path, data, ua = 'Mozilla/5.0', status = 200) {
     } },
   });
   const html = await response.text();
-  assert.equal(reads.length, 1);
-  assert.equal(reads[0].headers.get('Cookie'), null);
-  assert.equal(reads[0].headers.get('Authorization'), null);
-  return { html, headers: response.headers, url: reads[0].url };
+  for (const request of reads) {
+    assert.equal(request.headers.get('Cookie'), null);
+    assert.equal(request.headers.get('Authorization'), null);
+    assert.doesNotMatch(request.url, /private-query/);
+  }
+  const pages = reads.filter(request => !new URL(request.url).pathname.startsWith('/api/'));
+  assert.equal(pages.length, 1, path);
+  return { html, headers: response.headers, url: pages[0].url };
 }
 
 test('news keeps RSS, article data, repeated tags and safe JSON-LD in both heads', async () => {
@@ -132,4 +137,86 @@ test('game metadata retains sport and video entities, missing pages stay exclude
   const missing = await render('/games/example', data, 'Googlebot', 404);
   assert.equal(missing.headers.get('X-Robots-Tag'), 'noindex, nofollow');
   assert.doesNotMatch(missing.html, /SportsEvent/);
+});
+
+function checkCard(html, image) {
+  const head = html.split('</head>')[0];
+  for (const key of ['og:title', 'og:description', 'og:url', 'og:image', 'twitter:title',
+    'twitter:description', 'twitter:image', 'twitter:card']) {
+    const tags = [...head.matchAll(new RegExp('(?:property|name)="' + key + '" content="([^"]+)"', 'g'))];
+    assert.equal(tags.length, 1, key);
+    if (key.endsWith(':image')) assert.equal(tags[0][1], site + image);
+    if (key === 'twitter:card') assert.equal(tags[0][1], 'summary_large_image');
+  }
+  assert.doesNotMatch(head, /private-query|session=private/);
+}
+
+test('game cards use the board for raw and encoded IDs even with incomplete metadata', async () => {
+  for (const id of ['chess.com%3A189867634532', 'chess.com:189867634532', 'Game1234', 'gamebase%3A42']) {
+    const path = '/games/' + id;
+    const image = '/api/og/game?gameId=' + id.replace(':', '%3A');
+    for (const ua of ['Twitterbot/1.0', 'WhatsApp', 'Mozilla/5.0']) {
+      const { html, url } = await render(path + '?tour=private-query&ply=42', {
+        heading: 'White &amp; Black', canonical: path, fields: [
+          { property: 'og:image', content: site + '/api/og/card?kind=brand' },
+          { name: 'twitter:image', content: site + '/api/og/game?gameId=wrong' },
+        ],
+      }, ua);
+      assert.equal(url, site + path);
+      assert.match(html, /name="twitter:title" content="White &amp; Black"/);
+      checkCard(html, image);
+    }
+    checkCard((await render(path, {}, 'Twitterbot/1.0', 503)).html, image);
+  }
+});
+
+test('public destinations complete partial cards without exposing private parameters', async () => {
+  const brand = '/api/og/card?kind=brand';
+  const broadcasts = '/api/og/card?kind=broadcasts';
+  for (const [path, image] of [
+    ['/games/search', brand], ['/player/magnus-carlsen/1503014', '/api/og/player-profile?fideId=1503014'],
+    ['/news/42/chess', '/api/og/news?id=42'], ['/auxnews/42', '/api/og/news?id=42&amp;source=auxnews'],
+    ['/analysis', '/api/og/analysis'], ['/watch', broadcasts], ['/broadcast/open/123', broadcasts],
+    ['/events', broadcasts], ['/rankings', brand], ['/premium', brand], ['/learn', brand],
+    ['/miniatures/games', brand], ['/openings/B90', brand], ['/smart-events/blitz', brand],
+    ['/app/reports', brand], ['/app/miniatures', brand], ['/app/collections', brand],
+    ['/collection-authors/credit%3A' + 'a'.repeat(32), brand],
+  ]) {
+    const { html, url } = await render(path + '?email=private-query', { title: 'Chess', canonical: path, fields: [] }, 'Twitterbot');
+    assert.doesNotMatch(url, /private-query/);
+    checkCard(html, image);
+  }
+});
+
+test('curated images survive and missing or unpublished shares have no card', async () => {
+  const image = '/api/og/books?token=published';
+  const { html } = await render('/books/published', { title: 'Chess', canonical: '/books/published',
+    fields: [{ property: 'og:image', content: image }] }, 'Discordbot');
+  checkCard(html, image);
+  for (const [path, status] of [['/games/bad', 200], ['/games/bad', 404],
+    ['/collections/unavailable', 503], ['/books/unavailable', 503]]) {
+    const result = await render(path, { title: 'Game Not Found - ChessEver', fields: [] }, 'Twitterbot', status);
+    assert.doesNotMatch(result.html, /twitter:card|og:image/);
+  }
+});
+
+test('share aliases keep their own destination when the metadata comes from another route', async () => {
+  for (const [path, source, image] of [
+    ['/app/players/1503014/games', '/player/1503014/games', '/api/og/player-profile?fideId=1503014'],
+    ['/miniatures/games?date=2026-12-15', '/app/miniatures/games?date=2026-12-15', '/api/og/card?kind=brand'],
+  ]) {
+    const { html, url, headers } = await render(path, { title: 'Chess', canonical: source,
+      fields: [{ property: 'og:url', content: site + source }] }, 'TelegramBot');
+    assert.equal(url, site + source);
+    assert.equal(headers.get('Link'), '<' + site + path + '>; rel="canonical"');
+    assert.ok(html.includes('property="og:url" content="' + site + path + '"'));
+    checkCard(html, image);
+  }
+});
+
+test('analysis previews retain the public position and orientation only', async () => {
+  const query = new URLSearchParams({ fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', flip: '1' });
+  const { html } = await render('/analysis?' + query + '&pgn=private-query',
+    { title: 'Endgame', canonical: '/analysis', fields: [] }, 'Slackbot');
+  checkCard(html, '/api/og/analysis?' + query.toString().replace('&', '&amp;'));
 });

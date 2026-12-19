@@ -122,7 +122,7 @@ void main() {
               .map((box) => box.gradient)
               .whereType<LinearGradient>();
       expect(
-        fades.where((fade) => fade.colors.contains(const Color(0xF2000000))),
+        fades.where((fade) => fade.colors.contains(const Color(0xE6000000))),
         hasLength(light ? 0 : 2),
       );
       expect(

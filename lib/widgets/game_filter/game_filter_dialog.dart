@@ -126,7 +126,10 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
         width: dialogWidth,
         constraints: BoxConstraints(maxHeight: 580.h),
         decoration: BoxDecoration(
-          color: kBlackColor,
+          color:
+              context.chessColors.isLight
+                  ? context.chessColors.background
+                  : kBlackColor,
           borderRadius: BorderRadius.circular(16.br),
           border: Border.all(
             color: context.chessColors.raised.withValues(alpha: 0.3),
@@ -306,7 +309,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
                 onPressed: _applyFilters,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: context.chessColors.foreground,
-                  foregroundColor: kBlackColor,
+                  foregroundColor: context.chessColors.background,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10.br),
@@ -314,7 +317,9 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
                 ),
                 child: Text(
                   'Apply Filters',
-                  style: AppTypography.textSmBold.copyWith(color: kBlackColor),
+                  style: AppTypography.textSmBold.copyWith(
+                    color: context.chessColors.background,
+                  ),
                 ),
               ),
             ),

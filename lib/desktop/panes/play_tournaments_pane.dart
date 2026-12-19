@@ -2076,7 +2076,10 @@ class _AnimatedStandingRow extends StatelessWidget {
     final delta = previousRank - rank;
     final highlight =
         delta > 0
-            ? const Color(0xFF34C759).withValues(alpha: 0.18)
+            ? (context.chessColors.isLight
+                    ? context.chessColors.positive
+                    : const Color(0xFF34C759))
+                .withValues(alpha: 0.18)
             : delta < 0
             ? const Color(0xFFFF3B30).withValues(alpha: 0.15)
             : Colors.transparent;
@@ -2220,7 +2223,9 @@ class _StandingRowContent extends StatelessWidget {
                       color:
                           delta > 0
                               ? const Color(0xFF34C759)
-                              : const Color(0xFFFF3B30),
+                              : (context.chessColors.isLight
+                                  ? context.chessColors.error
+                                  : const Color(0xFFFF3B30)),
                     ),
                     const SizedBox(width: 2),
                   ],
@@ -2679,7 +2684,7 @@ class _ResourceBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (assessment.level) {
-      TournamentResourceWarningLevel.ok => kGreenColor,
+      TournamentResourceWarningLevel.ok => context.chessColors.statusGreen,
       TournamentResourceWarningLevel.caution => context.chessColors.accent,
       TournamentResourceWarningLevel.unsuitable => context.chessColors.error,
     };
@@ -3185,7 +3190,7 @@ class _TournamentSetupScreenState
 
   Widget _resourcePreview(TournamentResourceAssessment resource) {
     final color = switch (resource.level) {
-      TournamentResourceWarningLevel.ok => kGreenColor,
+      TournamentResourceWarningLevel.ok => context.chessColors.statusGreen,
       TournamentResourceWarningLevel.caution => context.chessColors.accent,
       TournamentResourceWarningLevel.unsuitable => context.chessColors.error,
     };

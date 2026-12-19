@@ -596,7 +596,11 @@ class _PhoneLibraryBar extends HookConsumerWidget {
                     ),
                     child: Padding(
                       padding: EdgeInsets.all(5),
-                      child: Icon(FIcons.plus, size: 21, color: kBlackColor),
+                      child: Icon(
+                        FIcons.plus,
+                        size: 21,
+                        color: context.chessColors.panel,
+                      ),
                     ),
                   ),
                   onPress: () => _add(context),

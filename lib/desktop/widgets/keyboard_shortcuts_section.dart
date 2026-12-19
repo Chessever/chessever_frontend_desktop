@@ -1018,18 +1018,18 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFABE46).withValues(alpha: 0.12),
+                    color: context.chessColors.warning.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: const Color(0xFFFABE46).withValues(alpha: 0.6),
+                      color: context.chessColors.warning.withValues(alpha: 0.6),
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_rounded,
                         size: 14,
-                        color: Color(0xFFFABE46),
+                        color: context.chessColors.warning,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -1037,8 +1037,8 @@ class _ChordRecorderDialogState extends State<_ChordRecorderDialog> {
                           'Currently bound to "${_conflictWith!.label}". '
                           'Saving will leave both bindings in place — pick a '
                           'different chord if you want to keep them apart.',
-                          style: const TextStyle(
-                            color: Color(0xFFFABE46),
+                          style: TextStyle(
+                            color: context.chessColors.warning,
                             fontSize: 11,
                             height: 1.4,
                           ),

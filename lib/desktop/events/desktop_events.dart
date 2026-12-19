@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -640,14 +641,34 @@ class EventDetails {
           ? ['standings', ...coverage]
           : coverage;
 
-  bool get hasStandings =>
-      sections.contains(EventSection.games) &&
-      (coverage.contains('standings') || (tour != null && rounds.isNotEmpty));
+  /// Each section's response carries a different slice of the event: only
+  /// Games sends coverage and some sections omit the rounds. Once one
+  /// response showed standings for a tour, keep them for the session, so
+  /// /players, /schedule and /games name the same tab. A live broadcast
+  /// tour is playing rounds, so it has standings even before any section
+  /// listed them.
+  bool get hasStandings {
+    if (!sections.contains(EventSection.games)) return false;
+    final tour = this.tour;
+    if (tour == null) return coverage.contains('standings');
+    final key = _standingsKey(card.slug, edition, tour);
+    if (coverage.contains('standings') ||
+        rounds.isNotEmpty ||
+        card.state == 'live') {
+      _toursWithStandings.add(key);
+      return true;
+    }
+    return _toursWithStandings.contains(key);
+  }
 
   bool get started => const {'live', 'past'}.contains(card.state);
 
+  /// Results of a broadcast with standings are those standings: /results
+  /// opens the Standings tab instead of a separate, often empty, page.
   EventSection sectionFor(EventLocation location) =>
-      location.section == EventSection.players && hasStandings
+      (location.section == EventSection.players ||
+                  location.section == EventSection.results) &&
+              hasStandings
           ? EventSection.players
           : sections.contains(location.section)
           ? location.section!
@@ -697,6 +718,16 @@ class EventDetails {
   final String? ticketUrl;
   final Map<String, dynamic>? boardPrizes;
 }
+
+/// Tours seen with standings in this session, by [_standingsKey].
+final _toursWithStandings = <String>{};
+
+String _standingsKey(String slug, String? edition, String tour) =>
+    '$slug\u0000${edition ?? ''}\u0000$tour';
+
+/// Forgets every tour remembered by [EventDetails.hasStandings].
+@visibleForTesting
+void resetEventStandingsMemory() => _toursWithStandings.clear();
 
 List<Map<String, dynamic>> _objects(Object? json) =>
     (json as List? ?? const []).cast<Map<String, dynamic>>();

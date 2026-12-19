@@ -16,6 +16,7 @@ import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
@@ -61,11 +62,15 @@ Future<String?> showBoardPositionSetupDialog(
   required String initialFen,
 }) {
   ref.read(boardEditorProvider.notifier).loadFen(initialFen);
+  final compact = isCompactWebLayout(context);
   return showDesktopModal<String>(
     context,
     title: 'Position Setup',
     maxWidth: 1160,
-    maxHeight: 900,
+    maxHeight:
+        compact
+            ? positionSetupCompactMaxHeight(MediaQuery.sizeOf(context).height)
+            : 900,
     barrierDismissible: true,
     builder:
         (dialogContext) => BoardPositionSetupDialog(
@@ -75,6 +80,17 @@ Future<String?> showBoardPositionSetupDialog(
         ),
   );
 }
+
+/// Phone height of the Position Setup dialog. The modal is centred, so
+/// leaving [positionSetupCompactTopClearance] above and below keeps its close
+/// button clear of the page's top bar (the promo banner's own close button
+/// sits there on chessever.com).
+const double positionSetupCompactTopClearance = 60;
+
+double positionSetupCompactMaxHeight(double viewportHeight) =>
+    (viewportHeight - positionSetupCompactTopClearance * 2)
+        .clamp(320.0, 900.0)
+        .toDouble();
 
 class BoardPositionSetupDialog extends ConsumerStatefulWidget {
   const BoardPositionSetupDialog({
@@ -158,6 +174,56 @@ class _BoardPositionSetupDialogState
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
     final validationError = _validationError(editorState);
+    final notifier = ref.read(boardEditorProvider.notifier);
+
+    Widget pieceRail({required bool horizontal}) => _PositionSetupPieceRail(
+      boardSettings: boardSettings,
+      selectedPiece: editorState.selectedPiece,
+      isDeleteMode: editorState.isDeleteMode,
+      horizontal: horizontal,
+      onSelectPiece: notifier.selectPiece,
+      onToggleDeleteMode: notifier.toggleDeleteMode,
+    );
+
+    Widget inspector({required bool scrollable}) =>
+        _PositionSetupModalInspector(
+          editorState: editorState,
+          scrollable: scrollable,
+          onLastPawnMove: notifier.setLastPawnMove,
+          onMoveNumber: notifier.setFullmoves,
+          onSideToMove: notifier.setSideToMove,
+          onToggleCastling: ({
+            bool? whiteKingside,
+            bool? whiteQueenside,
+            bool? blackKingside,
+            bool? blackQueenside,
+          }) {
+            notifier.toggleCastling(
+              whiteKingside: whiteKingside,
+              whiteQueenside: whiteQueenside,
+              blackKingside: blackKingside,
+              blackQueenside: blackQueenside,
+            );
+          },
+          onCopyFen: () => _copyFen(editorState.fullFen),
+          onPasteFen: _pasteFen,
+        );
+
+    final board = _BoardWithEvalBar(
+      editorState: editorState,
+      boardSettings: boardSettings,
+      showEvalBar: false,
+    );
+
+    if (isCompactWebLayout(context)) {
+      return _buildCompact(
+        board: board,
+        pieceRail: pieceRail(horizontal: true),
+        inspector: inspector(scrollable: false),
+        validationError: validationError,
+        editorState: editorState,
+      );
+    }
 
     return SizedBox(
       width: 1140,
@@ -174,70 +240,14 @@ class _BoardPositionSetupDialogState
                     color: context.chessColors.hover,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-                      child: Center(
-                        child: _BoardWithEvalBar(
-                          editorState: editorState,
-                          boardSettings: boardSettings,
-                          showEvalBar: false,
-                        ),
-                      ),
+                      child: Center(child: board),
                     ),
                   ),
                 ),
                 VerticalDivider(width: 1, color: context.chessColors.divider),
-                SizedBox(
-                  width: 102,
-                  child: _PositionSetupPieceRail(
-                    boardSettings: boardSettings,
-                    selectedPiece: editorState.selectedPiece,
-                    isDeleteMode: editorState.isDeleteMode,
-                    onSelectPiece:
-                        (piece) => ref
-                            .read(boardEditorProvider.notifier)
-                            .selectPiece(piece),
-                    onToggleDeleteMode:
-                        () =>
-                            ref
-                                .read(boardEditorProvider.notifier)
-                                .toggleDeleteMode(),
-                  ),
-                ),
+                SizedBox(width: 102, child: pieceRail(horizontal: false)),
                 VerticalDivider(width: 1, color: context.chessColors.divider),
-                SizedBox(
-                  width: 300,
-                  child: _PositionSetupModalInspector(
-                    editorState: editorState,
-                    onLastPawnMove:
-                        (move) => ref
-                            .read(boardEditorProvider.notifier)
-                            .setLastPawnMove(move),
-                    onMoveNumber:
-                        (moveNumber) => ref
-                            .read(boardEditorProvider.notifier)
-                            .setFullmoves(moveNumber),
-                    onSideToMove:
-                        (side) => ref
-                            .read(boardEditorProvider.notifier)
-                            .setSideToMove(side),
-                    onToggleCastling: ({
-                      bool? whiteKingside,
-                      bool? whiteQueenside,
-                      bool? blackKingside,
-                      bool? blackQueenside,
-                    }) {
-                      ref
-                          .read(boardEditorProvider.notifier)
-                          .toggleCastling(
-                            whiteKingside: whiteKingside,
-                            whiteQueenside: whiteQueenside,
-                            blackKingside: blackKingside,
-                            blackQueenside: blackQueenside,
-                          );
-                    },
-                    onCopyFen: () => _copyFen(editorState.fullFen),
-                    onPasteFen: _pasteFen,
-                  ),
-                ),
+                SizedBox(width: 300, child: inspector(scrollable: true)),
               ],
             ),
           ),
@@ -248,15 +258,12 @@ class _BoardPositionSetupDialogState
               children: [
                 DesktopDialogButton(
                   label: 'Reset',
-                  onPress:
-                      () => ref
-                          .read(boardEditorProvider.notifier)
-                          .loadFen(widget.initialFen),
+                  onPress: () => notifier.loadFen(widget.initialFen),
                 ),
                 const SizedBox(width: 8),
                 DesktopDialogButton(
                   label: 'Clear board',
-                  onPress: () => ref.read(boardEditorProvider.notifier).clear(),
+                  onPress: notifier.clear,
                 ),
                 const SizedBox(width: 12),
                 if (validationError != null)
@@ -290,6 +297,156 @@ class _BoardPositionSetupDialogState
           ),
         ],
       ),
+    );
+  }
+
+  /// Phone layout. Portrait: the board fills the width on top, the pieces
+  /// scroll sideways under it, and the position fields scroll below.
+  /// Landscape: the board fills the height on the left and the pieces,
+  /// fields and buttons sit beside it. The board stays put so dragging a
+  /// piece on it never scrolls the dialog.
+  Widget _buildCompact({
+    required Widget board,
+    required Widget pieceRail,
+    required Widget inspector,
+    required String? validationError,
+    required BoardEditorState editorState,
+  }) {
+    final notifier = ref.read(boardEditorProvider.notifier);
+    return LayoutBuilder(
+      key: const ValueKey('position-setup-compact'),
+      builder: (context, constraints) {
+        const padding = 10.0;
+        final width =
+            constraints.hasBoundedWidth
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+        final height =
+            constraints.hasBoundedHeight
+                ? constraints.maxHeight
+                : MediaQuery.sizeOf(context).height;
+        final landscape = width > height;
+        // Portrait keeps room under the board for the pieces, a slice of the
+        // fields and the buttons; landscape gives the board the full height
+        // and at most half the width.
+        final boardSize =
+            landscape
+                ? (height - padding * 2).clamp(0.0, width / 2).toDouble()
+                : (width - padding * 2)
+                    .clamp(0.0, (height - 230).clamp(160.0, double.infinity))
+                    .toDouble();
+
+        final boardPanel = ColoredBox(
+          color: context.chessColors.hover,
+          child: Padding(
+            padding: const EdgeInsets.all(padding),
+            child: Center(
+              child: SizedBox.square(
+                key: const ValueKey('position-setup-compact-board'),
+                dimension: boardSize,
+                child: board,
+              ),
+            ),
+          ),
+        );
+        final controls = <Widget>[
+          SizedBox(height: 62, child: pieceRail),
+          Divider(height: 1, thickness: 1, color: context.chessColors.divider),
+          Expanded(
+            child: DesktopScrollHost(
+              child: SingleChildScrollView(
+                key: const ValueKey('position-setup-compact-fields'),
+                physics: const ClampingScrollPhysics(),
+                child: inspector,
+              ),
+            ),
+          ),
+          const FDivider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (validationError != null) ...[
+                  Text(
+                    validationError,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    DesktopDialogButton(
+                      label: 'Reset',
+                      onPress: () => notifier.loadFen(widget.initialFen),
+                    ),
+                    const SizedBox(width: 6),
+                    DesktopDialogButton(
+                      label: 'Clear',
+                      onPress: notifier.clear,
+                    ),
+                    const Spacer(),
+                    DesktopDialogButton(
+                      label: 'Cancel',
+                      onPress: widget.onCancel,
+                    ),
+                    const SizedBox(width: 6),
+                    DesktopDialogButton(
+                      label: 'OK',
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress:
+                          validationError == null
+                              ? () => _apply(editorState)
+                              : null,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ];
+
+        return SizedBox(
+          width: width,
+          height: height,
+          child:
+              landscape
+                  ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      boardPanel,
+                      VerticalDivider(
+                        width: 1,
+                        color: context.chessColors.divider,
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: controls,
+                        ),
+                      ),
+                    ],
+                  )
+                  : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      boardPanel,
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: context.chessColors.divider,
+                      ),
+                      ...controls,
+                    ],
+                  ),
+        );
+      },
     );
   }
 }
@@ -1123,9 +1280,13 @@ class _PositionSetupModalInspector extends StatelessWidget {
     required this.onToggleCastling,
     required this.onCopyFen,
     required this.onPasteFen,
+    this.scrollable = true,
   });
 
   final BoardEditorState editorState;
+
+  /// False when the caller already scrolls the fields (the phone layout).
+  final bool scrollable;
   final ValueChanged<String> onLastPawnMove;
   final ValueChanged<int> onMoveNumber;
   final void Function(Side side) onSideToMove;
@@ -1141,115 +1302,115 @@ class _PositionSetupModalInspector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _CompactInspectorSection(
+          title: 'Castling',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const _SideGlyph(side: Side.white),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'White',
+                      label: 'O-O',
+                      value: editorState.whiteKingsideCastle,
+                      onChanged: (v) => onToggleCastling(whiteKingside: v),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'White',
+                      label: 'O-O-O',
+                      value: editorState.whiteQueensideCastle,
+                      onChanged: (v) => onToggleCastling(whiteQueenside: v),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const _SideGlyph(side: Side.black),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'Black',
+                      label: 'O-O',
+                      value: editorState.blackKingsideCastle,
+                      onChanged: (v) => onToggleCastling(blackKingside: v),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'Black',
+                      label: 'O-O-O',
+                      value: editorState.blackQueensideCastle,
+                      onChanged: (v) => onToggleCastling(blackQueenside: v),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        _CompactInspectorSection(
+          title: 'Side to move',
+          child: _SideToMoveToggle(
+            sideToMove: editorState.sideToMove,
+            onChanged: onSideToMove,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _CompactInspectorSection(
+          title: 'En passant',
+          child: _PositionMetadataFields(
+            editorState: editorState,
+            onLastPawnMove: onLastPawnMove,
+            onMoveNumber: onMoveNumber,
+            showMoveNumber: false,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _CompactInspectorSection(
+          title: 'FEN',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _FenBlock(fen: editorState.fullFen, onCopyFen: onCopyFen),
+              const SizedBox(height: 7),
+              _EditorActionButton(
+                icon: Icons.content_paste_go_rounded,
+                label: 'Paste FEN',
+                tone: _EditorButtonTone.secondary,
+                fillWidth: true,
+                onPress: onPasteFen,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
     return ColoredBox(
       color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-        child: DesktopScrollHost(
-          child: SingleChildScrollView(
-            physics: const ClampingScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _CompactInspectorSection(
-                  title: 'Castling',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          const _SideGlyph(side: Side.white),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'White',
-                              label: 'O-O',
-                              value: editorState.whiteKingsideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(whiteKingside: v),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'White',
-                              label: 'O-O-O',
-                              value: editorState.whiteQueensideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(whiteQueenside: v),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const _SideGlyph(side: Side.black),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'Black',
-                              label: 'O-O',
-                              value: editorState.blackKingsideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(blackKingside: v),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'Black',
-                              label: 'O-O-O',
-                              value: editorState.blackQueensideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(blackQueenside: v),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+        child:
+            scrollable
+                ? DesktopScrollHost(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    child: fields,
                   ),
-                ),
-                const SizedBox(height: 8),
-                _CompactInspectorSection(
-                  title: 'Side to move',
-                  child: _SideToMoveToggle(
-                    sideToMove: editorState.sideToMove,
-                    onChanged: onSideToMove,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _CompactInspectorSection(
-                  title: 'En passant',
-                  child: _PositionMetadataFields(
-                    editorState: editorState,
-                    onLastPawnMove: onLastPawnMove,
-                    onMoveNumber: onMoveNumber,
-                    showMoveNumber: false,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _CompactInspectorSection(
-                  title: 'FEN',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _FenBlock(fen: editorState.fullFen, onCopyFen: onCopyFen),
-                      const SizedBox(height: 7),
-                      _EditorActionButton(
-                        icon: Icons.content_paste_go_rounded,
-                        label: 'Paste FEN',
-                        tone: _EditorButtonTone.secondary,
-                        fillWidth: true,
-                        onPress: onPasteFen,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                )
+                : fields,
       ),
     );
   }
@@ -2585,7 +2746,7 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration(
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color:
           primary
-              ? const Color(0xFF22C4F4)
+              ? context.chessColors.accentHover
               : danger
               ? context.chessColors.error.withValues(
                 alpha: selected ? 0.24 : 0.18,
@@ -2859,6 +3020,7 @@ class _PositionSetupPieceRail extends StatelessWidget {
     required this.isDeleteMode,
     required this.onSelectPiece,
     required this.onToggleDeleteMode,
+    this.horizontal = false,
   });
 
   final BoardSettingsNew boardSettings;
@@ -2866,6 +3028,10 @@ class _PositionSetupPieceRail extends StatelessWidget {
   final bool isDeleteMode;
   final ValueChanged<Piece?> onSelectPiece;
   final VoidCallback onToggleDeleteMode;
+
+  /// One sideways-scrolling row under the board (the phone layout) instead
+  /// of the column beside it.
+  final bool horizontal;
 
   static const _roles = [
     Role.pawn,
@@ -2876,8 +3042,56 @@ class _PositionSetupPieceRail extends StatelessWidget {
     Role.king,
   ];
 
+  Widget _buildHorizontal(BuildContext context) {
+    const pieceExtent = 42.0;
+    const pieceSize = 36.0;
+    const gap = 4.0;
+    Widget piece(Side color, Role role) => Padding(
+      padding: const EdgeInsets.only(right: gap),
+      child: _RailPalettePiece(
+        piece: Piece(color: color, role: role),
+        pieceAssets: boardSettings.pieceAssets,
+        isSelected:
+            !isDeleteMode &&
+            selectedPiece?.color == color &&
+            selectedPiece?.role == role,
+        extent: pieceExtent,
+        pieceSize: pieceSize,
+        // Only a vertical drag lifts a piece, so a sideways swipe scrolls
+        // the row; a tap still selects the piece for tap-to-place.
+        dragAffinity: Axis.vertical,
+        onTap: () => onSelectPiece(Piece(color: color, role: role)),
+      ),
+    );
+    return ColoredBox(
+      color: context.chessColors.panel,
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          key: const ValueKey('position-setup-piece-strip'),
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (final role in _roles.reversed) piece(Side.white, role),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _PaletteDeleteButton(
+                  selected: isDeleteMode,
+                  onPress: onToggleDeleteMode,
+                ),
+              ),
+              for (final role in _roles.reversed) piece(Side.black, role),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (horizontal) return _buildHorizontal(context);
     return ColoredBox(
       color: context.chessColors.panel,
       child: Padding(
@@ -2992,6 +3206,7 @@ class _RailPalettePiece extends StatelessWidget {
     required this.extent,
     required this.pieceSize,
     required this.onTap,
+    this.dragAffinity,
   });
 
   final Piece piece;
@@ -3000,6 +3215,7 @@ class _RailPalettePiece extends StatelessWidget {
   final double extent;
   final double pieceSize;
   final VoidCallback onTap;
+  final Axis? dragAffinity;
 
   @override
   Widget build(BuildContext context) {
@@ -3011,6 +3227,7 @@ class _RailPalettePiece extends StatelessWidget {
 
     return Draggable<Piece>(
       data: piece,
+      affinity: dragAffinity,
       feedback: PieceDragFeedback(
         piece: piece,
         squareSize: 50,

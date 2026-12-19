@@ -261,3 +261,52 @@ test('position search forwards only a bounded FEN and optional page', async () =
   }
   assert.equal(seen.length, 6);
 });
+
+test('relays the Watch library JSON with no visitor headers or parameters', async () => {
+  const visited = [];
+  const env = { RANKINGS_SITE: { async fetch(request) {
+    visited.push(request.url);
+    assert.equal(request.headers.get('Cookie'), null);
+    assert.equal(request.headers.get('Authorization'), null);
+    assert.equal(request.headers.get('Accept'), 'application/json');
+    return Response.json({ schema: 1, events: [] }, { headers: { 'Set-Cookie': 'test=value' } });
+  } } };
+  for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
+    const url = base + '/_rankings/api/watch/streams';
+    const response = await worker.fetch(new Request(url, {
+      headers: { Cookie: 'test=value', Authorization: 'Bearer test' },
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Set-Cookie'), null);
+    assert.equal(response.headers.get('Content-Type'), 'application/json; charset=utf-8');
+    assert.deepEqual(await response.json(), { schema: 1, events: [] });
+    assert.equal((await worker.fetch(new Request(url + '?after=0'), env)).status, 404);
+    assert.equal((await worker.fetch(new Request(url, { method: 'POST' }), env)).status, 405);
+  }
+  assert.deepEqual(visited, Array(2).fill('https://chessever.com/api/watch/streams'));
+});
+
+test('keeps the last Watch library while the website cannot answer', async () => {
+  const { cachedDirectory, DIRECTORY_JSON, DIRECTORY_FRESH_MS, DIRECTORY_STALE_MS } =
+    await import('../../web_worker/rankings_relay.js');
+  const store = new Map();
+  const cache = {
+    async match(key) { return store.get(key.url)?.clone(); },
+    async put(key, response) { store.set(key.url, response); },
+  };
+  let clock = 1_000_000;
+  let answer = () => Response.json({ events: ['first'] });
+  let reads = 0;
+  const site = { async fetch() { reads++; return answer(); } };
+  const destination = new URL('/api/watch/streams', 'https://chessever.com');
+  const read = () => cachedDirectory(destination, site, null, 'chessever.com',
+    { cache, now: () => clock, format: DIRECTORY_JSON });
+  assert.deepEqual(await (await read()).json(), { events: ['first'] });
+  clock += DIRECTORY_FRESH_MS - 1;
+  assert.deepEqual(await (await read()).json(), { events: ['first'] });
+  assert.equal(reads, 1, 'a fresh copy is served without a website read');
+  answer = () => Response.json({ error: 'loading' }, { status: 503 });
+  clock += DIRECTORY_STALE_MS;
+  assert.deepEqual(await (await read()).json(), { events: ['first'] },
+    'a 503 from the website never replaces the last good library');
+});

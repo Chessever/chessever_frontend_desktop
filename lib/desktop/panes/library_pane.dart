@@ -1,5 +1,7 @@
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
+    show WebAccountSignInPane;
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
@@ -623,7 +625,11 @@ class LibraryPane extends HookConsumerWidget {
             )
             : selectedFolderId.value == kMyLikesDestinationId
             ? visitor
-                ? const WebAccountButton('see your liked games')
+                ? const WebAccountSignInPane(
+                  action: 'see your liked games',
+                  gate: VisitorGateAction.myLikes,
+                  child: SizedBox.shrink(),
+                )
                 : MyLikesView(
                   databaseTargets: likesDatabaseTargets,
                   onPhoneBack:
@@ -1463,12 +1469,15 @@ class _RailSyncWarning extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 1),
               child: Icon(
                 Icons.cloud_off_rounded,
                 size: 14,
-                color: Color(0xFFFFC857),
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.warning
+                        : const Color(0xFFFFC857),
               ),
             ),
             const SizedBox(width: 8),
@@ -1563,7 +1572,10 @@ class _FolderRowState extends ConsumerState<_FolderRow>
 
   @override
   Widget build(BuildContext context) {
-    final chrome = _LibraryKindChrome.forKind(widget.iconKind);
+    final chrome = _LibraryKindChrome.forKind(
+      widget.iconKind,
+      context.chessColors,
+    );
     final isFolder = widget.iconKind == _DatabaseBoardIconKind.folder;
     final focusState = ref.watch(myDatabasesFocusProvider);
     final isShownOnLibraryHome =
@@ -2897,6 +2909,9 @@ class _MyDatabasesBoard extends HookConsumerWidget {
       hasMatches: visibleItems.isNotEmpty || showLikes,
       submit: searchSubmit,
       scope: (currentFolderId, currentLocalGroupId, sourceFilter),
+      // A pause between taps on a phone keyboard must not send the rest of
+      // the word to global search; its Search key still does.
+      forwardWhileTyping: !phone,
     );
     final reorderingEnabled =
         !recent &&
@@ -4934,12 +4949,23 @@ class _LibraryKindChrome {
   final String kindLabel;
   final String kindHint;
 
-  static const Color folderAmber = Color(0xFFF5A524);
-  static const Color databaseCyan = Color(0xFF38BDF8);
-  static const Color localViolet = Color(0xFFA78BFA);
-  static const Color twicTeal = Color(0xFF2DD4BF);
+  static Color folder(ChessColors colors) =>
+      colors.isLight ? colors.highlight : const Color(0xFFF5A524);
+  static Color database(ChessColors colors) =>
+      colors.isLight ? colors.accent : const Color(0xFF38BDF8);
 
-  static _LibraryKindChrome forKind(_DatabaseBoardIconKind kind) {
+  static Color local(ChessColors colors) =>
+      colors.isLight ? const Color(0xFF6136A4) : const Color(0xFFA78BFA);
+
+  static _LibraryKindChrome forKind(
+    _DatabaseBoardIconKind kind,
+    ChessColors colors,
+  ) {
+    final folderAmber = folder(colors);
+    final databaseCyan = database(colors);
+    final localViolet = local(colors);
+    final twicTeal =
+        colors.isLight ? const Color(0xFF006153) : const Color(0xFF2DD4BF);
     return switch (kind) {
       _DatabaseBoardIconKind.folder => _LibraryKindChrome(
         accent: folderAmber,
@@ -4970,9 +4996,9 @@ class _LibraryKindChrome {
         kindHint: 'ChessEver archive',
       ),
       _DatabaseBoardIconKind.cloudDatabase => _LibraryKindChrome(
-        accent: kPrimaryColor,
-        wellFill: kPrimaryColor.withValues(alpha: 0.12),
-        wellBorder: kPrimaryColor.withValues(alpha: 0.40),
+        accent: colors.accent,
+        wellFill: colors.accent.withValues(alpha: 0.12),
+        wellBorder: colors.accent.withValues(alpha: 0.40),
         kindLabel: 'Database',
         kindHint: 'Games only',
       ),
@@ -5225,7 +5251,10 @@ class _DatabaseBoardTileState extends State<_DatabaseBoardTile>
 
   @override
   Widget build(BuildContext context) {
-    final chrome = _LibraryKindChrome.forKind(widget.iconKind);
+    final chrome = _LibraryKindChrome.forKind(
+      widget.iconKind,
+      context.chessColors,
+    );
     final isFolder = widget.iconKind == _DatabaseBoardIconKind.folder;
     final borderColor =
         widget.selected
@@ -5352,8 +5381,9 @@ class _DatabaseBoardTileState extends State<_DatabaseBoardTile>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: context.chessColors.foreground
-                                        .withValues(alpha: 0.62),
+                                    color: context.chessColors.subduedText(
+                                      darkAlpha: 0.62,
+                                    ),
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                     height: 1.15,
@@ -5637,7 +5667,10 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
   @override
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
-    final chrome = _LibraryKindChrome.forKind(widget.iconKind);
+    final chrome = _LibraryKindChrome.forKind(
+      widget.iconKind,
+      context.chessColors,
+    );
     final row = LibraryCatalogRowFrame(
       selected: widget.selected,
       semanticsLabel:
@@ -7880,8 +7913,8 @@ class _FolderHeader extends StatelessWidget {
       meta: subtitle,
       accent:
           isDatabase
-              ? _LibraryKindChrome.databaseCyan
-              : _LibraryKindChrome.folderAmber,
+              ? _LibraryKindChrome.database(context.chessColors)
+              : _LibraryKindChrome.folder(context.chessColors),
       badge: badge ?? (folder.isSubscribed ? const _ReadOnlyBadge() : null),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -14280,7 +14313,7 @@ class _DatabaseWorkspaceBarIcon extends StatelessWidget {
 /// Shared row decoration for every desktop library database table
 /// (`_GamesTableRow`, `_DatabaseSavedGameRow`, `_TwicTableRow`).
 ///
-/// A selected row gets a 3px [kPrimaryColor] left accent bar plus a tint;
+/// A selected row gets a 3px [colors.accent] left accent bar plus a tint;
 /// unselected/hover rows carry the same-width transparent left border so the
 /// row content never shifts horizontally when selection moves. This is the
 /// visible "selected row" indicator for the library page tables.

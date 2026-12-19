@@ -23,6 +23,8 @@ import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 
+import 'support/watch_library_fixture.dart';
+
 const _doc = SitePageDocument(
   page: SitePage.about,
   title: 'Synthetic page',
@@ -404,26 +406,45 @@ void main() {
         expect(tester.takeException(), isNull);
       },
       () => MockClient((request) async {
-        if (request.url.path == '/_rankings/watch') {
-          return http.Response('<main class="wh-events-browser"></main>', 200);
-        }
+        expect(request.url.path, '/_rankings/api/watch/streams');
         return http.Response(
-          '{"entries":[{"path":"/watch/tour/english/video","video":{'
-          '"name":"English video","inLanguage":"en","about":{"name":"English tournament"}}},'
-          '{"path":"/watch/tour/spanish/video","video":{'
-          '"name":"Spanish video","inLanguage":"es","about":{"name":"Spanish tournament"}}}],'
-          '"next":null}',
+          watchLibraryJson([
+            watchEventJson(
+              id: 'tour:english',
+              name: 'English tournament',
+              videos: [
+                watchVideoJson(
+                  path: '/watch/tour/english/video',
+                  title: 'English video',
+                ),
+              ],
+            ),
+            watchEventJson(
+              id: 'tour:spanish',
+              name: 'Spanish tournament',
+              languageContext: 'Spanish',
+              videos: [
+                watchVideoJson(
+                  path: '/watch/tour/spanish/video',
+                  title: 'Spanish video',
+                  language: 'es',
+                  languageLabel: 'Spanish',
+                  countryCode: 'ES',
+                ),
+              ],
+            ),
+          ]),
           200,
         );
       }),
     );
   });
 
-  testWidgets('Watch shows indexed videos before the next page arrives', (
+  testWidgets('Watch reads its library once and opens a video two ways', (
     tester,
   ) async {
-    final secondPage = Completer<http.Response>();
     final opened = <Uri>[];
+    final requests = <Uri>[];
     await http.runWithClient(
       () async {
         await _pump(
@@ -433,12 +454,19 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Public tournament'), findsOneWidget);
-        expect(find.text('1 event'), findsOneWidget);
+        expect(find.text('1 event · 1 live'), findsOneWidget);
+        expect(find.text('LIVE NOW'), findsOneWidget);
         expect(find.text('English commentary'), findsNothing);
         await tester.tap(find.text('Public tournament'));
         await tester.pumpAndSettle();
         expect(find.text('Watch with boards'), findsOneWidget);
         expect(find.text('Round commentary and analysis'), findsOneWidget);
+        expect(
+          find.text(
+            'Some event videos could not be loaded. Try again shortly.',
+          ),
+          findsOneWidget,
+        );
         await tester.ensureVisible(find.text('Open on YouTube'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Watch with boards').hitTestable());
@@ -454,32 +482,28 @@ void main() {
         expect(opened, [
           Uri.parse('https://www.youtube.com/watch?v=abcdefghijk'),
         ]);
-        secondPage.complete(http.Response('', 502));
-        await tester.pumpAndSettle();
-        expect(find.text('Public tournament'), findsOneWidget);
-        expect(
-          find.text(
-            'Some event videos could not be loaded. Try again shortly.',
-          ),
-          findsOneWidget,
-        );
         expect(find.text('Retry'), findsNothing);
+        expect(requests.map((uri) => uri.path), [
+          '/_rankings/api/watch/streams',
+        ]);
       },
       () => MockClient((request) async {
-        if (request.url.path == '/_rankings/watch') {
-          return http.Response('<main class="wh-events-browser"></main>', 200);
-        }
-        expect(request.url.path, '/api/broadcast/watch-index');
-        if (request.url.queryParameters['after'] == '7') {
-          return secondPage.future;
-        }
-        expect(request.url.queryParameters['after'], '0');
+        requests.add(request.url);
         return http.Response(
-          '{"entries":[{"path":"/watch/tour/test-tour/video","video":{'
-          '"name":"English commentary","inLanguage":"en",'
-          '"description":"Round commentary and analysis",'
-          '"about":{"name":"Public tournament"},'
-          '"embedUrl":"https://www.youtube.com/embed/abcdefghijk?mute=1"}}],"next":7}',
+          watchLibraryJson(partial: true, [
+            watchEventJson(
+              id: 'tour:test-tour',
+              name: 'Public tournament',
+              videos: [
+                watchVideoJson(
+                  path: '/watch/tour/test-tour/video',
+                  title: 'English commentary',
+                  description: 'Round commentary and analysis',
+                  live: true,
+                ),
+              ],
+            ),
+          ]),
           200,
         );
       }),
@@ -788,7 +812,9 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(requests, [
-            Uri.https('app.chessever.com', '/_rankings/api/watch/creators'),
+            Uri.https('app.chessever.com', '/_rankings/api/watch/creators', {
+              'activity': 'all',
+            }),
           ]);
           expect(find.text('Chess Creator'), findsOneWidget);
           // Average, total and YouTube.
@@ -1127,12 +1153,9 @@ void main() {
           await tester.pumpAndSettle();
           // Search runs over the loaded list; it never asks the website.
           expect(requests, hasLength(before));
-          expect(requests.last.path, '/_rankings/api/watch/creators');
-          expect(requests.last.queryParameters, {
-            'language': 'english',
-            'gender': 'women',
-            'activity': 'all',
-          });
+          // Filters run over the one list too: one read for the whole page.
+          expect(requests.single.path, '/_rankings/api/watch/creators');
+          expect(requests.single.queryParameters, {'activity': 'all'});
           expect(tester.takeException(), isNull);
         },
         () => MockClient((request) async {
@@ -1164,12 +1187,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('French-speaking Chess Creators'), findsOneWidget);
         expect(find.text('Botez'), findsOneWidget);
+        // The cohort is filtered in the app, from the one list.
         expect(requests.single.path, '/_rankings/api/watch/creators');
-        expect(requests.single.queryParameters, {
-          'language': 'french',
-          'gender': 'women',
-          'activity': 'all',
-        });
+        expect(requests.single.queryParameters, {'activity': 'all'});
 
         await tester.tap(find.text('About'));
         await tester.pumpAndSettle();

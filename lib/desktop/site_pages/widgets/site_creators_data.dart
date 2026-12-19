@@ -36,6 +36,9 @@ class CreatorRow {
     required this.metrics,
     required this.live,
     required this.accounts,
+    this.sex,
+    this.activityStatus,
+    this.languages = const [],
   });
 
   final String name, path, title;
@@ -46,6 +49,12 @@ class CreatorRow {
   metrics;
   final List<SiteLink> live;
   final CreatorAccounts? accounts;
+
+  /// What the filters read (`F`/`M`, `active`/`unknown`/`inactive`, the
+  /// recorded commentary languages). Rows read from the website's page carry
+  /// none: that page was already filtered.
+  final String? sex, activityStatus;
+  final List<String> languages;
 }
 
 class CreatorAccount {
@@ -64,10 +73,33 @@ class CreatorAccounts {
 }
 
 class CreatorDirectoryData {
-  const CreatorDirectoryData(this.rows, this.partial);
+  const CreatorDirectoryData(this.rows, this.partial, {this.languages});
 
   final List<CreatorRow> rows;
   final bool partial;
+
+  /// Every language of the whole directory, for the picker. Null when the
+  /// rows came from the website's page, which does not list them.
+  final List<String>? languages;
+}
+
+/// The rows [filter] shows, in the given order: the website's own rules
+/// (`filterStreamers` in chessever-web-frontend), run here so a filter
+/// change never waits for the network.
+List<CreatorRow> filterCreators(List<CreatorRow> rows, CreatorFilter filter) {
+  final sex = switch (filter.gender) {
+    'women' => 'F',
+    'men' => 'M',
+    _ => null,
+  };
+  final language = filter.language == 'All languages' ? null : filter.language;
+  return [
+    for (final row in rows)
+      if ((sex == null || row.sex == sex) &&
+          (filter.all || row.activityStatus != 'inactive') &&
+          (language == null || row.languages.contains(language)))
+        row,
+  ];
 }
 
 /// How long a directory stays in memory after its page closes, so going back
@@ -130,21 +162,57 @@ List<CreatorRow> searchCreators(List<CreatorRow> rows, String query) {
   ];
 }
 
-/// The whole directory for one filter. Search is applied by the caller
-/// ([searchCreators]), so a search reuses the list that is already loaded.
-final siteCreatorsData = FutureProvider.autoDispose
+/// Every creator, active or not, in one answer: the same list for every
+/// filter, so the edge keeps one copy and changing a filter reads nothing.
+final siteCreatorsCatalog = FutureProvider.autoDispose<CreatorDirectoryData>((
+  ref,
+) async {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return _kept(ref, () => _readCreatorsJson(client));
+});
+
+/// The website's page for one filter: read only while the JSON cannot be.
+final siteCreatorsPage = FutureProvider.autoDispose
     .family<CreatorDirectoryData, CreatorFilter>((ref, filter) async {
       final client = http.Client();
       ref.onDispose(client.close);
-      return _kept(ref, () async {
-        try {
-          return await _readCreatorsJson(client, filter);
-        } on Object {
-          // An older relay, an outage of the website's JSON or a schema this
-          // build does not know: the page the app read before still works.
-          return parseCreatorDirectory(await _readCreators(client, filter));
+      return _kept(
+        ref,
+        () async => parseCreatorDirectory(await _readCreators(client, filter)),
+      );
+    });
+
+/// The directory for one filter. Search is applied by the caller
+/// ([searchCreators]), so a search reuses the list that is already loaded.
+///
+/// A loaded list answers every filter at once, and keeps answering while a
+/// re-read runs or fails behind it. Only a list that never arrived (an older
+/// relay, an outage of the website's JSON, a schema this build does not know)
+/// falls back to the page the app read before.
+final siteCreatorsData = Provider.autoDispose
+    .family<AsyncValue<CreatorDirectoryData>, CreatorFilter>((ref, filter) {
+      final catalog = ref.watch(siteCreatorsCatalog);
+      if (catalog.valueOrNull case final all?) {
+        final shown = AsyncData(
+          CreatorDirectoryData(
+            filterCreators(all.rows, filter),
+            all.partial,
+            languages: all.languages,
+          ),
+        );
+        if (catalog.hasError) {
+          return AsyncError<CreatorDirectoryData>(
+            catalog.error!,
+            catalog.stackTrace ?? StackTrace.empty,
+          ).copyWithPrevious(shown);
         }
-      });
+        return catalog.isLoading
+            ? const AsyncLoading<CreatorDirectoryData>().copyWithPrevious(shown)
+            : shown;
+      }
+      if (!catalog.hasError) return const AsyncLoading();
+      return ref.watch(siteCreatorsPage(filter));
     });
 
 /// The `.sr-directory` section of a website Creators page, as rows.
@@ -197,21 +265,14 @@ String _languageSlug(String language) =>
     language.toLowerCase().replaceAll(' ', '-');
 
 /// The website's Creators JSON (`/api/watch/creators`, schema 1) through the
-/// app's relay: every row with its accounts, so opening one reads nothing.
-Future<CreatorDirectoryData> _readCreatorsJson(
-  http.Client client,
-  CreatorFilter filter,
-) async {
-  final uri = _relayUri('/_rankings/api/watch/creators');
-  final params = {
-    if (filter.language != 'All languages')
-      'language': _languageSlug(filter.language),
-    if (filter.gender != 'all') 'gender': filter.gender,
-    if (filter.all) 'activity': 'all',
-  };
-  final response = await client
-      .get(params.isEmpty ? uri : uri.replace(queryParameters: params))
-      .timeout(const Duration(seconds: 30));
+/// app's relay: every creator with its accounts, so opening one reads
+/// nothing. web/index.html starts this exact read while Flutter loads
+/// (`preloadCreators`); keep the two addresses the same.
+Future<CreatorDirectoryData> _readCreatorsJson(http.Client client) async {
+  final uri = _relayUri(
+    '/_rankings/api/watch/creators',
+  ).replace(queryParameters: {'activity': 'all'});
+  final response = await client.get(uri).timeout(const Duration(seconds: 30));
   if (response.statusCode != 200) {
     throw StateError('Creators JSON request failed (${response.statusCode})');
   }
@@ -338,11 +399,25 @@ CreatorDirectoryData parseCreatorsJson(Object? json) {
   if (creators is! List) {
     throw const FormatException('Creators JSON has no rows');
   }
-  return CreatorDirectoryData([
-    for (final creator in creators)
-      if (creator is Map<String, dynamic>)
-        if (_jsonCreatorRow(creator) case final row?) row,
-  ], json['partial'] == true);
+  return CreatorDirectoryData(
+    [
+      for (final creator in creators)
+        if (creator is Map<String, dynamic>)
+          if (_jsonCreatorRow(creator) case final row?) row,
+    ],
+    json['partial'] == true,
+    // An answer that names no languages keeps the picker's built-in list.
+    languages: switch (_as<List>(json['languages'])) {
+      final list? when list.isNotEmpty => [
+        for (final language in list)
+          if (language is Map && language['label'] is String)
+            if ((language['label'] as String).trim() case final label
+                when label.isNotEmpty)
+              label,
+      ],
+      _ => null,
+    },
+  );
 }
 
 CreatorRow? _jsonCreatorRow(Map<String, dynamic> creator) {
@@ -480,6 +555,9 @@ CreatorRow? _jsonCreatorRow(Map<String, dynamic> creator) {
               ? SiteLink(label: 'Watch with boards', href: watchPath)
               : null,
     ),
+    sex: _as<String>(creator['sex']),
+    activityStatus: _as<String>(creator['activityStatus']),
+    languages: languages,
   );
 }
 

@@ -270,8 +270,11 @@ class _PhonePairing extends StatelessWidget {
               name.isEmpty ? 'Unknown' : name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kBlackColor,
+              style: TextStyle(
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.foreground
+                        : kBlackColor,
                 fontSize: 11,
                 height: 1.16,
                 fontWeight: FontWeight.w500,
@@ -302,7 +305,10 @@ class _PhonePairing extends StatelessWidget {
                     if (rating > 0) '$rating',
                   ].join(' '),
                   style: TextStyle(
-                    color: context.chessColors.panel,
+                    color:
+                        context.chessColors.isLight
+                            ? context.chessColors.secondary
+                            : context.chessColors.panel,
                     fontSize: 11,
                     height: 1.16,
                     fontWeight: FontWeight.w500,
@@ -344,8 +350,11 @@ class _PhonePairing extends StatelessWidget {
           : data.hasStarted
           ? 'Live'
           : 'VS',
-      style: const TextStyle(
-        color: kBlackColor,
+      style: TextStyle(
+        color:
+            context.chessColors.isLight
+                ? context.chessColors.foreground
+                : kBlackColor,
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
@@ -411,8 +420,11 @@ class _PhonePairing extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: context.chessColors.secondary,
-                    borderRadius: BorderRadius.vertical(top: radius),
+                    color:
+                        context.chessColors.isLight
+                            ? context.chessColors.hover
+                            : context.chessColors.secondary,
+                    borderRadius: const BorderRadius.vertical(top: radius),
                   ),
                   child: Row(
                     children: [

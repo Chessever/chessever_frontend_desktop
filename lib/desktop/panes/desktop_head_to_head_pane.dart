@@ -50,10 +50,6 @@ const double _kNarrowBelow = 720;
 /// From this pane width the toolbar fits on one row.
 const double _kToolbarOneRowFrom = 940;
 
-/// Side A's wins, draws, side B's wins: the phone's inks.
-const Color _kAWinInk = kPrimaryColor;
-const Color _kBWinInk = kRedColor;
-
 /// What reading a matchup asks of the access policy.
 const DesktopAccessContext kHeadToHeadAccessContext = DesktopAccessContext(
   feature: DesktopFeature.headToHead,
@@ -944,13 +940,13 @@ class _TotalScore extends StatelessWidget {
             children: [
               TextSpan(
                 text: versusPoints(total.aPoints),
-                style: const TextStyle(color: _kAWinInk),
+                style: TextStyle(color: context.chessColors.accent),
               ),
               // Room on both sides of the dash so the two figures read apart.
               const TextSpan(text: '  –  '),
               TextSpan(
                 text: versusPoints(total.bPoints),
-                style: const TextStyle(color: _kBWinInk),
+                style: TextStyle(color: context.chessColors.error),
               ),
             ],
           ),
@@ -1226,9 +1222,9 @@ class _TallyBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final parts = [
       for (final (count, color) in [
-        (tally.aWins, _kAWinInk),
+        (tally.aWins, context.chessColors.accent),
         (tally.draws, context.chessColors.foreground.withValues(alpha: 0.22)),
-        (tally.bWins, _kBWinInk),
+        (tally.bWins, context.chessColors.error),
       ])
         if (count > 0) (count, color),
     ];
@@ -1295,7 +1291,14 @@ class _TallyLegend extends StatelessWidget {
     );
     return Row(
       children: [
-        Expanded(child: part(tally.aWins, 'win', _kAWinInk, TextAlign.left)),
+        Expanded(
+          child: part(
+            tally.aWins,
+            'win',
+            context.chessColors.accent,
+            TextAlign.left,
+          ),
+        ),
         Expanded(
           child: part(
             tally.draws,
@@ -1304,7 +1307,14 @@ class _TallyLegend extends StatelessWidget {
             TextAlign.center,
           ),
         ),
-        Expanded(child: part(tally.bWins, 'win', _kBWinInk, TextAlign.right)),
+        Expanded(
+          child: part(
+            tally.bWins,
+            'win',
+            context.chessColors.error,
+            TextAlign.right,
+          ),
+        ),
       ],
     );
   }
@@ -1373,9 +1383,9 @@ class _TallyTable extends StatelessWidget {
                 TextStyle(color: context.chessColors.foreground, fontSize: 13),
                 first: true,
               ),
-              cell('${tally.aWins}', figure(_kAWinInk)),
+              cell('${tally.aWins}', figure(context.chessColors.accent)),
               cell('${tally.draws}', figure(context.chessColors.foreground)),
-              cell('${tally.bWins}', figure(_kBWinInk)),
+              cell('${tally.bWins}', figure(context.chessColors.error)),
               cell(
                 '${versusPoints(tally.aPoints)}–${versusPoints(tally.bPoints)}',
                 figure(context.chessColors.foreground),

@@ -32,13 +32,13 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
-  // Category colors
-  static const Map<String, Color> _categoryColors = {
-    'A': Color(0xFF6366F1), // Indigo
-    'B': Color(0xFFF59E0B), // Amber
-    'C': Color(0xFF10B981), // Emerald
-    'D': Color(0xFF8B5CF6), // Violet
-    'E': Color(0xFFEC4899), // Pink
+  // Each family uses darker ink on light chips and brighter ink on dark ones.
+  static const _categoryColors = {
+    'A': (light: Color(0xFF3730A3), dark: Color(0xFFA5B4FC)),
+    'B': (light: Color(0xFF78420D), dark: Color(0xFFFBBF24)),
+    'C': (light: Color(0xFF065638), dark: Color(0xFF34D399)),
+    'D': (light: Color(0xFF551FA3), dark: Color(0xFFC4B5FD)),
+    'E': (light: Color(0xFF891146), dark: Color(0xFFF9A8D4)),
   };
 
   @override
@@ -89,9 +89,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
   }
 
   Color _getCategoryColor(String? letter) {
-    if (letter == null) return context.chessColors.foreground;
-    return _categoryColors[letter.toUpperCase()] ??
-        context.chessColors.foreground;
+    final colors = context.chessColors;
+    final category = _categoryColors[letter?.toUpperCase()];
+    if (category == null) return colors.foreground;
+    return colors.isLight ? category.light : category.dark;
   }
 
   List<MapEntry<String, String>> _getFilteredOpenings() {
@@ -169,7 +170,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                         style: AppTypography.textSmMedium.copyWith(
                           color:
                               _isExpanded
-                                  ? kBlackColor
+                                  ? context.chessColors.background
                                   : context.chessColors.foreground,
                           fontWeight: FontWeight.w600,
                         ),
@@ -181,7 +182,9 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                           style: AppTypography.textXsRegular.copyWith(
                             color:
                                 _isExpanded
-                                    ? kBlackColor.withValues(alpha: 0.6)
+                                    ? context.chessColors.background.withValues(
+                                      alpha: 0.75,
+                                    )
                                     : context.chessColors.hint,
                           ),
                           maxLines: 1,
@@ -199,7 +202,9 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                     size: 20.ic,
                     color:
                         _isExpanded
-                            ? kBlackColor.withValues(alpha: 0.7)
+                            ? context.chessColors.background.withValues(
+                              alpha: 0.7,
+                            )
                             : context.chessColors.hint,
                   ),
                 ),
@@ -262,7 +267,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
           decoration: InputDecoration(
             hintText: 'Search',
             hintStyle: AppTypography.textSmRegular.copyWith(
-              color: context.chessColors.hint.withValues(alpha: 0.6),
+              color: context.chessColors.hint,
             ),
             prefixIcon: Icon(
               Icons.search_rounded,
@@ -432,9 +437,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
           ),
           Text(
             '$count',
-            style: AppTypography.textXsRegular.copyWith(
-              color: color.withValues(alpha: 0.7),
-            ),
+            style: AppTypography.textXsRegular.copyWith(color: color),
           ),
         ],
       ),
@@ -534,7 +537,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
         child: Text(
           letter,
           style: AppTypography.textSmBold.copyWith(
-            color: isExpanded ? context.chessColors.foreground : color,
+            color: isExpanded ? context.chessColors.background : color,
             fontSize: 13.f,
             letterSpacing: 0.5,
           ),

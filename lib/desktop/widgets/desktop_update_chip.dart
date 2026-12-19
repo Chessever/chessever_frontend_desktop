@@ -302,7 +302,7 @@ FBaseButtonStyle Function(FButtonStyle style) _updateStyle(
               alpha: hovered ? 0.16 : 0.10,
             )
             : hovered
-            ? const Color(0xFF22C4F4)
+            ? context.chessColors.accentHover
             : context.chessColors.accent,
     borderRadius: BorderRadius.circular(8),
     border: Border.all(

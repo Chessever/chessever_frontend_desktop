@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_account.dart'
+    show VisitorGateAction, requestVisitorGate, webVisitorProvider;
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
@@ -142,6 +144,11 @@ Future<void> showCompactWebMenu(
           onOpenTab: onOpenTab,
           onCloseTab: onCloseTab,
           onProfile: onProfile,
+          // Runs after the menu closes, over the page the visitor is on.
+          onSignIn:
+              () => unawaited(
+                requestVisitorGate(context, VisitorGateAction.generic),
+              ),
           onHelp: onHelp,
           onFeedback: onFeedback,
           onBotvinnik: onBotvinnik,
@@ -160,6 +167,7 @@ class _CompactWebMenu extends ConsumerWidget {
     required this.onOpenTab,
     required this.onCloseTab,
     required this.onProfile,
+    required this.onSignIn,
     required this.onHelp,
     required this.onFeedback,
     required this.onBotvinnik,
@@ -173,12 +181,17 @@ class _CompactWebMenu extends ConsumerWidget {
   final ValueChanged<String> onOpenTab;
   final ValueChanged<String> onCloseTab;
   final VoidCallback onProfile;
+
+  /// What "Sign in" does for a visitor: the visitor sheet in place, never the
+  /// profile tab.
+  final VoidCallback onSignIn;
   final VoidCallback onHelp;
   final VoidCallback onFeedback;
   final VoidCallback onBotvinnik;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final accountAction = ref.watch(webVisitorProvider) ? onSignIn : onProfile;
     final showBotvinnik =
         ChatApi.buildEnabled &&
         (ref.watch(botvinnikEnabledProvider).valueOrNull ?? true);
@@ -248,7 +261,7 @@ class _CompactWebMenu extends ConsumerWidget {
                                 ref.watch(phoneHasAccountProvider)
                                     ? 'My profile'
                                     : 'Sign in',
-                            onPress: () => select(onProfile),
+                            onPress: () => select(accountAction),
                           ),
                           if (onTodayOptions != null)
                             _MenuButton(
@@ -292,7 +305,7 @@ class _CompactWebMenu extends ConsumerWidget {
                                 ref.watch(phoneHasAccountProvider)
                                     ? 'My profile'
                                     : 'Sign in',
-                            onPress: () => select(onProfile),
+                            onPress: () => select(accountAction),
                           ),
                         _MenuButton(
                           icon: DesktopNavIcons.settings,

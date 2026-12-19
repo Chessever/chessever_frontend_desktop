@@ -106,6 +106,34 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets('founding seat count and description follow the plan surface', (
+    tester,
+  ) async {
+    for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          home: const Scaffold(body: LifetimeSeatBoard(remaining: 17)),
+        ),
+      );
+      await tester.pump();
+      final scope = find.byType(LifetimeSeatBoard);
+      final colors = tester.element(scope).chessColors;
+      final number = tester.widget<Text>(
+        find.descendant(of: scope, matching: find.textContaining('17')),
+      );
+      final fragment = (number.textSpan! as TextSpan).children!.first;
+      expect(fragment.style!.color, colors.foreground);
+      final caption = tester.widget<Text>(find.text('Founding seats'));
+      for (final ink in [caption.style!.color!, number.style!.color!]) {
+        final f = colors.panel.computeLuminance() + .05;
+        final i = ink.computeLuminance() + .05;
+        expect(i > f ? i / f : f / i, greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+
   testWidgets('Sold-out Lifetime seats disable only that purchase', (t) async {
     final checkout = _Checkout();
     await show(
@@ -371,7 +399,7 @@ void main() {
     (t) async {
       final links = await show(t, const Size(1200, 870), tier: 3);
       expect(find.text(r'$1.95'), findsOneWidget);
-      await tap(t, 'Give Premium');
+      await tap(t, 'Gift Premium');
       await tap(t, 'Monthly');
       await tap(t, 'Upgrade to Premium');
       expect(links.first.path, '/gift');

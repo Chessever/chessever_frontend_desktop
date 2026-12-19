@@ -195,7 +195,7 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                             style: TextStyle(
                               color:
                                   ratingChange > 0
-                                      ? kGreenColor
+                                      ? context.chessColors.statusGreen
                                       : ratingChange < 0
                                       ? context.chessColors.error
                                       : context.chessColors.secondary,

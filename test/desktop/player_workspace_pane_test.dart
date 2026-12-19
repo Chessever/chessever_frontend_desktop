@@ -17,7 +17,6 @@ import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/library/local_tree_action_button.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
-import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -158,10 +157,49 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.widgetWithText(DesktopHeaderActionButton, 'Add player'),
+      find.widgetWithText(DesktopDialogButton, 'Add player'),
       findsOneWidget,
     );
     expect(find.text('Accounts'), findsNothing);
+
+    await tester.tap(find.text('Prep Target'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(playerWorkspacePlayerByTabIdProvider)[tabId],
+      isNotNull,
+    );
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is DesktopDialogIconButton && w.tooltip == 'Back to players',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add player'), findsOneWidget);
+    expect(container.read(playerWorkspacePlayerByTabIdProvider)[tabId], isNull);
+  });
+
+  testWidgets('profile gives account setup and a direct way back to the list', (
+    tester,
+  ) async {
+    final repo = _PaneFakePlayerWorkspaceRepository();
+    await _pumpPlayerLibrary(tester, repo);
+    await tester.tap(find.text('Prep Target'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add games to this profile'), findsOneWidget);
+    expect(find.text('Go to Accounts'), findsOneWidget);
+    await tester.tap(find.text('Go to Accounts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected accounts'), findsOneWidget);
+    expect(find.text('Import PGN'), findsOneWidget);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is DesktopDialogIconButton && w.tooltip == 'Back to players',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add player'), findsOneWidget);
+    expect(find.text('Prep Target'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('library search falls back to ChessEver only on a saved miss', (
@@ -212,21 +250,25 @@ void main() {
     tester,
   ) async {
     final repository = _PaneFakePlayerWorkspaceRepository();
-    final container = ProviderContainer(overrides: [
-      ...desktopPremiumTestOverrides,
-      playerWorkspaceRepositoryProvider.overrideWithValue(repository),
-      _playerWorkspaceOverride(repository),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        ...desktopPremiumTestOverrides,
+        playerWorkspaceRepositoryProvider.overrideWithValue(repository),
+        _playerWorkspaceOverride(repository),
+      ],
+    );
     addTearDown(container.dispose);
     final tabs = container.read(desktopTabsProvider.notifier);
     final otherId = tabs.open(TabKind.board, reuseExisting: false);
     final playersId = tabs.open(TabKind.players, reuseExisting: false);
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(home: PlayerWorkspacePane(tabId: playersId)),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: PlayerWorkspacePane(tabId: playersId)),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Unlisted Player');
     await tester.pump();
@@ -245,9 +287,12 @@ void main() {
     final state = container.read(desktopTabsProvider);
     expect(state.activeId, otherId);
     expect(state.active?.kind, TabKind.board);
-    expect(repository.snapshot.players.any(
-      (player) => player.displayName == 'Unlisted Player',
-    ), isTrue);
+    expect(
+      repository.snapshot.players.any(
+        (player) => player.displayName == 'Unlisted Player',
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('empty library can search and create a manual player', (
@@ -380,7 +425,7 @@ void main() {
   ) async {
     await _expectOnlineDownloadShowsProgress(
       tester,
-      sourceButtonIndex: 1,
+      source: PlayerWorkspaceSource.lichess,
       username: 'DrNykterstein',
       expectedProgressMessage: 'Receiving Lichess games: 21 of about 42...',
     );
@@ -403,7 +448,7 @@ void main() {
     await _pumpAndConnectOnlineAccount(
       tester,
       repository: repository,
-      sourceButtonIndex: 1,
+      source: PlayerWorkspaceSource.lichess,
       username: 'muisback',
     );
 
@@ -517,18 +562,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(
-      find.widgetWithText(DesktopHeaderActionButton, 'Add player'),
+      find.widgetWithText(DesktopDialogButton, 'Add player'),
       findsOneWidget,
     );
     await tester.tap(find.text('Prep Target').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(
-      find.widgetWithText(DesktopHeaderActionButton, 'All players'),
-      findsNothing,
+      find.byWidgetPredicate(
+        (w) => w is DesktopDialogIconButton && w.tooltip == 'Back to players',
+      ),
+      findsOneWidget,
     );
     expect(
-      find.widgetWithText(DesktopHeaderActionButton, 'Add player'),
+      find.widgetWithText(DesktopDialogButton, 'Add player'),
       findsNothing,
     );
     await tester.tap(find.text('Build Tree').first);
@@ -944,7 +991,9 @@ void main() {
       hasLength(1),
     );
     expect(find.text('Prep Target Combined'), findsOneWidget);
-    expect(find.text('5 games · Both colours'), findsOneWidget);
+    expect(find.text('5 games'), findsOneWidget);
+    expect(find.text('Both colours'), findsOneWidget);
+    expect(find.text('Download games first.'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1011,14 +1060,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Accounts'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add account').first);
+    await tester.tap(find.byKey(const ValueKey('connect-chessever')));
     await tester.pumpAndSettle();
-    if (find
-        .text('Choose the source to connect to this player.')
-        .evaluate()
-        .isNotEmpty) {
-      await tester.tap(find.text('ChessEver').last);
-    }
     await repository.onlineImportFinished.future.timeout(
       const Duration(seconds: 5),
     );
@@ -1065,15 +1108,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Accounts'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add account').first);
+    await tester.tap(find.byKey(const ValueKey('connect-chessever')));
     await tester.pumpAndSettle();
-    if (find
-        .text('Choose the source to connect to this player.')
-        .evaluate()
-        .isNotEmpty) {
-      await tester.tap(find.text('ChessEver').last);
-      await tester.pumpAndSettle();
-    }
 
     expect(find.text('Connect ChessEver'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
@@ -1200,7 +1236,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('New Target').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add account').at(1));
+    await tester.tap(find.text('Accounts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('connect-lichess')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'sharedhandle');
     await tester.pump();
@@ -1328,33 +1366,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('library fallback respects membership without opening a paywall', (
-      tester,
-    ) async {
-      final subscription = await pumpGuardedPane(
-        tester,
-        initial: SubscriptionState(),
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(PlayerWorkspacePane)),
-        listen: false,
-      );
-      final repository = container.read(playerWorkspaceRepositoryProvider)
-          as _PaneFakePlayerWorkspaceRepository;
-      await tester.enterText(find.byType(TextField), 'Carlsen');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(repository.searchQueries, isEmpty);
-      expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
-      expect(find.byType(DesktopPaywallView), findsNothing);
+    testWidgets(
+      'library fallback respects membership without opening a paywall',
+      (tester) async {
+        final subscription = await pumpGuardedPane(
+          tester,
+          initial: SubscriptionState(),
+        );
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(PlayerWorkspacePane)),
+          listen: false,
+        );
+        final repository =
+            container.read(playerWorkspaceRepositoryProvider)
+                as _PaneFakePlayerWorkspaceRepository;
+        await tester.enterText(find.byType(TextField), 'Carlsen');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(repository.searchQueries, isEmpty);
+        expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+        expect(find.byType(DesktopPaywallView), findsNothing);
 
-      subscription.set(premium());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(repository.searchQueries, ['Carlsen']);
-      expect(find.byType(DesktopAccessLockedSurface), findsNothing);
-    });
+        subscription.set(premium());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(repository.searchQueries, ['Carlsen']);
+        expect(find.byType(DesktopAccessLockedSurface), findsNothing);
+      },
+    );
 
     testWidgets('search while denied renders a locked state, not no-match', (
       tester,
@@ -1438,7 +1478,7 @@ void main() {
 
 Future<void> _expectOnlineDownloadShowsProgress(
   WidgetTester tester, {
-  required int sourceButtonIndex,
+  required PlayerWorkspaceSource source,
   required String username,
   required String expectedProgressMessage,
 }) async {
@@ -1447,7 +1487,7 @@ Future<void> _expectOnlineDownloadShowsProgress(
   await _pumpAndConnectOnlineAccount(
     tester,
     repository: repository,
-    sourceButtonIndex: sourceButtonIndex,
+    source: source,
     username: username,
   );
 
@@ -1477,7 +1517,7 @@ Future<void> _expectOnlineDownloadShowsProgress(
 Future<void> _pumpAndConnectOnlineAccount(
   WidgetTester tester, {
   required _PaneFakePlayerWorkspaceRepository repository,
-  required int sourceButtonIndex,
+  required PlayerWorkspaceSource source,
   required String username,
 }) async {
   await tester.binding.setSurfaceSize(const Size(1200, 800));
@@ -1506,7 +1546,9 @@ Future<void> _pumpAndConnectOnlineAccount(
   await tester.pumpAndSettle();
   expect(tester.takeException(), isNull);
 
-  await tester.tap(find.text('Add account').at(sourceButtonIndex));
+  await tester.tap(find.text('Accounts'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('connect-${source.name}')));
   await tester.pumpAndSettle();
   expect(tester.takeException(), isNull);
 

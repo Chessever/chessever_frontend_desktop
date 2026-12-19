@@ -1,4 +1,5 @@
-import { boundedJson, escape } from './app_shell.js';
+import { relayRankings } from './rankings_relay.js';
+import { appShell, boundedJson, escape } from './app_shell.js';
 
 export function rankingNav(path) {
   const routes = [
@@ -52,7 +53,56 @@ export async function rankingTable(site, page) {
   ]));
   if (memorial) return table(['Rank', 'Player', 'Federation', 'Born', 'Died', 'Peak rating', 'Peak date'],
     data.players.map(p => [escape(p.rank), playerName(p), ...[p.lastFederationCode, p.born, p.died, p.peakRating, p.peakDate].map(escape)]));
-  const players = table(['Rank', 'Player', 'Federation', 'Classical', 'Rapid', 'Blitz'],
-    data.players.map((p, i) => [escape(p.rank ?? i + 1), playerName(p), ...[p.country, p.rating, p.rapid_rating, p.blitz_rating].map(escape)]));
+  const players = playerTable(data.players);
   return players && page.path === '/rankings' ? '<h2>Classical rating leaders</h2>' + players : players;
+}
+
+function playerTable(players) {
+  return table(['Rank', 'Player', 'Federation', 'Classical', 'Rapid', 'Blitz'],
+    players.map((p, i) => [escape(p.rank ?? i + 1), playerName(p), ...[p.country, p.rating, p.rapid_rating, p.blitz_rating].map(escape)]));
+}
+
+// Read the same release map as preloadRankings. Unknown slugs still go
+// through the live federation directory in Flutter.
+export function countryPage(page, shell) {
+  const slug = /^\/chess-players\/country\/([a-z0-9-]+)$/.exec(page?.path)?.[1];
+  if (!slug) return;
+  const map = /var codes = (\{[^{}]+\});/.exec(shell)?.[1];
+  let code;
+  try { code = JSON.parse(map)[slug]; } catch { return; }
+  if (!/^[A-Z]{3}$/.test(code)) return;
+  const source = new URL(page.canonical);
+  const list = source.searchParams.get('list') ?? 'classical';
+  const country = slug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+  const title = country + ' · ' + list + ' rankings' + (source.searchParams.has('scope') ? ' (all players)' : '');
+  return { source, title, resource: 'country/' + code + source.search };
+}
+
+export async function countryPreview(country, page, origin, site, ctx, crawler) {
+  let markup = '';
+  let payload = null;
+  try {
+    const url = new URL('/_rankings/api/chess-players/' + country.resource, origin);
+    const response = await relayRankings(new Request(url), url, site, null, ctx);
+    if (!response.ok) throw new Error('Country rankings unavailable');
+    const data = await boundedJson(response, 1_000_000);
+    if (!Array.isArray(data.players) || data.error || !data.players.every(p =>
+      typeof p?.name === 'string' && Number.isInteger(p.fideid ?? p.fideId))) throw new Error('Invalid players');
+    const tableHtml = playerTable(data.players.slice(0, 50));
+    if (tableHtml) markup = appShell(page.path, country.title, rankingNav(page.path) +
+      '<section><h1>' + escape(country.title) + '</h1>' + tableHtml + '</section>');
+    // Keep the complete API page and cursor for Flutter pagination.
+    const headers = { 'Content-Type': 'application/json' };
+    for (const name of ['Cache-Control', 'X-Ranking-Revision']) {
+      const value = response.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    payload = { bytes: JSON.stringify(data), headers };
+  } catch {
+    // Resolve with null so the browser retries through its ordinary GET.
+  }
+  if (crawler) return markup;
+  const safe = JSON.stringify(payload).replaceAll('<', '\\u003c');
+  // Resolve the read before the preview stylesheet can block scripts.
+  return '<script>window.chessEverCountryReady?.(' + safe + ')</script>' + markup;
 }

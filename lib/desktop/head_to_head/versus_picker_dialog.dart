@@ -86,7 +86,7 @@ Future<VersusSide?> showVersusSidePicker(
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: Center(
             child: _VersusPickerDialog(
               kind: kind,

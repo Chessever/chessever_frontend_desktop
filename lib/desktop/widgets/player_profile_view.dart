@@ -1305,7 +1305,9 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                             children: [
                               Image.asset(
                                 widget.asset,
-                                color: tempoAssetTint(context, widget.asset),
+                                color: context.chessColors.tempoAssetTint(
+                                  widget.asset,
+                                ),
                                 width: 14,
                                 height: 14,
                                 cacheWidth:
@@ -1480,7 +1482,7 @@ class _RatingCardFootnote extends StatelessWidget {
 
 Color _ratingTrendColor(BuildContext context, int? change, Color accent) {
   if (change == null || change == 0) return accent;
-  if (change > 0) return kGreenColor;
+  if (change > 0) return context.chessColors.statusGreen;
   return context.chessColors.error;
 }
 
@@ -1682,7 +1684,7 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
   Widget build(BuildContext context) {
     final series =
         widget.history?.chartSeries(_type, months: _range.months) ?? const [];
-    final accent = _ratingHistoryAccent(_type);
+    final accent = _ratingHistoryAccent(context.chessColors, _type);
     final current = series.isEmpty ? null : series.last.rating;
     final phone = isCompactWebLayout(context);
     final landscape = phone && MediaQuery.sizeOf(context).width >= 640;
@@ -1889,14 +1891,14 @@ FideRatingHistoryType _historyTypeForFilter(GameTimeControlFilter filter) {
   }
 }
 
-Color _ratingHistoryAccent(FideRatingHistoryType type) {
+Color _ratingHistoryAccent(ChessColors colors, FideRatingHistoryType type) {
   switch (type) {
     case FideRatingHistoryType.classical:
-      return kPrimaryColor;
+      return colors.accent;
     case FideRatingHistoryType.rapid:
-      return const Color(0xFFF4B942);
+      return colors.isLight ? colors.highlight : const Color(0xFFF4B942);
     case FideRatingHistoryType.blitz:
-      return const Color(0xFFD16DF0);
+      return colors.isLight ? const Color(0xFF763294) : const Color(0xFFD16DF0);
   }
 }
 
@@ -3552,7 +3554,7 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
       _ResultPill(
         label: 'Draw',
         value: stats.draws,
-        color: const Color(0xFF8B93A7),
+        color: context.chessColors.draw,
         pct: drawPct,
         selected: selected == PlayerResultFilter.draw,
         onTap: () => onSelect(PlayerResultFilter.draw),
@@ -3731,7 +3733,12 @@ class _ResultPill extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: selected ? 0.2 : 0.12),
+              color: color.withValues(
+                alpha:
+                    context.chessColors.isLight
+                        ? (selected ? .12 : .06)
+                        : (selected ? .2 : .12),
+              ),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(
                 color: color.withValues(alpha: selected ? 0.72 : 0.4),
@@ -3942,7 +3949,7 @@ class _ColorCard extends StatelessWidget {
                     _MicroStat(
                       label: 'D',
                       value: '$draws',
-                      color: const Color(0xFF8B93A7),
+                      color: context.chessColors.draw,
                     ),
                     _MicroStat(
                       label: 'L',
@@ -4043,7 +4050,7 @@ class _OpeningTable extends StatelessWidget {
             builder: (context, narrow) {
               final best = _OpeningResultGroup(
                 title: 'Best results',
-                color: kGreenColor,
+                color: context.chessColors.statusGreen,
                 stats: groups.best,
                 selected: selected,
                 onSelect: onSelect,
@@ -4206,7 +4213,7 @@ class _OpeningRow extends StatelessWidget {
     final scorePct = stat.score;
     final scoreColor =
         scorePct >= 0.55
-            ? kGreenColor
+            ? context.chessColors.statusGreen
             : (scorePct <= 0.45
                 ? context.chessColors.error
                 : context.chessColors.muted);
@@ -6783,7 +6790,10 @@ class _ContextGameCard extends StatelessWidget {
                     ? Icons.check_rounded
                     : Icons.radio_button_unchecked_rounded,
                 size: 14,
-                color: context.chessColors.foreground,
+                color:
+                    selected
+                        ? context.chessColors.background
+                        : context.chessColors.foreground,
               ),
             ),
           ),
@@ -7032,7 +7042,7 @@ class _PlayerGamesEventHeaderState
   ) {
     return switch (card.tourEventCategory) {
       TourEventCategory.live => context.chessColors.error,
-      TourEventCategory.ongoing => kGreenColor,
+      TourEventCategory.ongoing => context.chessColors.statusGreen,
       TourEventCategory.upcoming => context.chessColors.accent,
       TourEventCategory.completed => context.chessColors.muted,
     };
@@ -7141,7 +7151,7 @@ class _FilterButtonState extends State<_FilterButton> {
                         child: Text(
                           '${widget.count}',
                           style: TextStyle(
-                            color: context.chessColors.foreground,
+                            color: context.chessColors.background,
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
                             height: 1,
@@ -7406,7 +7416,7 @@ class _EventRowState extends State<_EventRow> {
     final scoreColor =
         hasResult
             ? (pct >= 0.55
-                ? kGreenColor
+                ? context.chessColors.statusGreen
                 : (pct <= 0.45
                     ? context.chessColors.error
                     : context.chessColors.muted))

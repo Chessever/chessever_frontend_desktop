@@ -15,6 +15,7 @@ import 'package:chessever/desktop/widgets/creator_channel_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -25,7 +26,8 @@ import 'package:chessever/widgets/player_initials_avatar.dart'
     show getPlayerInitials;
 import 'package:chessever/desktop/services/desktop_env.dart';
 
-// Commentary cohorts offered by the public creator directory.
+// Commentary cohorts offered by the public creator directory, until its list
+// (which names every language it has) arrives.
 const _languages = [
   'All languages',
   'Arabic',
@@ -126,6 +128,11 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     );
     final provider = siteCreatorsData(filter);
     final result = ref.watch(provider);
+    void retry() {
+      ref.invalidate(siteCreatorsCatalog);
+      ref.invalidate(siteCreatorsPage(filter));
+    }
+
     // A new filter keeps the rows on screen, dimmed, until its own arrive.
     final shown = useRef<CreatorDirectoryData?>(null);
     if (result.valueOrNull case final loaded?) shown.value = loaded;
@@ -181,6 +188,11 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       gender: gender.value,
       all: all.value,
       liveFirst: liveFirst.value,
+      languages: [
+        'All languages',
+        ...?directory?.languages,
+        if (directory?.languages == null) ..._languages.skip(1),
+      ],
       onSearch: (value) {
         query.value = value.trim().characters.take(160).toString();
         limit.value = 40;
@@ -252,11 +264,21 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
           if (failed)
             SiteWatchUnavailable(
               message: 'Creator profiles are temporarily unavailable.',
-              onRetry: () => ref.invalidate(provider),
+              onRetry: retry,
               onOpenWebsite: onOpenWebsite,
             )
           else if (directory == null)
-            Text('Loading creator profiles…', style: kSiteBodyStyle(context))
+            // The table's own layout, so nothing moves when the rows land.
+            _CreatorTable(
+              rows: const [],
+              placeholders: 10,
+              filter: filter,
+              sort: sort.value,
+              expanded: const {},
+              onSort: changeSort,
+              onExpand: (_) {},
+              onLink: onLink,
+            )
           else ...[
             AnimatedOpacity(
               opacity: updating ? .5 : 1,
@@ -329,6 +351,7 @@ class _CreatorFilters {
     required this.gender,
     required this.all,
     required this.liveFirst,
+    required this.languages,
     required this.onSearch,
     required this.onLanguage,
     required this.onGender,
@@ -346,6 +369,9 @@ class _CreatorFilters {
   final ValueChanged<CreatorMetric> onSort;
   final String language, gender;
   final bool all, liveFirst;
+
+  /// The picker's languages, 'All languages' first.
+  final List<String> languages;
   final ValueChanged<String> onSearch, onLanguage, onGender;
   final ValueChanged<bool> onActivity, onLiveFirst;
 
@@ -372,7 +398,7 @@ class _CreatorFilters {
           child: FSelect<String>.search(
             initialValue: language,
             items: {
-              for (final item in {..._languages, language}) item: item,
+              for (final item in {...languages, language}) item: item,
             },
             searchFieldProperties: const FSelectSearchFieldProperties(
               hint: 'Search languages',
@@ -485,9 +511,13 @@ class _CreatorTable extends StatelessWidget {
     required this.onSort,
     required this.onExpand,
     required this.onLink,
+    this.placeholders = 0,
   });
 
   final List<CreatorRow> rows;
+
+  /// Rows of grey bars shown in place of [rows] while the list loads.
+  final int placeholders;
   final CreatorFilter filter;
   final ({CreatorMetric metric, bool ascending}) sort;
   final Set<String> expanded;
@@ -552,52 +582,58 @@ class _CreatorTable extends StatelessWidget {
               ),
             ),
           for (final (index, row) in rows.indexed) ...[
-            _line(
-              context,
-              compact: compact,
-              rank: Text(
-                '${index + 1}',
-                style: _tableNumber.copyWith(
-                  color: context.chessColors.secondary,
-                  fontSize: 12,
-                ),
-              ),
-              identity: _CreatorIdentity(
-                row: row,
-                onLink: onLink,
+            // The whole row opens the profile, as a Rankings row does; the
+            // chevron, live and country links inside it keep their own.
+            DesktopRankingsButton(
+              onPress: () => onLink(row.path),
+              borderRadius: BorderRadius.zero,
+              child: _line(
+                context,
                 compact: compact,
-              ),
-              metric: (key) {
-                final cell = row.metrics[key];
-                final active = key == sort.metric;
-                final value = Text(
-                  cell?.label ?? '–',
-                  textAlign: TextAlign.end,
+                rank: Text(
+                  '${index + 1}',
                   style: _tableNumber.copyWith(
-                    color:
-                        active
-                            ? context.chessColors.accent
-                            : context.chessColors.secondary,
-                    fontSize: compact ? 13 : 14,
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
                   ),
-                );
-                // Align the whole tooltip. Its child can shrink to the text width.
-                return Align(
-                  alignment: Alignment.centerRight,
-                  child: DesktopTooltip(
-                    message: cell?.description ?? '',
-                    child: value,
-                  ),
-                );
-              },
-              end: DesktopDialogIconButton(
-                icon:
-                    expanded.contains(row.path)
-                        ? FIcons.chevronUp
-                        : FIcons.chevronDown,
-                onPress: () => onExpand(row),
-                tooltip:
-                    '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+                ),
+                identity: _CreatorIdentity(
+                  row: row,
+                  onLink: onLink,
+                  compact: compact,
+                ),
+                metric: (key) {
+                  final cell = row.metrics[key];
+                  final active = key == sort.metric;
+                  final value = Text(
+                    cell?.label ?? '–',
+                    textAlign: TextAlign.end,
+                    style: _tableNumber.copyWith(
+                      color:
+                          active
+                              ? context.chessColors.accent
+                              : context.chessColors.secondary,
+                      fontSize: compact ? 13 : 14,
+                    ),
+                  );
+                  // Align the whole tooltip. Its child can shrink to the text width.
+                  return Align(
+                    alignment: Alignment.centerRight,
+                    child: DesktopTooltip(
+                      message: cell?.description ?? '',
+                      child: value,
+                    ),
+                  );
+                },
+                end: DesktopDialogIconButton(
+                  icon:
+                      expanded.contains(row.path)
+                          ? FIcons.chevronUp
+                          : FIcons.chevronDown,
+                  onPress: () => onExpand(row),
+                  tooltip:
+                      '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+                ),
               ),
             ),
             if (expanded.contains(row.path))
@@ -608,7 +644,20 @@ class _CreatorTable extends StatelessWidget {
                 compact: compact,
               ),
           ],
-          if (rows.isEmpty)
+          for (var index = 0; index < placeholders; index++)
+            _line(
+              context,
+              compact: compact,
+              rank: const _Bar(width: 12, height: 10),
+              identity: _IdentityPlaceholder(compact: compact, seed: index),
+              metric:
+                  (_) => const Align(
+                    alignment: Alignment.centerRight,
+                    child: _Bar(width: 52, height: 12),
+                  ),
+              end: const SizedBox.shrink(),
+            ),
+          if (rows.isEmpty && placeholders == 0)
             Padding(
               padding: EdgeInsets.all(20),
               child: Text(
@@ -651,6 +700,73 @@ class _CreatorTable extends StatelessWidget {
         SizedBox(width: 36, child: end),
       ],
     ),
+  );
+}
+
+/// A grey block standing in for text, as the News list's placeholders.
+class _Bar extends StatelessWidget {
+  const _Bar({required this.width, required this.height});
+
+  final double width, height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: height,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.chessColors.hover,
+        borderRadius: BorderRadius.all(Radius.circular(3)),
+      ),
+    ),
+  );
+}
+
+/// The identity cell's shape (portrait, name, title line) while loading.
+class _IdentityPlaceholder extends StatelessWidget {
+  const _IdentityPlaceholder({required this.compact, required this.seed});
+
+  final bool compact;
+
+  /// Varies the name widths, so the column does not read as one block.
+  final int seed;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final size = compact ? 34.0 : 40.0;
+      return ExcludeSemantics(
+        child: Row(
+          spacing: compact ? 8 : 12,
+          children: [
+            if (bounds.maxWidth >= (compact ? 140 : 175))
+              SizedBox.square(
+                dimension: size,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: context.chessColors.hover,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  FractionallySizedBox(
+                    widthFactor: const [.42, .3, .5, .36, .26][seed % 5],
+                    child: const _Bar(width: double.infinity, height: 13),
+                  ),
+                  const _Bar(width: 64, height: 10),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -704,18 +820,18 @@ class _CreatorIdentity extends StatelessWidget {
                     spacing: 5,
                     children: [
                       Flexible(
-                        child: DesktopKeyboardAction(
+                        child: Semantics(
                           label: 'View player profile for ${row.name}',
-                          focusRingRadius: 0,
-                          onPress: () => onLink(row.path),
-                          child: Text(
-                            row.name,
-                            maxLines: compact ? 2 : 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: compact ? 14 : 16,
-                              fontWeight: FontWeight.w600,
-                              height: 1.3,
+                          child: ExcludeSemantics(
+                            child: Text(
+                              row.name,
+                              maxLines: compact ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: compact ? 14 : 16,
+                                fontWeight: FontWeight.w600,
+                                height: 1.3,
+                              ),
                             ),
                           ),
                         ),

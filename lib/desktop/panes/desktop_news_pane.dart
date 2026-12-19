@@ -9,6 +9,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
+    show WebAccountSignInPane;
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_controls.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
@@ -595,8 +597,14 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
           ),
       data: (value) {
         if (value == null) {
+          // A visitor gets the feature's preview (what favorites bring, the
+          // sign-in buttons and links to browse meanwhile), not a lone pill.
           return needsWebAccount
-              ? const WebAccountButton('see news about your favorites')
+              ? const WebAccountSignInPane(
+                action: 'see news about your favorites',
+                gate: VisitorGateAction.newsFavorites,
+                child: SizedBox.shrink(),
+              )
               : const NewsPaneMessage(
                 title: 'Sign in to see your favorites',
                 body:

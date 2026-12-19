@@ -7,6 +7,9 @@ const POSITION_SEARCH = /^\/_rankings(\/api\/games\/search)$/;
 const WATCH_PATH = '/_rankings/watch';
 const CREATORS_PATH = /^\/_rankings(\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?)$/;
 const CREATORS_API_PATH = '/_rankings/api/watch/creators';
+// The Watch library as JSON (the website's /api/watch/streams, one answer
+// for every event and video), kept here like the Creators JSON.
+const STREAMS_API_PATH = '/_rankings/api/watch/streams';
 const LANGUAGE_SLUG = /^[a-z]+(?:-[a-z]+){0,4}$/;
 
 // The Watch and Creators pages are rendered by the website on every request
@@ -128,6 +131,12 @@ export async function cachedDirectory(destination, site, ctx, host, {
 export async function relayRankings(request, url, site, searchLimiter, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (url.pathname === STREAMS_API_PATH) {
+    if (url.search !== '') return new Response('Not found', { status: 404 });
+    if (request.method === 'HEAD') return new Response(null, { headers: { 'Content-Type': DIRECTORY_JSON.type } });
+    const destination = new URL('/api/watch/streams', 'https://chessever.com');
+    return cachedDirectory(destination, site, ctx, url.host, { format: DIRECTORY_JSON });
   }
   if (url.pathname === CREATORS_API_PATH) {
     // Defaults are dropped and the rest set in one order, so equal filters

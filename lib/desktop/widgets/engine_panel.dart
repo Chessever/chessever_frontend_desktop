@@ -565,7 +565,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     if (!widget.isForegroundTab || _requesting) return;
     final game = widget.game;
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'analyze this game') ||
+        (!await requestVisitorGate(context, VisitorGateAction.analyzeGame) ||
             !mounted ||
             !widget.isForegroundTab ||
             !identical(game, widget.game))) {

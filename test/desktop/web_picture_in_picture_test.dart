@@ -19,6 +19,7 @@ class _FakeWindow implements BrowserPictureInPictureWindow {
 
   final void Function()? _onClosed;
   final List<String> titles = <String>[];
+  final List<bool> lightModes = [];
   int focusOpenerCalls = 0;
   bool _open = true;
 
@@ -30,6 +31,9 @@ class _FakeWindow implements BrowserPictureInPictureWindow {
 
   @override
   void setTitle(String title) => titles.add(title);
+
+  @override
+  void setLightMode(bool light) => lightModes.add(light);
 
   @override
   void focusOpener() => focusOpenerCalls++;
@@ -139,7 +143,12 @@ void main() {
     session.container.dispose();
   });
 
-  test('PiP follows appearance without replacing the open board', () async {
+  testWidgets('PiP follows appearance without replacing the open board', (
+    tester,
+  ) async {
+    final dispatcher = tester.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.light;
     final h = _Harness();
     addTearDown(h.mainContainer.dispose);
     final mode = h.mainContainer.read(themeModeProvider.notifier);
@@ -148,7 +157,17 @@ void main() {
     final session = h.controller.session.value!;
     addTearDown(session.container.dispose);
     expect(session.container.read(themeModeProvider), ThemeMode.system);
+    final window = h.windows.single;
+    expect(window.lightModes, [true]);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump(Duration.zero);
+    expect(window.lightModes, [true, false]);
+    mode.mirror(ThemeMode.light);
+    await tester.pump(Duration.zero);
+    expect(window.lightModes.last, isTrue);
     mode.mirror(ThemeMode.dark);
+    await tester.pump(Duration.zero);
+    expect(window.lightModes.last, isFalse);
     expect(session.container.read(themeModeProvider), ThemeMode.dark);
     expect(h.controller.session.value, same(session));
     expect(

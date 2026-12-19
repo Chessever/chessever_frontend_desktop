@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:chessever/desktop/shell/desktop_sidebar.dart';
+import 'package:chessever/desktop/widgets/sidebar_rail.dart';
 
 /// Places [sidebar] beside [content] so a sidebar toggle re-lays out the
 /// content once instead of on every animation frame.
@@ -58,9 +59,12 @@ class _DesktopSidebarLayoutState extends State<DesktopSidebarLayout> {
       _settle?.cancel();
       return;
     }
-    // A sidebar that just appeared has no width animation to wait for, and a
-    // shrinking inset never exposes empty space, so both apply immediately.
-    if (widget.showSidebar != oldWidget.showSidebar || target < _inset) {
+    // A sidebar that just appeared has no width animation to wait for, a
+    // shrinking inset never exposes empty space, and with reduced motion the
+    // sidebar jumps to its width, so all three apply immediately.
+    if (widget.showSidebar != oldWidget.showSidebar ||
+        target < _inset ||
+        sidebarReduceMotion(context)) {
       _settle?.cancel();
       _inset = target;
       return;

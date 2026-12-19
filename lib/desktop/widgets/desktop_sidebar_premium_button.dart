@@ -1,11 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/sidebar_rail.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/web_black_friday_offer.dart';
 
@@ -22,7 +21,8 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
   final bool expanded;
   final VoidCallback? onPress;
 
-  /// Edge of the square icon button on the collapsed rail.
+  /// Height of the button on the collapsed rail. The sidebar passes the
+  /// same height for both rail widths so the button never changes height.
   final double collapsedSize;
 
   /// Height of the labelled button on the expanded rail.
@@ -31,15 +31,13 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
   /// Space above and below the button.
   final double verticalPadding;
 
-  static const double _expandedIconSize = 16;
-  static const double _collapsedIconSize = 18;
-
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb)
+    if (kIsWeb) {
       return WebBlackFridayOffer(
         builder: (offer) => _buildButton(context, offer),
       );
+    }
     return _buildButton(context, false);
   }
 
@@ -52,47 +50,59 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
               WebEvent.premiumClick.track(WebPlacement.sidebar);
               onPress?.call();
             };
-    // Padding is derived from the box so the glyph stays centred at every
-    // sidebar density.
-    final button =
-        expanded
-            ? SizedBox(
-              height: expandedHeight,
-              child: FButton(
-                style: _premiumButtonStyle(
-                  context,
-                  verticalPadding: math.max(
-                    0,
-                    (expandedHeight - _expandedIconSize) / 2,
+    final foreground =
+        press == null
+            ? context.chessColors.background.withValues(alpha: 0.5)
+            : context.chessColors.background;
+    // One layout on both rail widths: the button fills the rail, the glyph
+    // keeps the nav icon column and the narrower rail clips the faded label,
+    // so collapsing the rail moves nothing.
+    final button = SizedBox(
+      height: expanded ? expandedHeight : collapsedSize,
+      child: FButton.raw(
+        style:
+            (style) => style.copyWith(
+              decoration: _premiumDecoration(context, radius: 8),
+            ),
+        onPress: press,
+        child: SidebarRailClip(
+          child: Row(
+            children: [
+              const SizedBox(width: SidebarRailMetrics.iconInset),
+              Icon(
+                Icons.workspace_premium_rounded,
+                size: SidebarRailMetrics.iconSize,
+                color: foreground,
+              ),
+              const SizedBox(width: SidebarRailMetrics.labelGap),
+              Expanded(
+                child: SidebarRailLabel(
+                  visible: expanded,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1,
+                    ),
                   ),
                 ),
-                onPress: press,
-                mainAxisSize: MainAxisSize.max,
-                prefix: const Icon(Icons.workspace_premium_rounded),
-                child: Text(label),
               ),
-            )
-            : SizedBox(
-              width: collapsedSize,
-              height: collapsedSize,
-              child: FButton.icon(
-                style: _premiumIconButtonStyle(
-                  context,
-                  padding: math.max(
-                    0,
-                    (collapsedSize - _collapsedIconSize) / 2,
-                  ),
-                ),
-                onPress: press,
-                child: const Icon(Icons.workspace_premium_rounded),
-              ),
-            );
+            ],
+          ),
+        ),
+      ),
+    );
 
     return FTheme(
       data: context.chessColors.forui,
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: 12,
+          horizontal: SidebarRailMetrics.inset,
           vertical: verticalPadding,
         ),
         child: DesktopTooltip(
@@ -100,57 +110,12 @@ class DesktopSidebarPremiumButton extends StatelessWidget {
               showOffer
                   ? '40% off your first monthly or annual payment with code BFC'
                   : (expanded ? '' : 'Get Premium'),
-          child:
-              showOffer && !expanded
-                  ? Semantics(label: label, child: button)
-                  : button,
+          // The faded label leaves the semantics tree on the collapsed rail.
+          child: expanded ? button : Semantics(label: label, child: button),
         ),
       ),
     );
   }
-}
-
-FBaseButtonStyle Function(FButtonStyle style) _premiumButtonStyle(
-  BuildContext context, {
-  required double verticalPadding,
-}) {
-  return FButtonStyle.primary(
-    (style) => style.copyWith(
-      decoration: _premiumDecoration(context, radius: 8),
-      contentStyle:
-          (content) => content.copyWith(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: verticalPadding,
-            ),
-            spacing: 8,
-            textStyle: _premiumTextStyle(context),
-            iconStyle: _premiumIconStyle(
-              context,
-              size: DesktopSidebarPremiumButton._expandedIconSize,
-            ),
-          ),
-    ),
-  );
-}
-
-FBaseButtonStyle Function(FButtonStyle style) _premiumIconButtonStyle(
-  BuildContext context, {
-  required double padding,
-}) {
-  return FButtonStyle.primary(
-    (style) => style.copyWith(
-      decoration: _premiumDecoration(context, radius: 8),
-      iconContentStyle:
-          (content) => content.copyWith(
-            padding: EdgeInsets.all(padding),
-            iconStyle: _premiumIconStyle(
-              context,
-              size: DesktopSidebarPremiumButton._collapsedIconSize,
-            ),
-          ),
-    ),
-  );
 }
 
 FWidgetStateMap<BoxDecoration> _premiumDecoration(
@@ -178,39 +143,6 @@ FWidgetStateMap<BoxDecoration> _premiumDecoration(
       border: Border.all(
         color: context.chessColors.accent.withValues(alpha: 0.46),
       ),
-    ),
-  });
-}
-
-FWidgetStateMap<TextStyle> _premiumTextStyle(BuildContext context) {
-  return FWidgetStateMap({
-    WidgetState.disabled: TextStyle(
-      color: context.chessColors.background.withValues(alpha: 0.5),
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
-    ),
-    WidgetState.any: TextStyle(
-      color: context.chessColors.background,
-      fontSize: 13,
-      fontWeight: FontWeight.w700,
-      height: 1,
-    ),
-  });
-}
-
-FWidgetStateMap<IconThemeData> _premiumIconStyle(
-  BuildContext context, {
-  required double size,
-}) {
-  return FWidgetStateMap({
-    WidgetState.disabled: IconThemeData(
-      color: context.chessColors.background.withValues(alpha: 0.5),
-      size: size,
-    ),
-    WidgetState.any: IconThemeData(
-      color: context.chessColors.background,
-      size: size,
     ),
   });
 }

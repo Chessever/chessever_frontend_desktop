@@ -5,6 +5,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 /// Hand a confirmed Library catalog miss to the shell's normal global search.
+///
+/// With [forwardWhileTyping] a miss moves on by itself after a short pause.
+/// The phone passes false: a pause between taps on its keyboard is ordinary,
+/// and the search would take the rest of the word. There the keyboard's
+/// Search key forwards the miss.
 void useLibraryGlobalSearchFallback({
   required TextEditingController controller,
   required FocusNode focusNode,
@@ -13,6 +18,7 @@ void useLibraryGlobalSearchFallback({
   required bool hasMatches,
   required Listenable submit,
   Object? scope,
+  bool forwardWhileTyping = true,
 }) {
   final context = useContext();
   final editing = useValueListenable(controller);
@@ -57,9 +63,12 @@ void useLibraryGlobalSearchFallback({
 
       // Let Enter bypass the pause without bypassing the Library check.
       submit.addListener(forward);
-      final timer = Timer(const Duration(milliseconds: 250), forward);
+      final timer =
+          forwardWhileTyping
+              ? Timer(const Duration(milliseconds: 250), forward)
+              : null;
       return () {
-        timer.cancel();
+        timer?.cancel();
         submit.removeListener(forward);
       };
     },
@@ -72,6 +81,7 @@ void useLibraryGlobalSearchFallback({
       composing,
       submit,
       scope,
+      forwardWhileTyping,
     ],
   );
 }

@@ -322,7 +322,7 @@ class _DesktopCaptionButtonState extends State<_DesktopCaptionButton> {
     }
     final foreground =
         widget.destructive && (_hovered || _pressed)
-            ? context.chessColors.foreground
+            ? kWhiteColor
             : (_hovered
                 ? context.chessColors.foreground
                 : context.chessColors.secondary);

@@ -258,9 +258,7 @@ class _SmartEventCardFrameState extends State<_SmartEventCardFrame> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.chessColors.foreground.withValues(
-                        alpha: 0.66,
-                      ),
+                      color: context.chessColors.subduedText(darkAlpha: 0.66),
                       fontSize: 12,
                     ),
                   ),

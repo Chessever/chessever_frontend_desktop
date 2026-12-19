@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:chessever/utils/placeholder_player_name.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
@@ -349,7 +350,11 @@ class _DesktopBracketParticipantRow extends StatelessWidget {
           BackfilledFederationFlag(
             federation: participant.federation,
             fideId: participant.fideId,
-            playerName: participant.name,
+            // A pending slot ("TBD") is nobody to look up by name.
+            playerName:
+                isPlaceholderPlayerName(participant.name)
+                    ? null
+                    : participant.name,
             width: 17,
             height: 12,
             borderRadius: BorderRadius.circular(2),

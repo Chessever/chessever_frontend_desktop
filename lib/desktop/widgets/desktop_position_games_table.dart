@@ -6,7 +6,8 @@ import 'dart:async';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_opening_explorer.dart'
+    show ExplorerAccessNotice;
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -220,6 +221,7 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.controller,
     this.referenceLayout = false,
     this.compactRows = false,
+    this.phoneColumns = false,
     this.onFocusRowIndex,
     this.onPreviewContinuation,
     this.onActivateContinuationStep,
@@ -290,6 +292,11 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
 
   /// Denser single-line rows for the Board Explorer split only.
   final bool compactRows;
+
+  /// A phone-width row: the players, the result and the year, with the
+  /// continuation on a line under them, so a row fits the screen instead of
+  /// scrolling sideways through every database column.
+  final bool phoneColumns;
 
   /// When `true`, the games table renders without its own vertical scroll
   /// view — the host scroll view owns scrolling. Used by the combined
@@ -429,6 +436,7 @@ class _DesktopPositionGamesTableState
 
   bool get _usesLazyRows =>
       widget.referenceLayout &&
+      !widget.phoneColumns &&
       !widget.useFixedRowAlignment &&
       widget.externalScrollController == null;
 
@@ -913,7 +921,6 @@ class _DesktopPositionGamesTableState
       _scopedTreePlayerId(ref.read(gamebaseExplorerProvider).filters) == null;
 
   bool get _positionQueryAllowed =>
-      !(_remoteDatabase && ref.read(webVisitorProvider)) &&
       readDesktopAccess(ref.read, _positionQueryContext).isAllowed;
 
   /// Rows from a ChessEver database position carry gamebase provenance.
@@ -2054,12 +2061,16 @@ class _DesktopPositionGamesTableState
 
   @override
   Widget build(BuildContext context) {
+    // Signed-out browser visitors list the same free page of position games
+    // as everyone (the gamebase proxy answers the anon key); the explorer
+    // depth rule in `_positionQueryContext` decides what is Premium and
+    // opening a row keeps its own gate. Signing in re-reads the position so
+    // an account's entitlement applies at once.
     ref.listen(webVisitorProvider, (previous, visitor) {
-      if (_remoteDatabase && !visitor) unawaited(_fetchPage(reset: true));
+      if (_remoteDatabase && previous == true && !visitor) {
+        unawaited(_fetchPage(reset: true));
+      }
     });
-    if (ref.watch(webVisitorProvider) && _remoteDatabase) {
-      return const WebAccountButton('browse database games');
-    }
     // A purchase, a restore or an offline-grace change can unlock the
     // position: re-run the query once membership moves.
     ref.listen(subscriptionProvider, (_, _) {
@@ -2182,7 +2193,7 @@ class _DesktopPositionGamesTableState
     }
     if (_queryLocked && _rows.isEmpty) {
       final lockedContext = _positionQueryContext;
-      return DesktopAccessLockedSurface(
+      return ExplorerAccessNotice(
         decision: readDesktopAccess(ref.read, lockedContext),
         accessContext: lockedContext,
         surface: 'position_games_locked',
@@ -2233,7 +2244,7 @@ class _DesktopPositionGamesTableState
           field: filters.sortBy,
           direction: filters.sortDirection,
         );
-    final useNotationSubline = !widget.referenceLayout;
+    final useNotationSubline = !widget.referenceLayout || widget.phoneColumns;
     final table = AdaptiveGamesTable<Map<String, dynamic>>(
       columns: _buildColumns(boardSettings, selectedRowId),
       rows: _rows,
@@ -2410,8 +2421,9 @@ class _DesktopPositionGamesTableState
     BoardSettingsNew boardSettings,
     String? selectedRowId,
   ) {
-    final showPlayerChrome = !widget.referenceLayout;
-    final playerMaxWidth = widget.referenceLayout ? 76.0 : 132.0;
+    final showPlayerChrome = !widget.referenceLayout && !widget.phoneColumns;
+    final playerMaxWidth =
+        widget.phoneColumns ? 104.0 : (widget.referenceLayout ? 76.0 : 132.0);
     final notationMinWidth = widget.referenceLayout ? 520.0 : 720.0;
     final indicatorNamespace = widget.referenceLayout ? 'explorer' : 'games';
     // Two-line row layout: dedicated Games tabs (referenceLayout=false) drop
@@ -2419,7 +2431,7 @@ class _DesktopPositionGamesTableState
     // width subline beneath the metadata cells — the per-row notation gets
     // the rail width instead of competing with elo/year/opening columns.
     // The cramped Explorer split keeps the inline column.
-    final useNotationSubline = !widget.referenceLayout;
+    final useNotationSubline = !widget.referenceLayout || widget.phoneColumns;
 
     final columns = [
       AdaptiveColumn<Map<String, dynamic>>(
@@ -2609,6 +2621,12 @@ class _DesktopPositionGamesTableState
     final byId = <String, AdaptiveColumn<Map<String, dynamic>>>{
       for (final column in columns) column.id: column,
     };
+    if (widget.phoneColumns) {
+      return [
+        for (final id in const <String>['white', 'black', 'result', 'year'])
+          if (byId[id] != null) byId[id]!,
+      ];
+    }
     if (!widget.referenceLayout) {
       return [
         for (final id in const <String>[
@@ -3269,15 +3287,15 @@ class _ResultCell extends StatelessWidget {
       fontWeight: FontWeight.w700,
     );
     final weak = base.copyWith(
-      color: context.chessColors.foreground.withValues(alpha: 0.32),
+      color: context.chessColors.subduedText(darkAlpha: 0.32),
       fontWeight: FontWeight.w500,
     );
     final neutral = base.copyWith(
-      color: context.chessColors.foreground.withValues(alpha: 0.62),
+      color: context.chessColors.subduedText(darkAlpha: 0.62),
       fontWeight: FontWeight.w600,
     );
     final sep = base.copyWith(
-      color: context.chessColors.foreground.withValues(alpha: 0.28),
+      color: context.chessColors.subduedText(darkAlpha: 0.28),
     );
     final whiteStyle = switch (outcome) {
       _ResultOutcome.white => strong,

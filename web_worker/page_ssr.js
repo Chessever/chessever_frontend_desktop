@@ -93,7 +93,7 @@ export function pageDocument(request, url) {
   const logical = path.replace(/^\/app(?=\/)/, '');
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
-  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures\/(?:about|games|players)|reports\/[a-z0-9-]+|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
+  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures(?:\/(?:about|games|players))?|reports(?:\/[a-z0-9-]+)?|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
     const source = new URL(path, SITE);
     for (const key of ['date', 'tab', 'view']) {
       const value = url.searchParams.get(key);
@@ -101,6 +101,21 @@ export function pageDocument(request, url) {
     }
     return { path, source, title: 'ChessEver', canonical: source.href,
       noindex: !/^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(path) };
+  }
+  if (/^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/.test(path)) {
+    const source = new URL(path.replace('/app/players/', '/player/'), SITE);
+    return { path, source, title: 'Chess player profile', canonical: SITE + path, shareUrl: SITE + path };
+  }
+  // These public destinations have phone landing pages with share metadata.
+  if (/^\/(?:miniatures\/(?:about|games|players)|smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)|openings\/[A-E]\d{2})$/.test(path)) {
+    const source = new URL('/app' + path, SITE);
+    const date = url.searchParams.get('date');
+    if (path.startsWith('/miniatures/') && /^\d{4}-\d{2}-\d{2}$/.test(date)) source.searchParams.set('date', date);
+    const shareUrl = SITE + path + source.search;
+    return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl };
+  }
+  if (/^\/collection-authors\/(?:account|credit)(?::|%3A)[a-f0-9]{32}$/i.test(logical)) {
+    return { path, title: 'Collection author', source: new URL('/app' + logical, SITE), canonical: SITE + path, shareUrl: SITE + path };
   }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
   const exactWorkspace = WORKSPACES.get(logical);
@@ -162,7 +177,7 @@ function addSchema(raw, schema) {
   }
 }
 
-export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false) {
+export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, shareUrl) {
   const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
@@ -218,7 +233,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
     });
   };
-  const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source);
+  const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source, shareUrl);
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly && !metadataOnly) {
     collect('main h2, main h3, main p, article h2, article h3, article p, main h4, main li, main blockquote, main summary', 8000, (text, tag) => {
@@ -300,7 +315,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
   } finally {
     await reader.cancel().catch(() => {});
   }
-  content.seo = publicHead();
+  content.seo = publicHead(content);
   return content;
 }
 
@@ -402,35 +417,6 @@ export async function loadHomeCards(site, page) {
     '<p><a href="events">Browse chess events</a></p>';
 }
 
-// Build the card from the same public read as the body. Never copy upstream HTML
-// or advertise a card for a missing or temporarily unavailable collection.
-function collectionHead(page, content) {
-  if (!content.collectionImage || !content.heading) return '';
-  const title = escape(content.heading);
-  const description = escape(normalized(content.description) || content.heading);
-  const image = escape(content.collectionImage);
-  return `<title>${title} | ChessEver</title>
-  <meta name="description" content="${description}">
-  <link rel="canonical" href="${escape(page.canonical)}">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="ChessEver">
-  <meta property="og:url" content="${escape(page.canonical)}">
-  <meta property="og:title" content="${title}">
-  <meta property="og:description" content="${description}">
-  <meta property="og:image" content="${image}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${title}">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:site" content="@chesseverapp">
-  <meta name="twitter:creator" content="@chesseverapp">
-  <meta name="twitter:title" content="${title}">
-  <meta name="twitter:description" content="${description}">
-  <meta name="twitter:image" content="${image}">
-  <meta name="twitter:image:alt" content="${title}">
-  <meta name="telegram:card" content="summary_large_image">`;
-}
-
 export async function loadPageDocument(site, page) {
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
@@ -452,7 +438,7 @@ export async function loadPageDocument(site, page) {
         ? eventDocument(new Request(next), next) || pageDocument(new Request(next), next)?.source?.pathname.startsWith('/events/')
         : ['/broadcast', '/events'].includes(next.pathname) || pageDocument(new Request(next), next)?.source);
       if (!allowed) {
-        return { markup: preview(page, null, await listing) };
+        return { skipCard: true, markup: preview(page, null, await listing) };
       }
       response = await read(next);
     }
@@ -463,13 +449,12 @@ export async function loadPageDocument(site, page) {
     }
     if ((!response.ok && !missing) || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return { markup: preview(page, null, await listing) };
+      return { skipCard: response.status < 500, markup: preview(page, null, await listing) };
     }
-    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly);
+    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl);
     if (missing || content.seo?.missing) return missingPage();
     return {
       ...content.seo,
-      head: content.seo.head || collectionHead(page, content),
       schema: content.schema,
       markup: page.metadataOnly ? '' : preview(page, content, await listing),
     };

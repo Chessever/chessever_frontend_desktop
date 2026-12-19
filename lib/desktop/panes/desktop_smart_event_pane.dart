@@ -166,7 +166,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
   }) async {
     if (_saving) return;
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'save favorite events') ||
+        (!await requestVisitorGate(context, VisitorGateAction.favoriteEvent) ||
             !mounted)) {
       return;
     }
@@ -323,8 +323,8 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: context.chessColors.foreground.withValues(
-                              alpha: 0.62,
+                            color: context.chessColors.subduedText(
+                              darkAlpha: 0.62,
                             ),
                             fontSize: 13,
                           ),
@@ -732,9 +732,7 @@ class _SmartEventAboutView extends StatelessWidget {
                 Text(
                   '${dateFormat.format(dateStart)} to ${dateFormat.format(dateEnd)}',
                   style: TextStyle(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: 0.62,
-                    ),
+                    color: context.chessColors.subduedText(darkAlpha: 0.62),
                     fontSize: 13,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -782,9 +780,7 @@ class _SmartEventAboutView extends StatelessWidget {
                       ? 'Figures cover the most recent day loaded.'
                       : 'Figures cover the $days most recent days loaded.',
                   style: TextStyle(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: 0.45,
-                    ),
+                    color: context.chessColors.subduedText(darkAlpha: 0.45),
                     fontSize: 12,
                   ),
                 ),
@@ -852,7 +848,7 @@ class _Figure extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            color: context.chessColors.foreground.withValues(alpha: 0.6),
+            color: context.chessColors.subduedText(darkAlpha: 0.6),
             fontSize: 12,
           ),
         ),
@@ -961,7 +957,7 @@ class _EventRowState extends State<_EventRow> {
   Widget build(BuildContext context) {
     final event = widget.event;
     final secondary = TextStyle(
-      color: context.chessColors.foreground.withValues(alpha: 0.68),
+      color: context.chessColors.subduedText(darkAlpha: 0.68),
       fontSize: 13,
       fontFeatures: const [FontFeature.tabularFigures()],
     );

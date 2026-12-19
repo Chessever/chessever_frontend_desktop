@@ -623,15 +623,15 @@ Future<bool> showImportQuitConfirm(BuildContext context) async {
     context,
     builder:
         (ctx) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 400,
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               decoration: BoxDecoration(
-                color: context.chessColors.panel,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.chessColors.hover),
+                border: Border.all(color: ctx.chessColors.hover),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -640,7 +640,7 @@ Future<bool> showImportQuitConfirm(BuildContext context) async {
                   Text(
                     'A download is running. Quit anyway?',
                     style: TextStyle(
-                      color: context.chessColors.foreground,
+                      color: ctx.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
@@ -650,7 +650,7 @@ Future<bool> showImportQuitConfirm(BuildContext context) async {
                     'It continues where it stopped next time you open '
                     'ChessEver.',
                     style: TextStyle(
-                      color: context.chessColors.secondary,
+                      color: ctx.chessColors.secondary,
                       fontSize: 13,
                       height: 1.4,
                     ),

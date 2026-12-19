@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/widgets/tempo_icon.dart' show tempoAssetTint;
 import 'dart:async';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
@@ -2203,7 +2202,7 @@ class _RatingTileState extends State<_RatingTile> {
               children: [
                 Image.asset(
                   widget.asset,
-                  color: tempoAssetTint(context, widget.asset),
+                  color: context.chessColors.tempoAssetTint(widget.asset),
                   semanticLabel: compact ? widget.label : null,
                   width: 18,
                   height: 18,
@@ -2352,7 +2351,7 @@ class _PerformanceCard extends StatelessWidget {
                 perf?.ratingDiff == null
                     ? context.chessColors.foreground
                     : (perf!.ratingDiff! >= 0
-                        ? kGreenColor
+                        ? context.chessColors.statusGreen
                         : context.chessColors.error),
           ),
         ],
@@ -2372,7 +2371,9 @@ String _signedChange(int? change) =>
 Color _changeColor(BuildContext context, int? change) =>
     change == null
         ? context.chessColors.foreground
-        : (change >= 0 ? kGreenColor : context.chessColors.error);
+        : (change >= 0
+            ? context.chessColors.statusGreen
+            : context.chessColors.error);
 
 TextStyle _perfLabelStyle(BuildContext context) => TextStyle(
   color: context.chessColors.muted,
@@ -3003,7 +3004,7 @@ class _GameRowState extends State<_GameRow> {
                                 style: TextStyle(
                                   color:
                                       widget.opponentRatingChange! > 0
-                                          ? kGreenColor
+                                          ? context.chessColors.statusGreen
                                           : context.chessColors.error,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,

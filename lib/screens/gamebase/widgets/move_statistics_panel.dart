@@ -665,7 +665,12 @@ class _ExplorerPremiumGate extends ConsumerWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12.br),
                   gradient: LinearGradient(
-                    colors: [context.chessColors.accent, kDarkBlue],
+                    colors: [
+                      context.chessColors.accent,
+                      context.chessColors.isLight
+                          ? context.chessColors.accentHover
+                          : kDarkBlue,
+                    ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -673,7 +678,7 @@ class _ExplorerPremiumGate extends ConsumerWidget {
                 child: Text(
                   'Unlock deeper prep',
                   style: AppTypography.textMdBold.copyWith(
-                    color: kBlackColor,
+                    color: context.chessColors.background,
                     letterSpacing: 0.2,
                   ),
                 ),

@@ -36,9 +36,13 @@ enum SitePage {
   learn('/learn', 'Learn'),
   chesscomEvents('/events/chesscom', 'Chess.com Events'),
   premium('/premium', 'Premium'),
-  gift('/gift', 'Give Premium');
+  gift('/gift', 'Gift Premium');
 
   const SitePage(this.path, this.label);
+
+  /// Labels a page carried before, so a tab restored from an older session
+  /// (its title is the label it was opened with) still finds its page.
+  static const Map<String, SitePage> formerLabels = {'Give Premium': gift};
 
   static const marketingPages = [
     followchessAlternative,

@@ -887,7 +887,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   void _toggleAuthorFollow(String streamId) async {
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'follow video authors') ||
+        (!await requestVisitorGate(
+              context,
+              VisitorGateAction.followVideoAuthor,
+            ) ||
             !mounted)) {
       return;
     }

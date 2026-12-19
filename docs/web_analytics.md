@@ -81,6 +81,8 @@ these virtual paths as share links.
 | Play | `game_start` records starting a bot session, `rematch` records a replay request, `game_complete` requires a result and excludes aborts. |
 | Content | `news_select` measures story selection, `article_open` counts article page views including direct arrivals, `stream_open` measures a Watch stream link. |
 | Account | `sign_in_click` starts OAuth. In the initiating window a changed permanent session counts as `sign_up` if its server creation time falls inside the popup flow, otherwise `login`. Clock skew can undercount registrations. Restores and redirected callback documents do not count. `logout` follows successful sign-out. |
+| Visitor gates | A signed-out visitor met the one visitor sign-in sheet (`lib/desktop/auth/visitor_gate.dart`). `visitor_gate_view` is a sheet or full-pane preview shown, `visitor_gate_dismiss` is Not now, Esc or the barrier with no account, `visitor_signup_start` is a Google or Apple tap from that gate. `placement` carries the gate's area from its fixed catalog entry (`board`, `event`, `player`, `library`, `news`, `account`, `premium`, `collection`); which action it was is never sent. Completion is the existing `login` or `sign_up`. |
+| Visitor nudge | The soft "create a free account" card a signed-out visitor sees over the board after watching three distinct games (`lib/desktop/auth/visitor_nudge.dart`), at most once a day and never again after three closes. `visitor_nudge_view` is the card shown, `visitor_nudge_click` is its Create free account button, which opens the visitor sheet (then `visitor_gate_*` as above). `placement` is always `board`. Closes are not reported. |
 | Revenue | `premium_click` includes pricing handoffs, `paywall_view` is a paywall presentation, `plan_select` is a choice, `begin_checkout` is an app checkout attempt and `checkout_error` indicates checkout failure. Premium website checkout is outside this stream. No purchase or revenue is inferred. |
 | Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
 | Reliability | `web_app_ready` fires once after URL initialization. `feature_error` indicates a guarded web app error and carries no error text. |
@@ -156,6 +158,13 @@ indirect steps so intervening page views are allowed.
 4. Premium click → paywall → plan selection → checkout attempt. Separate
    website handoffs from app flows. A default plan may skip selection.
 5. App invitation impression → store click by variant and platform.
+6. Visitor gate: `visitor_gate_view` → `visitor_signup_start` → `sign_up` or
+   `login` (the last step, fired by the existing account result), split by
+   `placement`. `visitor_gate_dismiss` against views gives the drop-off.
+   `sign_up`/`login` only count popup sign-ins; a redirect sign-in returns to
+   the same URL without a completion event.
+7. Visitor nudge: `visitor_nudge_view` → `visitor_nudge_click` →
+   `visitor_signup_start` → `sign_up` or `login`.
 
 For the loading report, use event-scoped dimensions `board_delay`,
 `board_order`, `edge_cache` and `failure_kind` and numeric metrics `board_ms`, `detail_ms`, `elapsed_ms`,

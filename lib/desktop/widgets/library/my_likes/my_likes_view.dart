@@ -1437,7 +1437,7 @@ class _MyLikesRowState extends State<_MyLikesRow> {
             style: TextStyle(
               color:
                   widget.showFullDate
-                      ? context.chessColors.foreground.withValues(alpha: .55)
+                      ? context.chessColors.subduedText(darkAlpha: .55)
                       : context.chessColors.secondary,
               fontSize: 11.5,
               fontFeatures: const [FontFeature.tabularFigures()],

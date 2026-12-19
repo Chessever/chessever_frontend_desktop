@@ -819,7 +819,7 @@ class _ListResult extends StatelessWidget {
         color:
             live
                 ? context.chessColors.success
-                : context.chessColors.foreground.withValues(alpha: 0.4),
+                : context.chessColors.subduedText(darkAlpha: 0.4),
         fontWeight: live ? FontWeight.w700 : FontWeight.w600,
       ),
     );
@@ -840,7 +840,7 @@ class _ListOpeningCell extends StatelessWidget {
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: _kListText.copyWith(
-        color: context.chessColors.foreground.withValues(alpha: 0.5),
+        color: context.chessColors.subduedText(darkAlpha: 0.5),
       ),
     );
   }
@@ -1082,7 +1082,7 @@ class _ListPlayerUnit extends StatelessWidget {
     final nameStyle = _kListText.copyWith(
       color:
           lost
-              ? context.chessColors.foreground.withValues(alpha: 0.55)
+              ? context.chessColors.subduedText(darkAlpha: 0.55)
               : context.chessColors.foreground,
       fontWeight: won ? FontWeight.w700 : FontWeight.w600,
     );
@@ -1212,7 +1212,7 @@ Widget? _listClock(
         color:
             running
                 ? context.chessColors.accent
-                : context.chessColors.foreground.withValues(alpha: 0.55),
+                : context.chessColors.subduedText(darkAlpha: 0.55),
         fontWeight: FontWeight.w700,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -1339,8 +1339,9 @@ class _CompactLayoutState extends State<_CompactLayout>
                                     softWrap: false,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: context.chessColors.foreground
-                                          .withValues(alpha: 0.5),
+                                      color: context.chessColors.subduedText(
+                                        darkAlpha: 0.5,
+                                      ),
                                       fontSize: 11,
                                       height: 1.2,
                                     ),
@@ -1410,7 +1411,7 @@ class _CardPlayerLine extends StatelessWidget {
     final clock = _listClock(context, data, isWhite: isWhite);
     final nameColor =
         lost
-            ? context.chessColors.foreground.withValues(alpha: 0.55)
+            ? context.chessColors.subduedText(darkAlpha: 0.55)
             : context.chessColors.foreground;
     final nameStyle = TextStyle(
       color: nameColor,
@@ -1422,7 +1423,7 @@ class _CardPlayerLine extends StatelessWidget {
         won
             ? context.chessColors.foreground
             : lost
-            ? context.chessColors.foreground.withValues(alpha: 0.4)
+            ? context.chessColors.subduedText(darkAlpha: 0.4)
             : context.chessColors.secondary;
     return SizedBox(
       height: 18,
@@ -1497,9 +1498,7 @@ class _CardPlayerLine extends StatelessWidget {
                     '$rating',
                     maxLines: 1,
                     style: TextStyle(
-                      color: context.chessColors.foreground.withValues(
-                        alpha: 0.45,
-                      ),
+                      color: context.chessColors.subduedText(darkAlpha: 0.45),
                       fontSize: 11.5,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),

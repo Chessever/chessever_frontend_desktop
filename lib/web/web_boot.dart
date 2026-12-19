@@ -19,6 +19,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/web/web_appearance.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
@@ -45,6 +46,7 @@ import 'package:chessever/web/shims/local_sqlite_web.dart'
 import 'package:chessever/web/chessconnect_adapter_web.dart';
 import 'package:chessever/web/web_file_system.dart';
 import 'package:chessever/web/web_image_cache_manager.dart';
+import 'package:chessever/web/phone_image_cache.dart';
 import 'package:chessever/web/web_storage_notice.dart';
 import 'package:chessever/web/web_frame_stats.dart';
 import 'package:chessever/web/web_path_provider.dart';
@@ -141,6 +143,27 @@ void _sendEarlyPageErrors() {
   }
 }
 
+/// Lowers the decoded-image cache on phones and tablets, where WebKit
+/// reloads a tab that holds too much memory (see `phone_image_cache.dart`).
+void _capImageCacheOnPhones() {
+  try {
+    final navigator = web.window.navigator;
+    final touchFirst = isTouchFirstBrowser(
+      coarsePrimaryPointer: web.window.matchMedia('(pointer: coarse)').matches,
+      userAgent: navigator.userAgent,
+      maxTouchPoints: navigator.maxTouchPoints,
+    );
+    final cache = PaintingBinding.instance.imageCache;
+    final limit = phoneImageCacheLimit(
+      touchFirst: touchFirst,
+      current: cache.maximumSizeBytes,
+    );
+    if (limit != null) cache.maximumSizeBytes = limit;
+  } catch (_) {
+    // Keep Flutter's default budget if the browser refuses the query.
+  }
+}
+
 void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
@@ -149,6 +172,7 @@ Future<void> _boot() async {
   // with no timeout, no cache hits, and unbounded MemoryFileSystem copies) so
   // slow or stalled hosts cannot wedge image loading across the app.
   CachedNetworkImageProvider.defaultCacheManager = WebImageCacheManager();
+  _capImageCacheOnPhones();
   // Sentry starts after the first frame (below). Until then reports and
   // framework errors are kept, then sent; Sentry's own handler takes
   // framework errors over when it starts and still calls this one, which by
@@ -259,16 +283,11 @@ Future<void> _boot() async {
   container.read(webArrivalPendingProvider.notifier).state = true;
 
   await container.read(themeModeProvider.notifier).restore();
-  container.listen(lightModeProvider, (_, light) {
-    final root = web.document.documentElement;
-    root?.setAttribute('data-theme', light ? 'light' : 'dark');
-    web.document
-        .querySelector('meta[name="theme-color"]')
-        ?.setAttribute('content', light ? '#f5f5f7' : '#141416');
-    web.document
-        .querySelector('meta[name="color-scheme"]')
-        ?.setAttribute('content', light ? 'light' : 'dark');
-  }, fireImmediately: true);
+  container.listen(
+    lightModeProvider,
+    (_, light) => applyWebAppearance(web.document, light),
+    fireImmediately: true,
+  );
 
   // Picture in picture: the browser's PiP window draws a board with its own
   // providers, as the desktop PiP window does with its own engine.

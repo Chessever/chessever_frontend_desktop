@@ -28,6 +28,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('bracket-fit-button')), findsOneWidget);
+      // Cards panned above the pane must never paint over the event header.
+      expect(
+        tester
+            .widget<InteractiveViewer>(
+              find.byKey(const ValueKey('desktop-bracket-viewport')),
+            )
+            .clipBehavior,
+        Clip.hardEdge,
+      );
       expect(
         find.byKey(const ValueKey('bracket-current-stage-button')),
         findsOneWidget,

@@ -837,12 +837,12 @@ class _PlayerSearchStatus extends StatelessWidget {
   const _PlayerSearchStatus({
     required this.message,
     this.loading = false,
-    this.color = kLightGreyColor,
+    this.color,
   });
 
   final String message;
   final bool loading;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -863,7 +863,13 @@ class _PlayerSearchStatus extends StatelessWidget {
             const SizedBox(width: 10),
           ],
           Flexible(
-            child: Text(message, style: TextStyle(color: color, fontSize: 11)),
+            child: Text(
+              message,
+              style: TextStyle(
+                color: color ?? context.chessColors.muted,
+                fontSize: 11,
+              ),
+            ),
           ),
         ],
       ),

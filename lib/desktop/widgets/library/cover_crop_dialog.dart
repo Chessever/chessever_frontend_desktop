@@ -114,7 +114,7 @@ Future<Rect?> showCoverCropDialog(
   transitionDuration: const Duration(milliseconds: 140),
   pageBuilder:
       (ctx, _, _) => FTheme(
-        data: context.chessColors.forui,
+        data: ctx.chessColors.forui,
         child: Center(
           child: CoverCropCard(
             bytes: bytes,

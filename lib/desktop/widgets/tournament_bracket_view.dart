@@ -266,7 +266,9 @@ class _DesktopTournamentBracketViewportState
               minScale: 0.3,
               maxScale: 2.4,
               boundaryMargin: const EdgeInsets.all(180),
-              clipBehavior: Clip.none,
+              // Panned or zoomed cards must stay inside the pane, never
+              // over the event header and tabs above it.
+              clipBehavior: Clip.hardEdge,
               panEnabled: true,
               scaleEnabled: true,
               child: DesktopKnockoutBracketCanvas(

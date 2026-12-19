@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
@@ -105,14 +107,22 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
     try {
       final user = ref.read(currentUserProvider);
       if (user == null || user.isAnonymous) {
-        final signedIn = await showDesktopAccountSignIn(
-          context,
-          surface: 'repertoire_star',
-          title: 'Sign in to star your repertoire',
-          message:
-              'Your star and its notifications belong to your account, so '
-              'they follow you to every ChessEver app.',
-        );
+        // The web visitor sheet carries the catalog's Repertoire copy; the
+        // native guest prompt keeps its own.
+        final signedIn =
+            kIsWeb
+                ? await requestVisitorGate(
+                  context,
+                  VisitorGateAction.starRepertoire,
+                )
+                : await showDesktopAccountSignIn(
+                  context,
+                  surface: 'repertoire_star',
+                  title: 'Sign in to star your repertoire',
+                  message:
+                      'Your star and its notifications belong to your account, so '
+                      'they follow you to every ChessEver app.',
+                );
         if (!signedIn || !mounted) return;
       }
       final account = ref.read(currentUserProvider)?.id;

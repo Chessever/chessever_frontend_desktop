@@ -20,6 +20,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -67,7 +68,11 @@ final _reveal = find.byKey(const ValueKey('collapsed-header-reveal'));
 
 CollapsingHeaderPhase _phase(WidgetTester tester) =>
     CollapsingHeaderController.maybeOf(
-      tester.element(find.byKey(const ValueKey('collapsed-header-title'))),
+      // The folded bar reads the same controller; a phone's has no title to
+      // look it up from.
+      tester.element(
+        find.byType(CollapsedHeaderBar, skipOffstage: false).first,
+      ),
     )?.phase ??
     CollapsingHeaderPhase.expanded;
 

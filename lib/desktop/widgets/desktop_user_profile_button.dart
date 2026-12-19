@@ -325,6 +325,9 @@ FBaseButtonStyle Function(FButtonStyle style) _profileButtonStyle(
   );
 }
 
+/// The name the shell shows for the signed-in reader.
+String desktopUserDisplayName(WidgetRef ref) => _resolveDisplayName(ref);
+
 String _resolveDisplayName(WidgetRef ref) {
   final user = ref.watch(currentUserProvider);
   final profile = ref.watch(playUserProfileProvider).valueOrNull;

@@ -1,5 +1,3 @@
-import 'package:chessever/desktop/state/appearance.dart';
-import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,10 +8,13 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/panes/settings/settings_account_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_board_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/keyboard_shortcuts_section.dart';
+import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -205,6 +206,15 @@ class SettingsPane extends HookConsumerWidget {
       SettingsSectionId.about => const SettingsAboutSection(),
     };
 
+    // A phone has no keyboard to bind: its page leaves the shortcut editor
+    // out (desktop and a wide browser keep it), and the section jump sits
+    // in its own band above the page instead of floating over the text.
+    final phone = isCompactWebLayout(context);
+    final shown = [
+      for (final id in sections)
+        if (!phone || id != SettingsSectionId.shortcuts) id,
+    ];
+
     return ColoredBox(
       color: context.chessColors.background,
       child: LayoutBuilder(
@@ -213,7 +223,8 @@ class SettingsPane extends HookConsumerWidget {
           final wide = width >= kSettingsIndexBreakpoint;
           final compact = width < kSettingsCompactBreakpoint;
           final gutter = compact ? 16.0 : 32.0;
-          topBand.value = wide ? 0 : 48;
+          final docked = phone && !wide;
+          topBand.value = wide || docked ? 0 : 48;
 
           final page = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -231,7 +242,7 @@ class SettingsPane extends HookConsumerWidget {
                     ),
                   ),
                 ),
-              for (final id in sections)
+              for (final id in shown)
                 Padding(
                   key: keys[id],
                   padding: const EdgeInsets.only(bottom: 44),
@@ -285,7 +296,30 @@ class SettingsPane extends HookConsumerWidget {
                 SizedBox(
                   width: _kIndexWidth,
                   child: _SettingsIndex(
-                    sections: sections,
+                    sections: shown,
+                    current: current.value,
+                    onSelect: (id) => unawaited(jumpTo(id)),
+                  ),
+                ),
+                Expanded(child: scroll),
+              ],
+            );
+          }
+          if (docked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  height: 50,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: context.chessColors.divider),
+                    ),
+                  ),
+                  child: _JumpPill(
+                    visible: true,
+                    sections: shown,
                     current: current.value,
                     onSelect: (id) => unawaited(jumpTo(id)),
                   ),
@@ -305,7 +339,7 @@ class SettingsPane extends HookConsumerWidget {
                   alignment: compact ? Alignment.topCenter : Alignment.topRight,
                   child: _JumpPill(
                     visible: scrolled.value,
-                    sections: sections,
+                    sections: shown,
                     current: current.value,
                     onSelect: (id) => unawaited(jumpTo(id)),
                   ),
@@ -518,6 +552,9 @@ class _JumpPill extends StatelessWidget {
                 data: context.chessColors.forui,
                 child: FPopover(
                   semanticsLabel: 'Settings sections',
+                  // Focus moves into the menu when it opens, so Escape (the
+                  // popover's own binding) closes it.
+                  autofocus: true,
                   popoverAnchor: Alignment.topCenter,
                   childAnchor: Alignment.bottomCenter,
                   popoverBuilder:
@@ -635,16 +672,33 @@ class _AppearanceSection extends ConsumerWidget {
               label: 'Theme',
               description:
                   'Choose how ChessEver looks without changing your chessboard.',
-              trailing: SettingsSegmented(
-                choices: [
-                  for (final option in ThemeMode.values)
-                    SettingsChoice(option.label, icon: option.icon),
-                ],
-                selectedIndex: mode.index,
-                onSelect:
-                    (index) => ref
-                        .read(themeModeProvider.notifier)
-                        .select(ThemeMode.values[index]),
+              trailing: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Keep all three options together on phones. Allow wrapping
+                  // when larger system text needs its natural width.
+                  final compact = constraints.maxWidth < 360;
+                  return SettingsSegmented(
+                    expand:
+                        compact &&
+                        constraints.maxWidth >= 248 &&
+                        MediaQuery.textScalerOf(context).scale(13) <= 13,
+                    choices: [
+                      for (final option in ThemeMode.values)
+                        if (compact && option == ThemeMode.system)
+                          const SettingsChoice('System')
+                        else
+                          SettingsChoice(
+                            option.label,
+                            icon: compact ? null : option.icon,
+                          ),
+                    ],
+                    selectedIndex: mode.index,
+                    onSelect:
+                        (index) => ref
+                            .read(themeModeProvider.notifier)
+                            .select(ThemeMode.values[index]),
+                  );
+                },
               ),
             ),
           ],

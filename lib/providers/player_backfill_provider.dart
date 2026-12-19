@@ -3,6 +3,7 @@ import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/utils/chess_title_utils.dart';
+import 'package:chessever/utils/placeholder_player_name.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Loads a chess player from Supabase by FIDE ID.
@@ -18,7 +19,7 @@ final chessPlayerByFideIdProvider = FutureProvider.family
 final chessPlayerByNameProvider = FutureProvider.family
     .autoDispose<ChessPlayer?, String>((ref, rawName) async {
       final query = rawName.trim();
-      if (query.isEmpty) return null;
+      if (isPlaceholderPlayerName(query)) return null;
 
       final repository = ref.read(chessPlayerRepositoryProvider);
       final target = _normalizePlayerName(query);

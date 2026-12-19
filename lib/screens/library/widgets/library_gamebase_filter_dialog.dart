@@ -574,7 +574,7 @@ class _LibraryGamebaseFilterDialogState
             ),
           ),
           SizedBox(width: 16.w),
-          // Apply button — CSS: bg white, radius 4px
+          // Apply button
           Expanded(
             child: GestureDetector(
               onTap: _applyFilters,
@@ -587,7 +587,9 @@ class _LibraryGamebaseFilterDialogState
                 alignment: Alignment.center,
                 child: Text(
                   'Apply Filters',
-                  style: AppTypography.textSmBold.copyWith(color: kBlackColor),
+                  style: AppTypography.textSmBold.copyWith(
+                    color: context.chessColors.background,
+                  ),
                 ),
               ),
             ),

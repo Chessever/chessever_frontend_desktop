@@ -26,6 +26,7 @@ import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_fide_player_search.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_visitor_sign_up.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -922,6 +923,20 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                       : 0,
                 ),
                 sliver: _sectionSliver(s),
+              ),
+            // Signed-out visitors close the page with the free-account
+            // invitation; it is empty for everyone else.
+            if (kSiteVisitorSignUpPages.contains(widget.document.page))
+              SliverToBoxAdapter(
+                child: SiteVisitorSignUp(
+                  onLink: _openHref,
+                  padding: EdgeInsets.fromLTRB(
+                    left,
+                    marketing ? PageGrid.space8 : 0,
+                    marketing ? left : right,
+                    _pageEnd,
+                  ),
+                ),
               ),
             if (hasPublicSiteDirectory(widget.document.page))
               SliverPadding(

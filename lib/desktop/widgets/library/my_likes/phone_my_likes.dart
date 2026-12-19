@@ -313,7 +313,7 @@ class _PhoneLikesDay extends StatelessWidget {
               collapsed
                   ? Icons.keyboard_arrow_down_rounded
                   : Icons.keyboard_arrow_up_rounded,
-              color: context.chessColors.foreground.withValues(alpha: .5),
+              color: context.chessColors.subduedText(darkAlpha: .5),
               size: 20,
             ),
           ],

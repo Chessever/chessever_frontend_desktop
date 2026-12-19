@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:web/web.dart' as web;
 
 /// JavaScript fallback for browsers without WebAssembly GC. It must not import
 /// the app: dartchess does not compile to JavaScript.
 Future<void> runChessEverWeb() async {
-  runApp(const _UnsupportedBrowserApp());
+  // Reuse the preference resolved by the page before Flutter starts.
+  final light =
+      web.document.documentElement?.getAttribute('data-theme') == 'light';
+  runApp(_UnsupportedBrowserApp(light: light));
 }
 
 class _UnsupportedBrowserApp extends StatelessWidget {
-  const _UnsupportedBrowserApp();
+  const _UnsupportedBrowserApp({required this.light});
+  final bool light;
 
   @override
   Widget build(BuildContext context) {
@@ -15,37 +20,45 @@ class _UnsupportedBrowserApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'ChessEver',
       home: Scaffold(
-        backgroundColor: const Color(0xFF0F0F0F),
+        backgroundColor:
+            light ? const Color(0xFFF5F5F7) : const Color(0xFF141416),
         body: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: const Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'This browser cannot run ChessEver.',
-                    style: TextStyle(
-                      color: Color(0xFFF2F2F2),
-                      fontSize: 22,
-                      fontWeight: FontWeight.w600,
-                      height: 1.3,
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'This browser cannot run ChessEver.',
+                      style: TextStyle(
+                        color:
+                            light
+                                ? const Color(0xFF18181B)
+                                : const Color(0xFFF2F2F2),
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 12),
-                  Text(
-                    'Open app.chessever.com in a current version of Chrome, '
-                    'Edge, Firefox or Safari, or download the desktop app '
-                    'from chessever.com.',
-                    style: TextStyle(
-                      color: Color(0xFFA6A6A6),
-                      fontSize: 15,
-                      height: 1.5,
+                    const SizedBox(height: 12),
+                    Text(
+                      'Update your browser, or open chessever.com in a '
+                      'current version of Chrome, Edge, Firefox or Safari.',
+                      style: TextStyle(
+                        color:
+                            light
+                                ? const Color(0xFF52525B)
+                                : const Color(0xFFA6A6A6),
+                        fontSize: 15,
+                        height: 1.5,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

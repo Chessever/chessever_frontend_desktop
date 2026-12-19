@@ -871,9 +871,7 @@ class _FilterHeader extends StatelessWidget {
                     color:
                         hasActive
                             ? context.chessColors.accent
-                            : context.chessColors.foreground.withValues(
-                              alpha: 0.5,
-                            ),
+                            : context.chessColors.subduedText(darkAlpha: 0.5),
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     height: 1.1,

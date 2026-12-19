@@ -1,11 +1,19 @@
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:flutter/widgets.dart';
 
 /// Offers a guest the desktop sign-in (Google or Apple).
 ///
 /// Returns `true` when the window ends up acting for a permanent,
 /// non-anonymous account, including when it already was one.
-Future<bool> showAuthUpgradeSheet({required BuildContext context}) {
+///
+/// With [gate] (and always in the browser) this is the visitor sheet, with
+/// that action's catalog copy.
+Future<bool> showAuthUpgradeSheet({
+  required BuildContext context,
+  VisitorGateAction? gate,
+}) {
+  if (gate != null) return showVisitorGateSheet(context, gate);
   return showDesktopAccountSignIn(
     context,
     surface: 'auth_upgrade',

@@ -1017,9 +1017,7 @@ class _PurchaseLayout extends StatelessWidget {
                     footnote!,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: context.chessColors.foreground.withValues(
-                        alpha: 0.5,
-                      ),
+                      color: context.chessColors.subduedText(darkAlpha: 0.5),
                       fontSize: 11.5,
                       height: 1.4,
                     ),

@@ -1,4 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 
 import 'package:chessever/theme/app_theme.dart';
@@ -24,7 +26,10 @@ class InboxImage extends StatelessWidget {
     builder: (context, constraints) {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       final imageProvider = ResizeImage(
-        CachedNetworkImageProvider(uri.toString()),
+        CachedNetworkImageProvider(
+          uri.toString(),
+          imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+        ),
         width: ((width ?? constraints.maxWidth.clamp(1.0, 640.0)) * dpr)
             .ceil()
             .clamp(1, 2048),

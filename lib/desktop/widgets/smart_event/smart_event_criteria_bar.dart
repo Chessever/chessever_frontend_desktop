@@ -76,7 +76,7 @@ class _Connector extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        color: context.chessColors.foreground.withValues(alpha: 0.55),
+        color: context.chessColors.subduedText(darkAlpha: 0.55),
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -358,9 +358,7 @@ class _OpeningMenuState extends State<_OpeningMenu> {
                 child: Text(
                   'Type at least $minimumOpeningSearchCharacters characters.',
                   style: TextStyle(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: 0.55,
-                    ),
+                    color: context.chessColors.subduedText(darkAlpha: 0.55),
                     fontSize: 12,
                   ),
                 ),
@@ -371,9 +369,7 @@ class _OpeningMenuState extends State<_OpeningMenu> {
                 child: Text(
                   'No opening matches "${_query.trim()}".',
                   style: TextStyle(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: 0.55,
-                    ),
+                    color: context.chessColors.subduedText(darkAlpha: 0.55),
                     fontSize: 12,
                   ),
                 ),
@@ -627,8 +623,8 @@ class _OptionState extends State<_Option> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: context.chessColors.foreground.withValues(
-                              alpha: 0.5,
+                            color: context.chessColors.subduedText(
+                              darkAlpha: 0.5,
                             ),
                             fontSize: 11.5,
                           ),

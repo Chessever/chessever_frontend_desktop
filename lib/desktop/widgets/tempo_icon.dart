@@ -28,12 +28,6 @@ String tempoIconAssetForCategory(String? category) {
   }
 }
 
-/// The rapid glyph is white artwork intended for a dark surface.
-Color? tempoAssetTint(BuildContext context, String asset) =>
-    asset == PngAsset.rapidIcon && context.chessColors.isLight
-        ? context.chessColors.secondary
-        : null;
-
 /// Square tempo glyph with [BoxFit.contain] so non-square source art is never
 /// stretched (the old blitz asset was 44×64 and looked widened in a square box).
 class TempoIcon extends StatelessWidget {
@@ -51,7 +45,7 @@ class TempoIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final asset = tempoIconAssetForCategory(category);
-    final tint = color ?? tempoAssetTint(context, asset);
+    final tint = color ?? context.chessColors.tempoAssetTint(asset);
     return SizedBox(
       width: size,
       height: size,

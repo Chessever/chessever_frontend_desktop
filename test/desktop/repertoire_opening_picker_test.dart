@@ -385,10 +385,13 @@ void main() {
       for (final root in roots.take(3)) root.suggestion.filter,
     ]);
     expect(find.text('3 openings added'), findsOneWidget);
-    expect(find.text('In Repertoire'), findsNWidgets(3));
+    // Each saved opening now reads as in Repertoire twice: in the section
+    // of saved openings on top and on its own tree row, both still ticked.
+    expect(find.text('In your Repertoire'), findsOneWidget);
+    expect(find.text('In Repertoire'), findsNWidgets(6));
     expect(
-      tester.widget<FCheckbox>(_check(roots.first.suggestion.id)).enabled,
-      isFalse,
+      tester.widget<FCheckbox>(_check(roots.first.suggestion.id)).value,
+      isTrue,
     );
     await tester.tap(_check(roots[3].suggestion.id));
     await tester.pumpAndSettle();

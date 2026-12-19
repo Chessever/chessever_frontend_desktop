@@ -10,24 +10,13 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- viewport-fit=cover: the page reaches under a notch and the home
+       indicator, and env(safe-area-inset-*) reaches MediaQuery.viewPadding
+       (flutter/flutter#84833, #191647); the app keeps its content inside it. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="ChessEver in your browser: live broadcasts, games, players and the opening explorer.">
   <meta name="theme-color" content="#141416">
   <meta name="color-scheme" content="dark">
-  <script>
-    try {
-      const storedMode = localStorage.getItem('flutter.appearance.mode.v1');
-      const mode = storedMode === null
-        ? (localStorage.getItem('flutter.appearance.light.v1') === 'true' ? 'light' : 'dark')
-        : JSON.parse(storedMode);
-      if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
-        document.documentElement.dataset.theme = 'light';
-        document.querySelector('meta[name="theme-color"]').content = '#f5f5f7';
-        document.querySelector('meta[name="color-scheme"]').content = 'light';
-      }
-    } catch (_) { /* Storage is optional. */ }
-  </script>
-
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="ChessEver">
@@ -35,6 +24,26 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>ChessEver</title>
+  <!-- The Worker can supply theme-color in the page metadata above. -->
+  <script id="chessever-appearance">
+    try {
+      const storedMode = localStorage.getItem('flutter.appearance.mode.v1');
+      const mode = storedMode === null
+        ? (localStorage.getItem('flutter.appearance.light.v1') === 'true' ? 'light' : 'dark')
+        : JSON.parse(storedMode);
+      const light = mode === 'light' ||
+        (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+      const scheme = light ? 'light' : 'dark';
+      document.documentElement.dataset.theme = scheme;
+      function meta(name, value) {
+        const tag = document.querySelector('meta[name="' + name + '"]');
+        if (tag) tag.content = value;
+      }
+      meta('theme-color', light ? '#f5f5f7' : '#141416');
+      meta('color-scheme', scheme);
+      meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
+    } catch (_) { /* Storage is optional. The page defaults to dark. */ }
+  </script>
   <link rel="manifest" href="manifest.json">
   <script id="chessever-early-boot">
     // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart
@@ -89,6 +98,9 @@
   -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://oelbsuggrzyqwzmvidju.supabase.co" crossorigin>
+  <!-- The engine fetches Noto fallback fonts (symbols, emoji, non-Latin
+       names) from fonts.gstatic.com the first time a glyph needs one. -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
   <!--
     scripts/build_web.sh replaces the marker below with a script that starts
@@ -236,7 +248,7 @@
         'player_unfollow ranking_filter game_save game_like collection_open pgn_import pgn_export ' +
         'repertoire_save share_click share_complete copy_link copy_pgn copy_fen game_start ' +
         'game_complete rematch news_select article_open stream_open sign_in_click login sign_up ' +
-        'logout premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
         'promotion_view promotion_click promotion_dismiss web_app_ready feature_error').split(' '));
       var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
         'collection promotion site shell').split(' '));
@@ -387,7 +399,10 @@
   </script>
 
   <style>
-    html[data-theme="light"] { --page-bg: #f5f5f7; --ink: #18181b; --muted: #52525b; }
+    html[data-theme="light"] {
+      --page-bg: #f5f5f7; --ink: #18181b; --muted: #52525b;
+      --boot-accent: #005f7f; --boot-track: #e4e4e7;
+    }
     html, body { margin: 0; height: 100%; background: var(--page-bg, #141416); }
     /* Match CompactWebLayout. Give horizontal touch drags to Flutter without
        suppressing vertical scrolling, zoom or desktop trackpad navigation. */
@@ -404,24 +419,44 @@
     }
     .boot-spinner {
       width: 24px; height: 24px; border-radius: 50%;
-      border: 2px solid #2c2c2e; border-top-color: #0fb4e5;
+      border: 2px solid var(--boot-track, #2c2c2e); border-top-color: var(--boot-accent, #0fb4e5);
       animation: boot-spin 0.75s linear infinite;
     }
     @keyframes boot-spin { to { transform: rotate(360deg); } }
     /* flutter_bootstrap.js: unsupported browser or failed load. */
-    #boot.message { pointer-events: auto; z-index: 11; }
-    #boot.message > div { max-width: 420px; padding: 0 24px; }
+    #boot.message { pointer-events: auto; z-index: 11; align-items: flex-start; overflow-y: auto; }
+    #boot.message > div { max-width: 420px; margin-block: auto; padding: 20px 24px; }
     #boot.message h1 {
       margin: 0 0 12px; font-size: 22px; font-weight: 600; line-height: 1.3;
       color: var(--ink, #f2f2f2); letter-spacing: 0;
     }
     #boot.message p { margin: 0; color: var(--muted, #a6a6a6); line-height: 1.5; }
     #boot.message a { color: var(--ink, #f2f2f2); }
+    #boot.message .boot-brand {
+      margin: 0 0 20px; color: var(--boot-accent, #0fb4e5); font-size: 13px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    #boot.message .boot-actions {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+      margin-top: 24px;
+    }
+    #boot.message button {
+      height: 38px; padding: 0 18px; border-radius: 8px; cursor: pointer;
+      border: 1px solid rgba(15, 180, 229, 0.35);
+      background: rgba(15, 180, 229, 0.10); color: var(--boot-accent, #0fb4e5);
+      font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #boot.message button:hover { background: rgba(15, 180, 229, 0.16); }
+    #boot.message button:focus-visible { outline: 2px solid var(--boot-accent, #0fb4e5); outline-offset: 2px; }
+    #boot.message .boot-actions a {
+      color: var(--muted, #a6a6a6); font-size: 14px; font-weight: 600; text-decoration: none;
+    }
+    #boot.message .boot-actions a:hover { color: var(--ink, #f2f2f2); }
     body:has(#public-page-preview main) #boot:not(.message),
     .flutter-ready #boot:not(.message),
     .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
     body:has(#public-page-preview main) #boot.message {
-      position: relative; z-index: 11; padding-block: 20px; background: var(--page-bg, #141416);
+      position: relative; z-index: 11; background: var(--page-bg, #141416);
     }
     body:has(#boot.message) #public-page-preview { position: relative; }
     /* The holiday strip, shown from the first paint (see the script after
@@ -589,6 +624,94 @@
         });
       }
       var nativeFetch = window.fetch.bind(window);
+      // An Events document names its first public read (web_worker/index.js
+      // adds the meta tag for browsers). Start it now, while Flutter loads,
+      // so the list does not wait for the app's first frame and then the
+      // network. Only an exact GET of that URL, once, within 20 s, takes it.
+      function preloadEvents() {
+        var api = document.querySelector?.('meta[name="chessever-events-api"]')?.content;
+        if (!api) return;
+        var initial;
+        try {
+          initial = new URL(api);
+        } catch (_) {
+          return;
+        }
+        if (initial.origin !== location.origin || initial.pathname.indexOf("/api/events/") !== 0) return;
+        initial.searchParams.sort();
+        var expires = Date.now() + 20000;
+        var pending = nativeFetch(api, {
+          headers: { Accept: "application/json" },
+          priority: "high",
+          signal: AbortSignal.timeout?.(15000)
+        }).then(async function (response) {
+          if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
+            return null;
+          }
+          return { bytes: await response.arrayBuffer(), headers: { "Content-Type": "application/json" } };
+        }).catch(function () { return null; });
+        return function (raw, input, init) {
+          if (!pending || Date.now() >= expires || typeof raw !== "string") return null;
+          var method = init?.method ?? input?.method;
+          var signal = init?.signal ?? input?.signal;
+          if ((method && method.toUpperCase() !== "GET") || signal?.aborted ||
+              (init?.cache && init.cache !== "default")) return null;
+          var target;
+          try { target = new URL(raw, location.href); } catch (_) { return null; }
+          target.searchParams.sort();
+          if (target.href !== initial.href) return null;
+          var claimed = pending;
+          pending = null;
+          return claimed.then(function (result) {
+            if (!result || signal?.aborted) return nativeFetch(input, init);
+            return new Response(result.bytes, { headers: result.headers });
+          });
+        };
+      }
+      // Start one public JSON read now, while Flutter loads. Only an exact
+      // GET of that address, once, within 20 s, takes the answer.
+      function preloadJson(initial) {
+        var expires = Date.now() + 20000;
+        var pending = nativeFetch(initial, {
+          headers: { Accept: "application/json" },
+          priority: "high",
+          signal: AbortSignal.timeout?.(15000)
+        }).then(async function (response) {
+          if (response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("application/json")) {
+            return null;
+          }
+          return { bytes: await response.arrayBuffer(), headers: { "Content-Type": "application/json" } };
+        }).catch(function () { return null; });
+        return function (raw, input, init) {
+          if (!pending || Date.now() >= expires || typeof raw !== "string") return null;
+          var method = init?.method ?? input?.method;
+          var signal = init?.signal ?? input?.signal;
+          if ((method && method.toUpperCase() !== "GET") || signal?.aborted ||
+              (init?.cache && init.cache !== "default")) return null;
+          var target;
+          try { target = new URL(raw, location.href); } catch (_) { return null; }
+          if (target.href !== initial) return null;
+          var claimed = pending;
+          pending = null;
+          return claimed.then(function (result) {
+            if (!result || signal?.aborted) return nativeFetch(input, init);
+            return new Response(result.bytes, { headers: result.headers });
+          });
+        };
+      }
+      // The Creators page reads one list, every creator in one answer
+      // (filters run in the app). Keep the address in sync with
+      // _readCreatorsJson in site_creators_data.dart.
+      function preloadCreators() {
+        if (!/^\/watch\/creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?\/?$/.test(location.pathname)) return;
+        return preloadJson(location.origin + "/_rankings/api/watch/creators?activity=all");
+      }
+      // The Streams page reads the whole Watch library in one answer. Keep
+      // the address in sync with watchLibraryPath in site_watch_library.dart.
+      function preloadStreams() {
+        if (!/^\/watch\/?$/.test(location.pathname)) return;
+        return preloadJson(location.origin + "/_rankings/api/watch/streams");
+      }
       // Start only this page's public first reads while Flutter loads. Keep
       // paths and filter order in sync with rankings_location.dart and
       // RankingsReader. No query text, cursors or account data are forwarded.
@@ -709,7 +832,20 @@
               if (list === "rapid" || list === "blitz") filters.push("list=" + list);
               if (all) filters.push("scope=all");
               var query = filters.length ? "?" + filters.join("&") : "";
-              startPage(resource + query);
+              // The Worker fills this only when it streams the matching API
+              // page after the loader. A broken stream must not strand Flutter.
+              var streamedCountry = null;
+              if (streamedCountry === resource + query) {
+                reads.set(base.href + streamedCountry, new Promise(function (resolve) {
+                  window.chessEverCountryReady = function (result) {
+                    delete window.chessEverCountryReady;
+                    resolve(result);
+                  };
+                  setTimeout(function () { window.chessEverCountryReady?.(null); }, 11000);
+                }));
+              } else {
+                startPage(resource + query);
+              }
               start(resource + "/overview" + query, "low");
             }
           }
@@ -728,11 +864,17 @@
         };
       }
       var initialRankings = preloadRankings();
+      var initialEvents = preloadEvents();
+      var initialCreators = preloadCreators();
+      var initialStreams = preloadStreams();
       window.fetch = function (input, init) {
         var raw = typeof input === "string" ? input
           : input instanceof URL ? input.href
           : input && input.url;
-        var initial = initialRankings?.(input, init) || initialEventResponse(raw, input, init);
+        var initial = initialRankings?.(input, init) || initialEvents?.(raw, input, init) ||
+          initialCreators?.(raw, input, init) ||
+          initialStreams?.(raw, input, init) ||
+          initialEventResponse(raw, input, init);
         if (initial) return Promise.resolve(initial);
         var target = raw && relayed(raw);
         return nativeFetch(target || input, init);
@@ -765,7 +907,7 @@
         <a class="site-season__deal" href="https://chessever.com/premium">27% off<span class="site-season__deal-what"> Premium and gifts</span> with <b>HOLIDAYS27</b></a>
         <span class="site-season__actions">
           <a class="site-season__cta" href="https://chessever.com/premium">Get Premium</a>
-          <a class="site-season__cta site-season__cta--gift" href="https://chessever.com/gift"><span>Give<span class="site-season__cta-what"> Premium</span></span></a>
+          <a class="site-season__cta site-season__cta--gift" href="https://chessever.com/gift">Gift Premium</a>
         </span>
       </span>
     </div>
@@ -775,7 +917,7 @@
       <span class="site-season__line">
         <strong class="site-season__greeting">Happy Holidays<span class="site-season__from"> from ChessEver</span></strong>
         <span class="site-season__news">New: gift a year of Premium</span>
-        <span class="site-season__cta">Send a gift</span>
+        <span class="site-season__cta">Gift Premium</span>
       </span>
     </a>
   </template>
@@ -823,20 +965,28 @@
           document.documentElement.classList.remove('holiday-preview');
         });
       }
+      var observer = null;
+      // Flutter's first frame draws its own strip: take the preview out of
+      // the page (not only out of sight), so its close button and links can
+      // never sit over the app or take its taps.
+      window.addEventListener('flutter-first-frame', function () {
+        mounted = true;
+        if (observer) observer.disconnect();
+        var host = document.getElementById('holiday-preview');
+        if (host) host.remove();
+        document.documentElement.classList.remove('holiday-preview');
+      }, { once: true });
       if (document.querySelector('#public-page-preview main')) {
         mount();
         return;
       }
-      var observer = new MutationObserver(function () {
+      observer = new MutationObserver(function () {
         if (document.querySelector('#public-page-preview main')) {
           observer.disconnect();
           mount();
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
-      window.addEventListener('flutter-first-frame', function () {
-        observer.disconnect();
-      }, { once: true });
     })();
   </script>
   <!-- Inlined at build time: saves the round trip for flutter_bootstrap.js. -->

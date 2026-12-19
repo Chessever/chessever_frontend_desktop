@@ -1747,7 +1747,10 @@ class _PlayBotAvatar extends StatelessWidget {
       width: 38,
       height: 38,
       decoration: BoxDecoration(
-        color: const Color(0xFF2A2B2F),
+        color:
+            context.chessColors.isLight
+                ? context.chessColors.hover
+                : const Color(0xFF2A2B2F),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: context.chessColors.foreground.withValues(alpha: 0.10),
@@ -1858,7 +1861,7 @@ class _EloDeltaPillState extends State<_EloDeltaPill> {
     final delta = widget.delta;
     final color =
         delta > 0
-            ? kGreenColor
+            ? context.chessColors.statusGreen
             : (delta < 0
                 ? context.chessColors.error
                 : context.chessColors.secondary);

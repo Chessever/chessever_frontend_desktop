@@ -219,8 +219,8 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
                         Text(
                           copy.subtitle,
                           style: TextStyle(
-                            color: context.chessColors.foreground.withValues(
-                              alpha: 0.68,
+                            color: context.chessColors.subduedText(
+                              darkAlpha: 0.68,
                             ),
                             fontSize: 13,
                           ),
@@ -1438,7 +1438,7 @@ class _PaneMessage extends StatelessWidget {
               message,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: context.chessColors.foreground.withValues(alpha: 0.64),
+                color: context.chessColors.subduedText(darkAlpha: 0.64),
                 fontSize: 13,
               ),
             ),

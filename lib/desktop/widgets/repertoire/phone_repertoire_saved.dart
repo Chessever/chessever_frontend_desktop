@@ -514,7 +514,7 @@ class _RemoveSwipeState extends State<_RemoveSwipe> {
                         child: Icon(
                           FIcons.trash2,
                           size: 24,
-                          color: context.chessColors.foreground,
+                          color: context.chessColors.background,
                         ),
                       ),
                     ),

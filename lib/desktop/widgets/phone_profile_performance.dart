@@ -30,14 +30,18 @@ class PhonePerformanceRecord {
 }
 
 enum _Result {
-  win('Win Rate', 'Wins', kGreenColor),
-  draw('Draw Rate', 'Draws', kSecondaryTextColor),
-  loss('Loss Rate', 'Losses', kRedColor);
+  win('Win Rate', 'Wins'),
+  draw('Draw Rate', 'Draws'),
+  loss('Loss Rate', 'Losses');
 
-  const _Result(this.rate, this.label, this.color);
+  const _Result(this.rate, this.label);
   final String rate;
   final String label;
-  final Color color;
+  Color color(ChessColors colors) => switch (this) {
+    _Result.win => colors.statusGreen,
+    _Result.draw => colors.hint,
+    _Result.loss => colors.error,
+  };
 }
 
 final _count = NumberFormat.decimalPattern();
@@ -269,8 +273,8 @@ class PhoneProfilePerformance extends StatelessWidget {
               localSource
                   ? _caption(context)
                   : _caption(context).copyWith(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: edge ? .5 : .6,
+                    color: context.chessColors.subduedText(
+                      darkAlpha: edge ? .5 : .6,
                     ),
                   ),
           textAlign:
@@ -290,19 +294,25 @@ class PhoneProfilePerformance extends StatelessWidget {
       duration: DesktopMotion.hoverFadeDuration,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
-        color: result.color.withValues(
-          alpha:
-              localSource
-                  ? .12
-                  : selected
-                  ? .25
-                  : .15,
-        ),
+        color: result
+            .color(context.chessColors)
+            .withValues(
+              alpha:
+                  context.chessColors.isLight
+                      ? (selected ? .12 : .08)
+                      : localSource
+                      ? .12
+                      : selected
+                      ? .25
+                      : .15,
+            ),
         boxShadow:
-            selected
+            selected && !context.chessColors.isLight
                 ? [
                   BoxShadow(
-                    color: result.color.withValues(alpha: .2),
+                    color: result
+                        .color(context.chessColors)
+                        .withValues(alpha: .2),
                     blurRadius: 8,
                   ),
                 ]
@@ -310,14 +320,20 @@ class PhoneProfilePerformance extends StatelessWidget {
       ),
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
-        border: selected ? Border.all(color: result.color, width: 1.5) : null,
+        border:
+            selected
+                ? Border.all(
+                  color: result.color(context.chessColors),
+                  width: 1.5,
+                )
+                : null,
       ),
       padding: EdgeInsets.symmetric(vertical: localSource ? 9 : 12),
       child: _metric(
         context,
         result.rate,
         total._percent(total._count(result)),
-        color: result.color,
+        color: result.color(context.chessColors),
       ),
     );
     if (localSource) return tile;
@@ -344,13 +360,16 @@ class PhoneProfilePerformance extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 6),
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: selected ? Border.all(color: result.color) : null,
+            border:
+                selected
+                    ? Border.all(color: result.color(context.chessColors))
+                    : null,
           ),
           child: _metric(
             context,
             result.label,
             _count.format(total._count(result)),
-            color: result.color,
+            color: result.color(context.chessColors),
           ),
         ),
       ),
@@ -385,7 +404,7 @@ class PhoneProfilePerformance extends StatelessWidget {
                         Text(
                           _shortCount(total._count(result)),
                           style: _heading(context).copyWith(
-                            color: result.color,
+                            color: result.color(context.chessColors),
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -393,7 +412,7 @@ class PhoneProfilePerformance extends StatelessWidget {
                           result.label[0],
                           style: _caption(
                             context,
-                          ).copyWith(color: result.color),
+                          ).copyWith(color: result.color(context.chessColors)),
                         ),
                       ],
                     ),
@@ -444,7 +463,7 @@ class PhoneProfilePerformance extends StatelessWidget {
                                         context.chessColors.tertiary,
                                       _Result.loss => context.chessColors.error,
                                     }
-                                    : result.color,
+                                    : result.color(context.chessColors),
                           ),
                         ),
                   ],
@@ -555,12 +574,12 @@ class PhoneProfilePerformance extends StatelessWidget {
                 children: [
                   TextSpan(
                     text: '+${record.wins}',
-                    style: const TextStyle(color: kPrimaryColor),
+                    style: TextStyle(color: context.chessColors.accent),
                   ),
                   TextSpan(text: '  =${record.draws}'),
                   TextSpan(
                     text: '  −${record.losses}',
-                    style: const TextStyle(color: kRedColor),
+                    style: TextStyle(color: context.chessColors.error),
                   ),
                 ],
               ),
@@ -624,9 +643,9 @@ class PhoneProfilePerformance extends StatelessWidget {
         ),
         Text(
           'Score',
-          style: _caption(context).copyWith(
-            color: context.chessColors.foreground.withValues(alpha: .5),
-          ),
+          style: _caption(
+            context,
+          ).copyWith(color: context.chessColors.subduedText(darkAlpha: .5)),
         ),
         const SizedBox(height: 8),
         Semantics(
@@ -644,9 +663,9 @@ class PhoneProfilePerformance extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           '${record.games} games',
-          style: _caption(context).copyWith(
-            color: context.chessColors.foreground.withValues(alpha: .4),
-          ),
+          style: _caption(
+            context,
+          ).copyWith(color: context.chessColors.subduedText(darkAlpha: .4)),
         ),
       ],
     );

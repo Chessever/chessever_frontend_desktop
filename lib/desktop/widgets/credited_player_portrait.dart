@@ -685,7 +685,7 @@ class CreditedPlayerPortrait extends StatelessWidget {
           }
 
           return FTheme(
-            data: context.chessColors.forui,
+            data: ctx.chessColors.forui,
             child: FDialog(
               animation: animation,
               constraints: const BoxConstraints(maxWidth: 360),

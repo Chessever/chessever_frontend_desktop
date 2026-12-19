@@ -111,7 +111,7 @@ class _WheelRangeFilterState extends State<WheelRangeFilter> {
           child: Text(
             '-',
             style: AppTypography.textSmMedium.copyWith(
-              color: context.chessColors.hint.withValues(alpha: 0.5),
+              color: context.chessColors.hint,
             ),
           ),
         ),
@@ -467,7 +467,7 @@ class _WheelInputState extends State<_WheelInput> {
                   child: IgnorePointer(
                     child: Icon(
                       Icons.unfold_more_rounded,
-                      color: context.chessColors.hint.withValues(alpha: 0.3),
+                      color: context.chessColors.hint,
                       size: 16.ic,
                     ),
                   ),

@@ -337,15 +337,15 @@ Future<void> _confirmSignOut(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: context.chessColors.panel,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.chessColors.divider),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -363,7 +363,7 @@ Future<void> _confirmSignOut(
                     Text(
                       'Sign out?',
                       style: TextStyle(
-                        color: context.chessColors.foreground,
+                        color: ctx.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
@@ -377,7 +377,7 @@ Future<void> _confirmSignOut(
                               'can sign back in any time; settings on this '
                               'device stay as they are.',
                       style: TextStyle(
-                        color: context.chessColors.secondary,
+                        color: ctx.chessColors.secondary,
                         fontSize: 13,
                         height: 1.5,
                       ),
@@ -641,7 +641,7 @@ class SettingsPremiumSection extends HookConsumerWidget {
             planRow,
             if (showGift)
               SettingsRow(
-                label: 'Give Premium',
+                label: 'Gift Premium',
                 description: 'Send a Premium membership to another player.',
                 onTap: () => openSettingsLink(context, '/gift'),
                 trailing: const SettingsValueChevron(),

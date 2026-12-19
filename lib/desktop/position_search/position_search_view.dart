@@ -210,9 +210,15 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
       ),
       if (_invalid) ...[
         const SizedBox(height: 8),
-        const Text(
+        Text(
           'Enter a valid FEN with the side to move.',
-          style: TextStyle(color: Color(0xffff8e8e), fontSize: 13),
+          style: TextStyle(
+            color:
+                context.chessColors.isLight
+                    ? context.chessColors.error
+                    : const Color(0xffff8e8e),
+            fontSize: 13,
+          ),
         ),
       ],
       const SizedBox(height: 10),
@@ -331,8 +337,9 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
   }
 
   Widget _tail() {
-    if (_busy)
+    if (_busy) {
       return Center(child: Text('Finding games…', style: _hint(context)));
+    }
     if (_failure case final failure?) {
       return Column(
         children: [

@@ -906,7 +906,7 @@ class _PlayerPreviewHeader extends StatelessWidget {
                           size: 14,
                           color:
                               ratingChange > 0
-                                  ? kGreenColor
+                                  ? context.chessColors.statusGreen
                                   : context.chessColors.error,
                         ),
                         const SizedBox(width: 2),
@@ -915,7 +915,7 @@ class _PlayerPreviewHeader extends StatelessWidget {
                           style: TextStyle(
                             color:
                                 ratingChange > 0
-                                    ? kGreenColor
+                                    ? context.chessColors.statusGreen
                                     : context.chessColors.error,
                             fontSize: 12,
                             fontWeight: FontWeight.w700,

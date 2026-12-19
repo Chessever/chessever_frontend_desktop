@@ -1,3 +1,8 @@
+import 'package:chessever/desktop/widgets/library/local_game_player_cell.dart';
+import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
+import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart';
+import 'package:chessever/desktop/widgets/paywall/desktop_billing_issue_dialog.dart';
+import 'package:chessever/utils/match_time_control_segments.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
@@ -17,6 +22,199 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'settings_page_test_support.dart';
 
 void main() {
+  test('light labels and primary actions keep contrast on tinted surfaces', () {
+    const colors = ChessColors.light;
+    expect(
+      _contrast(colors.background, colors.accentHover),
+      greaterThanOrEqualTo(4.5),
+    );
+    for (final surface in [colors.panel, colors.background, colors.hover]) {
+      for (final color in [
+        colors.accent,
+        colors.danger,
+        colors.tertiary,
+        colors.inactive,
+        colors.hint,
+      ]) {
+        expect(
+          _contrast(color, surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '$color on $surface',
+        );
+      }
+      final selected = Color.alphaBlend(
+        colors.accent.withValues(alpha: .18),
+        surface,
+      );
+      expect(_contrast(colors.accent, selected), greaterThanOrEqualTo(4.5));
+      final button = Color.alphaBlend(
+        colors.accent.withValues(alpha: .92),
+        surface,
+      );
+      expect(_contrast(colors.background, button), greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  test(
+    'the active filter count and selection tick contrast with their fills',
+    () {
+      for (final colors in [ChessColors.light, ChessColors.dark]) {
+        for (final fill in [colors.accent, colors.error]) {
+          expect(_contrast(fill, colors.background), greaterThanOrEqualTo(4.5));
+        }
+      }
+    },
+  );
+
+  testWidgets('profile captions and selected rates contrast with their tiles', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SizedBox(
+              width: 355,
+              child: PhoneProfilePerformance(
+                total: const PhonePerformanceRecord(45, 35, 20),
+                white: const PhonePerformanceRecord(30, 10, 10),
+                black: const PhonePerformanceRecord(15, 25, 10),
+                selectedOutcome: 'loss',
+                averageOpponent: 2350,
+                onOutcome: (_) {},
+                onSide: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Win Rate',
+      'Draw Rate',
+      'Loss Rate',
+      '45.0%',
+      '35.0%',
+      '20.0%',
+    ]) {
+      final target = find.text(label).first;
+      final tile = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(of: target, matching: find.byType(AnimatedContainer))
+            .first,
+      );
+      final fill = (tile.decoration! as BoxDecoration).color!;
+      final background = Color.alphaBlend(fill, ChessColors.light.panel);
+      final ink = tester.widget<Text>(target).style!.color!;
+      expect(
+        _contrast(ink, background),
+        greaterThanOrEqualTo(4.5),
+        reason: label,
+      );
+    }
+    for (final label in ['Total Games', 'Avg. Opponent', 'Score', '50 games']) {
+      final ink = tester.widget<Text>(find.text(label).first).style!.color!;
+      expect(
+        _contrast(ink, ChessColors.light.panel),
+        greaterThanOrEqualTo(4.5),
+        reason: label,
+      );
+    }
+  });
+
+  testWidgets(
+    'match clocks, segment scores and local PGN titles follow the theme',
+    (tester) async {
+      final segments = matchTimeControlSegments(const [
+        MatchSegmentGame(
+          id: 'a',
+          timeControl: '300+1',
+          played: true,
+          aPoints: 1,
+          bPoints: 0,
+        ),
+        MatchSegmentGame(
+          id: 'b',
+          timeControl: '60+1',
+          played: true,
+          aPoints: 0,
+          bPoints: 1,
+        ),
+      ]);
+      final content = Column(
+        children: [
+          MatchSegmentDivider(segment: segments.first),
+          MatchSegmentStrip(segments: segments),
+          const LocalGamePlayerCell(
+            metadata: {'White': 'Caruana, F.', 'WhiteTitle': 'GM'},
+            side: 'White',
+          ),
+        ],
+      );
+      for (final theme in [
+        AppTheme.darkTheme,
+        AppTheme.lightTheme,
+        AppTheme.darkTheme,
+      ]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(body: content),
+            ),
+          ),
+        );
+        await tester.pump();
+        final colors = theme.extension<ChessColors>()!;
+        for (final text in ['GM', '5+1', '1+1', '1–0', '0–1']) {
+          final labels = tester.widgetList<Text>(find.text(text));
+          expect(labels, isNotEmpty);
+          for (final label in labels) {
+            expect(
+              _contrast(label.style!.color!, colors.panel),
+              greaterThanOrEqualTo(4.5),
+              reason: text,
+            );
+          }
+        }
+      }
+    },
+  );
+
+  testWidgets('payment recovery copy stays readable in an open light dialog', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder:
+            (context, child) =>
+                FTheme(data: context.chessColors.forui, child: child!),
+        home: const Scaffold(),
+      ),
+    );
+    final page = tester.element(find.byType(Scaffold));
+    final result = showDesktopBillingIssueDialog(
+      page,
+      expirationDate: null,
+      provider: 'stripe',
+    );
+    await tester.pumpAndSettle();
+    final message = tester.widget<Text>(
+      find.textContaining('process your latest'),
+    );
+    expect(
+      _contrast(message.style!.color!, ChessColors.light.panel),
+      greaterThanOrEqualTo(4.5),
+    );
+    Navigator.of(page).pop(false);
+    await tester.pumpAndSettle();
+    expect(await result, isFalse);
+  });
+
   test('navigation preserves dark colours and keeps blue labels legible', () {
     const dark = ChessColors.dark;
     expect(dark.navigationSurface, dark.panel);
@@ -60,6 +258,53 @@ void main() {
           expect(
             ink > fill ? ink / fill : fill / ink,
             greaterThanOrEqualTo(4.5),
+          );
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'short landscape Home aligns Search and Live with the dock in both themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(667, 270);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(
+                body: PhoneWebHome(
+                  today: const SizedBox.shrink(),
+                  space: const SizedBox.shrink(),
+                  discovery: const SizedBox.shrink(),
+                  onTodayTop: () {},
+                  onSearch: () {},
+                  onLiveFirst: () {},
+                  dockBuilder:
+                      (onHome) => PhoneDock(
+                        section: PhoneDockSection.home,
+                        onHome: onHome,
+                        onEvents: () {},
+                        onBotvinnik: null,
+                        onProfile: () {},
+                      ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final y =
+            tester.getCenter(find.byKey(const ValueKey('phone-dock-Home'))).dy;
+        for (final label in ['Search', 'Live first']) {
+          expect(
+            tester.getCenter(find.bySemanticsLabel(label)).dy,
+            y,
+            reason: label,
           );
         }
       }
@@ -224,7 +469,7 @@ void main() {
     },
   );
 
-  for (final width in [420.0, 1150.0]) {
+  for (final width in [320.0, 375.0, 420.0, 768.0, 1150.0]) {
     testWidgets('Appearance switches in place at width $width', (tester) async {
       SharedPreferences.setMockInitialValues({});
       tester.view.physicalSize = Size(width, 880);
@@ -257,7 +502,15 @@ void main() {
       await tester.pumpAndSettle();
       final page = tester.element(find.byType(SettingsPane));
       expect(page.chessColors, ChessColors.dark);
-      await tester.tap(find.text('System settings'));
+      final system =
+          find.text(width <= 420 ? 'System' : 'System settings').hitTestable();
+      if (width <= 420) {
+        final top = tester.getTopLeft(system).dy;
+        for (final label in ['Light', 'Dark']) {
+          expect(tester.getTopLeft(find.text(label)).dy, top);
+        }
+      }
+      await tester.tap(system);
       await tester.pumpAndSettle();
       expect(container.read(themeModeProvider), ThemeMode.system);
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -313,4 +566,10 @@ void main() {
       );
     });
   }
+}
+
+double _contrast(Color ink, Color surface) {
+  final a = Color.alphaBlend(ink, surface).computeLuminance() + .05;
+  final b = surface.computeLuminance() + .05;
+  return a > b ? a / b : b / a;
 }

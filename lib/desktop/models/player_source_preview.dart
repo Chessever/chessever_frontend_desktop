@@ -62,7 +62,9 @@ Map<String, Object?> _map(Object? raw) =>
     raw is Map ? raw.map((key, value) => MapEntry('$key', value)) : const {};
 
 int? _yearFromMs(int? ms) =>
-    ms == null || ms <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms).year;
+    ms == null || ms <= 0
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).year;
 
 /// The preview an account already carries from its profile fetch. Null when
 /// it says nothing (a PGN, Combined, or a profile fetched by an older build).
@@ -151,8 +153,7 @@ PlayerSourcePreview? playerSourcePreviewFromGamebaseStats(Object? body) {
       final name = (opening['openingName'] as String?)?.trim();
       final eco = (opening['eco'] as String?)?.trim();
       final count = _int(opening['games']) ?? 0;
-      final label =
-          name != null && name.isNotEmpty ? name : (eco ?? '').trim();
+      final label = name != null && name.isNotEmpty ? name : (eco ?? '').trim();
       if (label.isEmpty || count <= 0) continue;
       openings.add((label, count));
     }

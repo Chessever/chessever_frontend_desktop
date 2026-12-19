@@ -23,6 +23,9 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
+import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_hero_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -505,8 +508,33 @@ class _CountrymenGamesView extends ConsumerWidget {
       child:
           state.isLoading && state.games.isEmpty
               ? const _Loading(key: ValueKey('loading'))
+              : state.needsCountry && state.games.isEmpty
+              ? DesktopFriendlyState(
+                key: const ValueKey('needs-country'),
+                icon: Icons.flag_outlined,
+                title: 'Choose a country',
+                message:
+                    'Pick a federation to follow the games its players are '
+                    'playing today.',
+                primaryAction: DesktopFriendlyAction(
+                  label: 'Choose country',
+                  icon: Icons.public_rounded,
+                  onPress: () async {
+                    final picked = await showDesktopCountryPicker(context);
+                    if (picked == null) return;
+                    ref.read(temporaryCountryProvider.notifier).state = picked;
+                  },
+                ),
+              )
               : state.error != null
-              ? _Error(key: const ValueKey('error'), message: state.error!)
+              ? _Error(
+                key: const ValueKey('error'),
+                onRetry:
+                    () =>
+                        ref
+                            .read(countrymenCombinedGamesProvider.notifier)
+                            .refreshGames(),
+              )
               : state.games.isEmpty
               ? const _Empty(key: ValueKey('empty'))
               : games.isEmpty &&
@@ -611,9 +639,17 @@ class _CountrymenEventsView extends ConsumerWidget {
               : state.error != null && state.events.isEmpty
               ? _PaneStateMessage(
                 icon: Icons.error_outline_rounded,
-                title: 'Could not load events',
-                message: state.error!,
+                title: "Events didn't load",
+                message:
+                    'The event list is taking a break. Try again in a moment.',
                 error: true,
+                action: DesktopHeaderActionButton(
+                  label: 'Retry',
+                  icon: Icons.refresh_rounded,
+                  onPress:
+                      () =>
+                          ref.read(countrymenEventsProvider.notifier).refresh(),
+                ),
               )
               : state.events.isEmpty
               ? _PaneStateMessage(
@@ -722,7 +758,7 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
 
   Future<void> _toggleFavorite() async {
     if (needsWebAccount &&
-        (!await requestWebAccount(context, 'save favorite events') ||
+        (!await requestVisitorGate(context, VisitorGateAction.favoriteEvent) ||
             !mounted)) {
       return;
     }
@@ -947,9 +983,19 @@ class _CountrymenPlayersView extends ConsumerWidget {
               : state.error != null && state.players.isEmpty
               ? _PaneStateMessage(
                 icon: Icons.error_outline_rounded,
-                title: 'Could not load players',
-                message: state.error!,
+                title: "Players didn't load",
+                message:
+                    'The player list is taking a break. Try again in a moment.',
                 error: true,
+                action: DesktopHeaderActionButton(
+                  label: 'Retry',
+                  icon: Icons.refresh_rounded,
+                  onPress:
+                      () =>
+                          ref
+                              .read(countrymenPlayersProvider.notifier)
+                              .refresh(),
+                ),
               )
               : state.players.isEmpty
               ? _PaneStateMessage(
@@ -1590,6 +1636,141 @@ class _CountrymenHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasCountry = countryName != null && countryName!.isNotEmpty;
     final code = countryCode == null ? '' : countryCode!.toUpperCase();
+    final flag = Cue.onMount(
+      motion: const CueMotion.bouncy(),
+      acts: [const Act.fadeIn(), const Act.slideY(from: 0.18)],
+      child: _FlagBadge(countryCode: code, hasCountry: hasCountry),
+    );
+    final title = Cue.onMount(
+      motion: const CueMotion.spatial(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Actor(
+            delay: const Duration(milliseconds: 80),
+            acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
+            child: Text(
+              hasCountry ? countryName! : 'Set country in Settings',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.2,
+                height: 1.15,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Actor(
+            delay: const Duration(milliseconds: 140),
+            acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
+            child: Row(
+              children: [
+                Icon(
+                  Icons.public_outlined,
+                  color: context.chessColors.muted,
+                  size: 13,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    hasCountry
+                        ? code.isEmpty
+                            ? 'Live games from your countrymen'
+                            : 'Live games from your countrymen · $code'
+                        : 'Pick a country in Settings → Account.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
+                      fontSize: 12,
+                      letterSpacing: 0.1,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final changeCountry = DesktopHeroActionButton(
+      label: 'Change country',
+      icon: Icons.public_rounded,
+      onPress: onChangeCountry,
+      tooltip: 'Choose a country for this pane',
+      tone: DesktopHeroActionTone.primary,
+    );
+    final makeDefault = DesktopHeroActionButton(
+      label: 'Make default',
+      icon: Icons.push_pin_outlined,
+      onPress: onPinCountry,
+      tooltip: 'Pin this country as your default',
+    );
+    // Stats: live + total. Both pills toggle the games-list filter; the
+    // active one shows a selected ring.
+    final liveChip = _StatChip(
+      label: 'Live',
+      value: liveCount,
+      tone: liveCount > 0 ? _StatTone.live : _StatTone.muted,
+      delay: const Duration(milliseconds: 160),
+      selected: liveOnly,
+      onTap: onSelectLive,
+      tooltip: 'Hide finished games',
+    );
+    final todayChip = _StatChip(
+      // The count is today's games (see the build above); "Total" over
+      // a list of 186 earlier games read as a bug.
+      label: 'Today',
+      value: totalCount,
+      tone: _StatTone.neutral,
+      delay: const Duration(milliseconds: 220),
+      selected: !liveOnly,
+      onTap: onSelectTotal,
+      tooltip: 'Show all games (live + finished)',
+    );
+    if (isCompactWebLayout(context)) {
+      // A phone has no room for one row: the flag and the name keep the
+      // first line, and the actions and stats wrap onto their own line
+      // below, so neither the subtitle nor a pill is cut at the edge.
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: context.chessColors.divider),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                flag,
+                const SizedBox(width: 12),
+                Expanded(child: title),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                changeCountry,
+                if (hasTemporaryCountry) makeDefault,
+                liveChip,
+                todayChip,
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
       decoration: BoxDecoration(
@@ -1600,119 +1781,26 @@ class _CountrymenHero extends StatelessWidget {
         children: [
           // Big flag — entrance pop with cue, hover-tilt with cue + motor
           // spring tucked into the FlagBadge widget.
-          Cue.onMount(
-            motion: const CueMotion.bouncy(),
-            acts: [const Act.fadeIn(), const Act.slideY(from: 0.18)],
-            child: _FlagBadge(countryCode: code, hasCountry: hasCountry),
-          ),
+          flag,
           const SizedBox(width: 16),
-          Expanded(
-            // Title + subtitle slide in from the leading edge a beat later
-            // so the flag lands first and the text follows it in.
-            child: Cue.onMount(
-              motion: const CueMotion.spatial(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Actor(
-                    delay: const Duration(milliseconds: 80),
-                    acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
-                    child: Text(
-                      hasCountry ? countryName! : 'Set country in Settings',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.chessColors.foreground,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.2,
-                        height: 1.15,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Actor(
-                    delay: const Duration(milliseconds: 140),
-                    acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.public_outlined,
-                          color: context.chessColors.metadata,
-                          size: 13,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            hasCountry
-                                ? code.isEmpty
-                                    ? 'Live games from your countrymen'
-                                    : 'Live games from your countrymen · $code'
-                                : 'Pick a country in Settings → Account.',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.chessColors.metadata,
-                              fontSize: 12,
-                              letterSpacing: 0.1,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          // Title + subtitle slide in from the leading edge a beat later
+          // so the flag lands first and the text follows it in.
+          Expanded(child: title),
           const SizedBox(width: 16),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DesktopHeroActionButton(
-                label: 'Change country',
-                icon: Icons.public_rounded,
-                onPress: onChangeCountry,
-                tooltip: 'Choose a country for this pane',
-                tone: DesktopHeroActionTone.primary,
-              ),
+              changeCountry,
               if (hasTemporaryCountry) ...[
                 const SizedBox(width: 8),
-                DesktopHeroActionButton(
-                  label: 'Make default',
-                  icon: Icons.push_pin_outlined,
-                  onPress: onPinCountry,
-                  tooltip: 'Pin this country as your default',
-                ),
+                makeDefault,
               ],
             ],
           ),
           const SizedBox(width: 16),
-          // Stats: live + total, right-aligned. Both pills toggle the
-          // games-list filter; the active one shows a selected ring.
-          _StatChip(
-            label: 'Live',
-            value: liveCount,
-            tone: liveCount > 0 ? _StatTone.live : _StatTone.muted,
-            delay: const Duration(milliseconds: 160),
-            selected: liveOnly,
-            onTap: onSelectLive,
-            tooltip: 'Hide finished games',
-          ),
+          liveChip,
           const SizedBox(width: 8),
-          _StatChip(
-            // The count is today's games (see the build above); "Total" over
-            // a list of 186 earlier games read as a bug.
-            label: 'Today',
-            value: totalCount,
-            tone: _StatTone.neutral,
-            delay: const Duration(milliseconds: 220),
-            selected: !liveOnly,
-            onTap: onSelectTotal,
-            tooltip: 'Show all games (live + finished)',
-          ),
+          todayChip,
         ],
       ),
     );
@@ -2169,22 +2257,25 @@ class _Loading extends StatelessWidget {
 }
 
 class _Error extends StatelessWidget {
-  const _Error({super.key, required this.message});
-  final String message;
+  const _Error({super.key, required this.onRetry});
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Cue.onMount(
-        motion: const CueMotion.smooth(),
-        acts: const [Act.fadeIn(), Act.slideY(from: 0.2)],
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: context.chessColors.error, fontSize: 12),
-          ),
+    return Cue.onMount(
+      motion: const CueMotion.smooth(),
+      acts: const [Act.fadeIn(), Act.slideY(from: 0.2)],
+      child: DesktopFriendlyState(
+        icon: Icons.cloud_off_outlined,
+        accent: context.chessColors.muted,
+        title: "Games didn't load",
+        message:
+            "We couldn't reach the games for this country just now. "
+            'Try again in a moment.',
+        primaryAction: DesktopFriendlyAction(
+          label: 'Retry',
+          icon: Icons.refresh_rounded,
+          onPress: onRetry,
         ),
       ),
     );

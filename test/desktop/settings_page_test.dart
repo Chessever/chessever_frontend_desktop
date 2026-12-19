@@ -4,6 +4,7 @@
 import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/settings/settings_account_sections.dart';
 import 'package:chessever/desktop/panes/settings_pane.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
@@ -297,8 +298,8 @@ void main() {
     expect(find.text('Accounts are unavailable'), findsOneWidget);
     expect(find.text('See plans'), findsNothing);
     // Only the About links' entry; the Premium row is gone.
-    expect(find.text('Give Premium'), findsOneWidget);
-    expect(_row('Give Premium'), findsNothing);
+    expect(find.text('Gift Premium'), findsOneWidget);
+    expect(_row('Gift Premium'), findsNothing);
   });
 
   testWidgets('card bars keep the Board bar as it was', (tester) async {
@@ -366,6 +367,48 @@ void main() {
     await tester.drag(find.text('Board theme'), const Offset(0, -600));
     await tester.pumpAndSettle();
     expect(pillVisible(), isTrue);
+  });
+
+  testWidgets('a phone docks the jump control and leaves shortcuts out', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: settingsPreviewOverrides(const SettingsPreviewState()),
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const Scaffold(
+            body: CompactWebLayout(enabled: true, child: SettingsPane()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(KeyboardShortcutsSection), findsNothing);
+
+    // The control sits in its own band above the page, visible at rest.
+    final pill = find.bySemanticsLabel(RegExp('^Jump to a section'));
+    expect(pill, findsOneWidget);
+    final band = tester.getRect(pill).bottom;
+    expect(tester.getTopLeft(find.text('Board theme')).dy, greaterThan(band));
+
+    // Its menu lists no Shortcuts entry, and Escape closes it.
+    Finder menuItem(String label) => find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_IndexItem',
+      ),
+      matching: find.text(label),
+    );
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    expect(menuItem('Sound'), findsOneWidget);
+    expect(menuItem('Shortcuts'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(menuItem('Sound'), findsNothing);
   });
 
   testWidgets('one manage action per plan, none twice', (tester) async {

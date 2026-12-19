@@ -190,7 +190,7 @@ class _BillingIssueBody extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               height: 1.45,
-              color: Colors.white.withValues(alpha: 0.72),
+              color: context.chessColors.secondary,
             ),
           ),
           const SizedBox(height: 24),

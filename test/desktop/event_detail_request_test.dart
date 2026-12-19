@@ -177,7 +177,7 @@ void main() {
   });
 
   for (final status in [408, 500, 502, 503, 504, 520, 522, 524, null]) {
-    test('early ${status ?? "network error"} retries once after 400ms', () {
+    test('early ${status ?? "network error"} retries after 1.5s', () {
       _exercise((clock, attempts, outcomes) {
         if (status == null) {
           attempts.single.response.completeError(
@@ -186,7 +186,7 @@ void main() {
         } else {
           attempts.single.reply(status);
         }
-        clock.elapse(const Duration(milliseconds: 399));
+        clock.elapse(const Duration(milliseconds: 1499));
         expect(attempts, hasLength(1));
         expect(outcomes, isEmpty);
         clock.elapse(const Duration(milliseconds: 1));
@@ -198,14 +198,52 @@ void main() {
     });
   }
 
-  test('two transient failures stop without a third attempt', () {
+  test('a second failure waits 4s before the last attempt', () {
+    _exercise((clock, attempts, outcomes) {
+      attempts.single.reply(500);
+      clock.elapse(const Duration(milliseconds: 1500));
+      expect(attempts, hasLength(2));
+      attempts.last.response.completeError(http.ClientException('offline'));
+      clock.elapse(const Duration(milliseconds: 3999));
+      expect(attempts, hasLength(2));
+      expect(outcomes, isEmpty);
+      clock.elapse(const Duration(milliseconds: 1));
+      expect(attempts, hasLength(3));
+      attempts.last.succeed('Third time');
+      clock.flushMicrotasks();
+      expect(outcomes.single, 'Third time');
+    });
+  });
+
+  test('three transient failures stop without a fourth attempt', () {
     _exercise((clock, attempts, outcomes) {
       attempts.single.reply(502);
-      clock.elapse(const Duration(milliseconds: 400));
+      clock.elapse(const Duration(milliseconds: 1500));
       attempts.last.reply(503);
+      clock.elapse(const Duration(seconds: 4));
+      expect(attempts, hasLength(3));
+      expect(outcomes, isEmpty);
+      attempts.last.reply(500);
       clock.flushMicrotasks();
       expect(outcomes.single, isA<StateError>());
+      expect(attempts, hasLength(3));
+    });
+  });
+
+  test('a backup and the original both failing still earn a last try', () {
+    _exercise((clock, attempts, outcomes) {
+      clock.elapse(const Duration(seconds: 12));
       expect(attempts, hasLength(2));
+      attempts.last.reply(503);
+      clock.flushMicrotasks();
+      attempts.first.reply(500);
+      clock.elapse(const Duration(milliseconds: 3999));
+      expect(attempts, hasLength(2));
+      clock.elapse(const Duration(milliseconds: 1));
+      expect(attempts, hasLength(3));
+      attempts.last.succeed('Recovered late');
+      clock.flushMicrotasks();
+      expect(outcomes.single, 'Recovered late');
     });
   });
 

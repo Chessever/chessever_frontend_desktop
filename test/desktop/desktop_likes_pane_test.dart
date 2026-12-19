@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/panes/desktop_likes_pane.dart';
 import 'package:chessever/desktop/services/likes/community_likes_models.dart';
@@ -19,6 +20,7 @@ import 'package:chessever/desktop/state/library_destination.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
+import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
@@ -216,6 +218,7 @@ Future<_FakeRepository> _pump(
   double width = 1440,
   double height = 820,
   bool readOnlyPresentation = false,
+  List<Override> extraOverrides = const [],
 }) async {
   // Wide enough that the test font's full-em glyphs fit the compact
   // scorecards' rating rows, the column width every games list uses.
@@ -251,6 +254,7 @@ Future<_FakeRepository> _pump(
           () => _NoEvalBoardSettings(viewMode),
         ),
         engineSettingsProviderNew.overrideWith(_NoGaugeEngineSettings.new),
+        ...extraOverrides,
       ],
       child: MaterialApp(
         home: Builder(
@@ -924,6 +928,62 @@ void main() {
     expect(find.text('No games liked in this period'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  group('a ranking that does not arrive', () {
+    Override failing() => communityLikesProvider.overrideWith(
+      (ref, query) =>
+          Future<CommunityLikesResult>.error(StateError('preview_unavailable')),
+    );
+
+    testWidgets('a visitor gets a friendly note, retry, sign-in and Events', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        extraOverrides: [webVisitorProvider.overrideWithValue(true), failing()],
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byType(DesktopFriendlyState), findsOneWidget);
+      expect(
+        find.text('Community favorites are resting for a moment'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Browse events'), findsOneWidget);
+      expect(find.textContaining('connection'), findsNothing);
+      expect(find.textContaining('preview_unavailable'), findsNothing);
+
+      await tester.tap(find.text('Browse events'));
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DesktopLikesPane)),
+      );
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.events);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('a signed-in reader keeps the existing message and Retry', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        extraOverrides: [
+          webVisitorProvider.overrideWithValue(false),
+          failing(),
+        ],
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('Could not load the ranking'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Check your connection and try again.'), findsOneWidget);
+      expect(find.byType(DesktopFriendlyState), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   testWidgets('a backend without the ranking says so', (tester) async {

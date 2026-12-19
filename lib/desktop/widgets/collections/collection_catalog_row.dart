@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
@@ -460,13 +461,29 @@ class _GlyphButtonState extends State<_GlyphButton>
 ///
 /// The container is taken before the first wait: a starred row moves to the
 /// top of the catalog, and the widget that was pressed is gone by then.
+///
+/// A signed-out chessever.com visitor gets the visitor sign-in sheet instead
+/// of an error, and the star is pressed again once the sheet returns with an
+/// account (unless that account had already starred it). Signed-in readers
+/// and the native apps pass straight through [requestVisitorGate], so a
+/// native guest still sees the same toast as before.
 Future<void> pressCollectionStar(
   BuildContext context,
   Collection collection,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final outcome = await toggleCollectionStar(container, collection);
+  var outcome = await toggleCollectionStar(container, collection);
   if (!context.mounted) return;
+  if (outcome == CollectionStarOutcome.needsAccount) {
+    final signedIn = await requestVisitorGate(
+      context,
+      VisitorGateAction.starCollection,
+    );
+    if (!signedIn) return;
+    if (container.read(collectionStarredProvider(collection.slug))) return;
+    outcome = await toggleCollectionStar(container, collection);
+    if (!context.mounted) return;
+  }
   switch (outcome) {
     case CollectionStarOutcome.needsAccount:
       showDesktopToast(context, 'Sign in to star collections.', error: true);

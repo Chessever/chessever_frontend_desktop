@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/state/appearance.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -7,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/web/browser_picture_in_picture.dart';
@@ -154,6 +154,12 @@ class WebPictureInPicture {
       container
           .read(themeModeProvider.notifier)
           .mirror(_mainContainer!.read(themeModeProvider));
+      // The second document also paints while the Flutter view loads or resizes.
+      container.listen(
+        lightModeProvider,
+        (_, light) => window.setLightMode(light),
+        fireImmediately: true,
+      );
       container.read(boardPictureInPictureModeProvider.notifier).state = true;
       tabId = openBoardGameTabFromContainer(
         container,

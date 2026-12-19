@@ -1,6 +1,8 @@
 import 'package:forui/forui.dart' show FThemes, FThemeData;
 import 'package:flutter/material.dart';
 
+import 'package:chessever/utils/png_asset.dart';
+
 // Color constants
 const Color kPrimaryColor = Color(0xFF0FB4E5); // PRIMARY COLOR
 const Color kDarkBlue = Color(0xFF17AAD6);
@@ -180,7 +182,14 @@ class ChessColors extends ThemeExtension<ChessColors> {
   Color get foreground => isLight ? const Color(0xFF18181B) : kWhiteColor;
   Color get secondary => isLight ? const Color(0xFF52525B) : kWhiteColor70;
   Color get divider => isLight ? const Color(0xFFE4E4E7) : kDividerColor;
-  Color get accent => isLight ? const Color(0xFF007FA8) : kPrimaryColor;
+  // The accent carries small labels even on selected and hovered rows.
+  Color get accent => isLight ? const Color(0xFF005F7F) : kPrimaryColor;
+  Color get accentHover =>
+      isLight ? const Color(0xFF004B65) : const Color(0xFF22C4F4);
+
+  /// The rapid glyph is white artwork intended for a dark surface.
+  Color? tempoAssetTint(String? asset) =>
+      asset == PngAsset.rapidIcon && isLight ? secondary : null;
 
   /// Shared by the sidebar, tab strip and Home shortcuts.
   Color get navigationSurface => isLight ? const Color(0xFFE5F3FF) : panel;
@@ -194,21 +203,33 @@ class ChessColors extends ThemeExtension<ChessColors> {
 
   /// Small labels, dates and hints on panels, hover fills and tinted rows.
   Color get metadata => isLight ? secondary : const Color(0xFFA8A8B2);
+
+  /// Preserve the existing emphasis on dark surfaces. On light surfaces,
+  /// translucent black can fade into the fill, especially on selected rows.
+  Color subduedText({required double darkAlpha}) =>
+      isLight ? metadata : foreground.withValues(alpha: darkAlpha);
+
   Color get muted => isLight ? const Color(0xFF62626C) : kLightGreyColor;
   Color get hint => isLight ? const Color(0xFF60606B) : kSecondaryTextColor;
-  Color get tertiary => isLight ? const Color(0xFF70707A) : kTertiaryTextColor;
-  Color get inactive => isLight ? const Color(0xFF71717A) : kInactiveTabColor;
+  Color get tertiary => isLight ? const Color(0xFF63636D) : kTertiaryTextColor;
+  Color get inactive => isLight ? const Color(0xFF65656F) : kInactiveTabColor;
   Color get popup => isLight ? const Color(0xFFFFFFFF) : kPopUpColor;
   Color get edge => isLight ? const Color(0xFFE4E4E7) : kEventCardEdgeColor;
   Color get placeholder =>
-      isLight ? const Color(0xFF767680) : kPlaceholderColor;
+      isLight ? const Color(0xFF686872) : kPlaceholderColor;
   Color get raised => isLight ? const Color(0xFFEBEBEF) : kDarkGreyColor;
   Color get highlight => isLight ? const Color(0xFF805300) : kLightYellowColor;
   Color get active => isLight ? const Color(0xFF006987) : kActiveCalendarColor;
-  Color get danger => isLight ? const Color(0xFFC62938) : kDangerColor;
-  Color get positive => isLight ? const Color(0xFF08743C) : kPositiveColor;
-  Color get error => isLight ? const Color(0xFFC62938) : kRedColor;
-  Color get success => isLight ? const Color(0xFF08743C) : kGreenColor2;
+  Color get danger => isLight ? const Color(0xFFB51F32) : kDangerColor;
+  Color get positive => isLight ? const Color(0xFF066835) : kPositiveColor;
+
+  /// Result badges and rating changes retain their established dark colours.
+  Color get statusGreen => isLight ? positive : kGreenColor;
+  Color get draw => isLight ? secondary : const Color(0xff8b93a7);
+  Color get destructive => isLight ? danger : const Color(0xffeb5757);
+  Color get warning => isLight ? highlight : const Color(0xfffabe46);
+  Color get error => danger;
+  Color get success => positive;
 
   @override
   ChessColors copyWith({bool? isLight}) =>

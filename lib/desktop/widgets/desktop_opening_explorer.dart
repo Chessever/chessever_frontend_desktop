@@ -27,6 +27,12 @@ import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/figurine_notation.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/desktop_access_decision.dart';
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 
 /// Desktop-native opening explorer.
 ///
@@ -230,16 +236,15 @@ class DesktopOpeningExplorer extends ConsumerWidget {
                 state.filters.requestPlayerId?.trim().isNotEmpty == true
             ? state.filters.requestPlayerId!.trim()
             : null;
+    // Signed-out browser visitors read the same free statistics as everyone
+    // (the gamebase proxy answers the anon key); the depth and scope rules in
+    // `desktopExplorerFetchAllowed` gate what is Premium. Signing in re-reads
+    // the position so an account's own entitlement applies at once.
     ref.listen(webVisitorProvider, (_, visitor) {
       if (!visitor && localIndex == null && localPlayerId == null) {
         unawaited(ref.read(gamebaseExplorerProvider.notifier).refresh());
       }
     });
-    if (ref.watch(webVisitorProvider) &&
-        localIndex == null &&
-        localPlayerId == null) {
-      return const WebAccountButton('explore openings');
-    }
     if (localPlayerId != null && localPlayerId.isNotEmpty) {
       _logPlayerTree(
         'moves panel scoped player=$localPlayerId '
@@ -2230,7 +2235,10 @@ class _ExplorerEmpty extends StatelessWidget {
         );
 
         return Center(
-          child: Padding(
+          // A pane a little short for the message (a phone's tab under its
+          // board) scrolls rather than overflow.
+          child: SingleChildScrollView(
+            primary: false,
             padding: EdgeInsets.symmetric(
               horizontal: horizontalPadding,
               vertical: verticalPadding,
@@ -2300,4 +2308,126 @@ final DateFormat _monthYearFormat = DateFormat('MMM yyyy');
 String _formatLastPlayed(DateTime? d) {
   if (d == null) return '';
   return _monthYearFormat.format(d);
+}
+
+/// The Explorer's locked notice ("Explorer statistics past move 10 are
+/// Premium", a player-scoped tree, an exact-position search).
+///
+/// Top-aligned so it reads straight under the board, the copy wraps in full
+/// and the action stays in view in a short phone panel. The shared
+/// [DesktopAccessLockedSurface] centres itself in the whole pane, which put
+/// the button below the fold under the phone filter strip. A checking or
+/// temporarily unavailable decision keeps that surface (spinner, Retry).
+class ExplorerAccessNotice extends StatelessWidget {
+  const ExplorerAccessNotice({
+    super.key,
+    required this.decision,
+    this.accessContext,
+    this.surface = 'explorer_locked',
+  });
+
+  final DesktopAccessDecision decision;
+  final DesktopAccessContext? accessContext;
+  final String surface;
+
+  @override
+  Widget build(BuildContext context) {
+    if (decision.outcome == DesktopAccess.checking ||
+        decision.outcome == DesktopAccess.temporarilyUnavailable ||
+        decision.outcome == DesktopAccess.allowed) {
+      return DesktopAccessLockedSurface(
+        decision: decision,
+        accessContext: accessContext,
+        surface: surface,
+      );
+    }
+    final copy = desktopPaywallCopyFor(decision, context: accessContext);
+    final accountAction = decision.outcome == DesktopAccess.accountRequired;
+    // DesktopScrollHost gives the scroll view its own primary controller:
+    // on a phone browser (iOS/Android target) a bare vertical scroll view
+    // would otherwise attach to the Scaffold's shared PrimaryScrollController
+    // beside the explorer's other lists.
+    return Align(
+      alignment: Alignment.topLeft,
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          key: const ValueKey('explorer-access-notice'),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: context.chessColors.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        copy.title,
+                        softWrap: true,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (copy.body.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    copy.body,
+                    softWrap: true,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 13,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+                if (copy.capacityLine != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    copy.capacityLine!,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                DesktopDialogButton(
+                  label: accountAction ? 'Sign in' : 'See Premium',
+                  tone: DesktopDialogButtonTone.primary,
+                  onPress:
+                      () => unawaited(
+                        showDesktopPaywall(
+                          context,
+                          decision,
+                          accessContext: accessContext,
+                          surface: surface,
+                        ),
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,7 +1,8 @@
-import { eventSource } from './public_seo.js';
+import { eventSource, fallbackHead } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
+import { countryPage, countryPreview } from './rankings_ssr.js';
 import { relayRankings } from './rankings_relay.js';
 import { appRatings } from './app_ratings.js';
 import { handleSignInPreview } from './signin_preview.js';
@@ -11,6 +12,8 @@ import { escape } from './app_shell.js';
 import { eventDocument, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
+import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
+import { cachedEventHead, cachedPageHead, isWatchHeadPath } from './metadata_cache.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -93,11 +96,26 @@ export default {
   },
 };
 
+function eventsUnavailable() {
+  return Response.json({ error: 'Events are temporarily unavailable', retryable: true }, {
+    status: 503,
+    headers: { 'Retry-After': '2', 'Cache-Control': 'no-store' },
+  });
+}
+
+// The two use-case guides have no index page of their own; the bare path
+// would otherwise reach the website's unstyled 404.
+const APEX_REDIRECTS = new Map([['/use-cases', '/use-cases/game-analysis']]);
+
 async function serveApex(request, url, env, ctx) {
   const alias = publicRedirect(request, url, { apex: true });
   if (alias) return alias;
 
   const path = url.pathname;
+  const moved = APEX_REDIRECTS.get(path.replace(/\/$/, ''));
+  if (moved && (request.method === 'GET' || request.method === 'HEAD')) {
+    return new Response(null, { status: 301, headers: { Location: moved + url.search } });
+  }
   // First-party Learn tutorial, including the byte-range requests used by video players.
   if (path === '/videos/learn/favorite-player-news.mp4') return serveAsset(request, env);
   if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
@@ -105,11 +123,21 @@ async function serveApex(request, url, env, ctx) {
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
     return route(request, url, env, ctx);
   }
-  // The website owns the event API and its cache. Skip the static asset
-  // lookup so a slow or failed asset read cannot block event data.
+  // The website owns the event API. Its shared public reads are kept here
+  // too, served stale while one read refreshes them (event_api_cache.js).
+  // Skip the static asset lookup so a slow asset read cannot block them.
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
-    const upstream = await env.RANKINGS_SITE.fetch(request);
+    let upstream;
+    try {
+      upstream = await cachedEventApi(request, env.RANKINGS_SITE, ctx);
+    } catch (error) {
+      // A cold read that times out or throws (with no last good entry to
+      // fall back to) must not escape as Cloudflare's 1101 error page. The
+      // app retries a retryable 503 on its own.
+      console.error('event api read failed', path, error?.message ?? error);
+      return eventsUnavailable();
+    }
     const response = new Response(upstream.body, upstream);
     // Keep the site's cache hit/miss and measure time to upstream headers.
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
@@ -127,7 +155,7 @@ async function serveApex(request, url, env, ctx) {
       if (path !== '/' && path.endsWith('/')) {
         return new Response(null, { status: 308, headers: { Location: path.slice(0, -1) + url.search } });
       }
-      return serveAppDocument(new Request(new URL('/index.html', url), request), url, env);
+      return serveAppDocument(new Request(new URL('/index.html', url), request), url, env, ctx);
     }
 
     // With SPA fallback disabled here, a real file can be served directly
@@ -222,10 +250,10 @@ async function route(request, url, env, ctx) {
   }
   return publicRedirect(request, url) ??
     await legacyEventsRedirect(request, url, env.RANKINGS_SITE) ??
-    serveAppDocument(request, url, env);
+    serveAppDocument(request, url, env, ctx);
 }
 
-async function serveAppDocument(request, url, env) {
+async function serveAppDocument(request, url, env, ctx) {
   // Resolve HEAD through the same route as GET, but never start a preview read.
   const head = request.method === 'HEAD';
   const routeRequest = head ? new Request(url, { headers: request.headers }) : request;
@@ -238,8 +266,7 @@ async function serveAppDocument(request, url, env) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // The browser and crawler share one head. Only crawlers need the
-  // rendered body, live ranking tables and bootstrap data.
+  // Country standings also stream a live table to browsers below.
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
     : page?.source ? { ...page, metadataOnly: !crawler } : null;
@@ -276,11 +303,34 @@ async function serveAppDocument(request, url, env) {
 
   // Start the catalog read alongside the Next.js metadata read. The latter
   // is shared with the archive preview and never forwards browser cookies.
-  const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
-    : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
-  const eventMarkup = crawler && event ? loadEventDocument(env.RANKINGS_SITE, event, document) : null;
+  // An event page's head is kept at the edge (metadata_cache.js): reading it
+  // from Next took about 2 s and held the whole document.
+  const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
+  const country = env.RANKINGS_SITE && countryPage(page, shell);
+  const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler);
+  if (country && !crawler) {
+    shell = shell.replace('var streamedCountry = null;', () =>
+      'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
+  }
+  const document = country ? cachedPageHead('country', country.source,
+    () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
+    ctx, globalThis.caches?.default, crawler ? undefined : {
+      head: `<title>${escape(country.title)} | ChessEver</title>` +
+        `<link rel="canonical" href="${escape(country.source.href)}">` +
+        `<meta name="description" content="${escape(country.title)} with FIDE classical, rapid and blitz ratings.">`,
+    })
+    : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
+    : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
+      // A browser's Watch page needs only the head; crawlers still read the
+      // rendered body, which is never stored.
+      : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)
+        ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
+        : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+  const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
-    const { head: card, schema, canonical: target, robots } = await document;
+    const result = await document;
+    const { schema, canonical: target, robots } = result;
+    const card = result.head || (crawler && publicPage && !result.missing && !result.skipCard && fallbackHead(publicPage));
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
     if (card || schema?.length) {
@@ -295,7 +345,13 @@ async function serveAppDocument(request, url, env) {
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
     }
   }
-  if (!crawler) {
+  if (!crawler && !country) {
+    // Name this page's first Events read so index.html can start it while
+    // Flutter loads, instead of after the app's first frame.
+    if (event) {
+      shell = shell.replace('<head>', () =>
+        `<head>\n  <meta name="chessever-events-api" content="${escape(event.endpoint.href)}">`);
+    }
     const response = previewHeaders(new Response(shell, asset));
     response.headers.delete('Content-Encoding');
     return response;
@@ -308,8 +364,8 @@ async function serveAppDocument(request, url, env) {
   // Home sends its heading and description with the loader; only the event
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
-  const markup = event ? eventMarkup
-    : home ? loadHomeCards(env.RANKINGS_SITE, page)
+  const markup = country ? standings : event ? eventMarkup
+    : home ? loadHomeCards(site, page)
       : document.then(result => result.markup);
   const encoder = new TextEncoder();
   const response = new Response(new ReadableStream({

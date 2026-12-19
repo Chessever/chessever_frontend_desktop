@@ -1,4 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
@@ -196,7 +198,10 @@ class _MarkdownImage extends StatelessWidget {
           image: ResizeImage.resizeIfNeeded(
             decodeWidth,
             null,
-            CachedNetworkImageProvider(resolved.toString()),
+            CachedNetworkImageProvider(
+              resolved.toString(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+            ),
           ),
           fit: BoxFit.fitWidth,
           frameBuilder:

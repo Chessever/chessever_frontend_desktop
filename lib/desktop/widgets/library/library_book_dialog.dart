@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'library_game_videos.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
@@ -33,7 +35,7 @@ Future<void> showLibraryBookDialog(
   required LibraryFolder folder,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'publish a book') ||
+      (!await requestVisitorGate(context, VisitorGateAction.publishBook) ||
           !context.mounted)) {
     return;
   }
@@ -78,8 +80,8 @@ Future<void> _showLibraryBookDialog(
     );
   },
   pageBuilder:
-      (_, _, _) => FTheme(
-        data: context.chessColors.forui,
+      (dialogContext, _, _) => FTheme(
+        data: dialogContext.chessColors.forui,
         child: LibraryBookDialog(folder: folder),
       ),
 );
@@ -525,15 +527,15 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: context.chessColors.panel,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.chessColors.divider),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -549,7 +551,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                   Text(
                     'Continue where you left off?',
                     style: TextStyle(
-                      color: context.chessColors.foreground,
+                      color: ctx.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
@@ -559,7 +561,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                     'You have unsubmitted changes to this collection from '
                     'your last visit.',
                     style: TextStyle(
-                      color: context.chessColors.secondary,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -1556,6 +1558,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               fit: BoxFit.cover,
               placeholder: (_, _) => const _Silhouette(),
               errorWidget: (_, _, _) => const _Silhouette(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
             )
             : const _Silhouette();
     return ImageDropZone(
@@ -1859,8 +1862,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                         style: TextStyle(
                           color:
                               name.isEmpty
-                                  ? context.chessColors.foreground.withValues(
-                                    alpha: 0.4,
+                                  ? context.chessColors.subduedText(
+                                    darkAlpha: 0.4,
                                   )
                                   : context.chessColors.foreground,
                           fontSize: 13,
@@ -1973,6 +1976,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               fit: BoxFit.cover,
               placeholder: (_, _) => const _Silhouette(),
               errorWidget: (_, _, _) => const _Silhouette(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
             )
             : const _Silhouette();
     return Padding(
@@ -2081,6 +2085,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               fit: BoxFit.cover,
               placeholder: (_, _) => const _StackedBoardsPlate(),
               errorWidget: (_, _, _) => const _StackedBoardsPlate(),
+              imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
             )
             : const _StackedBoardsPlate();
     return Padding(
@@ -2387,7 +2392,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: context.chessColors.foreground.withValues(alpha: 0.6),
+                color: context.chessColors.subduedText(darkAlpha: 0.6),
                 fontSize: 13,
                 height: 18 / 13,
               ),
@@ -2453,7 +2458,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             Text(
               'Submitting sends this folder and its nested games to ChessEver for review. Include only content you have permission to share. Up to 1,000 games and 10 MB of PGN.',
               style: TextStyle(
-                color: context.chessColors.foreground.withValues(alpha: 0.6),
+                color: context.chessColors.subduedText(darkAlpha: 0.6),
                 fontSize: 12,
                 height: 18 / 12,
               ),
@@ -3671,8 +3676,9 @@ class _SegmentState extends State<_Segment> {
                       color:
                           widget.selected
                               ? context.chessColors.foreground
-                              : context.chessColors.foreground.withValues(
-                                alpha: _hovered && onTap != null ? 0.8 : 0.6,
+                              : context.chessColors.subduedText(
+                                darkAlpha:
+                                    _hovered && onTap != null ? 0.8 : 0.6,
                               ),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -3804,6 +3810,7 @@ class _AuthorAvatar extends StatelessWidget {
                   fit: BoxFit.cover,
                   placeholder: (_, _) => const _Silhouette(),
                   errorWidget: (_, _, _) => const _Silhouette(),
+                  imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                 ),
       ),
     );
@@ -4081,8 +4088,8 @@ class _StageTrack extends StatelessWidget {
                   color:
                       i == at
                           ? context.chessColors.foreground
-                          : context.chessColors.foreground.withValues(
-                            alpha: i < at ? 0.7 : 0.55,
+                          : context.chessColors.subduedText(
+                            darkAlpha: i < at ? 0.7 : 0.55,
                           ),
                   fontSize: 12,
                   height: 16 / 12,
@@ -4212,8 +4219,6 @@ class _BookPreview extends StatelessWidget {
   final int gameCount;
   final _Field? focused;
 
-  static final _ghost = kWhiteColor.withValues(alpha: 0.4);
-
   Widget _plate(BoxFit fit) {
     final url = cover;
     const plate = _StackedBoardsPlate();
@@ -4225,6 +4230,7 @@ class _BookPreview extends StatelessWidget {
       fit: fit,
       placeholder: (_, _) => plate,
       errorWidget: (_, _, _) => plate,
+      imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
     );
   }
 
@@ -4302,7 +4308,7 @@ class _BookPreview extends StatelessWidget {
                             style: TextStyle(
                               color:
                                   title.isEmpty
-                                      ? _ghost
+                                      ? context.chessColors.hint
                                       : context.chessColors.foreground,
                               fontSize: 16,
                               height: 1.2,
@@ -4321,7 +4327,7 @@ class _BookPreview extends StatelessWidget {
                               style: TextStyle(
                                 color:
                                     meta == null
-                                        ? _ghost
+                                        ? context.chessColors.hint
                                         : context.chessColors.secondary,
                                 fontSize: 12,
                                 height: 16 / 12,
@@ -4335,8 +4341,8 @@ class _BookPreview extends StatelessWidget {
                           Text(
                             _plural(gameCount, 'game'),
                             style: TextStyle(
-                              color: context.chessColors.foreground.withValues(
-                                alpha: 0.55,
+                              color: context.chessColors.subduedText(
+                                darkAlpha: 0.55,
                               ),
                               fontSize: 12,
                               height: 16 / 12,
@@ -4357,9 +4363,7 @@ class _BookPreview extends StatelessWidget {
                     child: Icon(
                       Icons.star_border_rounded,
                       size: 20,
-                      color: context.chessColors.foreground.withValues(
-                        alpha: 0.6,
-                      ),
+                      color: context.chessColors.subduedText(darkAlpha: 0.6),
                     ),
                   ),
                 ),
@@ -4424,7 +4428,7 @@ class _BookPreview extends StatelessWidget {
                         style: TextStyle(
                           color:
                               title.isEmpty
-                                  ? _ghost
+                                  ? context.chessColors.hint
                                   : context.chessColors.foreground,
                           fontSize: 20,
                           height: 26 / 20,
@@ -4433,6 +4437,7 @@ class _BookPreview extends StatelessWidget {
                       ),
                     ),
                     _line(
+                      context,
                       field: _Field.subtitle,
                       value: subtitle,
                       ghost: 'Subtitle',
@@ -4440,6 +4445,7 @@ class _BookPreview extends StatelessWidget {
                       gap: 2,
                     ),
                     _line(
+                      context,
                       field: _Field.author,
                       value: author.isEmpty ? '' : 'by $author',
                       ghost: 'by Author',
@@ -4453,6 +4459,7 @@ class _BookPreview extends StatelessWidget {
                       alwaysHold: true,
                     ),
                     _line(
+                      context,
                       field: _Field.year,
                       value: edition,
                       ghost: edition.isEmpty ? 'Year' : edition,
@@ -4470,7 +4477,10 @@ class _BookPreview extends StatelessWidget {
           Text(
             'About this collection',
             style: TextStyle(
-              color: about.isEmpty ? _ghost : context.chessColors.foreground,
+              color:
+                  about.isEmpty
+                      ? context.chessColors.hint
+                      : context.chessColors.foreground,
               fontSize: 15,
               height: 20 / 15,
               fontWeight: FontWeight.w600,
@@ -4484,7 +4494,10 @@ class _BookPreview extends StatelessWidget {
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: about.isEmpty ? _ghost : context.chessColors.foreground,
+                color:
+                    about.isEmpty
+                        ? context.chessColors.hint
+                        : context.chessColors.foreground,
                 fontSize: 15,
                 height: 22 / 15,
               ),
@@ -4498,7 +4511,8 @@ class _BookPreview extends StatelessWidget {
   /// One identity line. Empty, it is absent from the page; while its field is
   /// focused (or [alwaysHold], for a field submission needs) it holds its place
   /// with a ghost.
-  Widget _line({
+  Widget _line(
+    BuildContext context, {
     required _Field field,
     required String value,
     required String ghost,
@@ -4514,7 +4528,10 @@ class _BookPreview extends StatelessWidget {
         lit: lit,
         child: Text(
           value.isEmpty ? ghost : value,
-          style: value.isEmpty ? style.copyWith(color: _ghost) : style,
+          style:
+              value.isEmpty
+                  ? style.copyWith(color: context.chessColors.hint)
+                  : style,
         ),
       ),
     );

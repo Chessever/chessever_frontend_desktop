@@ -7,3 +7,8 @@ void stopWebUrlSync() {}
 bool goBackFromWebWorkspace() => false;
 
 void replacePublicNewsArticlePath(NewsLink arrival, String canonicalPath) {}
+
+/// A native window has no browser history: Back stays with the app.
+Object? openWebOverlayEntry(void Function() close) => null;
+
+void closeWebOverlayEntry(Object? entry) {}

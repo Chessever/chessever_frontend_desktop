@@ -10,6 +10,7 @@ import 'package:chessever/desktop/auth/desktop_auth_gate.dart';
 import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
+import 'package:chessever/desktop/shell/desktop_scroll_behavior.dart';
 import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/widgets/desktop_native_update_menu_bridge.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
@@ -81,8 +82,9 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
 
   @override
   void dispose() {
-    if (CbhConversionGateway.handler == _convertCbh)
+    if (CbhConversionGateway.handler == _convertCbh) {
       CbhConversionGateway.handler = null;
+    }
     super.dispose();
   }
 
@@ -99,6 +101,7 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
       themeMode: ref.watch(themeModeProvider),
       themeAnimationDuration: Duration.zero,
       navigatorKey: _desktopNavigatorKey,
+      scrollBehavior: const DesktopScrollBehavior(),
       navigatorObservers: [
         AnalyticsService.instance.routeObserver,
         // Lets the guest reminder see open dialogs so it never stacks on one.
@@ -115,15 +118,22 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
         // widget so a window resize re-runs only that leaf, not this builder
         // and every chrome wrapper below it.
         return _ResponsiveHelperInit(
-          child: FTheme(
-            data: context.chessColors.forui,
-            child: FToaster(
-              child: DesktopNativeUpdateMenuBridge(
-                navigatorKey: _desktopNavigatorKey,
-                child: DesktopPaywallHost(
+          // The browser page reaches under a phone's notch and home
+          // indicator (viewport-fit=cover in web/index.html). Everything
+          // the app draws, dialogs, sheets and toasts above the shell
+          // included, stays inside the safe area. Native windows and
+          // desktop browsers report no insets, so nothing moves there.
+          child: SafeArea(
+            child: FTheme(
+              data: context.chessColors.forui,
+              child: FToaster(
+                child: DesktopNativeUpdateMenuBridge(
                   navigatorKey: _desktopNavigatorKey,
-                  child: DesktopWindowFrame(
-                    child: child ?? const SizedBox.shrink(),
+                  child: DesktopPaywallHost(
+                    navigatorKey: _desktopNavigatorKey,
+                    child: DesktopWindowFrame(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),

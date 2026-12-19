@@ -305,15 +305,15 @@ Future<bool> showResetEditsConfirmation(
     context,
     builder:
         (ctx) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 400,
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               decoration: BoxDecoration(
-                color: context.chessColors.panel,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.chessColors.divider),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -328,16 +328,16 @@ Future<bool> showResetEditsConfirmation(
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.restart_alt_rounded,
-                        color: Color(0xFFEB5757),
+                        color: ctx.chessColors.destructive,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'Clear analysis?',
                         style: TextStyle(
-                          color: context.chessColors.foreground,
+                          color: ctx.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
@@ -348,7 +348,7 @@ Future<bool> showResetEditsConfirmation(
                   Text(
                     'This will wipe the following from this game:',
                     style: TextStyle(
-                      color: context.chessColors.secondary,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -364,7 +364,7 @@ Future<bool> showResetEditsConfirmation(
                       child: Text(
                         '•  $b',
                         style: TextStyle(
-                          color: context.chessColors.secondary,
+                          color: ctx.chessColors.secondary,
                           fontSize: 12,
                           height: 1.5,
                         ),
@@ -374,7 +374,7 @@ Future<bool> showResetEditsConfirmation(
                   Text(
                     'The raw game mainline stays untouched.',
                     style: TextStyle(
-                      color: context.chessColors.secondary,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),

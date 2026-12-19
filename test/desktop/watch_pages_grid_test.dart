@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,12 +12,14 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_page_frame.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 import 'support/phone_screenshots.dart';
+import 'support/watch_library_fixture.dart';
 
 const _events = [
   'Tata Steel Chess 2027',
@@ -27,18 +30,26 @@ const _events = [
   'Sunway Sitges Open 2026',
 ];
 
-String _watchIndex() {
-  final entries = [
-    for (final (i, title) in _events.indexed)
-      for (final (language, code) in [('English', 'en'), ('Spanish', 'es')])
-        if (i.isEven || code == 'en')
-          '{"path":"/watch/tour/event-$i/$code","video":{'
-              '"name":"$title · $language commentary","inLanguage":"$code",'
-              '"publication":{"startDate":"2026-12-0${i + 1}T14:00:00Z"},'
-              '"about":{"name":"$title"}}}',
-  ];
-  return '{"entries":[${entries.join(',')}],"next":null}';
-}
+String _watchLibrary() => watchLibraryJson([
+  for (final (i, title) in _events.indexed)
+    watchEventJson(
+      id: 'tour:event-$i',
+      name: title,
+      videos: [
+        for (final (language, code) in [('English', 'en'), ('Spanish', 'es')])
+          if (i.isEven || code == 'en')
+            watchVideoJson(
+              path: '/watch/tour/event-$i/$code',
+              title: '$title · $language commentary',
+              language: code,
+              languageLabel: language,
+              sessionKey: 'time:$i',
+              sessionLabel: '',
+              sessionTime: '2026-12-0${i + 1}T14:00:00Z',
+            ),
+      ],
+    ),
+]);
 
 String _creators() {
   final rows = [
@@ -65,21 +76,18 @@ String _creators() {
 
 final _client = MockClient((request) async {
   final path = request.url.path;
-  if (path == '/_rankings/watch') {
-    return http.Response('<main class="wh-events-browser"></main>', 200);
+  if (path == '/_rankings/api/watch/streams') {
+    return http.Response(
+      _watchLibrary(),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
   }
   if (path.startsWith('/_rankings/watch/creators')) {
     return http.Response(
       _creators(),
       200,
       headers: {'content-type': 'text/html; charset=utf-8'},
-    );
-  }
-  if (path.endsWith('/api/broadcast/watch-index')) {
-    return http.Response(
-      _watchIndex(),
-      200,
-      headers: {'content-type': 'application/json; charset=utf-8'},
     );
   }
   return http.Response('', 404);
@@ -213,6 +221,29 @@ void main() {
               tester.getRect(find.byType(PageTitleRow).first).left,
               closeTo(edge, 0.5),
             );
+          }
+          if (phone) {
+            // A phone keeps the tabs on a row of their own at touch height,
+            // one segmented control on every Watch tab (never chips), and
+            // the Streams filter sits on screen.
+            final segmented = tester.widget<DesktopSegmentedTabs>(tabs.first);
+            expect(segmented.height, kSitePagePhoneTabHeight, reason: name);
+            expect(
+              tester.getRect(tabs.first).height,
+              greaterThanOrEqualTo(44),
+              reason: name,
+            );
+            if (!name.startsWith('chesscom')) {
+              expect(segmented.wrap, isFalse, reason: name);
+              expect(segmented.expand, isTrue, reason: name);
+            }
+            // Streams has one filter; pages with several scroll them.
+            final select = find.byWidgetPredicate((w) => w is FSelect);
+            for (final element
+                in name == 'streams' ? select.evaluate() : const <Element>[]) {
+              final rect = tester.getRect(find.byWidget(element.widget));
+              expect(rect.right, lessThanOrEqualTo(view.right), reason: name);
+            }
           }
           if (name == 'creators' || name.startsWith('chesscom')) {
             expect(find.byType(DesktopSearchField), findsOneWidget);

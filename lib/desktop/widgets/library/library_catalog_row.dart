@@ -64,10 +64,14 @@ class LibraryCatalogSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final headerFill =
+        context.chessColors.isLight
+            ? context.chessColors.hover
+            : kBlackColor.withValues(alpha: 0.34);
     final text = Text(
       label,
       style: TextStyle(
-        color: context.chessColors.foreground.withValues(alpha: 0.52),
+        color: context.chessColors.subduedText(darkAlpha: 0.52),
         fontSize: 10.5,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
@@ -79,12 +83,12 @@ class LibraryCatalogSectionLabel extends StatelessWidget {
         height: 25,
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        color: kBlackColor.withValues(alpha: 0.34),
+        color: headerFill,
         child: text,
       );
     }
     return ColoredBox(
-      color: kBlackColor.withValues(alpha: 0.34),
+      color: headerFill,
       child: FTheme(
         data: context.chessColors.forui,
         child: Semantics(

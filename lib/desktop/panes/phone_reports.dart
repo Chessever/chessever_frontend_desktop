@@ -210,7 +210,7 @@ class _PhoneReportDay extends StatelessWidget {
                 expanded
                     ? Icons.keyboard_arrow_up_rounded
                     : Icons.keyboard_arrow_down_rounded,
-                color: context.chessColors.foreground.withValues(alpha: .5),
+                color: context.chessColors.subduedText(darkAlpha: .5),
                 size: 20,
               ),
             ],

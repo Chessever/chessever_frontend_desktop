@@ -992,7 +992,7 @@ class _CouponState extends State<_Coupon> {
         const SizedBox(height: 8),
         _button(
           context,
-          'Give Premium',
+          'Gift Premium',
           context.chessColors.hover,
           () => widget.onLink('/gift'),
           darkText: false,

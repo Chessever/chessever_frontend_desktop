@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
@@ -13,7 +14,19 @@ import 'package:chessever/theme/app_theme.dart';
 /// is required. Uses the same loopback OAuth as the Welcome screen, so it
 /// works inside the shell without any mobile route. Returns true once a
 /// non-anonymous session exists.
+///
+/// In the browser it is the one visitor sign-in sheet with Botvinnik's copy
+/// (its bullets keep "Your draft stays in the composer"), which also merges
+/// the visitor's guest work into the account. The native apps keep this
+/// modal.
 Future<bool> showBotvinnikSignIn(BuildContext context) async {
+  if (kIsWeb || debugBotvinnikUsesVisitorGate) {
+    final signedIn = await requestVisitorGate(
+      context,
+      VisitorGateAction.botvinnik,
+    );
+    return signedIn || botvinnikHasPermanentSession();
+  }
   await showDesktopModal<bool>(
     context,
     maxWidth: 400,
@@ -22,6 +35,10 @@ Future<bool> showBotvinnikSignIn(BuildContext context) async {
   );
   return botvinnikHasPermanentSession();
 }
+
+/// Test seam: takes the browser's visitor-sheet path outside the browser.
+@visibleForTesting
+bool debugBotvinnikUsesVisitorGate = false;
 
 bool botvinnikHasPermanentSession() {
   try {

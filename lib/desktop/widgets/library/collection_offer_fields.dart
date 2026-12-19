@@ -677,7 +677,7 @@ class _CollectionOfferFieldsState extends ConsumerState<CollectionOfferFields> {
 }
 
 TextStyle _hintStyle(BuildContext context) => TextStyle(
-  color: context.chessColors.foreground.withValues(alpha: 0.6),
+  color: context.chessColors.subduedText(darkAlpha: 0.6),
   fontSize: 12,
   height: 1.5,
 );

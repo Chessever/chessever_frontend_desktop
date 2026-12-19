@@ -395,11 +395,17 @@ class SettingsSwitch extends StatelessWidget {
                       .withValues(alpha: 0.35),
                   WidgetState.disabled: context.chessColors.hover,
                   WidgetState.selected: context.chessColors.accent,
-                  WidgetState.any: const Color(0xFF3A3A3D),
+                  WidgetState.any:
+                      context.chessColors.isLight
+                          ? context.chessColors.inactive
+                          : const Color(0xFF3A3A3D),
                 }),
                 thumbColor: FWidgetStateMap({
-                  WidgetState.selected: context.chessColors.foreground,
-                  WidgetState.any: const Color(0xFFD9D9DC),
+                  WidgetState.selected: kWhiteColor,
+                  WidgetState.any:
+                      context.chessColors.isLight
+                          ? kWhiteColor
+                          : const Color(0xFFD9D9DC),
                 }),
               ),
         ),

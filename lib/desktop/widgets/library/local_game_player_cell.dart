@@ -10,12 +10,6 @@ import 'package:chessever/utils/local_pgn_metadata.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/skeleton_widget.dart';
 
-const _kTitleStyle = TextStyle(
-  color: kLightYellowColor,
-  fontSize: 11,
-  fontWeight: FontWeight.w700,
-  height: 1.1,
-);
 const double _kLibraryPlayerFlagGap = 6;
 const double _kLibraryPlayerTitleGap = 4;
 const double _kLibraryPlayerRatingGap = 5;
@@ -117,8 +111,20 @@ class LocalGamePlayerCell extends ConsumerWidget {
   }
 
   Widget? _buildTitleChip(WidgetRef ref, int? fideId) {
+    final titleStyle = TextStyle(
+      color: ref.context.chessColors.highlight,
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+    );
+    Widget titleText(String title) => Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: titleStyle,
+    );
     final tagTitle = ChessTitleUtils.normalize(localPgnTitle(metadata, side));
-    if (tagTitle.isNotEmpty) return _titleText(tagTitle);
+    if (tagTitle.isNotEmpty) return titleText(tagTitle);
     // A title tag only for the opponent means this player was untitled when
     // the game was played; today's title would be wrong.
     if (ChessTitleUtils.carriesTitles(metadata)) return null;
@@ -128,21 +134,10 @@ class LocalGamePlayerCell extends ConsumerWidget {
         .when<Widget?>(
           data: (player) {
             final resolved = ChessTitleUtils.normalize(player?.title ?? '');
-            return resolved.isEmpty ? null : _titleText(resolved);
+            return resolved.isEmpty ? null : titleText(resolved);
           },
           error: (_, _) => null,
-          loading:
-              () =>
-                  const SkeletonWidget(child: Text('GM', style: _kTitleStyle)),
+          loading: () => SkeletonWidget(child: titleText('GM')),
         );
-  }
-
-  Widget _titleText(String title) {
-    return Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: _kTitleStyle,
-    );
   }
 }

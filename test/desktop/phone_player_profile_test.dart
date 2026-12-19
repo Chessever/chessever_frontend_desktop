@@ -65,6 +65,7 @@ Future<void> _profile(
   String name = 'Carlsen, Magnus',
   int fideId = 1503014,
   bool empty = false,
+  bool light = false,
   Widget? downloadedDatabaseDetails,
   Map<String, GroupEventCardModel> eventCards = const {},
   List<PlayerEventData> moreEvents = const [],
@@ -92,6 +93,8 @@ Future<void> _profile(
     2800,
   ];
   final phone = isCompactWebViewport(size);
+  final theme = light ? AppTheme.lightTheme : AppTheme.darkTheme;
+  final colors = theme.extension<ChessColors>()!;
   final profile = PlayerProfileView(
     tabId: 'profile',
     args: PlayerProfileArgs(playerName: name, fideId: fideId),
@@ -230,13 +233,13 @@ Future<void> _profile(
         key: phoneShotKey,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: ThemeData.dark().copyWith(
-            textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Geist'),
+          theme: theme.copyWith(
+            textTheme: theme.textTheme.apply(fontFamily: 'Geist'),
           ),
           home: Scaffold(
-            backgroundColor: kBackgroundColor,
+            backgroundColor: colors.background,
             body: FTheme(
-              data: FThemes.zinc.dark,
+              data: colors.forui,
               child: CompactWebLayout(
                 enabled: true,
                 child: PhoneWebActions(
@@ -382,6 +385,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Recent tournaments'), findsNothing);
     expect(find.text('Invitational'), findsOneWidget);
+  });
+
+  testWidgets('active game filters have a readable count on light profiles', (
+    tester,
+  ) async {
+    await _profile(tester, const Size(390, 850), [], light: true);
+    await tester.tap(find.text('2830'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Games').first);
+    await tester.pumpAndSettle();
+    final badge = find.byWidgetPredicate(
+      (widget) =>
+          widget is Container &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).color == ChessColors.light.error,
+    );
+    final count = find.descendant(of: badge, matching: find.text('1'));
+    expect(
+      tester.widget<Text>(count).style?.color,
+      ChessColors.light.background,
+    );
   });
 
   testWidgets('phone performance filters stay relative to the player', (

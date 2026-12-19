@@ -105,7 +105,15 @@ class _LocalDatabaseRenameDialogState extends State<LocalDatabaseRenameDialog> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: Color(0xFFF87171))),
+              Text(
+                _error!,
+                style: TextStyle(
+                  color:
+                      context.chessColors.isLight
+                          ? context.chessColors.error
+                          : const Color(0xFFF87171),
+                ),
+              ),
             ],
             const SizedBox(height: 20),
             Row(

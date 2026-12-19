@@ -492,8 +492,9 @@ class _RangeSection extends StatelessWidget {
             rangeTrackShape: const RoundedRectRangeSliderTrackShape(),
             rangeValueIndicatorShape:
                 const PaddleRangeSliderValueIndicatorShape(),
-            valueIndicatorTextStyle: const TextStyle(
-              color: kBlackColor,
+            valueIndicatorColor: context.chessColors.accent,
+            valueIndicatorTextStyle: TextStyle(
+              color: context.chessColors.background,
               fontWeight: FontWeight.w700,
               fontSize: 11,
             ),

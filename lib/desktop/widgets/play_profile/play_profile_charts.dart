@@ -6,14 +6,8 @@ import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/services/play/play_stats_summary.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-/// Colour steps shared by every result chart: wins in the brand teal,
-/// draws and losses as two quiet ink steps.
-const Color kPlayWinColor = kPrimaryColor;
-final Color kPlayDrawColor = kWhiteColor.withValues(alpha: 0.42);
-final Color kPlayLossColor = kWhiteColor.withValues(alpha: 0.16);
-
-const TextStyle _kAxis = TextStyle(
-  color: kSecondaryTextColor,
+TextStyle _axis(BuildContext context) => TextStyle(
+  color: context.chessColors.hint,
   fontSize: 10,
   fontWeight: FontWeight.w600,
   fontFeatures: [FontFeature.tabularFigures()],
@@ -111,7 +105,7 @@ class _PlayRatingTimelineState extends State<PlayRatingTimeline> {
                         palette: context.chessColors,
                         labelStyle: DefaultTextStyle.of(
                           context,
-                        ).style.merge(_kAxis),
+                        ).style.merge(_axis(context)),
                         points: points,
                         hover: _hover,
                         right: _right,
@@ -154,7 +148,10 @@ class _Readout extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Text(hovering ? _shortDate(point.playedAt) : 'Latest', style: _kAxis),
+        Text(
+          hovering ? _shortDate(point.playedAt) : 'Latest',
+          style: _axis(context),
+        ),
         const SizedBox(width: 10),
         Text(
           '${point.rating}${point.isProvisional ? '?' : ''}',
@@ -171,7 +168,7 @@ class _Readout extends StatelessWidget {
           style: TextStyle(
             color:
                 d > 0
-                    ? kPlayWinColor
+                    ? context.chessColors.accent
                     : d < 0
                     ? context.chessColors.secondary
                     : context.chessColors.hint,
@@ -186,7 +183,7 @@ class _Readout extends StatelessWidget {
             opp == null ? result : '$result vs $opp',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: _kAxis,
+            style: _axis(context),
           ),
         ),
       ],
@@ -367,7 +364,10 @@ class PlayWdlBar extends StatelessWidget {
                     double w(int v) => c.maxWidth * v / total;
                     return Row(
                       children: [
-                        _Seg(width: w(record.wins), color: kPlayWinColor),
+                        _Seg(
+                          width: w(record.wins),
+                          color: context.chessColors.accent,
+                        ),
                         _Seg(
                           width: w(record.draws),
                           color: context.chessColors.foreground.withValues(
@@ -420,7 +420,7 @@ class PlayFormStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (form.isEmpty) {
-      return const Text('No games yet', style: _kAxis);
+      return Text('No games yet', style: _axis(context));
     }
     return Wrap(
       spacing: 4,
@@ -432,7 +432,7 @@ class PlayFormStrip extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: switch (k) {
-                  PlayStreakKind.win => kPlayWinColor,
+                  PlayStreakKind.win => context.chessColors.accent,
                   PlayStreakKind.draw => context.chessColors.foreground
                       .withValues(alpha: 0.42),
                   PlayStreakKind.loss => context.chessColors.foreground
@@ -505,7 +505,7 @@ class _PlayStrengthChartState extends State<PlayStrengthChart> {
                   : '${focus.from} to ${focus.to}: '
                       '${focus.record.wins}W ${focus.record.draws}D '
                       '${focus.record.losses}L, ${focus.record.scorePct}%',
-              style: _kAxis,
+              style: _axis(context),
             ),
           ),
           const SizedBox(height: 6),
@@ -528,7 +528,7 @@ class _PlayStrengthChartState extends State<PlayStrengthChart> {
                       palette: context.chessColors,
                       labelStyle: DefaultTextStyle.of(
                         context,
-                      ).style.merge(_kAxis),
+                      ).style.merge(_axis(context)),
                       bands: bands,
                       hover: _hover,
                       yourRating: widget.yourRating,
@@ -599,7 +599,7 @@ class _StrengthPainter extends CustomPainter {
       final yours =
           yourRating != null && yourRating! >= b.from && yourRating! <= b.to;
       final active = hover == null || hover == i;
-      final base = pct >= 0.5 ? kPlayWinColor : palette.foreground;
+      final base = pct >= 0.5 ? palette.accent : palette.foreground;
       canvas.drawRRect(
         rect,
         Paint()

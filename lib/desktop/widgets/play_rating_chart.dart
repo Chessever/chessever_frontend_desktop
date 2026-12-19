@@ -404,7 +404,9 @@ class _PlayRatingChartPainter extends CustomPainter {
         'Nov',
         'Dec',
       ];
-      return '${months[d.month - 1]} ${d.day}';
+      return first.year == last.year
+          ? '${months[d.month - 1]} ${d.day}'
+          : '${months[d.month - 1]} ${d.year}';
     }
 
     final leftTp = TextPainter(
@@ -445,7 +447,7 @@ class _PlayRatingChartPainter extends CustomPainter {
     final deltaText = point.delta >= 0 ? '+${point.delta}' : '${point.delta}';
     final deltaColor =
         point.delta > 0
-            ? kGreenColor
+            ? palette.statusGreen
             : point.delta < 0
             ? palette.error
             : palette.hint;

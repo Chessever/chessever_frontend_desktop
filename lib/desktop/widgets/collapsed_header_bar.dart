@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -76,6 +77,12 @@ class CollapsedHeaderBar extends StatelessWidget {
       ),
     );
     final search = searchFocus;
+    // A phone's toolbar already names the page, and its width belongs to
+    // the tabs: the identity keeps only its artwork there (nothing, on a
+    // page without artwork), so the name is not cut to a few letters and the
+    // last tab stays in view. The reveal button still brings the header back.
+    final phoneTabs = navigation != null && isCompactWebLayout(context);
+    final artworkOnly = phoneTabs && leading != null;
     return Container(
       height: height,
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -95,18 +102,34 @@ class CollapsedHeaderBar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (leading case final leading?) ...[
-                    leading,
-                    const SizedBox(width: 10),
+                  if (artworkOnly)
+                    leading!
+                  else ...[
+                    if (leading case final leading?) ...[
+                      leading,
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(child: titleText),
                   ],
-                  Flexible(child: titleText),
                 ],
               ),
             ),
           );
           return Row(
             children: [
-              if (navigation == null)
+              if (phoneTabs && leading == null)
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: !scrollNavigation
+                        ? navigation!
+                        : SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: navigation,
+                          ),
+                  ),
+                )
+              else if (navigation == null)
                 Expanded(
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -116,29 +139,27 @@ class CollapsedHeaderBar extends StatelessWidget {
               else ...[
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth:
-                        bounds.maxWidth >= 900
-                            ? titleMaxWidth
-                            : bounds.maxWidth * .32,
+                    maxWidth: bounds.maxWidth >= 900
+                        ? titleMaxWidth
+                        : bounds.maxWidth * .32,
                   ),
                   child: identity,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child:
-                      !scrollNavigation
-                          ? navigation!
-                          : Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: ScrollEdgeArrows(
-                              axis: Axis.horizontal,
-                              shrinkWrap: true,
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: navigation,
-                              ),
+                  child: !scrollNavigation
+                      ? navigation!
+                      : Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: ScrollEdgeArrows(
+                            axis: Axis.horizontal,
+                            shrinkWrap: true,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: navigation,
                             ),
                           ),
+                        ),
                 ),
               ],
               if (bounds.maxWidth >= trailingMinWidth)

@@ -38,7 +38,10 @@ Future<LibraryFolderDraft?> showLibraryCreateFolderDialog(
   bool allowKindSelection = false,
 }) async {
   if (needsWebAccount &&
-      (!await requestWebAccount(context, 'create a cloud folder') ||
+      (!await requestVisitorGate(
+            context,
+            VisitorGateAction.createCloudFolder,
+          ) ||
           !context.mounted)) {
     return null;
   }
@@ -113,15 +116,15 @@ Future<bool> showLibraryDeleteFolderConfirmation(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: context.chessColors.panel,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.chessColors.divider),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -136,9 +139,9 @@ Future<bool> showLibraryDeleteFolderConfirmation(
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.delete_forever_outlined,
-                        color: Color(0xFFEB5757),
+                        color: ctx.chessColors.destructive,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
@@ -146,7 +149,7 @@ Future<bool> showLibraryDeleteFolderConfirmation(
                         child: Text(
                           'Delete "${folder.name}"?',
                           style: TextStyle(
-                            color: context.chessColors.foreground,
+                            color: ctx.chessColors.foreground,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -161,7 +164,7 @@ Future<bool> showLibraryDeleteFolderConfirmation(
                     'databases, and every game inside them. This cannot be '
                     'undone.',
                     style: TextStyle(
-                      color: context.chessColors.secondary,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -372,11 +375,11 @@ class _LibraryFolderDialogState extends State<_LibraryFolderDialog> {
                   ],
                   if (canShowParentSelector) ...[
                     if (widget.availableParents.isEmpty)
-                      const Text(
+                      Text(
                         'No folders yet. Create a folder first to nest a '
                         'database under it.',
                         style: TextStyle(
-                          color: Color(0xFFEB5757),
+                          color: context.chessColors.destructive,
                           fontSize: 12,
                         ),
                       )
@@ -589,7 +592,7 @@ class _NameField extends StatelessWidget {
             border: Border.all(
               color:
                   hasError
-                      ? const Color(0xFFEB5757)
+                      ? context.chessColors.destructive
                       : context.chessColors.divider,
             ),
           ),
@@ -619,9 +622,12 @@ class _NameField extends StatelessWidget {
         ),
         if (hasError) ...[
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Name cannot be empty.',
-            style: TextStyle(color: Color(0xFFEB5757), fontSize: 11),
+            style: TextStyle(
+              color: context.chessColors.destructive,
+              fontSize: 11,
+            ),
           ),
         ],
       ],

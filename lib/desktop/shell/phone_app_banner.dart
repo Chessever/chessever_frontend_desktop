@@ -450,11 +450,7 @@ class PhoneAppBanner extends StatelessWidget {
               child: SizedBox.square(
                 dimension: 44,
                 child: Center(
-                  child: Icon(
-                    FIcons.x,
-                    size: 18,
-                    color: context.chessColors.secondary,
-                  ),
+                  child: Icon(FIcons.x, size: 18, color: kWhiteColor70),
                 ),
               ),
             );
@@ -522,7 +518,7 @@ class PhoneAppBanner extends StatelessWidget {
                                       fontSize: 17,
                                       letterSpacing: -.6,
                                       height: 1.16,
-                                      color: context.chessColors.foreground,
+                                      color: kWhiteColor,
                                     ),
                                   ),
                                   const SizedBox(height: 3),
@@ -588,7 +584,7 @@ class _Rating extends StatelessWidget {
             Text(
               value,
               style: TextStyle(
-                color: context.chessColors.foreground,
+                color: kWhiteColor,
                 fontFamily: 'Geist',
                 fontSize: 12,
                 height: 1.15,

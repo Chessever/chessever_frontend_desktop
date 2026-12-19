@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart' show ListEquality;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -14,6 +19,7 @@ import 'package:chessever/desktop/site_pages/content/gift.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
     show kSiteSectionBodyKey;
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -97,6 +103,114 @@ class SiteGiftPage extends StatelessWidget {
 TextStyle _description(BuildContext context) =>
     TextStyle(color: context.chessColors.secondary, fontSize: 14, height: 1.5);
 
+/// The composer field a checkout problem belongs to, so the message sits
+/// under that field instead of beside the button.
+@visibleForTesting
+enum GiftProblemField { recipient, email, buyer, message, schedule }
+
+/// The field [problem] (from [GiftDraft.problem]) is about, or null for a
+/// problem that belongs to no one field (a server answer).
+@visibleForTesting
+GiftProblemField? giftProblemField(GiftDraft draft, String problem) {
+  if (problem == 'Who is the gift for?') return GiftProblemField.recipient;
+  if (problem.startsWith('Keep each name under')) {
+    return draft.recipientName.trim().length > giftNameMaxLength
+        ? GiftProblemField.recipient
+        : GiftProblemField.buyer;
+  }
+  if (problem == 'Enter the email the gift should go to.') {
+    return GiftProblemField.email;
+  }
+  if (problem == 'Sign the gift with your name.') {
+    return GiftProblemField.buyer;
+  }
+  if (problem.startsWith('Keep the message to')) {
+    return GiftProblemField.message;
+  }
+  if (problem.startsWith('Pick a') || problem.startsWith('Gifts can be')) {
+    return GiftProblemField.schedule;
+  }
+  return null;
+}
+
+String _money(double value) => '\$${value.toStringAsFixed(2)}';
+
+/// The price next to "A year of ChessEver Premium": the visitor's regional
+/// annual price from the same quote as /premium, and while the holiday sale
+/// runs, what HOLIDAYS27 takes it to (applied by checkout, with no code box).
+/// Checkout reprices on the server, so a missing quote only says Stripe
+/// shows the price.
+class _GiftPrice extends ConsumerWidget {
+  const _GiftPrice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prices = ref.watch(sitePremiumPricesProvider);
+    final priceStyle = TextStyle(
+      color: context.chessColors.foreground,
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    const title = Expanded(
+      child: Text(
+        'A year of ChessEver Premium',
+        style: PageTitleRow.sectionStyle,
+      ),
+    );
+    final annual = prices.valueOrNull?.annual;
+    if (annual == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          Row(children: [title]),
+          Text(
+            prices.hasError
+                ? 'One payment, it never renews. Stripe shows your price before you pay.'
+                : 'One payment, it never renews.',
+            style: _description(context),
+          ),
+        ],
+      );
+    }
+    // The regular annual price only. Whether a campaign code reaches gift
+    // checkout is decided by the gift function's configuration, which the
+    // page cannot see, so Stripe shows any discount before payment.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            title,
+            Text(
+              _money(annual),
+              key: const ValueKey('gift-price'),
+              style: priceStyle,
+            ),
+          ],
+        ),
+        Text(
+          'One payment, it never renews. Stripe shows your final price '
+          'before you pay.',
+          style: _description(context),
+        ),
+      ],
+    );
+  }
+}
+
+List<String> _texts(GiftDraft draft) => [
+  draft.recipientName,
+  draft.recipientEmail,
+  draft.message,
+  draft.buyerName,
+  draft.time,
+];
+
 class _GiftComposer extends HookWidget {
   const _GiftComposer({required this.wide});
   final bool wide;
@@ -115,6 +229,17 @@ class _GiftComposer extends HookWidget {
     final sendNow = useState(false);
     final submitting = useState(false);
     final error = useState<String?>(null);
+    final errorField = useState<GiftProblemField?>(null);
+    // The texts the shown problem was found in. forui reports caret moves
+    // (a field taking focus) through onChange too, so only a real edit
+    // clears the problem.
+    final errorTexts = useRef<List<String>?>(null);
+    final focus = {
+      for (final field in GiftProblemField.values) field: useFocusNode(),
+    };
+    final anchors = useMemoized(
+      () => {for (final field in GiftProblemField.values) field: GlobalKey()},
+    );
     useListenable(recipient);
     useListenable(message);
     useListenable(buyer);
@@ -134,8 +259,32 @@ class _GiftComposer extends HookWidget {
     Future<void> checkout() async {
       if (submitting.value) return;
       final draft = currentDraft();
-      error.value = draft.problem(DateTime.now());
-      if (error.value != null) return;
+      final problem = draft.problem(DateTime.now());
+      final field = problem == null ? null : giftProblemField(draft, problem);
+      error.value = problem;
+      errorField.value = field;
+      errorTexts.value = _texts(draft);
+      if (problem != null) {
+        // Bring the field the problem is about into view and put the caret
+        // in it, so the message is read where it can be fixed.
+        if (field != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final target = anchors[field]?.currentContext;
+            if (target != null && target.mounted) {
+              unawaited(
+                Scrollable.ensureVisible(
+                  target,
+                  alignment: 0.2,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                ),
+              );
+            }
+            focus[field]?.requestFocus();
+          });
+        }
+        return;
+      }
       submitting.value = true;
       try {
         final session =
@@ -166,7 +315,26 @@ class _GiftComposer extends HookWidget {
       }
     }
 
-    void clearError() => error.value = null;
+    void clearError() {
+      error.value = null;
+      errorField.value = null;
+      errorTexts.value = null;
+    }
+
+    void edited() {
+      final before = errorTexts.value;
+      final now = _texts(currentDraft());
+      if (before == null || !const ListEquality<String>().equals(before, now)) {
+        clearError();
+      }
+    }
+
+    Widget? fieldError(GiftProblemField field) =>
+        errorField.value == field && error.value != null
+            ? Text(error.value!)
+            : null;
+    Widget anchor(GiftProblemField field, Widget child) =>
+        KeyedSubtree(key: anchors[field], child: child);
     final form = _GiftPanel(
       child: AutofillGroup(
         child: Column(
@@ -175,37 +343,52 @@ class _GiftComposer extends HookWidget {
           children: [
             _FieldPair(
               wide: wide,
-              first: FTextField(
-                label: const Text('Their name'),
-                controller: recipient,
-                enabled: !submitting.value,
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(giftNameMaxLength),
-                ],
-                onChange: (_) => clearError(),
+              first: anchor(
+                GiftProblemField.recipient,
+                FTextField(
+                  label: const Text('Their name'),
+                  controller: recipient,
+                  focusNode: focus[GiftProblemField.recipient],
+                  error: fieldError(GiftProblemField.recipient),
+                  enabled: !submitting.value,
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(giftNameMaxLength),
+                  ],
+                  onChange: (_) => edited(),
+                ),
               ),
-              second: FTextField(
-                label: const Text('Their email'),
-                controller: email,
-                keyboardType: TextInputType.emailAddress,
-                enabled: !submitting.value,
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(giftEmailMaxLength),
-                ],
-                onChange: (_) => clearError(),
+              second: anchor(
+                GiftProblemField.email,
+                FTextField(
+                  label: const Text('Their email'),
+                  controller: email,
+                  focusNode: focus[GiftProblemField.email],
+                  error: fieldError(GiftProblemField.email),
+                  keyboardType: TextInputType.emailAddress,
+                  enabled: !submitting.value,
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(giftEmailMaxLength),
+                  ],
+                  onChange: (_) => edited(),
+                ),
               ),
             ),
-            FTextField(
-              label: const Text('Your message'),
-              hint: 'A year of every tournament, live. Merry Christmas.',
-              controller: message,
-              minLines: 3,
-              maxLines: 5,
-              enabled: !submitting.value,
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(giftMessageMaxLength),
-              ],
-              onChange: (_) => clearError(),
+            anchor(
+              GiftProblemField.message,
+              FTextField(
+                label: const Text('Your message'),
+                hint: 'A year of every tournament, live. Merry Christmas.',
+                controller: message,
+                focusNode: focus[GiftProblemField.message],
+                error: fieldError(GiftProblemField.message),
+                minLines: 3,
+                maxLines: 5,
+                enabled: !submitting.value,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(giftMessageMaxLength),
+                ],
+                onChange: (_) => edited(),
+              ),
             ),
             Align(
               alignment: Alignment.centerRight,
@@ -214,15 +397,20 @@ class _GiftComposer extends HookWidget {
                 style: _description(context),
               ),
             ),
-            FTextField(
-              label: const Text('Signed'),
-              controller: buyer,
-              hint: 'Your name',
-              enabled: !submitting.value,
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(giftNameMaxLength),
-              ],
-              onChange: (_) => clearError(),
+            anchor(
+              GiftProblemField.buyer,
+              FTextField(
+                label: const Text('Signed'),
+                controller: buyer,
+                hint: 'Your name',
+                focusNode: focus[GiftProblemField.buyer],
+                error: fieldError(GiftProblemField.buyer),
+                enabled: !submitting.value,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(giftNameMaxLength),
+                ],
+                onChange: (_) => edited(),
+              ),
             ),
             const Text(
               'When should it arrive?',
@@ -253,12 +441,17 @@ class _GiftComposer extends HookWidget {
                     clearError();
                   },
                 ),
-                second: FTextField(
-                  label: const Text('Time (24-hour)'),
-                  hint: '08:00',
-                  controller: clock,
-                  enabled: !submitting.value,
-                  onChange: (_) => clearError(),
+                second: anchor(
+                  GiftProblemField.schedule,
+                  FTextField(
+                    label: const Text('Time (24-hour)'),
+                    hint: '08:00',
+                    controller: clock,
+                    focusNode: focus[GiftProblemField.schedule],
+                    error: fieldError(GiftProblemField.schedule),
+                    enabled: !submitting.value,
+                    onChange: (_) => edited(),
+                  ),
                 ),
               ),
               FSelect<String>(
@@ -276,14 +469,8 @@ class _GiftComposer extends HookWidget {
               ),
             ],
             const _DividerLine(),
-            Text(
-              'A year of ChessEver Premium',
-              style: PageTitleRow.sectionStyle.copyWith(
-                color: context.chessColors.foreground,
-              ),
-            ),
-            Text('One payment, it never renews.', style: _description(context)),
-            if (error.value case final failure?)
+            const _GiftPrice(),
+            if (error.value case final failure? when errorField.value == null)
               Semantics(
                 liveRegion: true,
                 child: Text(
@@ -372,7 +559,7 @@ class _GiftPreview extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${sender.isEmpty ? 'You' : sender} gave you a year of ChessEver Premium.',
+                          '${sender.isEmpty ? 'Someone who loves chess' : sender} gave you a year of ChessEver Premium.',
                           style: _description(context),
                         ),
                         if (draft.message.trim().isNotEmpty)

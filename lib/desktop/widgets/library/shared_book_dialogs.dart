@@ -404,7 +404,7 @@ Future<bool> confirmRemoveSharedBook(
     maxWidth: 440,
     builder:
         (modalContext) => FTheme(
-          data: context.chessColors.forui,
+          data: modalContext.chessColors.forui,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
             child: Column(

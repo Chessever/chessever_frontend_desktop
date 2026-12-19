@@ -8,6 +8,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/play/play_from_here.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -81,6 +83,10 @@ class OpeningExplorerPane extends HookConsumerWidget {
     // Cleared automatically when the explored position changes (the
     // pin only makes sense at the FEN it was opened from).
     final pinnedGamesUci = useState<String?>(null);
+    // Phone width: which panel sits under the board.
+    final compactSection = useState<_CompactExplorerSection>(
+      _CompactExplorerSection.moves,
+    );
     // History as `(Position, Move?)` pairs — same shape the BoardPane
     // uses, just simpler since we don't load PGNs here. Cursor lets the
     // user step through the line they explored with arrow keys.
@@ -401,6 +407,86 @@ class OpeningExplorerPane extends HookConsumerWidget {
       ),
     };
 
+    final compact = isCompactWebLayout(context);
+    void showGames(String uci) {
+      pinnedGamesUci.value = uci;
+      if (compact) compactSection.value = _CompactExplorerSection.games;
+    }
+
+    Widget gamesRail() => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GamesRailHeader(scopedPlayer: effectiveScopedPlayer),
+        Container(height: 1, color: context.chessColors.divider),
+        if (pinnedGamesUci.value != null) ...[
+          _PinnedUciChip(
+            fen: position.fen,
+            uci: pinnedGamesUci.value!,
+            onClear: () => pinnedGamesUci.value = null,
+          ),
+          Container(height: 1, color: context.chessColors.divider),
+        ],
+        Expanded(
+          child: DesktopPositionGamesTable(
+            fen: position.fen,
+            moves: lineUcis,
+            uci: pinnedGamesUci.value,
+            exactFenSearch: exactFenSearch.value,
+          ),
+        ),
+        ExplorerFilterBar(compact: true, scopedPlayer: effectiveScopedPlayer),
+      ],
+    );
+
+    Widget boardColumn({bool compact = false, double? maxBoardSize}) =>
+        _BoardColumn(
+          tabId: tabId,
+          position: position,
+          flipped: flipped.value,
+          lastMove: lastMove,
+          onMove: onBoardMove,
+          canGoBack: canBack,
+          canGoForward: canForward,
+          onFirst: () => jumpTo(0),
+          onPrev: () => jumpTo(cursor.value - 1),
+          onNext: () => jumpTo(cursor.value + 1),
+          onLast: () => jumpTo(history.value.length - 1),
+          onFlip: () => flipped.value = !flipped.value,
+          moveLabel: _moveLabel(history.value, cursor.value),
+          playFromHereStartingFen:
+              notationMoves.isEmpty ? null : notationStartPosition.fen,
+          playFromHereMovesUci: notationMoves,
+          compact: compact,
+          maxBoardSize: maxBoardSize,
+        );
+
+    Widget movesPanel() => ColoredBox(
+      color: context.chessColors.panel,
+      child: DesktopOpeningExplorer(
+        onMove: playUci,
+        onShowGames: showGames,
+        // The games rail lists the board position's games:
+        // a move row leads to the next position's, the
+        // list icon pins the row's move.
+        warmPositionGames: !exactFenSearch.value,
+        warmPinnedGames: !exactFenSearch.value,
+      ),
+    );
+
+    Widget notationPanel() => NotationLadderView(
+      game: notationGame,
+      activePointer: activeNotationPointer,
+      onJump: jumpNotation,
+      userNags: notationNags.value,
+      onSetUserQualityNag: setNotationQualityNag,
+      onToggleUserNag: toggleNotationNag,
+      onClearUserNags: clearNotationNags,
+      onSetMoveComment: setNotationComment,
+      useFigurine: notationUseFigurine,
+      rawPgnMode: notationRawPgnMode,
+      pieceAssets: notationPieceAssets,
+    );
+
     return Shortcuts(
       shortcuts: editableAwareShortcuts(shortcuts),
       child: Actions(
@@ -409,131 +495,82 @@ class OpeningExplorerPane extends HookConsumerWidget {
           focusNode: focusNode,
           autofocus: true,
           canRequestFocus: true,
-          child: ResizableSplitView(
-            axis: Axis.horizontal,
-            storageKey: 'opening_explorer.main.v2',
-            children: [
-              // LEFT — games for the current FEN (mirrors board pane's
-              // dismissible left games rail). Filter access lives in the
-              // header popover so the rail keeps full height for game rows.
-              SplitChild(
-                minSize: 220,
-                maxSize: 520,
-                initialWeight: 0.29,
-                label: 'Games',
-                collapsedIcon: Icons.view_list_rounded,
-                dismissible: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _GamesRailHeader(scopedPlayer: effectiveScopedPlayer),
-                    Container(height: 1, color: context.chessColors.divider),
-                    if (pinnedGamesUci.value != null) ...[
-                      _PinnedUciChip(
-                        fen: position.fen,
-                        uci: pinnedGamesUci.value!,
-                        onClear: () => pinnedGamesUci.value = null,
+          child:
+              compact
+                  ? _CompactExplorerLayout(
+                    section: compactSection.value,
+                    onSection: (next) => compactSection.value = next,
+                    board:
+                        (maxBoardSize) => boardColumn(
+                          compact: true,
+                          maxBoardSize: maxBoardSize,
+                        ),
+                    moves: movesPanel,
+                    games: gamesRail,
+                    notation: notationPanel,
+                  )
+                  : ResizableSplitView(
+                    axis: Axis.horizontal,
+                    storageKey: 'opening_explorer.main.v2',
+                    children: [
+                      // LEFT — games for the current FEN (mirrors board
+                      // pane's dismissible left games rail). Filter access
+                      // lives in the header popover so the rail keeps full
+                      // height for game rows.
+                      SplitChild(
+                        minSize: 220,
+                        maxSize: 520,
+                        initialWeight: 0.29,
+                        label: 'Games',
+                        collapsedIcon: Icons.view_list_rounded,
+                        dismissible: true,
+                        child: gamesRail(),
                       ),
-                      Container(height: 1, color: context.chessColors.divider),
-                    ],
-                    Expanded(
-                      child: DesktopPositionGamesTable(
-                        fen: position.fen,
-                        moves: lineUcis,
-                        uci: pinnedGamesUci.value,
-                        exactFenSearch: exactFenSearch.value,
+                      // CENTER — board column with breadcrumb + nav. Same
+                      // slot the board pane uses for chrome + board +
+                      // MoveNavigationBar.
+                      SplitChild(
+                        minSize: 380,
+                        initialWeight: 0.41,
+                        label: 'Board',
+                        collapsedIcon: Icons.grid_on_rounded,
+                        dismissible: false,
+                        child: boardColumn(),
                       ),
-                    ),
-                    ExplorerFilterBar(
-                      compact: true,
-                      scopedPlayer: effectiveScopedPlayer,
-                    ),
-                  ],
-                ),
-              ),
-              // CENTER — board column with breadcrumb + nav. Same slot the
-              // board pane uses for chrome + board + MoveNavigationBar.
-              SplitChild(
-                minSize: 380,
-                initialWeight: 0.41,
-                label: 'Board',
-                collapsedIcon: Icons.grid_on_rounded,
-                dismissible: false,
-                child: _BoardColumn(
-                  tabId: tabId,
-                  position: position,
-                  flipped: flipped.value,
-                  lastMove: lastMove,
-                  onMove: onBoardMove,
-                  canGoBack: canBack,
-                  canGoForward: canForward,
-                  onFirst: () => jumpTo(0),
-                  onPrev: () => jumpTo(cursor.value - 1),
-                  onNext: () => jumpTo(cursor.value + 1),
-                  onLast: () => jumpTo(history.value.length - 1),
-                  onFlip: () => flipped.value = !flipped.value,
-                  moveLabel: _moveLabel(history.value, cursor.value),
-                  playFromHereStartingFen:
-                      notationMoves.isEmpty ? null : notationStartPosition.fen,
-                  playFromHereMovesUci: notationMoves,
-                ),
-              ),
-              // RIGHT — analysis rail. Vertical split mirroring the board
-              // pane: top 60% is the explorer move stats (analogous to the
-              // notation panel slot), bottom 40% is the notation ladder
-              // (analogous to the engine slot).
-              SplitChild(
-                minSize: 280,
-                initialWeight: 0.30,
-                label: 'Analysis',
-                collapsedIcon: Icons.analytics_outlined,
-                child: ResizableSplitView(
-                  axis: Axis.vertical,
-                  storageKey: 'opening_explorer.right_rail.v3',
-                  children: [
-                    SplitChild(
-                      minSize: 200,
-                      initialWeight: 0.60,
-                      label: 'Moves',
-                      collapsedIcon: Icons.account_tree_outlined,
-                      child: ColoredBox(
-                        color: context.chessColors.panel,
-                        child: DesktopOpeningExplorer(
-                          onMove: playUci,
-                          onShowGames: (uci) => pinnedGamesUci.value = uci,
-                          // The games rail lists the board position's games:
-                          // a move row leads to the next position's, the
-                          // list icon pins the row's move.
-                          warmPositionGames: !exactFenSearch.value,
-                          warmPinnedGames: !exactFenSearch.value,
+                      // RIGHT — analysis rail. Vertical split mirroring the
+                      // board pane: top 60% is the explorer move stats
+                      // (analogous to the notation panel slot), bottom 40%
+                      // is the notation ladder (analogous to the engine
+                      // slot).
+                      SplitChild(
+                        minSize: 280,
+                        initialWeight: 0.30,
+                        label: 'Analysis',
+                        collapsedIcon: Icons.analytics_outlined,
+                        child: ResizableSplitView(
+                          axis: Axis.vertical,
+                          storageKey: 'opening_explorer.right_rail.v3',
+                          children: [
+                            SplitChild(
+                              minSize: 200,
+                              initialWeight: 0.60,
+                              label: 'Moves',
+                              collapsedIcon: Icons.account_tree_outlined,
+                              child: movesPanel(),
+                            ),
+                            SplitChild(
+                              minSize: 180,
+                              initialWeight: 0.40,
+                              label: 'Notation',
+                              collapsedIcon: Icons.format_list_numbered_rounded,
+                              initialCollapsed: true,
+                              child: notationPanel(),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    SplitChild(
-                      minSize: 180,
-                      initialWeight: 0.40,
-                      label: 'Notation',
-                      collapsedIcon: Icons.format_list_numbered_rounded,
-                      initialCollapsed: true,
-                      child: NotationLadderView(
-                        game: notationGame,
-                        activePointer: activeNotationPointer,
-                        onJump: jumpNotation,
-                        userNags: notationNags.value,
-                        onSetUserQualityNag: setNotationQualityNag,
-                        onToggleUserNag: toggleNotationNag,
-                        onClearUserNags: clearNotationNags,
-                        onSetMoveComment: setNotationComment,
-                        useFigurine: notationUseFigurine,
-                        rawPgnMode: notationRawPgnMode,
-                        pieceAssets: notationPieceAssets,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+                    ],
+                  ),
         ),
       ),
     );
@@ -559,10 +596,18 @@ class _BoardColumn extends ConsumerWidget {
     required this.moveLabel,
     required this.playFromHereStartingFen,
     required this.playFromHereMovesUci,
+    this.compact = false,
+    this.maxBoardSize,
   });
 
   final String tabId;
   final Position position;
+
+  /// Phone-width layout: a full-width board in a column sized to content.
+  final bool compact;
+
+  /// Largest board edge in [compact] mode.
+  final double? maxBoardSize;
   final bool flipped;
   final Move? lastMove;
   final void Function(Move move, {bool? viaDragAndDrop}) onMove;
@@ -580,8 +625,7 @@ class _BoardColumn extends ConsumerWidget {
   static const double _evalBarWidth = 22;
   static const double _evalBarGap = 12;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget _boardRow(double boardSize, cg.ValidMoves validMoves) {
     final orientation = flipped ? Side.black : Side.white;
     final isCheck = position.isCheck;
     final sideToMove = position.turn;
@@ -591,12 +635,105 @@ class _BoardColumn extends ConsumerWidget {
             : (sideToMove == Side.white
                 ? cg.PlayerSide.white
                 : cg.PlayerSide.black);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: _evalBarWidth,
+          height: boardSize,
+          child: _ExplorerEvalBar(
+            fen: position.fen,
+            width: _evalBarWidth,
+            height: boardSize,
+            isFlipped: flipped,
+          ),
+        ),
+        const SizedBox(width: _evalBarGap),
+        SizedBox(
+          width: boardSize,
+          height: boardSize,
+          child: Consumer(
+            builder:
+                (context, ref, _) => GestureDetector(
+                  onSecondaryTapUp: (details) {
+                    showPlayFromHereDialog(
+                      context,
+                      ref,
+                      seed: PlayFromHereSeed(
+                        fen: position.fen,
+                        startingFen: playFromHereStartingFen,
+                        movesUci: playFromHereMovesUci,
+                      ),
+                    );
+                  },
+                  child: DesktopChessBoard(
+                    presentationWorkspace: 'explorer:$tabId',
+                    onPresentationStep:
+                        (delta) => delta < 0 ? onPrev() : onNext(),
+                    onPresentationJump:
+                        (delta) => delta < 0 ? onFirst() : onLast(),
+                    onPresentationFlip: onFlip,
+                    size: boardSize,
+                    fen: position.fen,
+                    orientation: orientation,
+                    playerSide: playerSide,
+                    sideToMove: sideToMove,
+                    validMoves: validMoves,
+                    isCheck: isCheck,
+                    lastMove: lastMove,
+                    onMove: onMove,
+                    shapes: const fic.ISet<cg.Shape>.empty(),
+                  ),
+                ),
+          ),
+        ),
+      ],
+    );
+  }
 
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     // Generated once per position, not on every resize frame inside the
-    // LayoutBuilder below; a fresh object there also made the board treat
+    // LayoutBuilders below; a fresh object there also made the board treat
     // its legal moves as changed each frame.
     final validMoves = makeLegalMoves(position);
-
+    final navigation = MoveNavigationBar(
+      canGoBack: canGoBack,
+      canGoForward: canGoForward,
+      onFirst: onFirst,
+      onPrevious: onPrev,
+      onNext: onNext,
+      onLast: onLast,
+      onFlipBoard: onFlip,
+      moveLabel: moveLabel,
+    );
+    if (compact) {
+      // Phone width: the board takes the full width (capped by
+      // [maxBoardSize] so the explorer below keeps room) and the column
+      // sizes itself to its content.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final byWidth =
+              constraints.maxWidth - 16 - _evalBarWidth - _evalBarGap;
+          final cap = maxBoardSize ?? byWidth;
+          final boardSize =
+              (byWidth < cap ? byWidth : cap).clamp(120.0, 760.0).toDouble();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PositionBreadcrumb(position: position, compact: true),
+              Container(height: 1, color: context.chessColors.divider),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Center(child: _boardRow(boardSize, validMoves)),
+              ),
+              navigation,
+            ],
+          );
+        },
+      );
+    }
     return Column(
       children: [
         _PositionBreadcrumb(position: position),
@@ -614,78 +751,12 @@ class _BoardColumn extends ConsumerWidget {
                         ? availableWidth
                         : availableHeight;
                 final boardSize = maxBoard.clamp(360.0, 760.0).toDouble();
-                return Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: _evalBarWidth,
-                        height: boardSize,
-                        child: _ExplorerEvalBar(
-                          fen: position.fen,
-                          width: _evalBarWidth,
-                          height: boardSize,
-                          isFlipped: flipped,
-                        ),
-                      ),
-                      const SizedBox(width: _evalBarGap),
-                      SizedBox(
-                        width: boardSize,
-                        height: boardSize,
-                        child: Consumer(
-                          builder:
-                              (context, ref, _) => GestureDetector(
-                                onSecondaryTapUp: (details) {
-                                  showPlayFromHereDialog(
-                                    context,
-                                    ref,
-                                    seed: PlayFromHereSeed(
-                                      fen: position.fen,
-                                      startingFen: playFromHereStartingFen,
-                                      movesUci: playFromHereMovesUci,
-                                    ),
-                                  );
-                                },
-                                child: DesktopChessBoard(
-                                  presentationWorkspace: 'explorer:$tabId',
-                                  onPresentationStep:
-                                      (delta) =>
-                                          delta < 0 ? onPrev() : onNext(),
-                                  onPresentationJump:
-                                      (delta) =>
-                                          delta < 0 ? onFirst() : onLast(),
-                                  onPresentationFlip: onFlip,
-                                  size: boardSize,
-                                  fen: position.fen,
-                                  orientation: orientation,
-                                  playerSide: playerSide,
-                                  sideToMove: sideToMove,
-                                  validMoves: validMoves,
-                                  isCheck: isCheck,
-                                  lastMove: lastMove,
-                                  onMove: onMove,
-                                  shapes: const fic.ISet<cg.Shape>.empty(),
-                                ),
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
+                return Center(child: _boardRow(boardSize, validMoves));
               },
             ),
           ),
         ),
-        MoveNavigationBar(
-          canGoBack: canGoBack,
-          canGoForward: canGoForward,
-          onFirst: onFirst,
-          onPrevious: onPrev,
-          onNext: onNext,
-          onLast: onLast,
-          onFlipBoard: onFlip,
-          moveLabel: moveLabel,
-        ),
+        navigation,
       ],
     );
   }
@@ -783,8 +854,9 @@ class _PinnedUciChip extends StatelessWidget {
 /// move + a quiet copy-FEN button. Replaces the mobile screen's
 /// app-bar.
 class _PositionBreadcrumb extends StatefulWidget {
-  const _PositionBreadcrumb({required this.position});
+  const _PositionBreadcrumb({required this.position, this.compact = false});
   final Position position;
+  final bool compact;
 
   @override
   State<_PositionBreadcrumb> createState() => _PositionBreadcrumbState();
@@ -807,7 +879,10 @@ class _PositionBreadcrumbState extends State<_PositionBreadcrumb> {
     final sideToMove =
         widget.position.turn == Side.white ? 'White to move' : 'Black to move';
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+      padding:
+          widget.compact
+              ? const EdgeInsets.fromLTRB(16, 8, 12, 8)
+              : const EdgeInsets.fromLTRB(20, 12, 12, 12),
       child: Row(
         children: [
           Container(
@@ -1123,4 +1198,84 @@ class _LastIntent extends Intent {
 
 class _FlipIntent extends Intent {
   const _FlipIntent();
+}
+
+enum _CompactExplorerSection { moves, games, notation }
+
+/// Phone-width Opening Explorer: the board on top at full width, then one
+/// panel (Moves, Games or Notation) under it. The desktop three-pane split
+/// needs about 880 px and crushed every pane on a phone.
+class _CompactExplorerLayout extends StatelessWidget {
+  const _CompactExplorerLayout({
+    required this.section,
+    required this.onSection,
+    required this.board,
+    required this.moves,
+    required this.games,
+    required this.notation,
+  });
+
+  final _CompactExplorerSection section;
+  final ValueChanged<_CompactExplorerSection> onSection;
+  final Widget Function(double maxBoardSize) board;
+  final Widget Function() moves;
+  final Widget Function() games;
+  final Widget Function() notation;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep at least about 45% of the height for the panel under the
+        // board; a tall phone gets a full-width board.
+        final maxBoardSize =
+            constraints.maxHeight.isFinite
+                ? (constraints.maxHeight * 0.42).clamp(160.0, 760.0)
+                : 760.0;
+        final panel = switch (section) {
+          _CompactExplorerSection.moves => moves(),
+          _CompactExplorerSection.games => games(),
+          _CompactExplorerSection.notation => notation(),
+        };
+        return ColoredBox(
+          color: context.chessColors.background,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              board(maxBoardSize.toDouble()),
+              Container(height: 1, color: context.chessColors.divider),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: DesktopSegmentedTabs<_CompactExplorerSection>(
+                  key: const ValueKey('opening-explorer-compact-tabs'),
+                  expand: true,
+                  selected: section,
+                  onChanged: onSection,
+                  tabs: const [
+                    DesktopSegmentedTab(
+                      value: _CompactExplorerSection.moves,
+                      label: 'Moves',
+                      icon: Icons.account_tree_outlined,
+                    ),
+                    DesktopSegmentedTab(
+                      value: _CompactExplorerSection.games,
+                      label: 'Games',
+                      icon: Icons.view_list_rounded,
+                    ),
+                    DesktopSegmentedTab(
+                      value: _CompactExplorerSection.notation,
+                      label: 'Notation',
+                      icon: Icons.format_list_numbered_rounded,
+                    ),
+                  ],
+                ),
+              ),
+              Container(height: 1, color: context.chessColors.divider),
+              Expanded(child: panel),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

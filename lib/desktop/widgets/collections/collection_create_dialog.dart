@@ -22,8 +22,8 @@ Future<String?> showCreateCollectionDialog(BuildContext context) =>
       barrierColor: Colors.black.withValues(alpha: 0.55),
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder:
-          (_, _, _) => FTheme(
-            data: context.chessColors.forui,
+          (dialogContext, _, _) => FTheme(
+            data: dialogContext.chessColors.forui,
             child: const _CreateCollectionDialog(),
           ),
     );

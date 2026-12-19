@@ -46,7 +46,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests.last.timeControlCategory, isNull);
       expect(requests.last.preferredRatingTimeControl, 'classical');
-      expect(find.text('6 of 6 games'), findsOneWidget);
+      expect(find.text('All 6 games'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('player-overview-tempo-classical')),
       );
@@ -56,7 +56,7 @@ void main() {
       await tester.tap(find.text('All'));
       await tester.pumpAndSettle();
       expect(requests.last.timeControlCategory, isNull);
-      expect(find.text('6 of 6 games'), findsOneWidget);
+      expect(find.text('All 6 games'), findsOneWidget);
     },
   );
 
@@ -93,14 +93,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final toolbar = find.ancestor(
-      of: find.text('Date range'.toUpperCase()),
-      matching: find.byType(Column),
+    final toolbar = find.byKey(const ValueKey('player-overview-filters'));
+    expect(
+      find.descendant(of: toolbar, matching: find.text('Date range')),
+      findsOneWidget,
     );
     // One source, five date windows, All plus four time controls.
     expect(
       find.descendant(
-        of: toolbar.first,
+        of: toolbar,
         matching: find.byType(DesktopSelectorSegment),
       ),
       findsNWidgets(11),
@@ -108,7 +109,7 @@ void main() {
     // No full-round pill is left in the toolbar.
     final pills = tester
         .widgetList<Container>(
-          find.descendant(of: toolbar.first, matching: find.byType(Container)),
+          find.descendant(of: toolbar, matching: find.byType(Container)),
         )
         .map((container) => container.decoration)
         .whereType<BoxDecoration>()

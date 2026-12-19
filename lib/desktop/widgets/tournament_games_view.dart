@@ -3043,8 +3043,8 @@ class _MatchScoreSlot extends StatelessWidget {
                         child: Text(
                           '–',
                           style: _dashStyle.copyWith(
-                            color: context.chessColors.foreground.withValues(
-                              alpha: 0.42,
+                            color: context.chessColors.subduedText(
+                              darkAlpha: 0.42,
                             ),
                           ),
                         ),
@@ -3059,9 +3059,7 @@ class _MatchScoreSlot extends StatelessWidget {
                     'vs',
                     key: const ValueKey<String>('pairing'),
                     style: TextStyle(
-                      color: context.chessColors.foreground.withValues(
-                        alpha: 0.42,
-                      ),
+                      color: context.chessColors.subduedText(darkAlpha: 0.42),
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),

@@ -1,15 +1,15 @@
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
-import 'package:chessever/desktop/widgets/desktop_collection_cards.dart'
-    show DesktopCountryFlagBackground;
 import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
-import 'package:chessever/screens/group_event/widget/premium_collection_cards.dart'
-    show FavoritePlayersGridBackground, FlagFullBackground;
+import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 
 /// The two collection shortcuts at the beginning of the phone's Today list.
 /// The host owns the list gutter, row spacing and web workspace navigation.
@@ -36,16 +36,15 @@ class PhoneTodayCards extends StatelessWidget {
             child: _TodayTile(
               title: 'Favorites',
               onPress: readOnly ? null : onFavorites,
-              artwork:
-                  colors.isLight
-                      ? DesktopFavoritesMosaic(
-                        useFavorites: !readOnly,
-                        animate: false,
-                        featherColor: colors.navigationSurface,
-                      )
-                      : FavoritePlayersGridBackground(
-                        readOnlyPresentation: readOnly,
-                      ),
+              // The reader's favorites, or the rating list's top players
+              // while there are none (a guest, a new account, the signed-out
+              // preview). The phone's own grid drew faint hearts for an empty
+              // list, which read as a picture that failed to load.
+              artwork: DesktopFavoritesMosaic(
+                useFavorites: !readOnly,
+                feather: false,
+                targetCell: 40,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -53,12 +52,7 @@ class PhoneTodayCards extends StatelessWidget {
             child: _TodayTile(
               title: 'Countrymen',
               onPress: readOnly ? null : onCountrymen,
-              artwork:
-                  colors.isLight
-                      ? DesktopCountryFlagBackground(
-                        readOnlyPresentation: readOnly,
-                      )
-                      : FlagFullBackground(readOnlyPresentation: readOnly),
+              artwork: TodayCountryFlag(readOnlyPresentation: readOnly),
             ),
           ),
         ],
@@ -148,10 +142,13 @@ class _TodayTile extends StatelessWidget {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
+                        // Only the title's lower half is shaded, so the
+                        // pictures read in full above it.
+                        stops: [0.3, 0.62, 1],
                         colors: [
                           Color(0x00000000),
-                          Color(0x99000000),
-                          Color(0xF2000000),
+                          Color(0x8C000000),
+                          Color(0xE6000000),
                         ],
                       ),
                     ),
@@ -238,6 +235,68 @@ class _TodayTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The reader's federation flag behind the Countrymen tile.
+///
+/// The phone draws it at a quarter opacity on its own tile, and under the
+/// web tile's title ramp that left a nearly black card (Berkay, 2026-12-18).
+/// Here the flag keeps its colours under a light veil; the ramp alone keeps
+/// the title readable.
+class TodayCountryFlag extends ConsumerWidget {
+  const TodayCountryFlag({super.key, this.readOnlyPresentation = false});
+
+  final bool readOnlyPresentation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (readOnlyPresentation) return const _FlagPlaceholder();
+    final country = ref.watch(effectiveCountryProvider).valueOrNull;
+    final code = country?.countryCode ?? '';
+    if (code.length != 2) return const _FlagPlaceholder();
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        FittedBox(
+          fit: BoxFit.cover,
+          child: RasterCountryFlag(
+            code,
+            width: 120,
+            height: 80,
+            borderRadius: BorderRadius.zero,
+          ),
+        ),
+        const ColoredBox(color: Color(0x40000000)),
+      ],
+    );
+  }
+}
+
+class _FlagPlaceholder extends StatelessWidget {
+  const _FlagPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            context.chessColors.foreground.withValues(alpha: 0.1),
+            context.chessColors.foreground.withValues(alpha: 0.05),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.public_rounded,
+          size: 40,
+          color: context.chessColors.foreground.withValues(alpha: 0.15),
         ),
       ),
     );

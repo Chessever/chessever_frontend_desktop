@@ -1,5 +1,8 @@
 /* Mirrors the website header in src/components/header-grid.css. */
-:host { display: block; position: relative; font-family: Geist, system-ui, sans-serif; }
+/* The strip is a platform view under Flutter's own layers. `isolation` keeps
+   the z-indexes below (the close button's 1) inside the strip, so a sheet or
+   dialog Flutter draws over it also covers the close button. */
+:host { display: block; position: relative; isolation: isolate; font-family: Geist, system-ui, sans-serif; }
 a { text-decoration: none; }
 .site-season {
  position: relative;
@@ -8,7 +11,10 @@ a { text-decoration: none; }
  display: flex;
  align-items: center;
  justify-content: center;
- height: 36px;
+ /* The app sizes the strip: 36px, or 44px in its touch layout. */
+ height: 100%;
+ min-height: 36px;
+ box-sizing: border-box;
  padding-inline: 44px;
  /* The winter square's sky (public/gift/winter-poster.png, row 0). */
  background: #0e171d;
@@ -29,25 +35,35 @@ a { text-decoration: none; }
 /* The code is the one thing to carry to checkout: the lamp-light of the
    button, in the strip's own weight. */
 .site-season__deal b { color: #ffd08a; font-weight: 700; letter-spacing: .02em; text-decoration: underline; text-underline-offset: 2px; }
-/* The one call to action: a small solid lamp-lit tile, the same warm light as
-   the café windows. It changes colour on hover and never moves. */
+/* A call to action is a small lamp-lit tile, the same warm light as the café
+   windows. It changes colour on hover and never moves. */
 .site-season__cta {
  display: inline-flex;
  align-items: center;
+ justify-content: center;
+ box-sizing: border-box;
  height: 24px;
- padding: 0 10px;
+ padding: 0 12px;
  border-radius: 4px;
  background: #f2b65c;
  color: #1a1206;
+ font-size: 13px;
  font-weight: 700;
+ line-height: 16px;
+ white-space: nowrap;
  transition: background-color .15s ease;
 }
 .site-season__cta:hover, .site-season--gift:hover .site-season__cta { background: #ffd08a; }
-/* Two actions in the sale: Premium for yourself is the lit tile, the gift
-   is the same tile unlit beside it. A tile is a flex box, so a label with a
-   part that hides sits in one inline span: as separate flex items, " Premium"
-   would lose its leading space and read "GivePremium". */
-.site-season__actions { display: inline-flex; align-items: center; gap: 8px; }
+/* The sale's two actions are one matched pair, "Get Premium" and "Gift
+   Premium": the same tile at the same size, in columns of equal width, the
+   one for yourself lit and the gift unlit (outlined in the same light). Both
+   labels stay whole at every width; the strip drops its sentence first. */
+.site-season__actions {
+ display: inline-grid;
+ grid-auto-flow: column;
+ grid-auto-columns: 1fr;
+ gap: 8px;
+}
 .site-season__cta--gift {
  background: transparent;
  color: #ffd08a;
@@ -72,19 +88,40 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
 }
 .site-season__close:hover { background: rgb(255 255 255 / .12); }
 .site-season__close:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -3px; }
+/* A finger gets a 44px target while the tiles stay small: each link's hit
+   area runs the strip's height (44px in the app's touch layout) and halfway
+   into the gap beside it, and the close button is 44px wide. */
+@media (pointer: coarse), (max-width: 699px) {
+ .site-season__cta, .site-season__deal { position: relative; }
+ .site-season__cta::after, .site-season__deal::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  right: -4px;
+  height: 44px;
+  transform: translateY(-50%);
+ }
+ .site-season__close { width: 44px; inset-inline-end: 0; }
+}
 @media (max-width: 759px) {
  .site-season__news,
  .site-season__deal-what { display: none; }
 }
-/* Two actions need the greeting's room below 600 px (measured at 500 px). */
-@media (max-width: 599px) {
- .site-season__cta-what,
+/* The app's touch layout (below 700 px) makes the strip 44px: the tiles
+   grow to 28px so the pair reads as buttons, not tags. */
+@media (max-width: 699px) {
+ .site-season__cta { height: 28px; padding: 0 14px; }
+}
+/* The pair never shortens, so the words around it go first: the greeting
+   below 640 px (the sale line needs about 605 px with it), then the deal
+   below 520 px (about 490 px). A phone keeps both actions whole and drops the
+   sentence; the Premium page carries the code. */
+@media (max-width: 639px) {
  .site-season--sale .site-season__greeting { display: none; }
 }
-/* A phone keeps both actions and drops the sentence; the Premium page
-   carries the code. */
-@media (max-width: 439px) {
- .site-season__deal { display: none; }
+@media (max-width: 519px) {
+ .site-season--sale .site-season__deal { display: none; }
 }
 @media (max-width: 419px) {
  .site-season__from { display: none; }

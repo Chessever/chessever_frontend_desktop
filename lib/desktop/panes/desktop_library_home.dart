@@ -111,8 +111,6 @@ class _LibraryShelf extends HookWidget {
   }
 }
 
-const _cloudInk = _LibraryKindChrome.databaseCyan;
-const _localInk = _LibraryKindChrome.localViolet;
 const _cloudHint = 'Stored in ChessEver Cloud';
 const _localHint = 'Stored on this device';
 
@@ -131,7 +129,10 @@ class _CatalogSourceLabel extends StatelessWidget {
           Icon(
             cloud ? Icons.cloud_outlined : FIcons.hardDrive,
             size: 15,
-            color: cloud ? _cloudInk : _localInk,
+            color:
+                cloud
+                    ? _LibraryKindChrome.database(context.chessColors)
+                    : _LibraryKindChrome.local(context.chessColors),
           ),
           const SizedBox(width: 6),
           Flexible(child: _DatabaseBoardMutedCell(label)),
@@ -304,14 +305,14 @@ class _CatalogControls extends StatelessWidget {
                       'Cloud',
                       LibraryDatabaseCatalogSourceFilter.cloud,
                       icon: Icons.cloud_outlined,
-                      ink: _cloudInk,
+                      ink: _LibraryKindChrome.database(context.chessColors),
                       hint: _cloudHint,
                     ),
                     segment(
                       'Local',
                       LibraryDatabaseCatalogSourceFilter.local,
                       icon: FIcons.hardDrive,
-                      ink: _localInk,
+                      ink: _LibraryKindChrome.local(context.chessColors),
                       hint: _localHint,
                     ),
                   ],

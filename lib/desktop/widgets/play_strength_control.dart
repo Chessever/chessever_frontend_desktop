@@ -16,12 +16,16 @@ class PlayStrengthControl extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.compact = false,
+    this.caption,
   });
 
   final BotEngineKind engine;
   final int value;
   final ValueChanged<int> onChanged;
   final bool compact;
+
+  /// Replaces the compact caption, e.g. plain words on a phone.
+  final String? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +66,7 @@ class PlayStrengthControl extends StatelessWidget {
         if (compact) ...[
           const SizedBox(height: 4),
           Text(
-            playStrengthControlCaption(engine),
+            caption ?? playStrengthControlCaption(engine),
             style: TextStyle(
               color: context.chessColors.tertiary,
               fontSize: 11,
@@ -132,8 +136,9 @@ class _EloSlider extends StatelessWidget {
                 ),
           ),
     );
-    final min = Text('${range.$1}', style: _axisStyle);
-    final max = Text('${range.$2}', style: _axisStyle);
+    final labelStyle = _axisStyle.copyWith(color: context.chessColors.hint);
+    final min = Text('${range.$1}', style: labelStyle);
+    final max = Text('${range.$2}', style: labelStyle);
     if (isCompactWebLayout(context)) {
       return Row(spacing: 8, children: [min, Expanded(child: slider), max]);
     }
@@ -307,7 +312,6 @@ class _ModeChip extends StatelessWidget {
 }
 
 const TextStyle _axisStyle = TextStyle(
-  color: kSecondaryTextColor,
   fontSize: 12,
   letterSpacing: 0,
   fontFeatures: [FontFeature.tabularFigures()],

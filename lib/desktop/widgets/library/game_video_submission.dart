@@ -42,7 +42,7 @@ Future<String?> showGameVideoSubmission(
   // video plays locally right away and sends once signed in later. Private
   // games never leave the device and never prompt for sign-in.
   if (sendForReview && needsWebAccount) {
-    await requestWebAccount(context, 'share your video');
+    await requestVisitorGate(context, VisitorGateAction.shareVideo);
     if (!context.mounted) return null;
   }
   return showDesktopModal<String>(

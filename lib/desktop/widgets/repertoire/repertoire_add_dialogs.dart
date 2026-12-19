@@ -310,11 +310,14 @@ class _PositionDialog extends HookWidget {
       position: true,
       onSave: ready ? save : null,
       onChanged: changed,
-      note: Text(
-        'Games that reach it show up, live ones too.',
-        textAlign: TextAlign.center,
-        style: RepertoireType.note(context),
-      ),
+      note:
+          added.value
+              ? const Center(child: RepertoireAddedNote('Position added'))
+              : Text(
+                'Games that reach it show up, live ones too.',
+                textAlign: TextAlign.center,
+                style: RepertoireType.note(context),
+              ),
       children: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

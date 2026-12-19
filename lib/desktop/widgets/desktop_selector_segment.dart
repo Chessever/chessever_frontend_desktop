@@ -163,6 +163,7 @@ class _DesktopSelectorSegmentState extends State<DesktopSelectorSegment> {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (leading != null) ...[
             SizedBox.square(dimension: 16, child: Center(child: leading)),

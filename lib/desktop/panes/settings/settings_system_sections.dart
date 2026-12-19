@@ -390,7 +390,7 @@ class SettingsImportantLinks extends StatelessWidget {
         ('Chess Creators', '/watch/creators'),
         ('Learn', '/learn'),
         ('Premium', '/premium'),
-        ('Give Premium', '/gift'),
+        ('Gift Premium', '/gift'),
         ('ChessEver website', 'https://chessever.com'),
       ],
     ),

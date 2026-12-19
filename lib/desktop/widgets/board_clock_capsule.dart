@@ -44,7 +44,9 @@ class BoardClockCapsule extends StatelessWidget {
         builder: (context, t, _) {
           final activeFill =
               urgent
-                  ? context.chessColors.error.withValues(alpha: 0.22)
+                  ? context.chessColors.error.withValues(
+                    alpha: context.chessColors.isLight ? .12 : .22,
+                  )
                   : (context.chessColors.isLight
                       ? context.chessColors.accent.withAlpha(30)
                       : const Color(0xFF153A46));
@@ -109,7 +111,8 @@ class BoardClockCapsule extends StatelessWidget {
                     child: Text(
                       result.label,
                       style: TextStyle(
-                        color: context.chessColors.foreground,
+                        // Result segments use saturated fills in both themes.
+                        color: kWhiteColor,
                         fontSize: compact ? 10 : 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.15,

@@ -105,7 +105,7 @@ class _PgnAttributionDialogState extends State<_PgnAttributionDialog> {
           ),
         ),
     builder:
-        (_, _) => DesktopScrollHost(
+        (dialogContext, _) => DesktopScrollHost(
           child: SingleChildScrollView(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -116,7 +116,7 @@ class _PgnAttributionDialogState extends State<_PgnAttributionDialog> {
                   Text(
                     'Save PGN to file',
                     style: TextStyle(
-                      color: context.chessColors.foreground,
+                      color: dialogContext.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),

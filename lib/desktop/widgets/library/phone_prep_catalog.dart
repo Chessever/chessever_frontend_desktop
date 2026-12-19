@@ -480,9 +480,9 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
                       padding: const EdgeInsets.all(4),
                       child: Text(
                         '$count',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
-                          color: kBlackColor,
+                          color: context.chessColors.background,
                         ),
                       ),
                     ),
@@ -576,7 +576,7 @@ class _PhonePrepCatalogState extends ConsumerState<_PhonePrepCatalog> {
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: kBlackColor,
+                color: context.chessColors.background,
                 border: Border.all(color: context.chessColors.foreground),
               ),
               child: Icon(

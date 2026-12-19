@@ -20,7 +20,7 @@ const snapshot = (saved, extra = {}) => JSON.stringify({
   saved, revision, rows: Array.from({ length: 5 }, (_, i) => ({ fideid: i + 1 })), ...extra,
 });
 
-function boot(path, { base = 'https://chessever.com/', respond, localStorage, start = 0, release = {} } = {}) {
+function boot(path, { streamed = null, base = 'https://chessever.com/', respond, localStorage, start = 0, release = {} } = {}) {
   const calls = [];
   const timers = [];
   let now = start;
@@ -33,7 +33,9 @@ function boot(path, { base = 'https://chessever.com/', respond, localStorage, st
     },
   };
   class XMLHttpRequest { open() {} }
-  runInNewContext(script.replace('{/* ranking-start */}', JSON.stringify(release)), {
+  const source = script.replace('var streamedCountry = null;', 'var streamedCountry = ' + JSON.stringify(streamed) + ';')
+    .replace('{/* ranking-start */}', JSON.stringify(release));
+  runInNewContext(source, {
     window, document: { baseURI: base }, location: new URL(path, base),
     XMLHttpRequest, AbortSignal, URL, Response, TextDecoder,
     localStorage,
@@ -41,7 +43,7 @@ function boot(path, { base = 'https://chessever.com/', respond, localStorage, st
     setTimeout(fn, ms) { timers.push({ fn, ms }); },
   });
   return {
-    calls,
+    calls, window,
     read: (resource, init = get) => window.fetch(new URL(resource, base + api).href, init),
     expire() {
       now += 16000;
@@ -306,4 +308,115 @@ test('a completed preload remains readable if its original fetch times out befor
   await new Promise(resolve => setImmediate(resolve));
   cancel();
   assert.deepEqual(await (await read('memorial')).json(), { players: [] });
+});
+
+test('country SSR streams 50 safe rows and hands the full page to Flutter once', async () => {
+  const { default: worker } = await import('../../web_worker/index.js');
+  const path = 'chess-players/country/poland?scope=all&list=rapid&email=private';
+  const resource = 'country/POL?list=rapid&scope=all';
+  const players = Array.from({ length: 100 }, (_, i) => ({
+    name: i ? 'Player ' + (i + 1) : '</script><script>alert(1)</script>',
+    fideid: i + 1, rapid_rating: 2100 - i, country: 'POL',
+  }));
+  const data = { players, nextCursor: 'next' };
+  const site = 'https://chessever.com/';
+  const rows = Promise.withResolvers();
+  const response = await worker.fetch(new Request(site + path, { headers: { Cookie: 'private', Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 Chrome/130.0' } }), {
+    WEB_APEX_CUTOVER: '1',
+    ASSETS: { fetch: () => new Response(html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes)),
+      { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch(req) {
+      assert.equal(req.url, site + 'api/chess-players/' + resource);
+      assert.equal(req.headers.has('Cookie'), false);
+      return rows.promise;
+    } },
+  });
+  const reader = response.body.getReader();
+  const first = new TextDecoder().decode((await reader.read()).value);
+  assert.match(first, /var streamedCountry = "country\/POL\?list=rapid&scope=all"/);
+  rows.resolve(Response.json(data, { headers: { 'Cache-Control': 'public, s-maxage=86400',
+    'X-Ranking-Revision': revision } }));
+  const tail = new TextDecoder().decode((await reader.read()).value);
+  assert.equal(tail.match(/<tbody>(.*?)<\/tbody>/s)[1].match(/<tr>/g).length, 50);
+  assert.match(tail, /Player 50<\/td>/);
+  assert.doesNotMatch(tail, /<script>alert/);
+  const client = boot(path, { streamed: resource });
+  assert.equal(client.calls.length, 2);
+  const pending = client.read(resource);
+  runInNewContext(tail.match(/<script>(.*?)<\/script>/s)[1], { window: client.window });
+  const result = await pending;
+  assert.equal(result.headers.get('X-Ranking-Revision'), revision);
+  assert.deepEqual(await result.json(), data);
+  assert.equal(client.calls.length, 2);
+  await client.read(resource);
+  assert.equal(client.calls.length, 3);
+});
+
+test('a failed or interrupted country stream falls back to the ordinary request', async () => {
+  const resource = 'country/POL';
+  for (const interrupted of [false, true]) {
+    const client = boot('chess-players/country/poland', { streamed: resource });
+    const pending = client.read(resource);
+    if (interrupted) client.expire();
+    else client.window.chessEverCountryReady(null);
+    assert.equal((await pending).status, 200);
+    assert.equal(client.calls.at(-1), 'https://chessever.com/' + api + resource);
+  }
+});
+
+test('a cold browser starts before metadata and a crawler reuses the head and standings', async t => {
+  const { default: worker } = await import('../../web_worker/index.js');
+  const entries = new Map();
+  const previous = { caches: globalThis.caches, HTMLRewriter: globalThis.HTMLRewriter };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.caches = { default: {
+    match: async key => entries.get(key.url ?? key)?.clone(),
+    put: async (key, value) => entries.set(key.url ?? key, value),
+  } };
+  globalThis.HTMLRewriter = class {
+    on(selector, handler) {
+      if (selector === 'title') {
+        let end;
+        handler.element({ tagName: 'title', onEndTag: fn => { end = fn; } });
+        handler.text({ text: 'India FIDE rankings' });
+        end();
+      }
+      return this;
+    }
+    transform(response) { return response; }
+  };
+  const tasks = [];
+  const ctx = { waitUntil: task => tasks.push(task) };
+  const head = Promise.withResolvers();
+  const calls = [];
+  const path = 'https://chessever.com/chess-players/country/india';
+  const env = {
+    WEB_APEX_CUTOVER: '1',
+    ASSETS: { fetch: () => new Response(html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes)),
+      { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch(req) {
+      calls.push(req.url);
+      if (req.url === path) return head.promise;
+      return Response.json({ players: [{ name: 'Test GM', fideid: 1, rating: 2600 }] },
+        { headers: { 'Cache-Control': 'public, s-maxage=86400' } });
+    } },
+  };
+  const visit = async ua => (await worker.fetch(new Request(path + '?year=2026', {
+    headers: { 'User-Agent': ua },
+  }), env, ctx)).text();
+  const first = await visit('Mozilla/5.0 Chrome/130.0');
+  assert.match(first, /<td>Test GM<\/td>/);
+  assert.match(first, /<title>India · classical rankings/);
+  head.resolve(new Response('public', { headers: { 'Content-Type': 'text/html' } }));
+  await Promise.all(tasks);
+  const bot = await visit('Googlebot');
+  assert.match(bot, /<title>India FIDE rankings<\/title>/);
+  assert.match(bot, /<td>Test GM<\/td>/);
+  assert.doesNotMatch(bot, /<script>window.chessEverCountryReady/);
+  assert.deepEqual(calls.sort(), ['https://chessever.com/api/chess-players/country/IND', path]);
 });

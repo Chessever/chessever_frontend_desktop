@@ -7,30 +7,18 @@ class _PrepLayout extends StatelessWidget {
     super.key,
     required this.tabId,
     required this.profile,
-    required this.sources,
     required this.embedded,
-    required this.onLocalBack,
   });
   final _PlayerWorkspaceMain profile;
   final String? tabId;
-  final _PlayerSourceRail sources;
+  _PlayerSourceRail get sources => profile.sources;
   final bool embedded;
-  final VoidCallback? onLocalBack;
+  VoidCallback? get onLocalBack => profile.onLocalBack;
 
   @override
   Widget build(BuildContext context) {
     if (isCompactWebLayout(context)) return _PhonePrepProfile(layout: this);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: 330, child: sources),
-          const SizedBox(width: 16),
-          Expanded(child: profile),
-        ],
-      ),
-    );
+    return profile;
   }
 }
 

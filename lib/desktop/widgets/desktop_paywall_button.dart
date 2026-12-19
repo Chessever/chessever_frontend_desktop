@@ -103,7 +103,7 @@ FWidgetStateMap<BoxDecoration> _paywallButtonDecoration(
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color:
           primary
-              ? const Color(0xFF22C4F4)
+              ? context.chessColors.accentHover
               : (ghost
                   ? context.chessColors.accent.withValues(alpha: 0.10)
                   : context.chessColors.accent.withValues(alpha: 0.13)),

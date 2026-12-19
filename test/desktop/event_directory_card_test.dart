@@ -120,6 +120,17 @@ void main() {
     );
   }
 
+  for (final entry
+      in {'Kuwait City, KUW': 'KW', 'Monte-Carlo, MNC': 'MC'}.entries) {
+    testWidgets('shows the flag for ${entry.key}', (tester) async {
+      await showCard(tester, {'location': entry.key});
+      final flag = tester.widget<RasterCountryFlag>(
+        find.byType(RasterCountryFlag),
+      );
+      expect(flag.countryCode, entry.value);
+    });
+  }
+
   testWidgets('live beats a future start and opens with one tap', (
     tester,
   ) async {

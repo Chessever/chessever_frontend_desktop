@@ -205,7 +205,7 @@ class _EvaluationBarWidgetState extends State<EvaluationBarWidget> {
                       maxLines: 1,
                       textAlign: TextAlign.center,
                       style: AppTypography.textSmRegular.copyWith(
-                        color: Colors.white,
+                        color: kBackgroundColor,
                         fontSize: 3.5.f,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.5,
@@ -527,7 +527,7 @@ class _Bars extends StatelessWidget {
                   maxLines: 1,
                   textAlign: TextAlign.center,
                   style: AppTypography.textSmRegular.copyWith(
-                    color: Colors.white,
+                    color: kBackgroundColor,
                     fontSize: labelFontSize,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.5,

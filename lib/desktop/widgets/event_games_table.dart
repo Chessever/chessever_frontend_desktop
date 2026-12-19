@@ -3224,8 +3224,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                             key: const ValueKey('event-rail-search'),
                             controller: _searchController,
                             fillColor: context.chessColors.background,
-                            hintColor: context.chessColors.foreground
-                                .withValues(alpha: 0.60),
+                            hintColor: context.chessColors.subduedText(
+                              darkAlpha: 0.60,
+                            ),
                             focusNode: _searchFocus,
                             hintText: 'Search players or teams…',
                             onChanged: _updateSearch,
@@ -9245,8 +9246,9 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 subtitle,
                                 maxLines: 1,
                                 style: TextStyle(
-                                  color: context.chessColors.foreground
-                                      .withValues(alpha: 0.63),
+                                  color: context.chessColors.subduedText(
+                                    darkAlpha: 0.63,
+                                  ),
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w500,
                                   fontFeatures: const [
@@ -9661,7 +9663,7 @@ class _PlayerCell extends StatelessWidget {
                 overflow: TextOverflow.fade,
                 softWrap: false,
                 style: TextStyle(
-                  color: context.chessColors.foreground.withValues(alpha: 0.60),
+                  color: context.chessColors.subduedText(darkAlpha: 0.60),
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -9706,7 +9708,7 @@ class _StatusPill extends StatelessWidget {
         maxLines: 1,
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: context.chessColors.foreground.withValues(alpha: 0.55),
+          color: context.chessColors.subduedText(darkAlpha: 0.55),
           fontSize: 11,
           fontWeight: FontWeight.w600,
           fontFeatures: const [FontFeature.tabularFigures()],
@@ -9765,11 +9767,11 @@ class _ResultText extends StatelessWidget {
       fontWeight: FontWeight.w700,
     );
     final neutral = base.copyWith(
-      color: context.chessColors.foreground.withValues(alpha: 0.62),
+      color: context.chessColors.subduedText(darkAlpha: 0.62),
       fontWeight: FontWeight.w600,
     );
     final sep = base.copyWith(
-      color: context.chessColors.foreground.withValues(alpha: 0.28),
+      color: context.chessColors.subduedText(darkAlpha: 0.28),
     );
     final whiteStyle = switch (outcome) {
       _ResultOutcome.white => strong,

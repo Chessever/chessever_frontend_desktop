@@ -130,7 +130,7 @@ class _DesktopSubscriptionViewState
                 showsTrial: showsTrial,
               ),
               style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.6),
+                color: context.chessColors.secondary,
                 fontSize: 13,
               ),
             ),
@@ -143,7 +143,7 @@ class _DesktopSubscriptionViewState
           if (visibleError != null) ...[
             Text(
               visibleError,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+              style: TextStyle(color: context.chessColors.error, fontSize: 13),
             ),
             const SizedBox(height: 12),
           ],
@@ -188,7 +188,7 @@ class _DesktopSubscriptionViewState
             DesktopPricing.premiumAssuranceLabel(showsTrial: showsTrial),
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.55),
+              color: context.chessColors.secondary,
               fontSize: 12,
             ),
           ),
@@ -573,11 +573,11 @@ class _PendingTrialConfirm extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
+          Text(
             "You've already used your free trial",
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white,
+              color: context.chessColors.foreground,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
@@ -680,10 +680,10 @@ class _Header extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Follow chess like a pro.',
           style: TextStyle(
-            color: Colors.white,
+            color: context.chessColors.foreground,
             fontSize: 22,
             fontWeight: FontWeight.w700,
           ),
@@ -693,7 +693,7 @@ class _Header extends StatelessWidget {
           Text(
             reason!,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
+              color: context.chessColors.secondary,
               fontSize: 13,
             ),
           ),
@@ -742,8 +742,8 @@ class _FeatureList extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -751,7 +751,7 @@ class _FeatureList extends StatelessWidget {
                       Text(
                         body,
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.6),
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                         ),
                       ),
@@ -809,7 +809,7 @@ class _PriceLinePlaceholder extends StatelessWidget {
           width: 140,
           height: 38,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.08),
+            color: context.chessColors.foreground.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(8),
           ),
         ),
@@ -847,8 +847,8 @@ class _PriceLine extends StatelessWidget {
       children: [
         Text(
           DesktopPricing.formatUsd(amount),
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 32,
             fontWeight: FontWeight.w700,
           ),
@@ -856,10 +856,7 @@ class _PriceLine extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           unit,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.6),
-            fontSize: 14,
-          ),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 14),
         ),
         const Spacer(),
         if (interval == 'year')

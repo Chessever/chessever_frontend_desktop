@@ -599,7 +599,11 @@ class _RatingFigure extends StatelessWidget {
     final delta = rating.delta;
     final deltaColor =
         delta > 0
-            ? Color.lerp(kGreenColor, context.chessColors.foreground, 0.25)!
+            ? Color.lerp(
+              context.chessColors.statusGreen,
+              context.chessColors.foreground,
+              0.25,
+            )!
             : delta < 0
             ? Color.lerp(
               context.chessColors.error,
@@ -726,7 +730,7 @@ class _Figure extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.chessColors.foreground.withValues(alpha: 0.45),
+              color: context.chessColors.subduedText(darkAlpha: 0.45),
               fontSize: large ? 12 : 11,
               fontWeight: FontWeight.w500,
               fontFeatures: const [FontFeature.tabularFigures()],

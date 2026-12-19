@@ -44,7 +44,7 @@ Future<GameFilter?> showDesktopGameFilterDialog({
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: context.chessColors.forui,
+          data: ctx.chessColors.forui,
           child: _DesktopGameFilterDialog(
             initialFilter: currentFilter,
             showFormatFilter: showFormatFilter,

@@ -491,17 +491,24 @@ class WebPremiumAdOffer extends StatelessWidget {
 }
 
 /// Keep renewal information and the membership check on one line when possible.
+///
+/// A browser visitor has no membership to refresh, so [signIn] replaces the
+/// refresh link with "Already Premium? Sign in" for them.
 class WebPremiumRefresh extends StatelessWidget {
   const WebPremiumRefresh({
     super.key,
     required this.onPress,
     required this.refreshing,
     required this.showsTrial,
+    this.signIn = false,
   });
 
   final VoidCallback? onPress;
   final bool refreshing;
   final bool showsTrial;
+
+  /// Offer sign-in instead of a membership refresh.
+  final bool signIn;
 
   @override
   Widget build(BuildContext context) => FTheme(
@@ -526,7 +533,7 @@ class WebPremiumRefresh extends StatelessWidget {
           onPress: onPress,
           mainAxisSize: MainAxisSize.min,
           prefix: Icon(
-            Icons.refresh_rounded,
+            signIn ? Icons.login_rounded : Icons.refresh_rounded,
             size: 16,
             color: context.chessColors.accent,
           ),
@@ -537,7 +544,11 @@ class WebPremiumRefresh extends StatelessWidget {
           ),
           child: Flexible(
             child: Text(
-              refreshing ? 'Refreshing…' : 'Refresh membership',
+              signIn
+                  ? 'Already Premium? Sign in'
+                  : refreshing
+                  ? 'Refreshing…'
+                  : 'Refresh membership',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: context.chessColors.accent,

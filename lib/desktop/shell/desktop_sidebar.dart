@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -16,7 +15,6 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
@@ -29,6 +27,8 @@ import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_premium_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
+import 'package:chessever/desktop/widgets/editorial/inbox_unread_anchor.dart';
+import 'package:chessever/desktop/widgets/sidebar_rail.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_footer.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
@@ -61,12 +61,6 @@ class DesktopSidebarDensity {
     minRowHeight,
   );
 
-  static const double collapsedProfileHeight = kDesktopChromeBarHeight;
-
-  /// The expanded Get Premium button keeps its designed 36 px height unless
-  /// the row is shorter.
-  static const double _premiumExpandedMaxHeight = 36;
-
   /// Height of one row's hover / selection pill.
   final double rowHeight;
 
@@ -83,21 +77,21 @@ class DesktopSidebarDensity {
 
   double get rowExtent => rowHeight + rowGap * 2;
 
-  double get premiumExpandedHeight =>
-      math.min(_premiumExpandedMaxHeight, rowHeight);
-
   /// Height of [navRows] nav rows including the gaps around them.
   double navExtent(int navRows) =>
       navGap * (2 + _groupStarts.length) + navRows * rowExtent;
 
+  /// The account row (avatar or Sign in) pinned above the nav rows. It is
+  /// the same on both rail widths, so toggling the rail moves nothing.
+  double get profileExtent => navGap + rowExtent;
+
   /// Height of the pinned footer: Get Premium, Download app (web only),
-  /// divider, Settings, version. The button terms use [rowHeight], which is
-  /// never shorter than either the collapsed or the expanded button.
+  /// divider, Settings, version. Every term is the same on the collapsed and
+  /// the expanded rail, so toggling the rail never moves a footer row.
   double footerExtent({
     required bool showPremium,
     bool showDownload = false,
     bool showActivity = false,
-    bool collapsed = false,
   }) =>
       (showPremium ? rowHeight + premiumGap * 2 : 0) +
       (showDownload ? downloadExtent(showPremium: showPremium) : 0) +
@@ -106,7 +100,6 @@ class DesktopSidebarDensity {
       rowExtent +
       versionTopGap +
       DesktopSidebarFooter.buttonSize +
-      (collapsed ? DesktopSidebarFooter.versionHeight : 0) +
       versionBottomGap;
 
   /// Download app button plus its gaps. Directly under Get Premium it
@@ -122,16 +115,14 @@ class DesktopSidebarDensity {
     required bool showPremium,
     bool showDownload = false,
     bool showActivity = false,
-    bool collapsed = false,
-    bool showCollapsedProfile = false,
+    bool showProfile = false,
   }) =>
-      (showCollapsedProfile ? collapsedProfileHeight : 0) +
+      (showProfile ? profileExtent : 0) +
       navExtent(navRows) +
       footerExtent(
         showPremium: showPremium,
         showDownload: showDownload,
         showActivity: showActivity,
-        collapsed: collapsed,
       );
 
   /// Gaps scale with the row height so every density keeps the regular
@@ -154,15 +145,16 @@ class DesktopSidebarDensity {
 
 /// Loosest [DesktopSidebarDensity] whose rows and footer fit [bodyHeight],
 /// the rail height below the chrome header. Falls back to
-/// [DesktopSidebarDensity.tightest], where the nav rows scroll.
+/// [DesktopSidebarDensity.tightest], where the nav rows scroll. It never
+/// depends on whether the rail is collapsed: the rows keep one height in
+/// both states.
 DesktopSidebarDensity desktopSidebarDensityFor({
   required double bodyHeight,
   required int navRows,
   required bool showPremium,
   bool showDownload = false,
   bool showActivity = false,
-  bool collapsed = false,
-  bool showCollapsedProfile = false,
+  bool showProfile = false,
 }) {
   for (
     var rowHeight = DesktopSidebarDensity.maxRowHeight;
@@ -176,8 +168,7 @@ DesktopSidebarDensity desktopSidebarDensityFor({
           showPremium: showPremium,
           showDownload: showDownload,
           showActivity: showActivity,
-          collapsed: collapsed,
-          showCollapsedProfile: showCollapsedProfile,
+          showProfile: showProfile,
         )) {
       return density;
     }
@@ -199,6 +190,11 @@ Future<EntitlementSnapshot?> _loadCurrentEntitlement() =>
 ///
 /// Vertically it adapts to the window height (see [DesktopSidebarDensity]):
 /// Settings and the footer are pinned below the nav rows and never clip.
+///
+/// Collapsing or expanding animates the width and nothing else: every icon,
+/// the toggle, the active pill's left edge and every row height stay where
+/// they are, and labels fade while the narrower rail clips them (see
+/// [SidebarRailMetrics]).
 class DesktopSidebar extends StatelessWidget {
   const DesktopSidebar({
     super.key,
@@ -251,11 +247,14 @@ class DesktopSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = expanded ? expandedWidth : collapsedWidth;
     return AnimatedContainer(
-      duration: animationDuration,
+      duration:
+          sidebarReduceMotion(context) ? Duration.zero : animationDuration,
       curve: Curves.easeOutCubic,
       width: width,
-      decoration: BoxDecoration(
-        color: context.chessColors.navigationSurface,
+      // The edge paints over the rail instead of insetting it, so the content
+      // is the full 72 / 240 px and the collapsed pills centre on x = 36.
+      color: context.chessColors.navigationSurface,
+      foregroundDecoration: BoxDecoration(
         border: Border(
           right: BorderSide(
             color: context.chessColors.navigationEdge,
@@ -286,7 +285,6 @@ class DesktopSidebar extends StatelessWidget {
                 expanded: expanded,
                 autoCollapsed: autoCollapsed,
                 onToggleExpanded: onToggleExpanded,
-                onOpenUserProfile: readOnlyPreview ? null : onOpenUserProfile,
               ),
             ),
           ),
@@ -387,8 +385,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
         final showPremium = !(snapshot.data?.isActive ?? false);
         final showDownload = widget.showDownloadButton;
         final showActivity = !widget.readOnlyPreview && activityVisible;
-        final showCollapsedProfile =
-            !widget.expanded && widget.onOpenUserProfile != null;
+        final showProfile = widget.onOpenUserProfile != null;
         // Rebuilds only when the density tier flips, not on every frame of a
         // window resize.
         return BucketedLayoutBuilder<DesktopSidebarDensity>(
@@ -399,21 +396,19 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                 showPremium: true,
                 showDownload: showDownload,
                 showActivity: showActivity,
-                collapsed: !widget.expanded,
-                showCollapsedProfile: showCollapsedProfile,
+                showProfile: showProfile,
               ),
           builder:
               (context, density) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (showCollapsedProfile)
-                    SizedBox(
-                      height: DesktopSidebarDensity.collapsedProfileHeight,
-                      child: Center(
-                        child: _SidebarProfileAction(
-                          onPress: widget.onOpenUserProfile!,
-                          compact: true,
-                        ),
+                  if (showProfile)
+                    Padding(
+                      padding: EdgeInsets.only(top: density.navGap),
+                      child: _SidebarAccountRow(
+                        expanded: widget.expanded,
+                        density: density,
+                        onPress: widget.onOpenUserProfile!,
                       ),
                     ),
                   Expanded(
@@ -448,7 +443,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                     DesktopSidebarPremiumButton(
                       expanded: widget.expanded,
                       collapsedSize: density.rowHeight,
-                      expandedHeight: density.premiumExpandedHeight,
+                      expandedHeight: density.rowHeight,
                       verticalPadding: density.premiumGap,
                       onPress:
                           widget.readOnlyPreview
@@ -470,7 +465,7 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
                               ? null
                               : () => _openSitePage(SitePage.desktop),
                       collapsedSize: density.rowHeight,
-                      expandedHeight: density.premiumExpandedHeight,
+                      expandedHeight: density.rowHeight,
                       topPadding: 0,
                       bottomPadding: density.premiumGap,
                     ),
@@ -691,13 +686,20 @@ class _SidebarHeader extends StatelessWidget {
     required this.expanded,
     required this.autoCollapsed,
     required this.onToggleExpanded,
-    required this.onOpenUserProfile,
   });
 
   final bool expanded;
   final bool autoCollapsed;
   final VoidCallback onToggleExpanded;
-  final VoidCallback? onOpenUserProfile;
+
+  /// Left edge of the toggle. Off macOS it is centred on the rail's centre
+  /// line (x = 36), the same column as every row icon, on both rail widths.
+  /// On macOS the expanded toggle sits just right of the traffic lights, where
+  /// the tab strip draws it once the rail collapses.
+  static double get toggleLeft =>
+      hostIsMacOS
+          ? DesktopSidebar.collapsedWidth + kDesktopSidebarStripToggleInset
+          : (DesktopSidebar.collapsedWidth - kDesktopSidebarToggleSize) / 2;
 
   @override
   Widget build(BuildContext context) {
@@ -708,78 +710,89 @@ class _SidebarHeader extends StatelessWidget {
     if (hostIsMacOS && !expanded) {
       return DragToMoveArea(child: const SizedBox.expand());
     }
-
-    final minWidthForProfile = hostIsMacOS ? 220.0 : 160.0;
-    return BucketedLayoutBuilder<bool>(
-      bucket: (constraints) => constraints.maxWidth >= minWidthForProfile,
-      builder: (context, fitsProfile) {
-        final showProfile =
-            expanded && onOpenUserProfile != null && fitsProfile;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              if (hostIsMacOS) const SizedBox(width: 64),
-              Expanded(
-                child: LayoutBuilder(
-                  builder:
-                      (context, slot) => Stack(
-                        alignment: Alignment.centerLeft,
-                        children: [
-                          DragToMoveArea(child: const SizedBox.expand()),
-                          if (showProfile)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: math.max(0, slot.maxWidth - 4),
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: _SidebarProfileAction(
-                                  onPress: onOpenUserProfile!,
-                                  compact: false,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                ),
-              ),
-              DesktopSidebarToggleButton(
-                expanded: expanded,
-                autoCollapsed: autoCollapsed,
-                onTap: onToggleExpanded,
-              ),
-            ],
+    // The toggle keeps one spot on both rail widths; the rest of the band is
+    // a drag surface. The account lives in the row under the header.
+    return Stack(
+      children: [
+        DragToMoveArea(child: const SizedBox.expand()),
+        Positioned(
+          left: toggleLeft,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: DesktopSidebarToggleButton(
+              expanded: expanded,
+              autoCollapsed: autoCollapsed,
+              onTap: onToggleExpanded,
+            ),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
 
-class _SidebarProfileAction extends ConsumerWidget {
-  const _SidebarProfileAction({required this.onPress, required this.compact});
+/// The account row under the header: the reader's avatar and name, or Sign
+/// in for a visitor. It is a row like the nav rows, so the avatar sits in the
+/// icon column on both rail widths.
+class _SidebarAccountRow extends ConsumerWidget {
+  const _SidebarAccountRow({
+    required this.expanded,
+    required this.density,
+    required this.onPress,
+  });
 
+  final bool expanded;
+  final DesktopSidebarDensity density;
   final VoidCallback onPress;
-  final bool compact;
+
+  static const double _avatarSize = 28;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(webVisitorProvider)) {
-      return compact
-          ? DesktopDialogIconButton(
-            icon: Icons.login_rounded,
-            tooltip: 'Sign in',
-            tone: DesktopDialogButtonTone.secondary,
-            onPress: onPress,
-          )
-          : DesktopDialogButton(label: 'Sign in', onPress: onPress);
+    final visitor = ref.watch(webVisitorProvider);
+    final name = visitor ? 'Sign in' : desktopUserDisplayName(ref);
+    final entry = DesktopSidebarEntry(label: name, icon: Icons.login_rounded);
+    // A visitor asked to sign in, not for a profile tab: the visitor sheet
+    // opens over the page they are on and leaves their tabs alone.
+    void press() {
+      if (ref.read(webVisitorProvider)) {
+        unawaited(requestVisitorGate(context, VisitorGateAction.generic));
+        return;
+      }
+      onPress();
     }
-    return DesktopUserProfileButton(
-      size: 30,
-      tooltip: 'Open my player profile',
-      onPress: onPress,
+
+    return DesktopKeyboardAction(
+      label: visitor ? 'Sign in' : 'Open my player profile',
+      focusRingRadius: 8,
+      onPress: press,
+      child: _SidebarItem(
+        entry: entry,
+        expanded: expanded,
+        density: density,
+        selected: false,
+        accent: visitor,
+        tooltip: visitor ? 'Sign in' : 'Open my player profile',
+        leading:
+            visitor
+                ? null
+                : (_) => OverflowBox(
+                  maxWidth: _avatarSize,
+                  maxHeight: _avatarSize,
+                  child: DesktopInboxUnreadAnchor(
+                    onIcon: true,
+                    child: DesktopUserAvatar(
+                      size: _avatarSize,
+                      displayName: name,
+                    ),
+                  ),
+                ),
+        onTap: ({required bool inNewTab}) {
+          WebEvent.navigationClick.track(WebPlacement.sidebar);
+          press();
+        },
+      ),
     );
   }
 }
@@ -807,7 +820,7 @@ class DesktopSidebarToggleButton extends StatelessWidget {
     return DesktopTooltip(
       message: tooltip,
       child: SizedBox.square(
-        dimension: 40,
+        dimension: kDesktopSidebarToggleSize,
         child: _SidebarHeaderButton(
           icon: expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
           onTap: onTap,
@@ -908,12 +921,25 @@ class _SidebarItem extends StatefulWidget {
     required this.density,
     required this.selected,
     required this.onTap,
+    this.leading,
+    this.tooltip,
+    this.accent = false,
   });
 
   final DesktopSidebarEntry entry;
   final bool expanded;
   final DesktopSidebarDensity density;
   final bool selected;
+
+  /// Replaces the entry's icon in the icon column (the account avatar). It
+  /// is laid out in the same 18 px slot, so the label never moves.
+  final Widget Function(Color foreground)? leading;
+
+  /// Collapsed-rail tooltip; defaults to the label and the new-tab hint.
+  final String? tooltip;
+
+  /// Draws the foreground in the accent colour without selecting the row.
+  final bool accent;
 
   /// Tap handler. `inNewTab` is `true` when the user holds Cmd/Ctrl
   /// while clicking — Chrome convention.
@@ -971,9 +997,10 @@ class _SidebarItemState extends State<_SidebarItem>
     // hover affordance reads as "the item is reaching toward the
     // cursor" rather than "the whole pill jiggled."
     final nudgeX = _pressed ? -1.5 : (_hovered ? 3.0 : 0.0);
+    final expanded = widget.expanded;
     return Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: 12,
+        horizontal: SidebarRailMetrics.inset,
         vertical: widget.density.rowGap,
       ),
       child: CursorAware(
@@ -987,9 +1014,10 @@ class _SidebarItemState extends State<_SidebarItem>
               }),
           child: DesktopTooltip(
             message:
-                widget.expanded
+                expanded
                     ? ''
-                    : '${widget.entry.label} (${_modifierHintLabel()}-click for new tab)',
+                    : widget.tooltip ??
+                        '${widget.entry.label} (${_modifierHintLabel()}-click for new tab)',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapDown:
@@ -1006,7 +1034,7 @@ class _SidebarItemState extends State<_SidebarItem>
                 builder: (context, h, _) {
                   final t = h.clamp(0.0, 1.0);
                   final fg =
-                      selected
+                      selected || widget.accent
                           ? context.chessColors.navigationActiveInk
                           : Color.lerp(
                             context.chessColors.navigationLabel,
@@ -1023,10 +1051,6 @@ class _SidebarItemState extends State<_SidebarItem>
                           )!;
                   return Container(
                     height: widget.density.rowHeight,
-                    padding:
-                        widget.expanded
-                            ? const EdgeInsets.symmetric(horizontal: 12)
-                            : EdgeInsets.zero,
                     decoration: BoxDecoration(
                       color: bg,
                       borderRadius: BorderRadius.circular(8),
@@ -1047,61 +1071,83 @@ class _SidebarItemState extends State<_SidebarItem>
                                 : Colors.transparent,
                       ),
                     ),
-                    child: SingleMotionBuilder(
-                      value: nudgeX,
-                      motion:
-                          _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-                      builder:
-                          (context, x, child) => MotionTranslate(
-                            offset: Offset(widget.expanded ? x : x * 0.35, 0),
-                            child: child,
-                          ),
-                      // Rebuilds only when the label fits or stops fitting, not on
-                      // every frame of the sidebar's width animation.
-                      child: BucketedLayoutBuilder<bool>(
-                        bucket: (constraints) => constraints.maxWidth >= 112,
-                        builder: (context, labelFits) {
-                          final showLabel = widget.expanded && labelFits;
-                          return Row(
-                            mainAxisAlignment:
-                                showLabel
-                                    ? MainAxisAlignment.start
-                                    : MainAxisAlignment.center,
-                            children: [
-                              widget.entry.pane == DesktopPane.board
-                                  ? _ChessboardIcon(size: 18, color: fg)
-                                  : Icon(icon, size: 18, color: fg),
-                              if (showLabel) ...[
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    widget.entry.label,
-                                    style: TextStyle(
-                                      color: fg,
-                                      fontSize: 13,
-                                      fontWeight:
-                                          selected
-                                              ? FontWeight.w600
-                                              : FontWeight.w500,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
+                    // One layout for both rail widths: the icon keeps its
+                    // column and the narrower rail clips the faded label.
+                    child: SidebarRailClip(
+                      child: SingleMotionBuilder(
+                        value: nudgeX,
+                        motion:
+                            _pressed ? DesktopMotion.tap : DesktopMotion.hover,
+                        builder:
+                            (context, x, child) => MotionTranslate(
+                              offset: Offset(expanded ? x : x * 0.35, 0),
+                              child: child,
+                            ),
+                        child: Row(
+                          children: [
+                            const SizedBox(width: SidebarRailMetrics.iconInset),
+                            SizedBox.square(
+                              key: ValueKey(
+                                'desktop-sidebar-icon:${widget.entry.label}',
+                              ),
+                              dimension: SidebarRailMetrics.iconSize,
+                              child: switch (widget.leading) {
+                                final leading? => leading(fg),
+                                _ when widget.entry.pane == DesktopPane.board =>
+                                  _ChessboardIcon(
+                                    size: SidebarRailMetrics.iconSize,
+                                    color: fg,
                                   ),
+                                _ => Icon(
+                                  icon,
+                                  size: SidebarRailMetrics.iconSize,
+                                  color: fg,
                                 ),
-                                if (shortcut != null)
-                                  Text(
-                                    shortcut,
-                                    style: TextStyle(
-                                      color: context.chessColors.muted,
-                                      fontSize: 11,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
+                              },
+                            ),
+                            const SizedBox(width: SidebarRailMetrics.labelGap),
+                            Expanded(
+                              child: SidebarRailLabel(
+                                visible: expanded,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        widget.entry.label,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: fg,
+                                          fontSize: 13,
+                                          fontWeight:
+                                              selected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                              ],
-                            ],
-                          );
-                        },
+                                    if (shortcut != null)
+                                      Text(
+                                        shortcut,
+                                        style: TextStyle(
+                                          color:
+                                              context
+                                                  .chessColors
+                                                  .navigationLabel,
+                                          fontSize: 11,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    const SizedBox(width: 12),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   );

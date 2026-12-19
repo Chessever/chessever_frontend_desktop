@@ -8,6 +8,8 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/web/web_url_sync_lifecycle.dart'
+    show closeWebOverlayEntry, openWebOverlayEntry;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
@@ -18,7 +20,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -64,6 +66,22 @@ class CommandPalette extends HookConsumerWidget {
     required ValueChanged<CommandAction> onAction,
     String initialQuery = '',
   }) {
+    // In the browser the palette owns a Back entry: browser and Android Back
+    // close it before they leave the page beneath, and a route change
+    // closes it too.
+    ModalRoute<void>? route;
+    void close() {
+      final open = route;
+      final navigator = open?.navigator;
+      if (open == null || navigator == null || !open.isActive) return;
+      if (open.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(open);
+      }
+    }
+
+    final historyEntry = openWebOverlayEntry(close);
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -71,6 +89,7 @@ class CommandPalette extends HookConsumerWidget {
       barrierColor: Colors.black.withValues(alpha: 0.45),
       transitionDuration: const Duration(milliseconds: 140),
       pageBuilder: (context, _, __) {
+        route ??= ModalRoute.of(context);
         return CommandPalette(
           initialQuery: initialQuery,
           onSelectPane: onSelectPane,
@@ -105,7 +124,7 @@ class CommandPalette extends HookConsumerWidget {
           ),
         );
       },
-    );
+    ).whenComplete(() => closeWebOverlayEntry(historyEntry));
   }
 
   @override
@@ -176,16 +195,44 @@ class CommandPalette extends HookConsumerWidget {
         query.value.trim().length >= 2 &&
         debounced.value.trim() != query.value.trim();
 
+    // The phone shows one column: a person's name puts the players it
+    // matches above a long list of events that only feature them.
+    final playersLead =
+        compact &&
+        commandPalettePlayersLead(
+          query: debounced.value,
+          playerNames: [
+            for (final p in remoteResult.playerResults.take(3))
+              p.player?.name ?? p.matchedText,
+          ],
+          eventNames: [
+            for (final t in remoteResult.tournamentResults.take(1))
+              t.tournament.title,
+          ],
+        );
+
     // Build a flat ordered list of selectable rows so keyboard navigation can
     // walk across adaptive sections without caring about the current layout.
-    // Display order is intentionally events first, then players, then other
-    // command/jump rows. The initial highlight is chosen separately by score.
+    // Display order is events first, then players (players first for a name
+    // on the phone), then other command/jump rows. The initial highlight is
+    // chosen separately by score.
     final flat = <_PaletteRowData>[];
-    for (final t in remoteResult.tournamentResults.take(10)) {
-      flat.add(_PaletteRowData.tournament(t));
-    }
-    for (final p in remoteResult.playerResults.take(10)) {
-      flat.add(_PaletteRowData.player(p));
+    final tournamentRows = [
+      for (final t in remoteResult.tournamentResults.take(10))
+        _PaletteRowData.tournament(t),
+    ];
+    final playerRows = [
+      for (final p in remoteResult.playerResults.take(10))
+        _PaletteRowData.player(p),
+    ];
+    if (playersLead) {
+      flat
+        ..addAll(playerRows)
+        ..addAll(tournamentRows);
+    } else {
+      flat
+        ..addAll(tournamentRows)
+        ..addAll(playerRows);
     }
     // Openings are indexed locally (the bundled ECO catalog), so they answer
     // on the live query without waiting for the remote debounce.
@@ -333,7 +380,10 @@ class CommandPalette extends HookConsumerWidget {
         return null;
       }
       if (selected == null || selected >= flat.length) {
-        highlighted.value = _bestCommandPaletteInitialHighlight(flat);
+        // The phone's list starts at its first row: highlighting a stronger
+        // match further down would scroll the rows above it out of view.
+        highlighted.value =
+            compact ? 0 : _bestCommandPaletteInitialHighlight(flat);
       }
       return null;
     }, [flat.length, debounced.value]);
@@ -405,6 +455,7 @@ class CommandPalette extends HookConsumerWidget {
                       panes: filteredPanes,
                       query: query.value,
                       compact: compact,
+                      playersLead: playersLead,
                       isLoading: isRemoteLoading || isRemotePending,
                       hasRemoteQuery: hasRemoteQuery,
                       highlighted: highlighted.value,
@@ -416,7 +467,13 @@ class CommandPalette extends HookConsumerWidget {
                   ),
                   if (!compact) ...[
                     Divider(height: 1, color: context.chessColors.divider),
-                    const _PaletteFooter(),
+                    _PaletteFooter(
+                      // The footer carries the remote search's progress, so
+                      // it never covers a result row.
+                      isLoading:
+                          flat.isNotEmpty &&
+                          (isRemoteLoading || isRemotePending),
+                    ),
                   ],
                 ],
               ),
@@ -426,11 +483,14 @@ class CommandPalette extends HookConsumerWidget {
       ),
     );
     if (!compact) return panel;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       minimum: const EdgeInsets.all(12),
       child: Padding(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+          // Without the keyboard, the panel ends above the floating dock so
+          // its last rows are never drawn behind it.
+          bottom: keyboard > 0 ? keyboard : commandPaletteCompactDockClearance,
         ),
         child: panel,
       ),
@@ -443,6 +503,7 @@ class CommandPalette extends HookConsumerWidget {
     required List<_PaletteEntry> panes,
     required String query,
     required bool compact,
+    required bool playersLead,
     required bool isLoading,
     required bool hasRemoteQuery,
     int? highlighted,
@@ -466,56 +527,54 @@ class CommandPalette extends HookConsumerWidget {
     final hasSearchResults = hasPlayers || hasTournaments || hasOpenings;
 
     final sections = <_PaletteSection>[];
+    _PaletteSection? events;
+    _PaletteSection? players;
     if (hasTournaments) {
-      sections.add(
-        _PaletteSection(
-          label: 'Events',
-          count: remote.tournamentResults.length,
-          icon: Icons.emoji_events_rounded,
-          children: [
-            for (var i = 0; i < remote.tournamentResults.take(10).length; i++)
-              _keyedRow(
-                rowKeys,
-                _indexOf(flat, _RowKind.tournament, i),
-                _TournamentRow(
-                  result: remote.tournamentResults[i],
-                  selected:
-                      highlighted == _indexOf(flat, _RowKind.tournament, i),
-                  onSelect:
-                      () => onSelect(_indexOf(flat, _RowKind.tournament, i)),
-                  onOpen:
-                      () =>
-                          onOpen(flat[_indexOf(flat, _RowKind.tournament, i)]),
-                  query: query,
-                ),
+      events = _PaletteSection(
+        label: 'Events',
+        count: remote.tournamentResults.length,
+        icon: Icons.emoji_events_rounded,
+        children: [
+          for (var i = 0; i < remote.tournamentResults.take(10).length; i++)
+            _keyedRow(
+              rowKeys,
+              _indexOf(flat, _RowKind.tournament, i),
+              _TournamentRow(
+                result: remote.tournamentResults[i],
+                selected: highlighted == _indexOf(flat, _RowKind.tournament, i),
+                onSelect:
+                    () => onSelect(_indexOf(flat, _RowKind.tournament, i)),
+                onOpen:
+                    () => onOpen(flat[_indexOf(flat, _RowKind.tournament, i)]),
+                query: query,
               ),
-          ],
-        ),
+            ),
+        ],
       );
     }
     if (hasPlayers) {
-      sections.add(
-        _PaletteSection(
-          label: 'Players',
-          count: remote.playerResults.length,
-          icon: Icons.person_rounded,
-          children: [
-            for (var i = 0; i < remote.playerResults.take(10).length; i++)
-              _keyedRow(
-                rowKeys,
-                _indexOf(flat, _RowKind.player, i),
-                _PlayerRow(
-                  player: remote.playerResults[i],
-                  selected: highlighted == _indexOf(flat, _RowKind.player, i),
-                  onSelect: () => onSelect(_indexOf(flat, _RowKind.player, i)),
-                  onOpen:
-                      () => onOpen(flat[_indexOf(flat, _RowKind.player, i)]),
-                  query: query,
-                ),
+      players = _PaletteSection(
+        label: 'Players',
+        count: remote.playerResults.length,
+        icon: Icons.person_rounded,
+        children: [
+          for (var i = 0; i < remote.playerResults.take(10).length; i++)
+            _keyedRow(
+              rowKeys,
+              _indexOf(flat, _RowKind.player, i),
+              _PlayerRow(
+                player: remote.playerResults[i],
+                selected: highlighted == _indexOf(flat, _RowKind.player, i),
+                onSelect: () => onSelect(_indexOf(flat, _RowKind.player, i)),
+                onOpen: () => onOpen(flat[_indexOf(flat, _RowKind.player, i)]),
+                query: query,
               ),
-          ],
-        ),
+            ),
+        ],
       );
+    }
+    for (final section in playersLead ? [players, events] : [events, players]) {
+      if (section != null) sections.add(section);
     }
     if (hasOpenings) {
       sections.add(
@@ -596,13 +655,9 @@ class CommandPalette extends HookConsumerWidget {
                   ],
                 );
 
-        return Stack(
-          children: [
-            Positioned.fill(child: content),
-            if (isLoading)
-              const Positioned(right: 16, bottom: 10, child: _InlineLoading()),
-          ],
-        );
+        // Progress shows in the field's spinner (and the wide footer),
+        // never over the rows.
+        return content;
       },
     );
   }
@@ -682,7 +737,7 @@ class _PaletteResultsListState extends State<_PaletteResultsList> {
             child: ListView(
               controller: _scrollController,
               primary: false,
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 12),
               children: widget.children,
             ),
           ),
@@ -761,30 +816,49 @@ class _SearchField extends StatelessWidget {
             ),
           ),
           if (onClear != null)
-            Semantics(
+            _CompactFieldButton(
+              icon: Icons.backspace_outlined,
               label: 'Clear search',
-              child: SizedBox.square(
-                dimension: 44,
-                child: DesktopDialogIconButton(
-                  icon: Icons.backspace_outlined,
-                  tooltip: 'Clear search',
-                  onPress: onClear,
-                ),
-              ),
+              onPress: onClear!,
             ),
           if (onDismiss != null)
-            Semantics(
+            _CompactFieldButton(
+              icon: Icons.close_rounded,
               label: 'Close search',
-              child: SizedBox.square(
-                dimension: 44,
-                child: DesktopDialogIconButton(
-                  icon: Icons.close_rounded,
-                  tooltip: 'Close search',
-                  onPress: onDismiss,
-                ),
-              ),
+              onPress: onDismiss!,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A phone field button: the glyph keeps the 32-point ghost button's look,
+/// while the whole 44-point square takes the tap.
+class _CompactFieldButton extends StatelessWidget {
+  const _CompactFieldButton({
+    required this.icon,
+    required this.label,
+    required this.onPress,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      key: ValueKey('command-palette-$label'),
+      dimension: commandPaletteCompactButtonSize,
+      child: DesktopTappable(
+        onPress: onPress,
+        semanticsLabel: label,
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: context.chessColors.hover,
+        child: Center(
+          child: Icon(icon, size: 18, color: context.chessColors.secondary),
+        ),
       ),
     );
   }
@@ -1087,7 +1161,7 @@ class _StatusDot extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (category) {
       TourEventCategory.live => context.chessColors.error,
-      TourEventCategory.ongoing => kGreenColor,
+      TourEventCategory.ongoing => context.chessColors.statusGreen,
       TourEventCategory.upcoming => context.chessColors.accent,
       TourEventCategory.completed => context.chessColors.metadata,
     };
@@ -1470,7 +1544,9 @@ Color _selectionFill(BuildContext context, double t) =>
     context.chessColors.accent.withValues(alpha: 0.18 * t.clamp(0.0, 1.0));
 
 class _PaletteFooter extends StatelessWidget {
-  const _PaletteFooter();
+  const _PaletteFooter({required this.isLoading});
+
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -1479,12 +1555,14 @@ class _PaletteFooter extends StatelessWidget {
       child: DefaultTextStyle(
         style: TextStyle(color: context.chessColors.metadata, fontSize: 11),
         child: Row(
-          children: const [
-            _FooterHint(label: 'Navigate', keys: ['↑', '↓']),
-            SizedBox(width: 16),
-            _FooterHint(label: 'Open', keys: ['↵']),
-            SizedBox(width: 16),
-            _FooterHint(label: 'Close', keys: ['Esc']),
+          children: [
+            const _FooterHint(label: 'Navigate', keys: ['↑', '↓']),
+            const SizedBox(width: 16),
+            const _FooterHint(label: 'Open', keys: ['↵']),
+            const SizedBox(width: 16),
+            const _FooterHint(label: 'Close', keys: ['Esc']),
+            const Spacer(),
+            if (isLoading) const _InlineLoading(),
           ],
         ),
       ),
@@ -1649,6 +1727,43 @@ List<_PaletteEntry> _buildPaneEntries() {
     ),
   ];
 }
+
+/// The phone palette's Clear and Close buttons: a full touch target.
+@visibleForTesting
+const double commandPaletteCompactButtonSize = 44;
+
+/// Room the phone palette leaves above the floating dock when the keyboard
+/// is down (the dock's 72 points, less the panel's 12-point margin, plus a
+/// small gap).
+@visibleForTesting
+const double commandPaletteCompactDockClearance = 64;
+
+/// Whether the phone palette lists players before events: the query reads
+/// as one of the leading players' names, and the top event's own name does
+/// not match it (an event found through its players, such as a weekly
+/// Titled Tuesday for "Carlsen", stays below them).
+@visibleForTesting
+bool commandPalettePlayersLead({
+  required String query,
+  required List<String> playerNames,
+  required List<String> eventNames,
+}) {
+  final tokens = _searchWords(query);
+  if (tokens.isEmpty) return false;
+  bool names(String text) {
+    final words = _searchWords(text);
+    return tokens.every((token) => words.any((w) => w.startsWith(token)));
+  }
+
+  if (!playerNames.any(names)) return false;
+  return !eventNames.any(names);
+}
+
+List<String> _searchWords(String text) => text
+    .toLowerCase()
+    .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+    .where((word) => word.isNotEmpty)
+    .toList(growable: false);
 
 @visibleForTesting
 int? nextCommandPaletteHighlight({
