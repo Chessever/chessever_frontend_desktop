@@ -783,7 +783,7 @@ class _SearchField extends StatelessWidget {
               ),
             )
           else
-            const Icon(Icons.search, size: 18, color: kLightGreyColor),
+            const Icon(Icons.search, size: 18, color: kWhiteColor70),
           const SizedBox(width: 12),
           Expanded(
             child: TextField(
@@ -802,10 +802,7 @@ class _SearchField extends StatelessWidget {
                     compact
                         ? 'Search ChessEver'
                         : 'Search players, tournaments, openings, or country…',
-                hintStyle: const TextStyle(
-                  color: kLightGreyColor,
-                  fontSize: 14,
-                ),
+                hintStyle: const TextStyle(color: kWhiteColor70, fontSize: 14),
               ),
             ),
           ),
@@ -873,12 +870,12 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Row(
         children: [
-          Icon(icon, size: 12, color: kLightGreyColor),
+          Icon(icon, size: 12, color: kWhiteColor70),
           const SizedBox(width: 8),
           Text(
             label.toUpperCase(),
             style: const TextStyle(
-              color: kLightGreyColor,
+              color: kWhiteColor70,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
@@ -888,7 +885,7 @@ class _SectionHeader extends StatelessWidget {
           Text(
             '· $count',
             style: const TextStyle(
-              color: kLightGreyColor,
+              color: kWhiteColor70,
               fontSize: 10,
               fontWeight: FontWeight.w500,
             ),
@@ -979,7 +976,7 @@ class _PlayerRow extends StatelessWidget {
                           Text(
                             _playerSubtitle(p),
                             style: const TextStyle(
-                              color: kLightGreyColor,
+                              color: kWhiteColor70,
                               fontSize: 11,
                             ),
                           ),
@@ -1093,8 +1090,8 @@ class _TournamentRow extends StatelessWidget {
                           Text(
                             _subtitle(t),
                             style: const TextStyle(
-                              color: kLightGreyColor,
-                              fontSize: 11,
+                              color: kWhiteColor70,
+                              fontSize: 12,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1132,9 +1129,15 @@ class _TournamentRow extends StatelessWidget {
 
   String _subtitle(GroupEventCardModel t) {
     final pieces = <String>[
+      switch (t.tourEventCategory) {
+        TourEventCategory.live => 'Live',
+        TourEventCategory.ongoing => 'Ongoing',
+        TourEventCategory.upcoming => 'Upcoming',
+        TourEventCategory.completed => 'Completed',
+      },
       if (t.dates.isNotEmpty) t.dates,
       if (t.location != null && t.location!.isNotEmpty) t.location!,
-      t.timeControl,
+      if (t.timeControl.isNotEmpty) t.timeControl,
     ];
     return pieces.join(' · ');
   }
@@ -1236,7 +1239,7 @@ class _InlineLoading extends StatelessWidget {
         SizedBox(width: 8),
         Text(
           'Searching…',
-          style: TextStyle(color: kLightGreyColor, fontSize: 11),
+          style: TextStyle(color: kWhiteColor70, fontSize: 11),
         ),
       ],
     );
@@ -1258,7 +1261,7 @@ class _NoResults extends StatelessWidget {
             const Icon(
               Icons.search_off_rounded,
               size: 28,
-              color: kLightGreyColor,
+              color: kWhiteColor70,
             ),
             const SizedBox(height: 10),
             Text(
@@ -1269,7 +1272,7 @@ class _NoResults extends StatelessWidget {
             const Text(
               'Try a player surname, an event keyword, or a country.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(color: kWhiteColor70, fontSize: 11),
             ),
           ],
         ),
@@ -1361,7 +1364,7 @@ class _OpeningRow extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: kLightGreyColor,
+                              color: kWhiteColor70,
                               fontSize: 11,
                             ),
                           ),
@@ -1437,7 +1440,7 @@ class _PaletteRow extends StatelessWidget {
                             Text(
                               entry.subtitle!,
                               style: const TextStyle(
-                                color: kLightGreyColor,
+                                color: kWhiteColor70,
                                 fontSize: 11,
                               ),
                             ),
@@ -1517,7 +1520,7 @@ class _PaletteFooter extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: DefaultTextStyle(
-        style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+        style: const TextStyle(color: kWhiteColor70, fontSize: 11),
         child: Row(
           children: [
             const _FooterHint(label: 'Navigate', keys: ['↑', '↓']),

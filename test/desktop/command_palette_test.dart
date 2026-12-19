@@ -152,6 +152,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Rapid Championship').first, findsOneWidget);
+      expect(find.text('Live · Dec 3 · Rapid'), findsWidgets);
       final list = find.byType(ListView);
       expect(list, findsOneWidget);
       expect(tester.getRect(list).bottom, lessThanOrEqualTo(568 - 280));
