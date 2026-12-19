@@ -549,6 +549,10 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
     } else {
       final controller = page == PhoneHomePage.space ? _space : _discovery;
       if (controller.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          controller.jumpTo(0);
+          return;
+        }
         controller.animateTo(
           0,
           duration: const Duration(milliseconds: 260),
@@ -624,8 +628,7 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
             children: [
               // Home floats its dock over the page. Leave the last row
               // reachable even while the invitation is above the dock.
-              AnimatedPadding(
-                duration: duration,
+              Padding(
                 padding: EdgeInsets.only(
                   bottom:
                       _hasOffer && !_hidden
