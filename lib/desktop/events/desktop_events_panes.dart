@@ -52,6 +52,7 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -1637,14 +1638,21 @@ class _EventOption extends StatelessWidget {
     }
     final menuWidth =
         (MediaQuery.sizeOf(context).width - 16).clamp(0.0, 360.0).toDouble();
-    final select = _EventOptionField(
-      key: ValueKey((label, selection)),
-      label: label,
-      options: options,
-      selection: selection,
-      onChange: onChange,
-      fieldWidth: width,
-      menuWidth: menuWidth,
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // Forui binds motion when creating the controllers. Recreate them only
+    // if the system preference changes, keeping the field's stable key.
+    final select = KeyedSubtree(
+      key: ValueKey(reduce),
+      child: _EventOptionField(
+        key: ValueKey((label, selection)),
+        reduceMotion: reduce,
+        label: label,
+        options: options,
+        selection: selection,
+        onChange: onChange,
+        fieldWidth: width,
+        menuWidth: menuWidth,
+      ),
     );
     return Stack(
       children: [
@@ -1679,6 +1687,7 @@ class _EventOption extends StatelessWidget {
 class _EventOptionField extends StatefulWidget {
   const _EventOptionField({
     required super.key,
+    required this.reduceMotion,
     required this.label,
     required this.options,
     required this.selection,
@@ -1693,6 +1702,7 @@ class _EventOptionField extends StatefulWidget {
   final ValueChanged<String> onChange;
   final double fieldWidth;
   final double menuWidth;
+  final bool reduceMotion;
 
   @override
   State<_EventOptionField> createState() => _EventOptionFieldState();
@@ -1703,8 +1713,34 @@ class _EventOptionFieldState extends State<_EventOptionField>
   late final _select = FSelectController<String>(
     vsync: this,
     value: widget.selection,
+    popoverMotion:
+        widget.reduceMotion
+            ? FPopoverMotion.none.copyWith(
+              entranceDuration: Duration.zero,
+              exitDuration: Duration.zero,
+            )
+            : const FPopoverMotion(
+              entranceDuration: DesktopMotion.revealDuration,
+              exitDuration: DesktopMotion.feedbackDuration,
+              expandCurve: DesktopMotion.smoothOut,
+              collapseCurve: DesktopMotion.smoothOut,
+              scaleTween: FImmutableTween(begin: .97, end: 1),
+            ),
   );
-  late final _tooltip = FTooltipController(vsync: this);
+  late final _tooltip = FTooltipController(
+    vsync: this,
+    motion:
+        widget.reduceMotion
+            ? FTooltipMotion.none.copyWith(
+              entranceDuration: Duration.zero,
+              exitDuration: Duration.zero,
+            )
+            : const FTooltipMotion(
+              entranceDuration: DesktopMotion.feedbackDuration,
+              exitDuration: Duration(milliseconds: 50),
+              scaleTween: FImmutableTween(begin: .98, end: 1),
+            ),
+  );
   Timer? _hoverDelay;
 
   @override

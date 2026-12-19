@@ -2886,6 +2886,14 @@ void main() {
     expectFullOption(editionName);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    final features = tester.binding.platformDispatcher;
+    features.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(features.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expectBorderLabels();
+    expect(tester.getCenter(roundPicker), narrowRound);
     await tester.tap(roundPicker);
     await tester.pumpAndSettle();
     expectFullOption(roundName);
