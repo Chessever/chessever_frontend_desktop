@@ -400,6 +400,10 @@
       animation: boot-spin 0.75s linear infinite;
     }
     @keyframes boot-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .boot-spinner { animation: none; }
+      #boot:not(.message)::after { content: "Loading ChessEver…"; margin-left: 12px; }
+    }
     /* flutter_bootstrap.js: unsupported browser or failed load. */
     #boot.message { pointer-events: auto; z-index: 11; }
     #boot.message > div { max-width: 420px; padding: 0 24px; }

@@ -44,6 +44,7 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -2578,7 +2579,8 @@ class _EventDetailLoading extends HookWidget {
             const SizedBox(height: 20),
             const SizedBox.square(
               dimension: 22,
-              child: CircularProgressIndicator(
+              child: DesktopSpinner(
+                fixedArc: true,
                 semanticsLabel: 'Loading event details',
                 color: kPrimaryColor,
                 strokeWidth: 2.5,
@@ -2800,8 +2802,17 @@ class _EventRefreshNotice extends StatelessWidget {
 class _EventsLoading extends StatelessWidget {
   const _EventsLoading();
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator());
+  Widget build(BuildContext context) => const Center(
+    child: SizedBox.square(
+      dimension: 22,
+      child: DesktopSpinner(
+        fixedArc: true,
+        semanticsLabel: 'Loading events',
+        color: kPrimaryColor,
+        strokeWidth: 2.5,
+      ),
+    ),
+  );
 }
 
 class _EventsMessage extends StatelessWidget {

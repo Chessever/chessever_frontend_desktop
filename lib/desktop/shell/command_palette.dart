@@ -778,6 +778,8 @@ class _SearchField extends StatelessWidget {
               width: 18,
               height: 18,
               child: DesktopSpinner(
+                fixedArc: true,
+                semanticsLabel: 'Searching',
                 strokeWidth: 2,
                 valueColor: AlwaysStoppedAnimation(kPrimaryColor),
               ),
@@ -1212,6 +1214,7 @@ class _LoadingState extends StatelessWidget {
           width: 18,
           height: 18,
           child: DesktopSpinner(
+            fixedArc: true,
             strokeWidth: 2,
             valueColor: AlwaysStoppedAnimation(kPrimaryColor),
           ),
@@ -1232,6 +1235,7 @@ class _InlineLoading extends StatelessWidget {
           width: 14,
           height: 14,
           child: DesktopSpinner(
+            fixedArc: true,
             strokeWidth: 2,
             valueColor: AlwaysStoppedAnimation(kPrimaryColor),
           ),

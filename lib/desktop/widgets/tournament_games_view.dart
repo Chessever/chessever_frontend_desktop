@@ -4794,6 +4794,8 @@ class _LoadingState extends StatelessWidget {
         width: 18,
         height: 18,
         child: DesktopSpinner(
+          fixedArc: true,
+          semanticsLabel: 'Loading games',
           strokeWidth: 2,
           valueColor: AlwaysStoppedAnimation(kPrimaryColor),
         ),

@@ -13,6 +13,36 @@ RenderPaintDrivenSpinner _spinner(WidgetTester tester) =>
     );
 
 void main() {
+  testWidgets('fixed arc stops immediately when reduced motion changes', (
+    tester,
+  ) async {
+    Future<void> mount(bool reduce) => tester.pumpWidget(
+      _host(
+        MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: const Center(
+            child: DesktopSpinner(
+              fixedArc: true,
+              semanticsLabel: 'Loading games',
+            ),
+          ),
+        ),
+      ),
+    );
+    await mount(false);
+    final spinner = _spinner(tester);
+    final size = spinner.size;
+    expect(spinner.isAnimating, isTrue);
+    await mount(true);
+    await tester.pumpAndSettle();
+    expect(_spinner(tester), same(spinner));
+    expect(spinner.size, size);
+    expect(spinner.isAnimating, isFalse);
+    expect(find.bySemanticsLabel('Loading games'), findsOneWidget);
+    await mount(false);
+    expect(spinner.isAnimating, isTrue);
+  });
+
   testWidgets('a painted spinner keeps the next frame booked', (tester) async {
     await tester.pumpWidget(
       _host(
