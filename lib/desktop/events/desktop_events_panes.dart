@@ -54,7 +54,7 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
-import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/events/event_copy_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/providers/event_favorite_players_provider.dart';
@@ -1136,20 +1136,12 @@ class _EventPage extends HookConsumerWidget {
                           .open(TabKind.events),
                 ),
                 if (opening == null)
-                  DesktopDialogIconButton(
-                    icon: Icons.link,
-                    tooltip: 'Copy event link',
-                    onPress: () async {
-                      final link = Uri.https(
+                  Flexible(
+                    child: EventCopyAction(
+                      link: Uri.https(
                         'chessever.com',
-                      ).resolveUri(eventLocationUri(normalized));
-                      await Clipboard.setData(
-                        ClipboardData(text: link.toString()),
-                      );
-                      if (context.mounted) {
-                        showDesktopToast(context, 'Event link copied.');
-                      }
-                    },
+                      ).resolveUri(eventLocationUri(normalized)),
+                    ),
                   ),
               ],
             ),
