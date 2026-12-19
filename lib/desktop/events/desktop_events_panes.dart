@@ -2776,9 +2776,10 @@ class _EventsLoading extends StatelessWidget {
 }
 
 class _EventsMessage extends StatelessWidget {
-  const _EventsMessage(this.text, {this.onRetry});
+  const _EventsMessage(this.text, {this.onRetry, this.action});
   final String text;
   final VoidCallback? onRetry;
+  final Widget? action;
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
@@ -2786,10 +2787,29 @@ class _EventsMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text, textAlign: TextAlign.center),
-          if (onRetry != null) ...[
-            const SizedBox(height: 14),
-            _EventRetryButton(onRetry: onRetry!),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: kWhiteColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (onRetry != null || action != null) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRetry != null) _EventRetryButton(onRetry: onRetry!),
+                if (action != null) action!,
+              ],
+            ),
           ],
         ],
       ),

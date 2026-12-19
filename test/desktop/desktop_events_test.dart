@@ -1316,6 +1316,43 @@ void main() {
     );
   });
 
+  testWidgets('a failed Major Events query can continue in All Events', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = MockClient((request) async {
+      final params = request.url.queryParameters;
+      if (params['filter'] == 'fide') {
+        expect(params['q'], 'Winter');
+        expect(params['status'], 'current');
+        return directoryResponse('Winter open');
+      }
+      return http.Response('', 503);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Winter');
+    await tester.pump(const Duration(milliseconds: 310));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    await tester.tap(find.text('Browse All Events'));
+    await tester.pumpAndSettle();
+    expect(find.text('Winter open'), findsOneWidget);
+    expect(find.text('Browse All Events'), findsNothing);
+  });
+
   testWidgets('a slower older search never overwrites the directory', (
     tester,
   ) async {
