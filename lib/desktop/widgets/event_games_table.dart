@@ -62,6 +62,7 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
@@ -9114,6 +9115,8 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
             ? ''
             : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
 
+    final compact = isCompactWebLayout(context);
+    final reduce = !compact && MediaQuery.disableAnimationsOf(context);
     final header = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
@@ -9141,7 +9144,13 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           child: SingleMotionBuilder(
-            value: _pressed ? 0.985 : (_hovered ? 1.003 : 1.0),
+            active: !reduce,
+            value:
+                reduce
+                    ? 1.0
+                    : _pressed
+                    ? 0.985
+                    : (_hovered ? 1.003 : 1.0),
             motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
             builder:
                 (context, scale, child) => Transform.scale(
@@ -9155,10 +9164,16 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                 ),
             // A neutral hover keeps cyan reserved for the selected game.
             child: SingleMotionBuilder(
+              active: compact,
               value: _hovered ? 1.0 : 0.0,
               motion: DesktopMotion.hover,
               builder: (context, h, child) {
-                final t = h.clamp(0.0, 1.0);
+                final t =
+                    compact
+                        ? h.clamp(0.0, 1.0)
+                        : _hovered
+                        ? 1.0
+                        : 0.0;
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -9331,21 +9346,24 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                   ],
                   if (widget.reserveMatchupSlot) const SizedBox(width: 6 + 28),
                   const SizedBox(width: 6),
-                  SingleMotionBuilder(
-                    value: widget.expanded ? 1.0 : 0.0,
-                    motion: DesktopMotion.layout,
-                    builder:
-                        (context, t, child) => Transform.rotate(
-                          angle: t * 3.14159,
-                          filterQuality: _chevronTurnQuality(t),
-                          child: child,
-                        ),
-                    child: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 17,
-                      color: kWhiteColor70,
+                  if (!compact)
+                    RoundDisclosureIcon(expanded: widget.expanded, size: 17)
+                  else
+                    SingleMotionBuilder(
+                      value: widget.expanded ? 1.0 : 0.0,
+                      motion: DesktopMotion.layout,
+                      builder:
+                          (context, t, child) => Transform.rotate(
+                            angle: t * 3.14159,
+                            filterQuality: _chevronTurnQuality(t),
+                            child: child,
+                          ),
+                      child: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 17,
+                        color: kWhiteColor70,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -9357,7 +9375,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
     // Keep it independent of the keyboard action for an ordinary round.
     if (widget.onToggle == null ||
         widget.onToggleAllMatchups != null ||
-        isCompactWebLayout(context)) {
+        compact) {
       return header;
     }
     return DesktopGestureFocus(

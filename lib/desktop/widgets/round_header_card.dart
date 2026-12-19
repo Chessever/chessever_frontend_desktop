@@ -1,5 +1,6 @@
+import 'dart:math' show pi;
+
 import 'package:flutter/material.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -98,13 +99,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                   ),
                 if (widget.onToggle != null) ...[
                   const SizedBox(width: 12),
-                  Icon(
-                    widget.expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: kWhiteColor70,
-                  ),
+                  RoundDisclosureIcon(expanded: widget.expanded, size: 20),
                 ],
               ],
             ),
@@ -158,9 +153,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
           onTapDown: (_) => setState(() => _pressed = true),
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOutCubic,
+          child: Container(
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
               color:
@@ -218,31 +211,48 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                       ),
                     ),
                   ),
-                SingleMotionBuilder(
-                  value: widget.expanded ? 1.0 : 0.0,
-                  motion: DesktopMotion.layout,
-                  // Rasterized only mid-turn so the rotating chevron glides
-                  // instead of re-snapping its outline every frame, and
-                  // stays crisp vectors at rest (flutter#149652).
-                  builder:
-                      (context, t, child) => Transform.rotate(
-                        angle: t * 3.14159,
-                        filterQuality:
-                            (t > 0.001 && t < 0.999)
-                                ? FilterQuality.medium
-                                : null,
-                        child: child,
-                      ),
-                  child: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: kWhiteColor70,
-                  ),
-                ),
+                RoundDisclosureIcon(expanded: widget.expanded, size: 18),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The list can change length immediately without tweening its layout.
+/// Only this fixed-size glyph turns, including on rapid reversals.
+class RoundDisclosureIcon extends StatelessWidget {
+  const RoundDisclosureIcon({
+    super.key,
+    required this.expanded,
+    required this.size,
+  });
+
+  final bool expanded;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final target = expanded ? 1.0 : 0.0;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: target),
+      duration: reduce ? Duration.zero : DesktopMotion.revealDuration,
+      curve: DesktopMotion.smoothOut,
+      builder: (context, progress, child) {
+        final t = reduce ? target : progress;
+        return Transform.rotate(
+          angle: t * pi,
+          filterQuality: t > .001 && t < .999 ? FilterQuality.medium : null,
+          child: child,
+        );
+      },
+      child: Icon(
+        Icons.keyboard_arrow_down_rounded,
+        size: size,
+        color: kWhiteColor70,
       ),
     );
   }
