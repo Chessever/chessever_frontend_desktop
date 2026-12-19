@@ -22,7 +22,7 @@ class DesktopSearchField extends StatefulWidget {
     this.hintText = 'Search…',
     this.autofocus = false,
     this.fillColor = kBlack2Color,
-    this.hintColor = kLightGreyColor,
+    this.hintColor = kWhiteColor70,
     this.trailing,
     this.onClear,
     this.maxWidth,

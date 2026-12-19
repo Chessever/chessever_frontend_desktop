@@ -44,8 +44,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
     final date = widget.round.formattedRoundDateTime;
+    final live = widget.round.roundStatus == RoundStatus.live;
     if (compact) {
-      final live = widget.round.roundStatus == RoundStatus.live;
       return Semantics(
         expanded: widget.expanded,
         child: DesktopTappable(
@@ -127,8 +127,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
-        color: kLightGreyColor,
-        fontSize: 11,
+        color: kWhiteColor70,
+        fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
     );
@@ -189,11 +189,20 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                       Flexible(child: titleText),
                       if (date.isNotEmpty) ...[
                         const SizedBox(width: 8),
-                        dateText,
+                        Flexible(child: dateText),
                       ],
                     ],
                   ),
                 ),
+                if (live)
+                  const Text(
+                    'Live',
+                    style: TextStyle(
+                      color: kGreenColor2,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
                 const SizedBox(width: 10),
                 if (widget.gameCount > 0)
                   Padding(
@@ -204,7 +213,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                           : '${widget.gameCount} games',
                       style: const TextStyle(
                         color: kWhiteColor70,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
