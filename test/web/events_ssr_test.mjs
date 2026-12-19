@@ -216,7 +216,9 @@ test('one participant URL follows the broadcast and only shows matching scores',
 test('keeps the Flutter shell when the event API fails', async () => {
   const { env } = fixture(() => new Response('Unavailable', { status: 503 }));
   const response = await worker.fetch(new Request('https://app.chessever.com/events'), env, ctx);
-  assert.equal((await response.text()).replace(/ data-directory-api="[^"]+"/, ''), shell);
+  const html = await response.text();
+  assert.match(html, /property="og:title" content="Chess Events"/);
+  assert.equal(html.split('</head>')[1].replace(/ data-directory-api="[^"]+"/, ''), shell.split('</head>')[1]);
 });
 
 test('streams the Flutter loader while the catalog is still responding', { timeout: 2000 }, async () => {
@@ -516,7 +518,7 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
       assert.ok(head.includes('property="og:image" content="https://chessever.com/api/og/card?x=1&amp;y=2"'));
       assert.ok(head.includes('name="twitter:card" content="summary_large_image"'));
       assert.ok(head.includes('name="twitter:site" content="@chesseverapp"'));
-      assert.ok(head.includes('name="twitter:image" content="cover.jpg"'));
+      assert.ok(head.includes('name="twitter:image" content="https://chessever.com/cover.jpg"'));
       assert.ok(head.includes('name="googlebot" content="index, follow, max-image-preview:large"'));
       assert.doesNotMatch(html, /discard-me|<script>alert|ChessEver in your browser/);
       assert.equal(html.match(/"@type":"BreadcrumbList"/g).length, 1);

@@ -266,7 +266,10 @@ test('Home keeps crawlable links when the catalog fails and does not leak tags t
   const home = await (await worker.fetch(request('/'), env)).text();
   assert.match(home, /href="events">Browse chess events/);
   assert.match(home, /href="\.\/\?tab=current"/);
-  for (const path of ['/news', '/folders/private', '/?code=oauth']) {
+  const news = await (await worker.fetch(request('/news'), env)).text();
+  assert.doesNotMatch(news, /data-home-seo/);
+  assert.match(news, /property="og:title" content="Chess News"/);
+  for (const path of ['/folders/private', '/?code=oauth']) {
     const html = await (await worker.fetch(request(path), env)).text();
     assert.doesNotMatch(html, /data-home-seo|property="og:site_name"/);
   }

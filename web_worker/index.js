@@ -1,4 +1,4 @@
-import { eventSource } from './public_seo.js';
+import { eventSource, fallbackHead } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
@@ -328,7 +328,9 @@ async function serveAppDocument(request, url, env, ctx) {
         : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
-    const { head: card, schema, canonical: target, robots } = await document;
+    const result = await document;
+    const { schema, canonical: target, robots } = result;
+    const card = result.head || (crawler && publicPage && !result.missing && !result.skipCard && fallbackHead(publicPage));
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
     if (card || schema?.length) {
