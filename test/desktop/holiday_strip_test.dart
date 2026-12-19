@@ -13,29 +13,40 @@ void main() {
         RegExp(
           r'<a class="(site-season__cta[^"]*)" href="([^"]+)">(.*?)</a>',
         ).allMatches(sale).map((m) => (m[1], m[2], m[3])).toList();
+    // One matched pair: the same shape (verb + Premium), whole at every
+    // width, so no part of either label sits in a span the CSS can hide.
     expect(actions, [
       ('site-season__cta', 'https://chessever.com/premium', 'Get Premium'),
       (
         'site-season__cta site-season__cta--gift',
         'https://chessever.com/gift',
-        '<span>Give<span class="site-season__cta-what"> Premium</span></span>',
+        'Gift Premium',
       ),
     ]);
-    // Each tile is a flex box: its label is one flex item, or a hidden part's
-    // leading space is dropped ("GivePremium").
-    for (final (_, _, String? text) in actions) {
-      final label = text!;
-      expect(
-        label.startsWith('<span')
-            ? label.endsWith('</span>')
-            : !label.contains('<'),
-        isTrue,
-        reason: label,
-      );
-    }
     // A plain /premium link: a query would send the reader to the old site.
     expect(sale, isNot(contains('/premium?')));
     expect(sale, contains('<b>${HolidayPhase.saleCode}</b>'));
+  });
+
+  test('the gift strip names its action as the sale does', () {
+    final html = File('web/index.html').readAsStringSync();
+    final start = html.indexOf('<template id="holiday-gift">');
+    final gift = html.substring(start, html.indexOf('</template>', start));
+    expect(
+      gift,
+      contains('<span class="site-season__cta">Gift Premium</span>'),
+    );
+  });
+
+  test('the strip keeps both action labels whole at every width', () {
+    final css = File('web/holiday/strip.css').readAsStringSync();
+    expect(css, isNot(contains('cta-what')));
+    final cta = RegExp(r'\.site-season__cta \{([^}]*)\}').firstMatch(css)![1]!;
+    expect(cta, contains('white-space: nowrap'));
+    // Equal columns: the lit and the unlit tile are the same width.
+    final actions =
+        RegExp(r'\.site-season__actions \{([^}]*)\}').firstMatch(css)![1]!;
+    expect(actions, contains('grid-auto-columns: 1fr'));
   });
 
   test('the strip keeps its close button below Flutter dialogs and menus', () {

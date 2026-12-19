@@ -953,7 +953,7 @@ class _CouponState extends State<_Coupon> {
         ),
         const SizedBox(height: 8),
         _button(
-          'Give Premium',
+          'Gift Premium',
           kBlack3Color,
           () => widget.onLink('/gift'),
           darkText: false,

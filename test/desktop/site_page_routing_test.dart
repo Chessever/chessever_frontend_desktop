@@ -237,4 +237,14 @@ void main() {
     expect(sitePageForTab(tab, const {}), SitePage.faq);
     expect(sitePageForTab(tab, const {'t9': SitePage.about}), SitePage.about);
   });
+
+  test('a tab restored under a former label still finds its page', () {
+    const tab = DesktopTab(
+      id: 't10',
+      kind: TabKind.sitePage,
+      title: 'Give Premium',
+    );
+    expect(SitePage.gift.label, 'Gift Premium');
+    expect(sitePageForTab(tab, const {}), SitePage.gift);
+  });
 }

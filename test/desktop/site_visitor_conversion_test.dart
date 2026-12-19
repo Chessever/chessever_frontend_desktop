@@ -80,7 +80,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('Premium and Give Premium keep their own calls to action', () {
+    test('Premium and Gift Premium keep their own calls to action', () {
       expect(kSiteVisitorSignUpPages, isNot(contains(SitePage.premium)));
       expect(kSiteVisitorSignUpPages, isNot(contains(SitePage.gift)));
       for (final page in [

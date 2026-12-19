@@ -636,7 +636,7 @@ class SettingsPremiumSection extends HookConsumerWidget {
             planRow,
             if (showGift)
               SettingsRow(
-                label: 'Give Premium',
+                label: 'Gift Premium',
                 description: 'Send a Premium membership to another player.',
                 onTap: () => openSettingsLink(context, '/gift'),
                 trailing: const SettingsValueChevron(),
