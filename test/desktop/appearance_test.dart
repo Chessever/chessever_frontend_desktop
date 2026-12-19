@@ -380,11 +380,13 @@ void main() {
     'default, invalid and legacy preferences and all restart choices',
     () async {
       for (final (initial, expected) in [
-        (<String, Object>{}, ThemeMode.dark),
-        ({lightModeKey: 'true'}, ThemeMode.dark),
+        (<String, Object>{}, ThemeMode.system),
+        ({lightModeKey: 'true'}, ThemeMode.system),
         ({lightModeKey: true}, ThemeMode.light),
         ({lightModeKey: false}, ThemeMode.dark),
-        ({themeModeKey: 'invalid', lightModeKey: true}, ThemeMode.dark),
+        ({themeModeKey: 'invalid', lightModeKey: true}, ThemeMode.system),
+        ({themeModeKey: 'dark', lightModeKey: true}, ThemeMode.dark),
+        ({themeModeKey: 'light', lightModeKey: false}, ThemeMode.light),
       ]) {
         SharedPreferences.setMockInitialValues(initial);
         expect(await readThemeMode(), expected);
@@ -413,13 +415,24 @@ void main() {
     addTearDown(container.dispose);
     final mode = container.read(themeModeProvider.notifier);
     dispatcher.platformBrightnessTestValue = Brightness.light;
-    expect(container.read(lightModeProvider), isFalse);
-    mode.mirror(ThemeMode.system);
+    expect(container.read(themeModeProvider), ThemeMode.system);
     expect(container.read(lightModeProvider), isTrue);
+    SharedPreferences.setMockInitialValues({});
+    await mode.restore();
+    expect(container.read(themeModeProvider), ThemeMode.system);
+    expect(
+      (await SharedPreferences.getInstance()).containsKey(themeModeKey),
+      isFalse,
+    );
     dispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pump();
     expect(container.read(lightModeProvider), isFalse);
+    mode.mirror(ThemeMode.dark);
+    dispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pump();
+    expect(container.read(lightModeProvider), isFalse);
     mode.mirror(ThemeMode.light);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pump(Duration.zero);
     expect(container.read(lightModeProvider), isTrue);
   });
@@ -452,11 +465,16 @@ void main() {
       );
       await tester.pumpWidget(footer(false));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+      await tester.tap(find.byIcon(Icons.brightness_auto_outlined));
       await tester.pumpAndSettle();
       for (final option in ThemeMode.values) {
         expect(find.text(option.label), findsOneWidget);
       }
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(await readThemeMode(), ThemeMode.dark);
+      await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('System settings'));
       await tester.pumpAndSettle();
       expect(container.read(themeModeProvider), ThemeMode.system);
@@ -472,6 +490,8 @@ void main() {
   for (final width in [320.0, 375.0, 420.0, 768.0, 1150.0]) {
     testWidgets('Appearance switches in place at width $width', (tester) async {
       SharedPreferences.setMockInitialValues({});
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
       tester.view.physicalSize = Size(width, 880);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -501,7 +521,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final page = tester.element(find.byType(SettingsPane));
-      expect(page.chessColors, ChessColors.dark);
+      expect(container.read(themeModeProvider), ThemeMode.system);
+      expect(page.chessColors, ChessColors.light);
       final system =
           find.text(width <= 420 ? 'System' : 'System settings').hitTestable();
       if (width <= 420) {
@@ -510,12 +531,13 @@ void main() {
           expect(tester.getTopLeft(find.text(label)).dy, top);
         }
       }
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(page.chessColors, ChessColors.dark);
       await tester.tap(system);
       await tester.pumpAndSettle();
       expect(container.read(themeModeProvider), ThemeMode.system);
-      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
-      await tester.pumpAndSettle();
+      expect(await readThemeMode(), ThemeMode.system);
       expect(page.chessColors, ChessColors.light);
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();

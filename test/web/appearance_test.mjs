@@ -43,8 +43,9 @@ function boot({ mode, legacy, systemLight, blocked, missingColor } = {}) {
 const dark = ['dark', 'dark', '#141416', 'black'];
 const light = ['light', 'light', '#f5f5f7', 'default'];
 
-test('first paint follows the saved choice and only consults system brightness in System', () => {
-  assert.deepEqual(boot({ systemLight: true }), dark);
+test('first paint follows the device by default and respects fixed themes', () => {
+  assert.deepEqual(boot({ systemLight: true }), light);
+  assert.deepEqual(boot({ systemLight: false }), dark);
   assert.deepEqual(boot({ mode: '"light"', systemLight: false }), light);
   assert.deepEqual(boot({ mode: '"dark"', systemLight: true, legacy: 'true' }), dark);
   assert.deepEqual(boot({ mode: '"system"', systemLight: true }), light);
@@ -52,11 +53,15 @@ test('first paint follows the saved choice and only consults system brightness i
 });
 
 test('legacy, invalid and inaccessible preferences match Flutter defaults', () => {
-  assert.deepEqual(boot({ legacy: 'true' }), light);
+  assert.deepEqual(boot({ legacy: 'true', systemLight: false }), light);
+  assert.deepEqual(boot({ legacy: 'false', systemLight: true }), dark);
   assert.deepEqual(boot({ legacy: '"true"' }), dark);
   assert.deepEqual(boot({ mode: '"other"', legacy: 'true' }), dark);
   assert.deepEqual(boot({ mode: '{' }), dark);
-  assert.deepEqual(boot({ blocked: true }), dark);
+  for (const prefs of [{ blocked: true }, { mode: '{' }, { mode: '"other"' }, { legacy: '"true"' }]) {
+    assert.deepEqual(boot({ ...prefs, systemLight: true }), light);
+    assert.deepEqual(boot({ ...prefs, systemLight: false }), dark);
+  }
   assert.deepEqual(boot({ mode: '"light"', missingColor: true }),
     ['light', 'light', undefined, 'default']);
 });

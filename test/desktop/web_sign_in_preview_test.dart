@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:chessever/desktop/auth/phone_visitor_dock.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
-import 'package:forui/forui.dart' show FTheme, FThemes;
+import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:forui/forui.dart' show FTheme;
 
 import 'package:chessever/desktop/auth/web_auth_return_destination.dart';
 import 'package:chessever/desktop/auth/web_sign_in_public_data.dart';
@@ -67,61 +70,72 @@ void main() {
     expect(section(TabKind.rankings), PhoneDockSection.other);
   });
 
-  testWidgets('a visitor can leave a country link through the public dock', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 568);
-    addTearDown(tester.view.reset);
-    final opened = <Uri>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        builder:
-            (context, child) => FTheme(data: FThemes.zinc.dark, child: child!),
-        home: Column(
-          children: [
-            const Spacer(),
-            PhoneVisitorDock(
-              location: Uri.parse('/chess-players/country/norway?list=rapid'),
-              open: opened.add,
+  for (final light in [true, false]) {
+    testWidgets(
+      'a visitor can leave a country link through the public dock in ${light ? 'light' : 'dark'} mode',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 568);
+        addTearDown(tester.view.reset);
+        final opened = <Uri>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+            builder:
+                (context, child) =>
+                    FTheme(data: context.chessColors.forui, child: child!),
+            home: Column(
+              children: [
+                const Spacer(),
+                PhoneVisitorDock(
+                  location: Uri.parse(
+                    '/chess-players/country/norway?list=rapid',
+                  ),
+                  open: opened.add,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+        Finder item(String label) => find.byKey(ValueKey('phone-dock-$label'));
+        for (final label in ['Home', 'Events', 'Botvinnik', 'Menu']) {
+          expect(tester.getSize(item(label)).height, greaterThanOrEqualTo(44));
+          await tester.tap(item(label));
+          await tester.pumpAndSettle();
+        }
+        final title = find.text('Explore ChessEver');
+        expect(title, findsOneWidget);
+        expect(
+          tester.widget<Text>(title).style?.color,
+          (light ? ChessColors.light : ChessColors.dark).foreground,
+        );
+        await tester.tap(find.text('Rankings'));
+        await tester.pumpAndSettle();
+        expect(opened.map((uri) => uri.toString()), [
+          'https://chessever.com/',
+          'https://chessever.com/events',
+          'https://chessever.com/#botvinnik',
+          'https://chessever.com/rankings',
+        ]);
+        expect(find.text('Explore ChessEver'), findsNothing);
+        await tester.tap(item('Menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Get the app'));
+        await tester.pumpAndSettle();
+        expect(opened.last, SitePage.mobile.websiteUri);
+        expect(find.text('Explore ChessEver'), findsNothing);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+        await tester.pumpAndSettle();
+        expect(item('Menu'), findsNothing);
+        tester.view.resetViewInsets();
+        tester.view.physicalSize = const Size(740, 360);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(item('Events')).height, 44);
+        expect(item('Events').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
     );
-    Finder item(String label) => find.byKey(ValueKey('phone-dock-$label'));
-    for (final label in ['Home', 'Events', 'Botvinnik', 'Menu']) {
-      expect(tester.getSize(item(label)).height, greaterThanOrEqualTo(44));
-      await tester.tap(item(label));
-      await tester.pumpAndSettle();
-    }
-    expect(find.text('Explore ChessEver'), findsOneWidget);
-    await tester.tap(find.text('Rankings'));
-    await tester.pumpAndSettle();
-    expect(opened.map((uri) => uri.toString()), [
-      'https://chessever.com/broadcast',
-      'https://chessever.com/events',
-      'https://chessever.com/broadcast#botvinnik',
-      'https://chessever.com/rankings',
-    ]);
-    expect(find.text('Explore ChessEver'), findsNothing);
-    await tester.tap(item('Menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Get the app'));
-    await tester.pumpAndSettle();
-    expect(opened.last, SitePage.mobile.webAppUri);
-    expect(find.text('Explore ChessEver'), findsNothing);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
-    await tester.pumpAndSettle();
-    expect(item('Menu'), findsNothing);
-    tester.view.resetViewInsets();
-    tester.view.physicalSize = const Size(740, 360);
-    await tester.pumpAndSettle();
-    expect(tester.getSize(item('Events')).height, 44);
-    expect(item('Events').hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
+  }
   testWidgets(
     'a public article keeps the visitor dock and full text on phone only',
     (tester) async {
@@ -131,7 +145,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
-            home: WebSignInPreviewGate(location: SitePage.about.webAppUri),
+            home: WebSignInPreviewGate(location: SitePage.about.websiteUri),
           ),
         ),
       );
@@ -155,9 +169,15 @@ void main() {
     testWidgets('${page.path} is readable while signed out', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            sitePremiumPricesProvider.overrideWith(
+              (_) async => SitePremiumPrices(DesktopPricing.prices[3]!),
+            ),
+            lifetimeSeatsProvider.overrideWith((_) async => 91),
+          ],
           child: MaterialApp(
             home: WebSignInPreviewGate(
-              location: page.webAppUri,
+              location: page.websiteUri,
               loadPreview: () async => throw StateError('Unexpected preview'),
             ),
           ),

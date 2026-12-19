@@ -26,13 +26,23 @@
   <title>ChessEver</title>
   <!-- The Worker can supply theme-color in the page metadata above. -->
   <script id="chessever-appearance">
-    try {
-      const storedMode = localStorage.getItem('flutter.appearance.mode.v1');
-      const mode = storedMode === null
-        ? (localStorage.getItem('flutter.appearance.light.v1') === 'true' ? 'light' : 'dark')
-        : JSON.parse(storedMode);
+    (() => {
+      // Match readThemeMode() before Flutter starts, even with storage disabled.
+      let mode = 'system';
+      try {
+        const stored = localStorage.getItem('flutter.appearance.mode.v1');
+        if (stored === null) {
+          const legacy = localStorage.getItem('flutter.appearance.light.v1');
+          if (legacy === 'true') mode = 'light';
+          if (legacy === 'false') mode = 'dark';
+        } else {
+          const saved = JSON.parse(stored);
+          if (saved === 'light' || saved === 'dark') mode = saved;
+        }
+      } catch (_) { /* Keep following the device. */ }
       const light = mode === 'light' ||
-        (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+        (mode === 'system' && typeof matchMedia === 'function' &&
+          matchMedia('(prefers-color-scheme: light)').matches);
       const scheme = light ? 'light' : 'dark';
       document.documentElement.dataset.theme = scheme;
       function meta(name, value) {
@@ -42,7 +52,7 @@
       meta('theme-color', light ? '#f5f5f7' : '#141416');
       meta('color-scheme', scheme);
       meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
-    } catch (_) { /* Storage is optional. The page defaults to dark. */ }
+    })();
   </script>
   <link rel="manifest" href="manifest.json">
   <script id="chessever-early-boot">

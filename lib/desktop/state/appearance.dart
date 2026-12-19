@@ -29,9 +29,9 @@ extension ThemeChoice on ThemeMode {
 }
 
 ThemeMode decodeThemeMode(Object? value) => switch (value) {
-  'system' => ThemeMode.system,
+  'dark' => ThemeMode.dark,
   'light' => ThemeMode.light,
-  _ => ThemeMode.dark,
+  _ => ThemeMode.system,
 };
 
 final themeModeProvider = NotifierProvider<ThemePreference, ThemeMode>(
@@ -40,7 +40,7 @@ final themeModeProvider = NotifierProvider<ThemePreference, ThemeMode>(
 
 class ThemePreference extends Notifier<ThemeMode> {
   @override
-  ThemeMode build() => ThemeMode.dark;
+  ThemeMode build() => ThemeMode.system;
 
   Future<void> restore() async {
     state = await readThemeMode();
@@ -66,9 +66,11 @@ Future<ThemeMode> readThemeMode() async {
     if (prefs.containsKey(themeModeKey)) {
       return decodeThemeMode(prefs.get(themeModeKey));
     }
-    return prefs.get(lightModeKey) == true ? ThemeMode.light : ThemeMode.dark;
+    final legacy = prefs.get(lightModeKey);
+    if (legacy is bool) return legacy ? ThemeMode.light : ThemeMode.dark;
+    return ThemeMode.system;
   } catch (_) {
-    return ThemeMode.dark;
+    return ThemeMode.system;
   }
 }
 

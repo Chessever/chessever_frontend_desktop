@@ -61,6 +61,7 @@ void main() {
           page.createElement('meta')..setAttribute('name', name),
         );
       }
+      dispatcher.platformBrightnessTestValue = Brightness.light;
       final container = ProviderContainer();
       addTearDown(container.dispose);
       container.listen(lightModeProvider, (_, light) {
@@ -94,10 +95,7 @@ void main() {
       }
 
       final theme = container.read(themeModeProvider.notifier);
-      dispatcher.platformBrightnessTestValue = Brightness.light;
-      verify(false);
-      theme.mirror(ThemeMode.system);
-      await tester.pump(Duration.zero);
+      expect(container.read(themeModeProvider), ThemeMode.system);
       verify(true);
       dispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pump(Duration.zero);
