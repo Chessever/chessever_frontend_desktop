@@ -3117,6 +3117,7 @@ class _CompactEventCardBody extends StatelessWidget {
               dimension: 62,
               child: _DesktopEventVisual(
                 event: event,
+                fit: BoxFit.contain,
                 borderRadius: BorderRadius.circular(6),
               ),
             ),
