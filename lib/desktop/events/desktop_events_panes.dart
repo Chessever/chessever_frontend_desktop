@@ -571,6 +571,9 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     }
 
     return detail.when(
+      // Keep an already loaded broadcast in place during a refresh. On a
+      // cold retry, replace the error immediately so it cannot be retried twice.
+      skipLoadingOnRefresh: detail.hasValue,
       skipError: true,
       loading:
           () => pending(
@@ -2672,8 +2675,8 @@ class EventLoadFailure extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'The event details are busy right now. They usually '
-                  'come back within a few seconds, so give it another try.',
+                  'We couldn’t load the event details. Try again or open '
+                  'the games to keep watching.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: kWhiteColor70,

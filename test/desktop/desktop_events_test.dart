@@ -304,6 +304,9 @@ void main() {
         await tester.tap(find.text('Try again'));
         await tester.pump();
         expect(requests, hasLength(5));
+        expect(find.text('Try again'), findsNothing);
+        expect(find.text('This event is taking a moment'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsWidgets);
         requests.last.complete(page());
         await tester.pumpAndSettle();
         expect(find.text('Event overview'), findsOneWidget);
