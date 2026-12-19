@@ -109,6 +109,7 @@ class PhoneEventHeader extends ConsumerWidget {
         isLive ?? tournament?.tourEventCategory == TourEventCategory.live;
     final narrow = MediaQuery.sizeOf(context).width < 360;
     final gutter = narrow ? 22.0 : 30.0;
+    final sideWidth = controls == null ? 44.0 : 88.0;
     final chipLabel = subtitle?.trim().isNotEmpty == true ? subtitle! : title;
 
     return Column(
@@ -121,10 +122,10 @@ class PhoneEventHeader extends ConsumerWidget {
             padding: EdgeInsets.symmetric(horizontal: narrow ? 0 : 8),
             child: Row(
               children: [
-                // Reserve both controls on every page so the competition
-                // stays centered when the board-view button disappears.
+                // Keep the competition centered without reserving unused
+                // space on pages with just the menu.
                 SizedBox(
-                  width: 88,
+                  width: sideWidth,
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: PhoneEventButton(
@@ -154,7 +155,7 @@ class PhoneEventHeader extends ConsumerWidget {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(
                           minHeight: 44,
-                          maxWidth: 260,
+                          maxWidth: 320,
                         ),
                         child: Center(
                           widthFactor: 1,
@@ -169,8 +170,8 @@ class PhoneEventHeader extends ConsumerWidget {
                             ),
                             child: Padding(
                               padding: EdgeInsets.symmetric(
-                                horizontal: narrow ? 9 : 12,
-                                vertical: 8,
+                                horizontal: narrow ? 4 : 7,
+                                vertical: 5,
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -182,12 +183,6 @@ class PhoneEventHeader extends ConsumerWidget {
                                         decoration: BoxDecoration(
                                           color: kPrimaryColor,
                                           shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Color(0x550FB4E5),
-                                              blurRadius: 7,
-                                            ),
-                                          ],
                                         ),
                                         child: SizedBox.square(dimension: 8),
                                       ),
@@ -197,14 +192,14 @@ class PhoneEventHeader extends ConsumerWidget {
                                   Flexible(
                                     child: Text(
                                       chipLabel,
-                                      maxLines: 1,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         color: kWhiteColor,
-                                        fontSize: 13,
-                                        height: 1.5,
-                                        letterSpacing: .3,
-                                        fontWeight: FontWeight.w500,
+                                        fontSize: 13.5,
+                                        height: 1.2,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -225,14 +220,11 @@ class PhoneEventHeader extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (controls != null) controls! else const SizedBox(width: 44),
+                if (controls != null) controls!,
                 if (hasMenu)
                   PhoneEventButton(
                     label: 'Event menu',
-                    icon: Transform.translate(
-                      offset: const Offset(-5, 0),
-                      child: const Icon(FIcons.ellipsisVertical, size: 21),
-                    ),
+                    icon: const Icon(FIcons.ellipsisVertical, size: 21),
                     onPress: menu,
                   )
                 else
