@@ -20,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
@@ -4907,7 +4908,7 @@ class _LadderChipState extends State<_LadderChip>
               ],
             );
 
-    final chip = ClickCursor(
+    Widget chip = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
           if (!scrollHoverSuppressed && !_hovered) {
@@ -4954,6 +4955,16 @@ class _LadderChipState extends State<_LadderChip>
         ),
       ),
     );
+
+    // One Tab stop follows the selected move. Arrow keys can then continue
+    // from there without tabbing through every half-move in a long game.
+    if (!phone && widget.selected) {
+      chip = DesktopGestureFocus(
+        onActivate: widget.onTap,
+        selected: true,
+        child: chip,
+      );
+    }
 
     // Main notation hover must stay passive: do not preview or jump the
     // board until the user explicitly clicks a move. Engine PVs own their

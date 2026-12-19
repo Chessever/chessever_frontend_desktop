@@ -3016,6 +3016,7 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -680));
     await tester.pumpAndSettle();
     final before = tester.getCenter(heading).dy;
+    expect(tester.getSemantics(heading), isSemantics(isFocusable: true));
     await tester.tap(heading);
     await tester.pumpAndSettle();
     expect(tester.getCenter(heading).dy, lessThan(before));

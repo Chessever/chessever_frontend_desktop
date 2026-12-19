@@ -60,3 +60,56 @@ class DesktopKeyboardAction extends StatelessWidget {
     ),
   );
 }
+
+/// Keyboard support for a single control with existing pointer gestures.
+/// Keep the gesture arena and the child's full spoken description intact.
+class DesktopGestureFocus extends StatelessWidget {
+  const DesktopGestureFocus({
+    super.key,
+    required this.onActivate,
+    required this.child,
+    this.selected,
+    this.expanded,
+  });
+
+  final VoidCallback onActivate;
+  final Widget child;
+  final bool? selected;
+  final bool? expanded;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      button: true,
+      expanded: expanded,
+      selected: selected,
+      child: Focus(
+        onKeyEvent: (node, event) {
+          if (!node.hasPrimaryFocus ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
+            return KeyEventResult.ignored;
+          }
+          if (event is KeyDownEvent) onActivate();
+          return KeyEventResult.handled;
+        },
+        child: Builder(
+          builder:
+              (context) => FTheme(
+                data: FThemes.zinc.dark,
+                child: FFocusedOutline(
+                  focused: Focus.of(context).hasPrimaryFocus,
+                  style:
+                      (_) => FFocusedOutlineStyle(
+                        color: kPrimaryColor,
+                        borderRadius: BorderRadius.circular(5),
+                        spacing: 1,
+                      ),
+                  child: child,
+                ),
+              ),
+        ),
+      ),
+    ),
+  );
+}

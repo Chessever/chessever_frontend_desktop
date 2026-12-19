@@ -9114,7 +9114,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
             ? ''
             : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
 
-    return ClickCursor(
+    final header = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
           if (!scrollHoverSuppressed && !_hovered) {
@@ -9352,6 +9352,18 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
           ),
         ),
       ),
+    );
+    // The matchup variant already contains its own focusable disclosure.
+    // Keep it independent of the keyboard action for an ordinary round.
+    if (widget.onToggle == null ||
+        widget.onToggleAllMatchups != null ||
+        isCompactWebLayout(context)) {
+      return header;
+    }
+    return DesktopGestureFocus(
+      expanded: widget.expanded,
+      onActivate: _toggleRound,
+      child: header,
     );
   }
 }

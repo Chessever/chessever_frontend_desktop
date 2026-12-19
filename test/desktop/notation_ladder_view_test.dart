@@ -357,6 +357,22 @@ void main() {
     },
   );
 
+  testWidgets('desktop notation exposes one selected keyboard target', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(game: _sampleGame(), onJump: (_) {}, activePointer: const [0]),
+    );
+    await tester.pumpAndSettle();
+    final current = find.text('e4', findRichText: true).first;
+    final reply = find.text('e5', findRichText: true).first;
+    expect(
+      tester.getSemantics(current),
+      isSemantics(isFocusable: true, isSelected: true),
+    );
+    expect(tester.getSemantics(reply), isNot(isSemantics(isFocusable: true)));
+  });
+
   testWidgets('main notation moves do not install hover preview boards', (
     tester,
   ) async {
