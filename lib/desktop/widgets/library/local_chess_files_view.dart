@@ -125,7 +125,7 @@ class LocalChessFilesView extends ConsumerWidget {
   /// views already identify the selected source in their own toolbar.
   final bool showDatabaseHeader;
 
-  /// Pulls the games table closer to the pane edge in embedded layouts.
+  /// Embed a flat table under the player toolbar, with Columns next to Filters.
   final bool compactTablePadding;
 
   /// Opt in only for a Prepare profile's header-only PGN catalog.
@@ -905,7 +905,10 @@ class LocalChessFilesView extends ConsumerWidget {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+            padding:
+                compactTablePadding
+                    ? const EdgeInsets.fromLTRB(20, 8, 20, 12)
+                    : const EdgeInsets.fromLTRB(14, 8, 12, 8),
             child: Row(
               children: [
                 Expanded(
@@ -940,6 +943,10 @@ class LocalChessFilesView extends ConsumerWidget {
                       onFilterChanged?.call(cleared);
                     },
                   ),
+                ],
+                if (compactTablePadding) ...[
+                  const SizedBox(width: 8),
+                  const _LocalColumnsButton(),
                 ],
                 if (query.value.trim().isNotEmpty ||
                     gameFilter.value.hasActiveFilters) ...[
@@ -1536,6 +1543,76 @@ FBaseButtonStyle Function(FButtonStyle style) _localChildCardButtonStyle({
 
 enum _LocalGameRowAction { gameInfo, copyPgn, pasteGames, saveToCloud, delete }
 
+Future<void> _showLocalGameColumns(
+  BuildContext context,
+  WidgetRef ref,
+  Offset position,
+) async {
+  final layoutNotifier = ref.read(localGameGridLayoutProvider.notifier);
+  final current = ref.read(localGameGridLayoutProvider);
+  final choice = await showDesktopContextMenu<String>(
+    context: context,
+    position: position,
+    entries: [
+      for (final id in current.order)
+        DesktopContextMenuItem(
+          value: id,
+          icon:
+              current.hidden.contains(id)
+                  ? Icons.check_box_outline_blank
+                  : Icons.check_box_outlined,
+          label: _localColumnLabel(_LocalGamesSortKey.values.byName(id)),
+          enabled: id != 'originalOrder',
+        ),
+      const DesktopContextMenuDivider(),
+      const DesktopContextMenuItem(
+        value: 'reset',
+        icon: Icons.restart_alt,
+        label: 'Reset columns',
+      ),
+    ],
+  );
+  if (!context.mounted || choice == null) return;
+  if (choice == 'reset') {
+    layoutNotifier.reset();
+    return;
+  }
+  final hidden = {...ref.read(localGameGridLayoutProvider).hidden};
+  if (!hidden.remove(choice)) hidden.add(choice);
+  layoutNotifier.update(
+    ref.read(localGameGridLayoutProvider).copyWith(hidden: hidden),
+  );
+  unawaited(layoutNotifier.save());
+}
+
+class _LocalColumnsButton extends ConsumerWidget {
+  const _LocalColumnsButton({this.height = DesktopButtonMetrics.height});
+  final double height;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return DesktopToolbarPillButton(
+      label: 'Columns',
+      icon: Icons.view_column_outlined,
+      height: height,
+      tooltip:
+          'Show, hide or reset columns. Drag headers to reorder or double-click an edge to fit loaded rows.',
+      onPress: () {
+        final box = context.findRenderObject();
+        if (box is RenderBox) {
+          unawaited(
+            _showLocalGameColumns(
+              context,
+              ref,
+              box.localToGlobal(Offset(0, box.size.height)),
+            ),
+          );
+        }
+      },
+    );
+  }
+}
+
 class _LocalGamesTable extends HookConsumerWidget {
   const _LocalGamesTable({
     required this.databaseTitle,
@@ -1588,7 +1665,6 @@ class _LocalGamesTable extends HookConsumerWidget {
     final scheduledPages = useRef<Set<int>>(<int>{});
     final pendingSelectionIndex = useRef<int?>(null);
     final horizontalController = useDesktopScrollController();
-    final columnsButtonKey = useMemoized(() => GlobalKey());
     final layout = ref.watch(localGameGridLayoutProvider);
     final layoutNotifier = ref.read(localGameGridLayoutProvider.notifier);
     final columns =
@@ -1663,43 +1739,6 @@ class _LocalGamesTable extends HookConsumerWidget {
       order.insert(targetIndex, source.name);
       layoutNotifier.update(
         ref.read(localGameGridLayoutProvider).copyWith(order: order),
-      );
-      unawaited(layoutNotifier.save());
-    }
-
-    Future<void> showColumns(Offset position) async {
-      final current = ref.read(localGameGridLayoutProvider);
-      final choice = await showDesktopContextMenu<String>(
-        context: context,
-        position: position,
-        entries: [
-          for (final id in current.order)
-            DesktopContextMenuItem(
-              value: id,
-              icon:
-                  current.hidden.contains(id)
-                      ? Icons.check_box_outline_blank
-                      : Icons.check_box_outlined,
-              label: _localColumnLabel(_LocalGamesSortKey.values.byName(id)),
-              enabled: id != 'originalOrder',
-            ),
-          const DesktopContextMenuDivider(),
-          const DesktopContextMenuItem(
-            value: 'reset',
-            icon: Icons.restart_alt,
-            label: 'Reset columns',
-          ),
-        ],
-      );
-      if (!context.mounted || choice == null) return;
-      if (choice == 'reset') {
-        layoutNotifier.reset();
-        return;
-      }
-      final hidden = {...ref.read(localGameGridLayoutProvider).hidden};
-      if (!hidden.remove(choice)) hidden.add(choice);
-      layoutNotifier.update(
-        ref.read(localGameGridLayoutProvider).copyWith(hidden: hidden),
       );
       unawaited(layoutNotifier.save());
     }
@@ -2077,41 +2116,28 @@ class _LocalGamesTable extends HookConsumerWidget {
         child: Padding(
           padding:
               compactPadding
-                  ? const EdgeInsets.fromLTRB(8, 4, 12, 12)
+                  ? const EdgeInsets.fromLTRB(20, 0, 20, 12)
                   : const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Column(
             children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: DesktopToolbarPillButton(
-                    key: columnsButtonKey,
-                    label: 'Columns',
-                    icon: Icons.view_column_outlined,
-                    height: 28,
-                    tooltip:
-                        'Show, hide or reset columns. Drag headers to reorder; double-click an edge to fit loaded rows.',
-                    onPress: () {
-                      final box =
-                          columnsButtonKey.currentContext?.findRenderObject();
-                      if (box is RenderBox) {
-                        unawaited(
-                          showColumns(
-                            box.localToGlobal(Offset(0, box.size.height)),
-                          ),
-                        );
-                      }
-                    },
+              if (!compactPadding)
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 4),
+                    child: _LocalColumnsButton(height: 28),
                   ),
                 ),
-              ),
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
                     color: kBlack2Color,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: kDividerColor),
+                    borderRadius:
+                        compactPadding ? null : BorderRadius.circular(10),
+                    border:
+                        compactPadding
+                            ? null
+                            : Border.all(color: kDividerColor),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: LayoutBuilder(
@@ -2144,13 +2170,22 @@ class _LocalGamesTable extends HookConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 _LocalGamesHeaderRow(
+                                  labelColor:
+                                      compactPadding
+                                          ? kWhiteColor70
+                                          : kLightGreyColor,
                                   sort: sort,
                                   onSortChange: onSortChange,
                                   columnWidths: columnWidths,
                                   columns: columns,
                                   headerCellKeys: headerCellKeys,
                                   onReorder: reorderColumn,
-                                  onColumns: showColumns,
+                                  onColumns:
+                                      (position) => _showLocalGameColumns(
+                                        context,
+                                        ref,
+                                        position,
+                                      ),
                                   onResizeEnd:
                                       () => unawaited(layoutNotifier.save()),
                                   onResizeStart: startColumnResize,
@@ -2205,6 +2240,10 @@ class _LocalGamesTable extends HookConsumerWidget {
                                           ),
                                           index: index,
                                           game: game,
+                                          metadataColor:
+                                              compactPadding
+                                                  ? kSecondaryTextColor
+                                                  : kLightGreyColor,
                                           selected: effectiveSelectedIds
                                               .contains(game.id),
                                           columnWidths: columnWidths,
@@ -2690,6 +2729,7 @@ class _LocalGamesPlaceholderRow extends StatelessWidget {
 
 class _LocalGamesHeaderRow extends StatelessWidget {
   const _LocalGamesHeaderRow({
+    required this.labelColor,
     required this.sort,
     required this.onSortChange,
     required this.columnWidths,
@@ -2703,6 +2743,7 @@ class _LocalGamesHeaderRow extends StatelessWidget {
     required this.onColumns,
   });
 
+  final Color labelColor;
   final _LocalGamesSortConfig sort;
   final ValueChanged<_LocalGamesSortConfig> onSortChange;
   final Map<int, TableColumnWidth> columnWidths;
@@ -2834,6 +2875,7 @@ class _LocalGamesHeaderRow extends StatelessWidget {
                                           ),
                                   child: _LocalHeaderCell(
                                     orderedCells[i].label,
+                                    labelColor: labelColor,
                                     sortKey: orderedCells[i].key,
                                     sort: sort,
                                     alignment: orderedCells[i].alignment,
@@ -2966,6 +3008,7 @@ class _LocalColumnResizeHandleState extends State<_LocalColumnResizeHandle> {
 class _LocalHeaderCell extends StatelessWidget {
   const _LocalHeaderCell(
     this.label, {
+    required this.labelColor,
     required this.sortKey,
     required this.sort,
     required this.onSortChange,
@@ -2973,6 +3016,7 @@ class _LocalHeaderCell extends StatelessWidget {
   });
 
   final String label;
+  final Color labelColor;
   final _LocalGamesSortKey sortKey;
   final _LocalGamesSortConfig sort;
   final ValueChanged<_LocalGamesSortConfig> onSortChange;
@@ -2996,8 +3040,8 @@ class _LocalHeaderCell extends StatelessWidget {
         child: Text(
           label,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kLightGreyColor,
+          style: TextStyle(
+            color: labelColor,
             fontSize: 11,
             fontWeight: FontWeight.w700,
           ),
@@ -3020,7 +3064,7 @@ class _LocalHeaderCell extends StatelessWidget {
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: active ? kPrimaryColor : kLightGreyColor,
+                    color: active ? kPrimaryColor : labelColor,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.4,
@@ -3046,6 +3090,7 @@ class _LocalHeaderCell extends StatelessWidget {
 class _LocalGamesDataRow extends StatefulWidget {
   const _LocalGamesDataRow({
     super.key,
+    required this.metadataColor,
     required this.index,
     required this.game,
     required this.selected,
@@ -3056,6 +3101,7 @@ class _LocalGamesDataRow extends StatefulWidget {
     required this.onSecondaryTapUp,
   });
 
+  final Color metadataColor;
   final int index;
   final LocalChessGame game;
   final bool selected;
@@ -3082,6 +3128,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
   void didUpdateWidget(covariant _LocalGamesDataRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.game, widget.game) ||
+        oldWidget.metadataColor != widget.metadataColor ||
         !listEquals(oldWidget.columns, widget.columns)) {
       _cachedCells = null;
     }
@@ -3131,6 +3178,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                         padding: _localGamesCellPadding(0),
                         child: _LocalMonoRight(
                           '${widget.game.indexInFile + 1}',
+                          color: widget.metadataColor,
                         ),
                       ),
                       Padding(
@@ -3189,6 +3237,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                         padding: _localGamesCellPadding(9),
                         child: _LocalMonoRight(
                           _date(md),
+                          color: widget.metadataColor,
                           textAlign: TextAlign.left,
                         ),
                       ),
@@ -3230,8 +3279,13 @@ class _LocalCellText extends StatelessWidget {
 
 /// Tabular figures; dates opt into a stable left-aligned origin.
 class _LocalMonoRight extends StatelessWidget {
-  const _LocalMonoRight(this.value, {this.textAlign = TextAlign.right});
+  const _LocalMonoRight(
+    this.value, {
+    required this.color,
+    this.textAlign = TextAlign.right,
+  });
 
+  final Color color;
   final TextAlign textAlign;
 
   final String value;
@@ -3244,11 +3298,11 @@ class _LocalMonoRight extends StatelessWidget {
       textAlign: textAlign,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: color,
         fontSize: 11,
         height: 1.1,
-        fontFeatures: [FontFeature.tabularFigures()],
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }

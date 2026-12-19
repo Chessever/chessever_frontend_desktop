@@ -401,7 +401,9 @@ class _PlayRatingChartPainter extends CustomPainter {
         'Nov',
         'Dec',
       ];
-      return '${months[d.month - 1]} ${d.day}';
+      return first.year == last.year
+          ? '${months[d.month - 1]} ${d.day}'
+          : '${months[d.month - 1]} ${d.year}';
     }
 
     final leftTp = TextPainter(

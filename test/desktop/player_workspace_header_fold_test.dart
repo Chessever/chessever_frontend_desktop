@@ -168,7 +168,9 @@ Future<void> _scroll(WidgetTester t, Finder list, double dy) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('Prepare list folds its title, metrics and search', (t) async {
+  testWidgets('Prepare list folds its title, player count and search', (
+    t,
+  ) async {
     await _pump(
       t,
       players: [
@@ -219,6 +221,17 @@ void main() {
     expect(find.byKey(const ValueKey('player-source-caption')), findsOneWidget);
     expect(_barShown(t), isFalse);
 
+    expect(find.text('Sync new games'), findsNothing);
+    expect(find.text('Columns'), findsOneWidget);
+    expect(
+      t.getCenter(find.text('Columns')).dy,
+      closeTo(t.getCenter(find.text('Filters')).dy, 1),
+    );
+    await t.tap(find.text('Columns'));
+    await _settle(t);
+    expect(find.text('Reset columns'), findsOneWidget);
+    await t.tap(find.text('Reset columns'));
+    await _settle(t);
     final table = find.byKey(const ValueKey('local-games-table-list'));
     expect(table, findsOneWidget);
     final top = t.getTopLeft(table).dy;
@@ -247,6 +260,14 @@ void main() {
     await _settle(t);
     expect(find.byType(CollapsingHeaderLayout), findsNothing);
     expect(find.text('Connected accounts'), findsOneWidget);
+    expect(find.text('Sync new games'), findsNWidgets(2));
+    expect(find.text('Reinstall source'), findsNothing);
+    final menu = find.bySemanticsLabel('Account actions').hitTestable();
+    await t.tap(menu.last);
+    await _settle(t);
+    expect(find.text('Reinstall source'), findsOneWidget);
+    expect(find.text('Remove account'), findsOneWidget);
+    expect(find.text('Add another username'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }
