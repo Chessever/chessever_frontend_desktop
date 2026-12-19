@@ -482,8 +482,8 @@ class PhoneWebHome extends ConsumerStatefulWidget {
     required this.dockBuilder,
   });
 
-  // Clear the 72pt dock, 16pt margin, two 58pt buttons and their 12pt gap.
-  static const double todayBottomPadding = 224;
+  // Keep the final board above the dock and its margin.
+  static const double todayBottomPadding = 88;
 
   final Widget today;
   final Widget space;
@@ -599,6 +599,17 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
     return Column(
       children: [
         Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 0), child: tabs),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: PhoneListTools(
+            searchKey: const ValueKey('phone-home-search'),
+            searchLabel: 'Search ChessEver',
+            onSearch: widget.onSearch,
+            onLiveFirst:
+                _page == PhoneHomePage.today ? widget.onLiveFirst : null,
+            liveFirst: widget.liveFirst,
+          ),
+        ),
         Expanded(
           child: Stack(
             fit: StackFit.expand,
@@ -665,16 +676,17 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
                         duration: duration,
                         curve: Curves.easeOutCubic,
                         offset: _hidden ? const Offset(0, 1.1) : Offset.zero,
-                        child: _HomeActions(
-                          onSearch: widget.onSearch,
-                          onLiveFirst:
-                              _page == PhoneHomePage.today
-                                  ? widget.onLiveFirst
-                                  : null,
-                          liveFirst: widget.liveFirst,
-                          dock: widget.dockBuilder(
-                            () => _select(PhoneHomePage.today),
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const PhoneAppOfferSlot(home: true),
+                            SizedBox(
+                              height: 72,
+                              child: widget.dockBuilder(
+                                () => _select(PhoneHomePage.today),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -689,96 +701,135 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
   }
 }
 
-/// Home's dock and buttons slide as one. Only the individual controls take
-/// taps, so boards under the rest of this overlay still accept gestures.
-class _HomeActions extends StatelessWidget {
-  const _HomeActions({
+/// Search and sort stay in the list header, clear of boards and clocks.
+/// A stable leading slot preserves the scroll position when search opens.
+class PhoneListTools extends StatelessWidget {
+  const PhoneListTools({
+    super.key,
+    required this.searchKey,
+    required this.searchLabel,
     required this.onSearch,
-    required this.onLiveFirst,
-    required this.liveFirst,
-    required this.dock,
+    this.liveFirst = false,
+    this.onLiveFirst,
   });
 
+  final Key searchKey;
+  final String searchLabel;
   final VoidCallback onSearch;
-  final VoidCallback? onLiveFirst;
   final bool liveFirst;
-  final Widget dock;
+  final VoidCallback? onLiveFirst;
+
+  @override
+  Widget build(BuildContext context) => FTheme(
+    data: FThemes.zinc.dark,
+    child: Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: _ListAction(
+            key: searchKey,
+            icon: FIcons.search,
+            label: searchLabel,
+            onPress: onSearch,
+          ),
+        ),
+        if (onLiveFirst case final toggle?)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .43,
+            ),
+            child: _ListAction(
+              key: const ValueKey('event-live-first'),
+              icon: FIcons.radio,
+              label: 'Live first',
+              onPress: toggle,
+              toggled: liveFirst,
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _ListAction extends StatelessWidget {
+  const _ListAction({
+    required super.key,
+    required this.icon,
+    required this.label,
+    required this.onPress,
+    this.toggled,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPress;
+  final bool? toggled;
 
   @override
   Widget build(BuildContext context) {
-    // InkFabSize.regular in the phone app, adapted to the browser viewport.
-    final size = MediaQuery.sizeOf(context);
-    final disc = _phoneSearchSize(size);
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        // Very short browser windows put the buttons side by side. Keep
-        // both full-sized and keep Search in the trailing corner.
-        const dockSlot = 72.0;
-        const margin = 16.0;
-        final aboveDock = bounds.maxHeight - dockSlot - margin;
-        // In short landscape viewports a vertical stack covers the top
-        // collection cards. Use the open space beside the centered dock.
-        final besideDock = bounds.maxWidth >= 540 && bounds.maxHeight < 420;
-        final buttons = Padding(
-          padding: const EdgeInsetsDirectional.only(end: margin),
-          child: Flex(
-            mainAxisSize: MainAxisSize.min,
-            direction:
-                besideDock || aboveDock < 2 * disc + 12
-                    ? Axis.horizontal
-                    : Axis.vertical,
-            spacing: 12,
-            children: [
-              if (onLiveFirst != null)
-                PhoneGlassButton(
-                  label: liveFirst ? 'Turn off Live first' : 'Live first',
-                  liveFirst: liveFirst,
-                  onPress: onLiveFirst!,
-                  disc: disc,
-                ),
-              PhoneGlassButton(
-                key: const ValueKey('phone-home-search'),
-                label: 'Search',
-                onPress: onSearch,
-                disc: disc,
+    final active = toggled == true;
+    return Semantics(
+      container: true,
+      label: label,
+      toggled: toggled,
+      button: toggled == null,
+      onTap: onPress,
+      excludeSemantics: true,
+      child: FTappable.static(
+        onPress: onPress,
+        builder: (context, states, child) {
+          final focus = states.contains(WidgetState.focused);
+          final highlight =
+              states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.hovered);
+          final fg =
+              active
+                  ? kPrimaryColor
+                  : highlight
+                  ? kWhiteColor
+                  : kWhiteColor70;
+          return Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color:
+                  active
+                      ? kPrimaryColor.withValues(alpha: highlight ? .16 : .10)
+                      : highlight
+                      ? kBlack3Color
+                      : kBlack2Color,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color:
+                    focus
+                        ? kPrimaryColor
+                        : active
+                        ? kPrimaryColor.withValues(alpha: .5)
+                        : kDividerColor,
               ),
-            ],
-          ),
-        );
-        if (besideDock) {
-          final side = 2 * disc + 12 + margin;
-          return SizedBox(
-            height: dockSlot,
-            child: Stack(
-              alignment: AlignmentDirectional.centerEnd,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
               children: [
-                Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: side),
-                    child: dock,
+                Icon(icon, size: 17, color: fg),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: buttons,
                 ),
               ],
             ),
           );
-        }
-        if (aboveDock < disc) {
-          return Row(children: [Expanded(child: dock), buttons]);
-        }
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Align(alignment: AlignmentDirectional.centerEnd, child: buttons),
-            const SizedBox(height: margin),
-            const PhoneAppOfferSlot(home: true),
-            SizedBox(height: dockSlot, child: dock),
-          ],
-        );
-      },
+        },
+      ),
     );
   }
 }

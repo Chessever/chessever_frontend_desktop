@@ -1539,7 +1539,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                                       gutter,
                                       0,
                                       gutter,
-                                      compact ? (offerLive ? 144 : 84) : 24,
+                                      compact ? 16 : 24,
                                     ),
                                     sliver: SliverMainAxisGroup(
                                       slivers: [

@@ -287,10 +287,15 @@ void main() {
       await tester.dragFrom(const Offset(194, 420), const Offset(4, -280));
       await tester.pumpAndSettle();
       expect(opened, isEmpty);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('event-search'))).dy,
-        greaterThan(720),
-      );
+      // List actions remain accessible without covering a board on scroll.
+      final search = find.byKey(const ValueKey('event-search'));
+      final sort = find.byKey(const ValueKey('event-live-first'));
+      final grid = tester.getRect(find.byType(CustomScrollView));
+      for (final action in [search, sort]) {
+        expect(action.hitTestable(), findsOneWidget);
+        expect(tester.getRect(action).bottom, lessThanOrEqualTo(grid.top));
+        expect(tester.getSize(action).height, greaterThanOrEqualTo(44));
+      }
       final list = tester.widget<CustomScrollView>(
         find.byType(CustomScrollView),
       );
