@@ -55,11 +55,14 @@ void main() {
         onClearSearch: () => cleared = true,
       ),
     );
-    expect(find.text('No matching games'), findsOneWidget);
-    expect(find.text('No live games match “Yangx”.'), findsOneWidget);
+    expect(
+      find.text('Check the spelling or try part of a name.'),
+      findsOneWidget,
+    );
+    expect(find.text('No live games match "Yangx"'), findsOneWidget);
     expect(find.text('No live games right now'), findsNothing);
     await tester.tap(find.text('Clear search'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(cleared, isTrue);
   });
 
@@ -70,7 +73,7 @@ void main() {
       TournamentGamesEmptyState(liveOnly: true, onShowAll: () => reset = true),
     );
     await tester.tap(find.text('Show all games'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
     expect(reset, isTrue);
   });
 }

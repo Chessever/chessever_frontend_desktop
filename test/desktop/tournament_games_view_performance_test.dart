@@ -874,12 +874,14 @@ void main() {
           providerGameCount: 1,
         );
         final empty = GroupedGamesData(
-          filteredRounds: const [],
+          // A live round can remain in the catalog after search removes
+          // its last board. Exercise both shapes of an empty result.
+          filteredRounds: inlineSearch ? [round] : const [],
           gamesByRound: const {},
           isKnockoutTournament: false,
           isMultiStageKnockout: false,
           isLoading: false,
-          rounds: const [],
+          rounds: inlineSearch ? [round] : const [],
           allGames: const [],
           providerGameCount: 1,
         );
@@ -974,6 +976,10 @@ void main() {
           'definitely no matching gam',
         );
         expect(backNavigationCount, 0);
+        await tester.tap(find.text('Clear search'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(editable.controller.text, isEmpty);
+        expect(editable.focusNode.hasPrimaryFocus, isTrue);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();

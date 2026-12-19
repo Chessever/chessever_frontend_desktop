@@ -4869,7 +4869,7 @@ class TournamentGamesEmptyState extends StatelessWidget {
             : FIcons.calendarDays;
     final title =
         searching
-            ? 'No matching games'
+            ? 'No ${liveOnly ? 'live ' : ''}games match "$query"'
             : liveOnly
             ? 'No live games right now'
             : roundsScheduled
@@ -4877,7 +4877,7 @@ class TournamentGamesEmptyState extends StatelessWidget {
             : 'No rounds yet';
     final message =
         searching
-            ? 'No ${liveOnly ? 'live ' : ''}games match “$query”.'
+            ? 'Check the spelling or try part of a name.'
             : !liveOnly
             ? roundsScheduled
                 ? 'Games will appear here once the organizer publishes the pairings.'
@@ -4900,25 +4900,25 @@ class TournamentGamesEmptyState extends StatelessWidget {
             children: [
               Icon(icon, size: 28, color: kWhiteColor70),
               const SizedBox(height: 12),
-              Text(
-                title,
-                style: const TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  message,
+                  title,
                   maxLines: searching ? 2 : null,
                   overflow: searching ? TextOverflow.ellipsis : null,
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 14),
+                  style: const TextStyle(
+                    color: kWhiteColor,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                   textAlign: TextAlign.center,
                 ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                style: const TextStyle(color: kWhiteColor70, fontSize: 14),
+                textAlign: TextAlign.center,
               ),
               if (reset != null) ...[
                 const SizedBox(height: 16),
