@@ -190,6 +190,18 @@ void main() {
     expect(find.byType(SvgPicture), findsNothing);
   });
 
+  testWidgets('list previews skip parenthetical aliases in initials', (
+    tester,
+  ) async {
+    final data = _game(name: 'Yang, Jingyun (ryan)', clocks: false);
+    await _pump(tester, data, grid: true, width: 177, listPreview: true);
+    expect(find.text('Yang, J.', findRichText: true), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'Yang, Jingyun \(ryan\)')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('grid shortens given names before dropping them', (tester) async {
     final data = _game(clocks: false);
     // Ahem and the browser test font have different advances. Verify the

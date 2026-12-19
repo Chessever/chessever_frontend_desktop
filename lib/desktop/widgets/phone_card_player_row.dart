@@ -362,8 +362,12 @@ class _PlayerLabel extends StatelessWidget {
         var display = fullName;
         final comma = fullName.indexOf(',');
         if (comma > 0 && _widthOf(fullName, style) > remaining) {
-          final initials = fullName
-              .substring(comma + 1)
+          // Feeds can append an alias, e.g. "Yang, Jingyun (ryan)".
+          // Keep it in the accessible name, never as a stray "(." initial.
+          final givenNames = fullName.substring(comma + 1);
+          final initials = (stackDetails
+                  ? givenNames.split('(').first
+                  : givenNames)
               .split(' ')
               .where((part) => part.isNotEmpty)
               .map((part) => '${part.characters.first}.')
