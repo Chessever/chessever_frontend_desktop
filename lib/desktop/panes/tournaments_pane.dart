@@ -3254,9 +3254,9 @@ class _EventCardStatus extends ConsumerWidget {
 Color _categoryColor(TourEventCategory category) {
   return switch (category) {
     TourEventCategory.live => kPrimaryColor,
-    TourEventCategory.ongoing => kLightGreyColor,
+    TourEventCategory.ongoing => kWhiteColor70,
     TourEventCategory.upcoming => kPrimaryColor,
-    TourEventCategory.completed => kLightGreyColor,
+    TourEventCategory.completed => kWhiteColor70,
   };
 }
 
@@ -3288,7 +3288,7 @@ String _eventMetaLine(GroupEventCardModel tournament) {
     if ((tournament.location ?? '').trim().isNotEmpty)
       tournament.location!.trim(),
   ];
-  return parts.isEmpty ? 'No schedule metadata' : parts.join(' · ');
+  return parts.isEmpty ? 'Dates to be announced' : parts.join(' · ');
 }
 
 String _eventTimeControlAsset(String timeControl) {
@@ -3315,7 +3315,7 @@ class _StatusBadge extends StatelessWidget {
       TourEventCategory.live => ('LIVE', kPrimaryColor),
       TourEventCategory.ongoing => null,
       TourEventCategory.upcoming => ('Upcoming', kPrimaryColor),
-      TourEventCategory.completed => ('Completed', kLightGreyColor),
+      TourEventCategory.completed => ('Completed', kWhiteColor70),
     };
     if (status == null) return const SizedBox.shrink();
     final (label, color) = status;
@@ -4854,7 +4854,7 @@ class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard> {
                       }
                       final mediaHeight =
                           (constraints.maxHeight * 0.42)
-                              .clamp(104.0, 150.0)
+                              .clamp(80.0, 150.0)
                               .toDouble();
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4908,9 +4908,9 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: kWhiteColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      height: 1.15,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
                     ),
                   ),
                 ),
@@ -4918,6 +4918,8 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                 DesktopEventFavoriteIconButton(event: event, compact: true),
               ],
             ),
+            const SizedBox(height: 5),
+            _EventCardStatus(event: event, showCompleted: true),
             const Spacer(),
             Row(
               children: [
@@ -4940,7 +4942,7 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     'Avg ${event.maxAvgElo}',
                     style: const TextStyle(
                       color: kWhiteColor70,
-                      fontSize: 10.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -4955,16 +4957,14 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: kLightGreyColor,
-                      fontSize: 10.5,
+                      color: kWhiteColor70,
+                      fontSize: 12,
                       height: 1.2,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            DesktopEventCountdownLine(event: event),
           ],
         ),
       ),
