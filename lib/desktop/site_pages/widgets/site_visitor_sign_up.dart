@@ -15,7 +15,7 @@ import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// The site pages that close with the free-account invitation for
-/// signed-out chessever.com visitors. Premium and Give Premium have their
+/// signed-out chessever.com visitors. Premium and Gift Premium have their
 /// own calls to action, and the legal and directory pages are not pitches.
 const Set<SitePage> kSiteVisitorSignUpPages = {
   SitePage.about,

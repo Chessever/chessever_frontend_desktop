@@ -371,7 +371,7 @@ void main() {
     (t) async {
       final links = await show(t, const Size(1200, 870), tier: 3);
       expect(find.text(r'$1.95'), findsOneWidget);
-      await tap(t, 'Give Premium');
+      await tap(t, 'Gift Premium');
       await tap(t, 'Monthly');
       await tap(t, 'Upgrade to Premium');
       expect(links.first.path, '/gift');

@@ -95,7 +95,7 @@ class HolidayStripLayout extends StatefulWidget {
   final ValueListenable<int>? modalDepth;
 
   /// Opens a chessever.com page from the strip inside the app (Premium,
-  /// Give Premium). Without it the strip's links load the website.
+  /// Gift Premium). Without it the strip's links load the website.
   final void Function(Uri)? openLink;
 
   @override

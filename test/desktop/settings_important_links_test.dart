@@ -33,7 +33,7 @@ void main() {
       'FAQ',
       'Privacy policy',
       'Terms of use',
-      'Give Premium',
+      'Gift Premium',
       'iOS',
       'Android',
       'macOS',

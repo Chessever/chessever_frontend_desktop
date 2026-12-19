@@ -10,7 +10,7 @@ const kPremiumPage = SitePageDocument(
       'One membership across web, desktop and mobile.',
   blocks: [
     SiteHeading('Premium plans', anchor: 'plans'),
-    SiteCallToAction(label: 'Give a year of Premium', href: '/gift'),
+    SiteCallToAction(label: 'Gift Premium', href: '/gift'),
     SiteHeading('Built around the chess you care about.', anchor: 'features'),
     SiteParagraph([
       SiteSpan(

@@ -215,7 +215,7 @@ class DesktopAuthGate extends HookConsumerWidget {
           return MandatoryUpdateGate(
             child: HolidayStripLayout(
               modalDepth: DesktopGuestGateObserver.instance.modalDepth,
-              // Premium and Give Premium open in place, as the sidebar's
+              // Premium and Gift Premium open in place, as the sidebar's
               // Premium entry does, instead of reloading the whole app.
               openLink: (uri) {
                 final page = SitePage.ofPath(uri.path);

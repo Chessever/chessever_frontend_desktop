@@ -298,8 +298,8 @@ void main() {
     expect(find.text('Accounts are unavailable'), findsOneWidget);
     expect(find.text('See plans'), findsNothing);
     // Only the About links' entry; the Premium row is gone.
-    expect(find.text('Give Premium'), findsOneWidget);
-    expect(_row('Give Premium'), findsNothing);
+    expect(find.text('Gift Premium'), findsOneWidget);
+    expect(_row('Gift Premium'), findsNothing);
   });
 
   testWidgets('card bars keep the Board bar as it was', (tester) async {
