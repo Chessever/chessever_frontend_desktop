@@ -1143,6 +1143,14 @@ class _EventPage extends HookConsumerWidget {
                   tourImage: broadcast?.image,
                   isSeries: details.isSeries,
                   ticketUrl: details.ticketUrl,
+                  gameSelectorCount:
+                      visibleSections.contains(EventSection.games)
+                          ? (details.editions.isEmpty ? 0 : 1) +
+                              (details.tours.length > 1 || canSelectCombined
+                                  ? 1
+                                  : 0) +
+                              (details.rounds.isEmpty ? 0 : 1)
+                          : null,
                   search: search,
                   roundActions: roundActions,
                   gamesControls: gamesControls,
@@ -1334,6 +1342,7 @@ class _EventHero extends StatelessWidget {
     this.tourImage,
     this.isSeries = false,
     this.ticketUrl,
+    this.gameSelectorCount,
     this.selectors = const [],
     this.search,
     this.roundActions,
@@ -1348,6 +1357,7 @@ class _EventHero extends StatelessWidget {
   final String? tourImage;
   final bool isSeries;
   final String? ticketUrl;
+  final int? gameSelectorCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1360,6 +1370,7 @@ class _EventHero extends StatelessWidget {
     ].join(' – ');
     return DesktopEventHero(
       title: card.title,
+      gameSelectorCount: gameSelectorCount,
       artwork:
           (width) => EventHeroArtwork(
             image: card.image,
@@ -1411,6 +1422,7 @@ class DesktopEventHero extends StatelessWidget {
     this.roundActions,
     this.gamesControls,
     this.titleMaxLines,
+    this.gameSelectorCount,
     this.artworkMaxWidth,
   });
 
@@ -1425,6 +1437,10 @@ class DesktopEventHero extends StatelessWidget {
   final Widget? roundActions;
   final Widget? gamesControls;
   final int? titleMaxLines;
+
+  /// On desktop the event title keeps the same measure across sections.
+  /// Repertoire and compact event headers have their own layout.
+  final int? gameSelectorCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1442,11 +1458,18 @@ class DesktopEventHero extends StatelessWidget {
         // can wrap into two rows inside the existing artwork height.
         final controlsWidth = inline ? width - 495 : width;
         const spacing = 12.0;
-        final fullSearch =
-            controlsWidth >=
-            460 + selectors.length * (_EventOption.width + spacing);
+        double toolbarWidth(int count) =>
+            460 + count * (_EventOption.width + spacing);
+        final fullSearch = controlsWidth >= toolbarWidth(selectors.length);
+        final reserved =
+            inline && gameSelectorCount != null
+                ? math.min(controlsWidth, toolbarWidth(gameSelectorCount!))
+                : 0.0;
         final controls = ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: controlsWidth),
+          constraints: BoxConstraints(
+            minWidth: reserved,
+            maxWidth: controlsWidth,
+          ),
           child: Wrap(
             alignment: inline ? WrapAlignment.end : WrapAlignment.start,
             crossAxisAlignment: WrapCrossAlignment.center,

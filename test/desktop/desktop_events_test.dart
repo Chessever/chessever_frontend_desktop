@@ -2690,6 +2690,39 @@ void main() {
     (tester) => verifyEarlyBoards(tester, phone: true),
   );
 
+  testWidgets('changing sections keeps the desktop tournament heading height', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Future<double> height({required bool games}) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 1318,
+              child: DesktopEventHero(
+                title: '2026 North American Junior Championship',
+                gameSelectorCount: 1,
+                artwork: (width) => SizedBox(width: width, height: 99),
+                details: const [SizedBox(height: 73)],
+                selectors: [if (games) const SizedBox(width: 195, height: 44)],
+                gamesControls:
+                    games ? const SizedBox(width: 440, height: 38) : null,
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.getSize(find.byType(DesktopEventHero)).height;
+    }
+
+    final onGames = await height(games: true);
+    expect(await height(games: false), onGames);
+  });
+
   testWidgets('event selectors share the hero and tabs stay on one line', (
     tester,
   ) async {
