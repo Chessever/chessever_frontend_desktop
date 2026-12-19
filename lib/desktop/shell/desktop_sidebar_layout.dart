@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/widgets.dart';
 
@@ -96,7 +97,18 @@ class _DesktopSidebarLayoutState extends State<DesktopSidebarLayout> {
         // Painted last so the animating sidebar covers the content, never the
         // other way round. Its width comes from DesktopSidebar itself.
         if (widget.showSidebar)
-          Positioned(left: 0, top: 0, bottom: 0, child: widget.sidebar),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              role: SemanticsRole.navigation,
+              label: 'Main navigation',
+              child: widget.sidebar,
+            ),
+          ),
       ],
     );
   }
