@@ -1,13 +1,20 @@
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// A live board keeps this slot when the reader steps into history. The
 /// existing Last move shortcut and the button here use the same live tip.
 class DesktopBroadcastPosition extends StatelessWidget {
-  const DesktopBroadcastPosition({super.key, this.onReturnLive});
+  const DesktopBroadcastPosition({
+    super.key,
+    this.onReturnLive,
+    this.position = '',
+  });
+
+  final String position;
 
   final VoidCallback? onReturnLive;
 
@@ -61,19 +68,23 @@ class DesktopBroadcastPosition extends StatelessWidget {
         ),
       ),
     );
-    if (!review) {
-      return Semantics(
-        container: true,
-        label: 'Following the live game',
-        excludeSemantics: true,
-        child: indicator,
-      );
-    }
-    return DesktopKeyboardAction(
-      label: 'Reviewing an earlier position. Return to live game',
-      focusRingRadius: 7,
-      onPress: onReturnLive,
-      child: indicator,
+    return DesktopFeedbackTransition(
+      // Ordinary clock/engine updates and incoming live moves stay quiet.
+      change: review ? position : null,
+      child:
+          review
+              ? DesktopKeyboardAction(
+                label: 'Reviewing an earlier position. Return to live game',
+                focusRingRadius: 7,
+                onPress: onReturnLive,
+                child: indicator,
+              )
+              : Semantics(
+                container: true,
+                label: 'Following the live game',
+                excludeSemantics: true,
+                child: indicator,
+              ),
     );
   }
 }

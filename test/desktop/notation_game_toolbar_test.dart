@@ -52,11 +52,12 @@ void main() {
     tester,
   ) async {
     var jumps = 0;
-    Future<Rect> render(bool replay) async {
+    Future<Rect> render(bool replay, {String position = ''}) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
             child: DesktopBroadcastPosition(
+              position: position,
               onReturnLive: replay ? () => jumps++ : null,
             ),
           ),
@@ -68,6 +69,11 @@ void main() {
     final live = await render(false);
     expect(find.text('Live'), findsOneWidget);
     expect(await render(true), live);
+    expect(find.text('Replay'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(await render(true, position: '0.0'), live);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(await render(true, position: '0'), live);
     expect(find.text('Replay'), findsOneWidget);
     await tester.tap(find.text('Go live'));
     await tester.pump(const Duration(milliseconds: 300));

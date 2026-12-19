@@ -775,7 +775,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       if (_isComfortablyVisible(ctx)) return;
       Scrollable.ensureVisible(
         ctx,
-        duration: const Duration(milliseconds: 180),
+        duration:
+            !widget.phoneLayout && MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         alignment: 0.5,
       );
@@ -809,6 +812,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       }
       final minExtent = _scroll.position.minScrollExtent;
       if ((_scroll.offset - minExtent).abs() < 0.5) return;
+      if (!widget.phoneLayout && MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(minExtent);
+        return;
+      }
       _scroll.animateTo(
         minExtent,
         duration: const Duration(milliseconds: 180),

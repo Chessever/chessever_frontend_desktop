@@ -6880,6 +6880,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         headerTrailing:
             !compactWeb && !pictureInPictureMode && isLiveGame
                 ? DesktopBroadcastPosition(
+                  position: isAtMainlineTip ? '' : activePointer.join('.'),
                   onReturnLive:
                       isAtMainlineTip || mainlineLen == 0 ? null : returnToLive,
                 )
