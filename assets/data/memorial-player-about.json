@@ -29491,5 +29491,50 @@
         }
       ]
     }
+  },
+  {
+    "routeId": "4109724",
+    "about": {
+      "summary": [
+        "Tatiana Borisovna Ivanova won the 1983 Leningrad women’s chess championship. She placed second in the 2021 Russian Cup and in the 2022 Russian senior rapid championship.",
+        "She became a FIDE Arbiter in 2019 and served on Russia’s veterans’ chess commission."
+      ],
+      "achievements": [
+        {
+          "year": "2024",
+          "label": "Awarded the Woman International Master title."
+        },
+        {
+          "year": "2022",
+          "label": "Placed second in the Russian senior rapid championship."
+        },
+        {
+          "year": "2019",
+          "label": "Awarded the FIDE Arbiter title."
+        },
+        {
+          "year": "1983",
+          "label": "Won the Leningrad women’s championship."
+        }
+      ],
+      "sources": [
+        {
+          "label": "Russian Chess Federation obituary",
+          "url": "https://ruchess.ru/news/all/ushla_iz_zhizni_tatyana_borisovna_ivanova_9_10_1958_18_12_2026/"
+        },
+        {
+          "label": "Russian Chess Federation player record",
+          "url": "https://ratings.ruchess.ru/people/19055"
+        },
+        {
+          "label": "FIDE player and title record",
+          "url": "https://ratings.fide.com/profile/4109724"
+        },
+        {
+          "label": "ChessTempo historical rating cross-check",
+          "url": "https://de.chesstempo.com/game-database/player/tatiana-ivanova-skripova/92668"
+        }
+      ]
+    }
   }
 ]
