@@ -146,6 +146,7 @@ import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/desktop/widgets/desktop_eval_bar.dart';
 import 'package:chessever/desktop/widgets/editable_aware_shortcut_activator.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/desktop_broadcast_position.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
@@ -6876,6 +6877,13 @@ class _BoardPaneContent extends HookConsumerWidget {
     }) {
       return NotationLadderView(
         footer: footer,
+        headerTrailing:
+            !compactWeb && !pictureInPictureMode && isLiveGame
+                ? DesktopBroadcastPosition(
+                  onReturnLive:
+                      isAtMainlineTip || mainlineLen == 0 ? null : returnToLive,
+                )
+                : null,
         // The pending move belongs to the broadcast, even while the board
         // and its player clocks are showing an earlier position.
         liveGameId: isOnScreen && isLiveGame ? activeGameId : null,
