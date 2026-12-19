@@ -14,8 +14,7 @@ class PhoneCardMetrics {
   static int columnsFor(GamesListViewMode mode, double available) =>
       mode == GamesListViewMode.chessBoardGrid && available >= 276 ? 2 : 1;
 
-  static double playerHeight(bool grid) =>
-      grid ? PhoneCardPlayerRow.gridHeight : PhoneCardPlayerRow.fullHeight;
+  static double playerHeight(bool grid) => PhoneCardPlayerRow.listHeight(grid);
   static double gaugeWidth(bool grid) =>
       grid
           ? PhoneCardPlayerRow.gridGaugeWidth
@@ -95,6 +94,7 @@ class _PhoneBoard extends StatelessWidget {
       final white = top ? topIsWhite : !topIsWhite;
       return PhoneCardPlayerRow(
         data: data,
+        listPreview: true,
         grid: grid,
         isWhite: white,
         showEvaluationBar: showRail,
