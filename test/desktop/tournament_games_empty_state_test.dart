@@ -41,4 +41,36 @@ void main() {
     );
     expect(find.text('No live games right now'), findsOneWidget);
   });
+
+  testWidgets('a search takes precedence over live status and can be reset', (
+    tester,
+  ) async {
+    var cleared = false;
+    await _pump(
+      tester,
+      TournamentGamesEmptyState(
+        query: 'Yangx',
+        liveOnly: true,
+        roundsScheduled: true,
+        onClearSearch: () => cleared = true,
+      ),
+    );
+    expect(find.text('No matching games'), findsOneWidget);
+    expect(find.text('No live games match “Yangx”.'), findsOneWidget);
+    expect(find.text('No live games right now'), findsNothing);
+    await tester.tap(find.text('Clear search'));
+    await tester.pump();
+    expect(cleared, isTrue);
+  });
+
+  testWidgets('live-only recovery resets the filter', (tester) async {
+    var reset = false;
+    await _pump(
+      tester,
+      TournamentGamesEmptyState(liveOnly: true, onShowAll: () => reset = true),
+    );
+    await tester.tap(find.text('Show all games'));
+    await tester.pump();
+    expect(reset, isTrue);
+  });
 }
