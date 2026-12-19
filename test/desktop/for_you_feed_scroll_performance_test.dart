@@ -244,19 +244,17 @@ void main() {
     expect(find.text('Stories'), findsNothing);
     final card = find.byType(LiveDesktopGameCard).first;
     final first = tester.element(card);
-    final search = find.bySemanticsLabel('Search');
+    final search = find.bySemanticsLabel('Search ChessEver');
     final live = find.bySemanticsLabel('Live first');
-    expect(tester.getCenter(search).dx, greaterThan(240));
-    expect(tester.getCenter(live).dx, tester.getCenter(search).dx);
-    expect(
-      tester.getBottomLeft(live).dy,
-      lessThan(tester.getTopLeft(search).dy),
-    );
+    expect(tester.getRect(search).right, lessThan(tester.getRect(live).left));
+    expect(tester.getCenter(live).dy, tester.getCenter(search).dy);
+    expect(tester.getSize(search).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(live).height, greaterThanOrEqualTo(44));
     expect(
       tester.getBottomLeft(search).dy,
-      lessThan(tester.getTopLeft(dock('Home')).dy),
+      lessThanOrEqualTo(tester.getTopLeft(find.text('Favorites')).dy),
     );
-    expect(tester.getCenter(search).dy, greaterThan(400));
+    expect(tester.getSemantics(live), isSemantics(isToggled: false));
     await tester.tap(dock('Events'));
     await tester.tap(dock('Botvinnik'));
     expect(dock('Profile'), findsNothing);
@@ -265,11 +263,11 @@ void main() {
     expect(tester.getCenter(find.text('Today')).dx, closeTo(160, 1));
     await tester.tap(dock('Menu'));
     final options = actions.removeLast() as VoidCallback;
-    await tester.tap(find.bySemanticsLabel('Search'));
+    await tester.tap(search);
     expect(actions, [DesktopPane.events, 'botvinnik', 'profile', 'search']);
     await tester.tap(find.bySemanticsLabel('Live first'));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Turn off Live first'), findsOneWidget);
+    expect(tester.getSemantics(live), isSemantics(isToggled: true));
     options();
     await tester.pumpAndSettle();
     expect(find.text('Event filters'), findsOneWidget);
@@ -280,7 +278,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Collections').hitTestable(), findsOneWidget);
     expect(search.hitTestable(), findsOneWidget);
-    expect(find.bySemanticsLabel('Turn off Live first'), findsNothing);
+    expect(live, findsNothing);
     expect(find.text('Feed'), findsNothing);
     await tester.tap(dock('Home'));
     await tester.pumpAndSettle();
@@ -299,7 +297,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(dock('Home').hitTestable(), findsNothing);
     expect(find.text('Discovery').hitTestable(), findsOneWidget);
-    expect(search.hitTestable(), findsNothing);
+    expect(search.hitTestable(), findsOneWidget);
     await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
     expect(dock('Home').hitTestable(), findsOneWidget);
@@ -308,17 +306,14 @@ void main() {
     tester.view.physicalSize = const Size(667, 270);
     await tester.pumpAndSettle();
     expect(dock('Events').hitTestable(), findsOneWidget);
+    expect(search.hitTestable(), findsOneWidget);
     expect(
-      tester.getRect(search).left,
-      greaterThan(tester.getRect(dock('Menu')).right),
+      tester.getRect(search).bottom,
+      lessThanOrEqualTo(tester.getTopLeft(find.text('Countrymen')).dy),
     );
     expect(
-      tester.getRect(search).top,
-      greaterThan(tester.getBottomRight(find.text('Countrymen')).dy),
-    );
-    expect(
-      tester.getRect(search).center.dy,
-      tester.getRect(dock('Home')).center.dy,
+      tester.getRect(search).overlaps(tester.getRect(dock('Home'))),
+      isFalse,
     );
     await tester.tap(find.text('Discovery'));
     await tester.pumpAndSettle();

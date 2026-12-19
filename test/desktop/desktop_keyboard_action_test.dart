@@ -59,7 +59,7 @@ void main() {
     await tester.pump();
     expect(
       tester.getSemantics(find.bySemanticsLabel('Games')),
-      containsSemantics(
+      isSemantics(
         label: 'Games',
         isSelected: true,
         isButton: true,
