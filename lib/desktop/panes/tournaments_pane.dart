@@ -1752,6 +1752,10 @@ class _DesktopEventVisual extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    return ExcludeSemantics(child: _artwork(context, ref));
+  }
+
+  Widget _artwork(BuildContext context, WidgetRef ref) {
     return ClipRRect(
       borderRadius: borderRadius,
       child: ColoredBox(
@@ -2484,7 +2488,15 @@ class _DesktopFilterChip extends StatelessWidget {
       style: desktopSegmentButtonStyle(selected: selected, wrap: true),
       mainAxisSize: MainAxisSize.min,
       selected: selected,
-      prefix: asset == null ? null : Image.asset(asset!, width: 18, height: 18),
+      prefix:
+          asset == null
+              ? null
+              : Image.asset(
+                asset!,
+                width: 18,
+                height: 18,
+                excludeFromSemantics: true,
+              ),
       onPress: onPressed,
       child: compact ? Flexible(child: text) : text,
     );
@@ -2902,20 +2914,20 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
       return DesktopEventContextMenu(
         event: t,
         onOpen: widget.onTap,
-        child: Semantics(
-          button: true,
-          child: ClickCursor(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              child: _CompactEventCardBody(
-                event: t,
-                showStatus: widget.showStatusBadge,
-                pressed: _pressed,
-              ),
+        child: ClickCursor(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // The title and star are sibling actions for assistive technology.
+            excludeFromSemantics: true,
+            onTap: widget.onTap,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            child: _CompactEventCardBody(
+              event: t,
+              showStatus: widget.showStatusBadge,
+              pressed: _pressed,
+              onOpen: widget.onTap,
             ),
           ),
         ),
@@ -3063,8 +3075,10 @@ class _CompactEventCardBody extends StatelessWidget {
     required this.event,
     required this.showStatus,
     required this.pressed,
+    required this.onOpen,
   });
 
+  final VoidCallback onOpen;
   final GroupEventCardModel event;
   final bool showStatus;
   final bool pressed;
@@ -3108,44 +3122,49 @@ class _CompactEventCardBody extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (status != null)
+              child: Semantics(
+                container: true,
+                button: true,
+                onTap: onOpen,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (status != null)
+                      Text(
+                        status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _categoryColor(event.tourEventCategory),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     Text(
-                      status,
-                      maxLines: 1,
+                      event.title,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _categoryColor(event.tourEventCategory),
-                        fontSize: 11,
+                      style: const TextStyle(
+                        color: kWhiteColor,
+                        fontSize: 15,
+                        height: 1.17,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  Text(
-                    event.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 15,
-                      height: 1.17,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (metadata.isNotEmpty)
-                    Text(
-                      metadata,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 11,
+                    if (metadata.isNotEmpty)
+                      Text(
+                        metadata,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kWhiteColor70,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                  DesktopEventCountdownLine(event: event, topGap: 2),
-                ],
+                    DesktopEventCountdownLine(event: event, topGap: 2),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 4),
@@ -4904,6 +4923,9 @@ class _ForYouEventInfoPanel extends StatelessWidget {
               children: [
                 Image.asset(
                   _eventTimeControlAsset(event.timeControl),
+                  excludeFromSemantics: event.timeControl.isEmpty,
+                  semanticLabel:
+                      event.timeControl.isEmpty ? null : event.timeControl,
                   width: 17,
                   height: 17,
                   fit: BoxFit.contain,

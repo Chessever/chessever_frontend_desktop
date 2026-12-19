@@ -118,6 +118,10 @@ class EventHeroArtwork extends HookWidget {
       );
     }
 
-    return SizedBox(width: width, height: width * 9 / 16, child: artwork());
+    return SizedBox(
+      width: width,
+      height: width * 9 / 16,
+      child: ExcludeSemantics(child: artwork()),
+    );
   }
 }
