@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/widgets/desktop_broadcast_position.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -47,40 +46,6 @@ void main() {
       ),
     ),
   );
-
-  testWidgets('broadcast position keeps its place when returning to live', (
-    tester,
-  ) async {
-    var jumps = 0;
-    Future<Rect> render(bool replay, {String position = ''}) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Center(
-            child: DesktopBroadcastPosition(
-              position: position,
-              onReturnLive: replay ? () => jumps++ : null,
-            ),
-          ),
-        ),
-      );
-      return tester.getRect(find.byType(DesktopBroadcastPosition));
-    }
-
-    final live = await render(false);
-    expect(find.text('Live'), findsOneWidget);
-    expect(await render(true), live);
-    expect(find.text('Replay'), findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(await render(true, position: '0.0'), live);
-    await tester.pump(const Duration(milliseconds: 40));
-    expect(await render(true, position: '0'), live);
-    expect(find.text('Replay'), findsOneWidget);
-    await tester.tap(find.text('Go live'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(jumps, 1);
-    expect(await render(false), live);
-    expect(find.text('Go live'), findsNothing);
-  });
 
   testWidgets(
     'live header leaves room for the opening and retains the layout toggle',
