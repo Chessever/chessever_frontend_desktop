@@ -76,6 +76,63 @@ test('renders the website profile graph and public summary on the Flutter overvi
   assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>GM Magnus'));
 });
 
+const browserHeaders = { 'User-Agent': 'Mozilla/5.0 Chrome/130.0', Accept: 'text/html' };
+
+test('a browser gets one escaped overview header from the existing public graph', async t => {
+  const player = { ...person, name: 'Magnus Carlsen $& <b>', nationality: 'N&R', birthDate: '1990',
+    additionalProperty: [{ name: 'classicalRating', value: 2800 }, { name: 'blitzRating', value: '<bad>' }] };
+  const history = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected request'); });
+  for (const url of [siteProfile, siteProfile + '/overview']) {
+    const { requests, env } = fixture(() => profileResponse(publisher, player, page, breadcrumb, other));
+    env.WEB_APEX_CUTOVER = '1';
+    const response = await worker.fetch(new Request(url, {
+      headers: { ...browserHeaders, Cookie: 'session=private', Authorization: 'private' },
+    }), env);
+    const html = await response.text();
+    assert.deepEqual(requests.map(r => r.url), [siteProfile]);
+    assert.equal(requests[0].headers.has('Cookie'), false);
+    assert.equal(requests[0].headers.has('Authorization'), false);
+    assert.equal(response.headers.get('Link'), '<' + siteProfile + '>; rel="canonical"');
+    assert.equal(response.headers.get('Vary'), 'User-Agent');
+    assert.equal(response.headers.get('Content-Encoding'), null);
+    const graph = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+    assert.deepEqual(graph['@graph'], [publisher, player, page, breadcrumb]);
+    assert.equal(html.match(/<main><aside>/g)?.length, 1);
+    assert.match(html, /<body data-public-preview>/);
+    assert.match(html, /<link rel="preload" href="ssr\.css" as="style">/);
+    assert.match(html, /<div id="public-page-preview"><link rel="stylesheet" href="ssr\.css"><main>/);
+    assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<main><aside>'));
+    assert.match(html, /<span class="cover">MC<\/span>/);
+    assert.match(html, /<h1>GM Magnus Carlsen \$&amp; &lt;b&gt;<\/h1>/);
+    assert.match(html, /N&amp;R · FIDE 1503014 · Born 1990/);
+    assert.match(html, /href="player\/magnus-carlsen\/1503014\/games">Classical<b>2800/);
+    assert.match(html, /1503014\/overview" aria-current="page"/);
+    assert.doesNotMatch(html, /player-photos|Rating history|Blitz<b>|<bad>|Recent games/);
+  }
+  assert.equal(history.mock.calls.length, 0);
+});
+
+test('query-bearing profiles, other sections and invalid reads keep the browser shell', async () => {
+  const valid = () => profileResponse(person, page);
+  for (const [suffix, upstream, robots = null] of [
+    ['?code=private', valid], ['?tab=games', valid], ['/games', valid],
+    ['', () => profileResponse({ ...person, url: siteProfile.replace('1503014', '1500000') }, page)],
+    ['', () => profileResponse(person, { ...page, mainEntity: { '@id': 'another-player' } })],
+    ['', () => new Response(null, { status: 503 })],
+    ['', () => new Response(null, { status: 404 }), 'noindex, nofollow'],
+  ]) {
+    const { env } = fixture(upstream);
+    env.WEB_APEX_CUTOVER = '1';
+    const response = await worker.fetch(new Request(siteProfile + suffix, { headers: browserHeaders }), env);
+    const html = await response.text();
+    assert.match(html, /<div id="public-page-preview"><\/div>/);
+    assert.doesNotMatch(html, /<body data-public-preview>/);
+    assert.doesNotMatch(html, /ssr\.css|<main><aside>/);
+    if (suffix === '?code=private') assert.match(html, /"@type":"ProfilePage"/);
+    assert.equal(response.headers.get('X-Robots-Tag'), robots);
+  }
+});
+
 test('falls back to Flutter when the website returns a different identity', async () => {
   const { env } = fixture(() => profileResponse({ ...person, url: siteProfile.replace('1503014', '1500000') }, page));
   const response = await worker.fetch(new Request(appProfile), env);

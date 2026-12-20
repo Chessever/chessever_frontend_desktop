@@ -1,12 +1,19 @@
 {{flutter_js}}
-{{flutter_build_config}}
+try {
+  {{flutter_build_config}}
+} catch (error) {
+  // The Dart feature check in the generated config calls WebAssembly.validate
+  // before loader.load. Some embedded browsers disable the API completely.
+  if (!window._flutter || !window._flutter.buildConfig) throw error;
+  window._flutter.supportsDart2Wasm = false;
+}
 
 // Same as Flutter's generated bootstrap, plus removing the "Loading" text in
 // index.html once the engine is ready to draw.
 //
 // Flutter enables the Wasm build only on Chromium by default and sends Firefox
 // and Safari to the JavaScript build, which cannot run this app (dartchess
-// needs 64-bit integers). Both run the Wasm build correctly, so allow them.
+// needs 64-bit integers). Allow capable versions of both to try Wasm.
 //
 // The JavaScript build is dropped from the candidates: all it could do is
 // draw the unsupported-browser notice (lib/web/web_unsupported_browser.dart),
@@ -108,33 +115,41 @@ function retryBoot() {
 _flutter.loader.load({
   config: { wasmAllowList: { gecko: true, webkit: true } },
   onEntrypointLoaded: async function (engineInitializer) {
-    const appRunner = await engineInitializer.initializeEngine();
-    // Kept for picture in picture: only this object can add the second
-    // Flutter view drawn in the PiP window
-    // (lib/web/browser_picture_in_picture_web.dart).
-    window.__chesseverFlutterApp = await appRunner.runApp();
+    // The SDK invokes this callback without awaiting the returned promise.
+    // A rejection here will not reach loader.load().catch below.
+    try {
+      const appRunner = await engineInitializer.initializeEngine();
+      // Only this object can add the second Flutter view for picture in picture.
+      window.__chesseverFlutterApp = await appRunner.runApp();
+    } catch (error) {
+      // App initialization may already have started. Offer manual recovery
+      // instead of automatically replaying navigation or sign-in callbacks.
+      handleBootFailure(error, false);
+    }
   },
-}).catch(function (error) {
+}).catch(handleBootFailure);
+
+function handleBootFailure(error, retry = true) {
   console.error(error);
+  // Once the app has drawn, #boot is gone: leave the running app alone.
+  if (!document.getElementById("boot")) return;
   // flutter.js throws this when no candidate build suits the browser.
   if (/could not find a build compatible/.test(String(error && error.message))) {
     showBootMessage(
       "This browser cannot run ChessEver.",
-      "Open chessever.com in a current version of Chrome, Edge, Firefox " +
-        "or Safari, or download the desktop app from " +
+      "Use Chrome or Edge 137+, Firefox 147+, or Safari 26.2+ " +
+        "(iOS or iPadOS 26.2+). Get the desktop app at " +
         '<a href="https://chessever.com/download">chessever.com/download</a>.',
     );
     return;
   }
-  // Once the app has drawn, #boot is gone: leave the running app alone.
-  if (!document.getElementById("boot")) return;
   // Usually a file from the build before a deploy (404); one reload picks
   // up the current build.
-  if (retryBoot()) return;
+  if (retry && retryBoot()) return;
   showBootMessage(
     "ChessEver didn\u2019t start.",
     "Something went wrong while the app was starting. Reloading usually " +
       "fixes it.",
     true,
   );
-});
+}

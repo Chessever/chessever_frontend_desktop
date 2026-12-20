@@ -65,12 +65,12 @@ export function appShell(path, title, body) {
     `<div class="pane">${body}</div></div></main>`;
 }
 
-export function profileHeader(person, canonical, active, links) {
+export function profileHeader(person, canonical, active, links, { showPhoto = true } = {}) {
   const base = canonical.pathname.slice(1).replace(/\/(?:overview|about|games|events|news)\/?$/, '').replace(/\/$/, '');
   const id = base.split('/')[2];
   const fide = /^\d+$/.test(id);
   // Drawn as a 68 px circle: ask for 136 px, not the 300 px source.
-  const photo = fide ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
+  const photo = fide && showPhoto ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
   const initials = person.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
   const meta = [typeof person.nationality === 'string' && person.nationality,
     fide && `FIDE ${id}`, person.birthDate && `Born ${person.birthDate}`].filter(Boolean);

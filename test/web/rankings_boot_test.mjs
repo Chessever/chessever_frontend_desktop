@@ -388,9 +388,14 @@ test('country SSR streams 50 safe rows and hands the full page to Flutter once',
   const reader = response.body.getReader();
   const first = new TextDecoder().decode((await reader.read()).value);
   assert.match(first, /var streamedCountry = "country\/POL\?list=rapid&scope=all"/);
+  const preload = '<link rel="preload" href="ssr.css" as="style">';
+  assert.ok(first.includes(preload));
+  assert.ok(first.indexOf(preload) > first.indexOf('<base href='));
+  assert.ok(first.indexOf(preload) < first.indexOf('{{flutter_bootstrap_js}}'));
   rows.resolve(Response.json(data, { headers: { 'Cache-Control': 'public, s-maxage=86400',
     'X-Ranking-Revision': revision } }));
   const tail = new TextDecoder().decode((await reader.read()).value);
+  assert.match(tail, /<link rel="stylesheet" href="ssr\.css">/);
   assert.equal(tail.match(/<tbody>(.*?)<\/tbody>/s)[1].match(/<tr>/g).length, 50);
   assert.match(tail, /Player 50<\/td>/);
   assert.doesNotMatch(tail, /<script>alert/);

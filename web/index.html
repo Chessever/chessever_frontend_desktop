@@ -469,6 +469,9 @@
     body:has(#public-page-preview main) #boot:not(.message),
     .flutter-ready #boot:not(.message),
     .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
+    /* The loader can reject the browser before the preview has arrived.
+       Reserve the notice's final position from its first paint. */
+    body[data-public-preview] #boot.message { position: relative; }
     body:has(#public-page-preview main) #boot.message {
       position: relative; z-index: 11; background: var(--page-bg, #141416);
     }

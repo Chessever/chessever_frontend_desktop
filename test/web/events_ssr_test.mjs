@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import worker from '../../web_worker/index.js';
-import { eventDocument } from '../../web_worker/events_ssr.js';
+import { eventDocument, eventSummary } from '../../web_worker/events_ssr.js';
 
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const ctx = { waitUntil() {} };
@@ -486,6 +486,76 @@ function modelMetadata(t, canonical, graph, robots = 'index, follow') {
 }
 
 const publicHtml = () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
+
+const championship = 'https://chessever.com/events/world-championship';
+const tournament = {
+  '@type': 'SportsEvent', '@id': championship + '#event', url: championship, sport: 'Chess',
+  name: 'World $& <Open>', startDate: '2026-11-22', endDate: '2026-12-13',
+  location: { '@type': 'Place', name: 'Geneva & <Hall>' },
+  description: 'Final score 1-0', winner: 'Winner', eventStatus: 'https://schema.org/EventScheduled',
+  image: 'https://example.org/photo.jpg', subEvent: [{ name: 'Round 17' }],
+};
+
+test('browser tournament header uses only the matching public event and keeps the existing API preload', async t => {
+  const direct = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected fetch'); });
+  const graph = [{ '@type': 'BreadcrumbList' }, tournament];
+  for (const section of ['about', 'players', 'games']) {
+    const canonical = section === 'about' ? championship : championship + '/' + section;
+    const tour = section === 'games' ? '?tour=qfkdt8mn' : '';
+    modelMetadata(t, canonical, graph);
+    const reads = [];
+    const { calls, env } = fixture(() => Response.json(detail), true, input => {
+      reads.push(input);
+      return publicHtml();
+    });
+    const url = championship + '/' + section + tour;
+    const response = await worker.fetch(new Request(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Cookie: 'session=private', Authorization: 'private' },
+    }), env, ctx);
+    const html = await response.text();
+    assert.deepEqual(reads.map(input => input.url), [url]);
+    assert.equal(reads[0].headers.has('Authorization'), false);
+    assert.equal(reads[0].headers.has('Cookie'), false);
+    assert.equal(calls.api.length, 0);
+    assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
+    assert.deepEqual(breadcrumbs(html)['@graph'], graph);
+    const api = 'https://chessever.com/api/events/detail?slug=world-championship&amp;section=' + section +
+      (tour ? '&amp;tour=qfkdt8mn' : '');
+    assert.ok(html.includes('<meta name="chessever-events-api" content="' + api + '">'));
+    const preview = html.split('<div id="public-page-preview">')[1];
+    assert.match(html, /<link rel="preload" href="ssr\.css" as="style">/);
+    assert.match(preview, /^<link rel="stylesheet" href="ssr\.css"><main>/);
+    assert.match(preview, /<h1>World \$&amp; &lt;Open&gt;<\/h1>/);
+    assert.match(preview, /<p>2026-11-22 – 2026-12-13 · Geneva &amp; &lt;Hall&gt;<\/p>/);
+    assert.match(preview, /href="events">All events<\/a>/);
+    assert.doesNotMatch(preview, /events-bootstrap|Round 17|1-0|Winner|EventScheduled|photo\.jpg|<Open>|<Hall>/);
+  }
+  assert.equal(direct.mock.calls.length, 0);
+});
+
+test('tournament header rejects mismatched metadata, invalid dates and unsupported queries', () => {
+  const summary = (suffix, schema = [tournament], override = {}) => {
+    const url = new URL(championship + suffix);
+    const event = eventDocument(new Request(url), url);
+    return eventSummary(event, url.searchParams, { head: '<title>Event</title>', canonical: event.canonical, schema, ...override });
+  };
+  for (const patch of [
+    { '@type': 'EventSeries' }, { sport: 'Tennis' }, { url: championship + '-other' },
+    { '@id': 'https://example.org/#event' }, { name: ' ' }, { name: {} },
+    { eventStatus: 'https://schema.org/EventPostponed' },
+    { startDate: '2026-02-30' }, { endDate: '2025-01-01' }, { endDate: '<script>' },
+  ]) assert.equal(summary('/about', [{ ...tournament, ...patch }]), '');
+  assert.equal(summary('/about', [tournament, tournament]), '');
+  assert.equal(summary('/players', [tournament], { canonical: championship }), '');
+  assert.equal(summary('/about', [tournament], { missing: true }), '');
+  for (const suffix of [
+    '/about?code=secret', '/players?tour=qfkdt8mn', '/results', '/games?tab=standings',
+    '/games?tour=qfkdt8mn&code=private', '/games?tour=qfkdt8mn&tour=qfkdt8mn', '/games?tour=bad',
+  ]) assert.equal(summary(suffix), '', suffix);
+  const single = summary('/about', [{ ...tournament, endDate: null, location: { name: 'Unverified' } }]);
+  assert.match(single, /<p>2026-11-22<\/p>/);
+  assert.doesNotMatch(single, /Unverified/);
+});
 
 test('event pages use Next metadata for browsers and crawlers with one escaped schema graph', async t => {
   for (const tab of ['', 'about', 'schedule', 'players', 'news', 'games', 'results']) {
