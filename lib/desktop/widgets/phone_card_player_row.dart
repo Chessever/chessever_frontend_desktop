@@ -30,13 +30,9 @@ class PhoneCardPlayerRow extends StatelessWidget {
     required this.showEvaluationBar,
     this.locked = false,
     this.pinned = false,
-    this.listPreview = false,
     this.labelBuilder,
   });
 
-  // Only tournament and feed previews reserve a larger player link.
-  // The individual game and its peek keep their existing geometry.
-  static double listHeight(bool grid) => grid ? 34 : 28;
   static const gridHeight = 20.0;
   static const fullHeight = 20.0;
   static const gridGaugeWidth = 10.0;
@@ -48,7 +44,6 @@ class PhoneCardPlayerRow extends StatelessWidget {
   final bool showEvaluationBar;
   final bool locked;
   final bool pinned;
-  final bool listPreview;
   final Widget Function(Widget label)? labelBuilder;
 
   @override
@@ -59,10 +54,8 @@ class PhoneCardPlayerRow extends StatelessWidget {
     final fideId = isWhite ? data.whiteFideId : data.blackFideId;
     final showClock = PhoneCardClock.hasClock(data, isWhite: isWhite);
     final gaugeWidth = grid ? gridGaugeWidth : fullGaugeWidth;
-    final size =
-        listPreview ? (grid ? 11.5 : 12.0) : (grid ? _gridTypeSize : 10.0);
     final nameStyle = DefaultTextStyle.of(context).style.copyWith(
-      fontSize: size,
+      fontSize: grid ? _gridTypeSize : 10,
       fontWeight: grid ? FontWeight.w600 : FontWeight.w500,
       letterSpacing: grid ? -0.15 : 0,
       height: 1.15,
@@ -88,7 +81,6 @@ class PhoneCardPlayerRow extends StatelessWidget {
             )
             : _PlayerLabel(
               grid: grid,
-              stackDetails: listPreview && grid,
               federation: federation,
               fideId: fideId,
               name: isWhite ? data.whiteName : data.blackName,
@@ -101,12 +93,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
             );
     return MediaQuery.withNoTextScaling(
       child: SizedBox(
-        height:
-            listPreview
-                ? listHeight(grid)
-                : grid
-                ? gridHeight
-                : fullHeight,
+        height: grid ? gridHeight : fullHeight,
         child: LayoutBuilder(
           builder:
               (context, constraints) => Row(
@@ -126,13 +113,7 @@ class PhoneCardPlayerRow extends StatelessWidget {
                     MatchPlayColorMark(isWhite: isWhite),
                     const SizedBox(width: 4),
                   ],
-                  Expanded(
-                    child:
-                        labelBuilder?.call(
-                          listPreview ? SizedBox.expand(child: label) : label,
-                        ) ??
-                        label,
-                  ),
+                  Expanded(child: labelBuilder?.call(label) ?? label),
                   if (pinned || showClock) const SizedBox(width: 6),
                   if (pinned)
                     SvgPicture.asset(
@@ -158,7 +139,6 @@ class PhoneCardPlayerRow extends StatelessWidget {
                           data: data,
                           isWhite: isWhite,
                           grid: grid,
-                          fontSize: listPreview ? size : null,
                         ),
                       ),
                     ),
@@ -212,14 +192,12 @@ class PhoneCardClock extends StatelessWidget {
     required this.isWhite,
     this.grid = false,
     this.compactPairing = false,
-    this.fontSize,
   });
 
   final GameCardData data;
   final bool isWhite;
   final bool grid;
   final bool compactPairing;
-  final double? fontSize;
 
   static bool hasClock(GameCardData data, {required bool isWhite}) =>
       data.hasStarted &&
@@ -242,12 +220,11 @@ class PhoneCardClock extends StatelessWidget {
       isActive: ticking,
       style: TextStyle(
         fontSize:
-            fontSize ??
-            (compactPairing
+            compactPairing
                 ? 11
                 : grid
                 ? _gridTypeSize
-                : 10),
+                : 10,
         fontWeight: grid ? FontWeight.w600 : FontWeight.w500,
         height: 1.15,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -286,7 +263,6 @@ class PhoneCardClock extends StatelessWidget {
 class _PlayerLabel extends StatelessWidget {
   const _PlayerLabel({
     required this.grid,
-    required this.stackDetails,
     required this.federation,
     required this.fideId,
     required this.name,
@@ -297,7 +273,6 @@ class _PlayerLabel extends StatelessWidget {
   });
 
   final bool grid;
-  final bool stackDetails;
   final String federation;
   final int? fideId;
   final String name;
@@ -356,18 +331,12 @@ class _PlayerLabel extends StatelessWidget {
         final showTitle =
             titlePrefix.isNotEmpty && available - titleWidth >= 30;
         final remaining =
-            stackDetails
-                ? available
-                : available - ratingWidth - (showTitle ? titleWidth : 0);
+            available - ratingWidth - (showTitle ? titleWidth : 0);
         var display = fullName;
         final comma = fullName.indexOf(',');
         if (comma > 0 && _widthOf(fullName, style) > remaining) {
-          // Feeds can append an alias, e.g. "Yang, Jingyun (ryan)".
-          // Keep it in the accessible name, never as a stray "(." initial.
-          final givenNames = fullName.substring(comma + 1);
-          final initials = (stackDetails
-                  ? givenNames.split('(').first
-                  : givenNames)
+          final initials = fullName
+              .substring(comma + 1)
               .split(' ')
               .where((part) => part.isNotEmpty)
               .map((part) => '${part.characters.first}.')
@@ -396,58 +365,22 @@ class _PlayerLabel extends StatelessWidget {
                 ),
                 SizedBox(width: grid ? 4 : 8),
               ],
-              if (stackDetails)
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
                     children: [
-                      Text(
-                        display,
-                        style: style,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (title.isNotEmpty || rating > 0)
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              if (title.isNotEmpty)
-                                TextSpan(
-                                  text: title,
-                                  style: titleStyle.copyWith(fontSize: 10),
-                                ),
-                              if (rating > 0)
-                                TextSpan(
-                                  text:
-                                      title.isEmpty ? '$rating' : ratingSuffix,
-                                ),
-                            ],
-                          ),
-                          style: ratingStyle.copyWith(fontSize: 10.5),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      if (showTitle)
+                        TextSpan(text: titlePrefix, style: titleStyle),
+                      TextSpan(text: display),
                     ],
                   ),
-                )
-              else
-                Flexible(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        if (showTitle)
-                          TextSpan(text: titlePrefix, style: titleStyle),
-                        TextSpan(text: display),
-                      ],
-                    ),
-                    style: style,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.fade,
-                  ),
+                  style: style,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
                 ),
-              if (!stackDetails && showRating)
+              ),
+              if (showRating)
                 Text(
                   ratingSuffix,
                   style: ratingStyle,

@@ -55,7 +55,6 @@ Future<void> _pump(
   bool pinned = false,
   bool locked = false,
   bool gauge = true,
-  bool listPreview = false,
   bool webFont = false,
   double width = 350,
 }) async {
@@ -84,14 +83,6 @@ Future<void> _pump(
                   showEvaluationBar: gauge,
                   pinned: pinned,
                   locked: locked,
-                  listPreview: listPreview,
-                  labelBuilder:
-                      listPreview
-                          ? (child) => KeyedSubtree(
-                            key: const ValueKey('player-link'),
-                            child: child,
-                          )
-                          : null,
                 ),
               ),
             ),
@@ -150,23 +141,6 @@ void main() {
             : false,
   );
 
-  testWidgets('list previews separate rating from name and enlarge the link', (
-    tester,
-  ) async {
-    for (final width in [142.0, 177.0, 204.0]) {
-      await _pump(tester, _game(), grid: true, width: width, listPreview: true);
-      final link = find.byKey(const ValueKey('player-link'));
-      final detail = find.text('GM 2830', findRichText: true);
-      expect(detail, findsOneWidget);
-      expect(tester.getSize(link).height, 34);
-      expect(
-        tester.getRect(link).right,
-        lessThanOrEqualTo(tester.getRect(clock).left),
-      );
-      expect(tester.getSize(row).height, PhoneCardPlayerRow.listHeight(true));
-    }
-  });
-
   testWidgets('full row aligns flag, name, rating and moving clock', (
     tester,
   ) async {
@@ -188,18 +162,6 @@ void main() {
     expect(tester.widget<AtomicCountdownText>(clock).isActive, isTrue);
     expect(find.text('02:07'), findsOneWidget);
     expect(find.byType(SvgPicture), findsNothing);
-  });
-
-  testWidgets('list previews skip parenthetical aliases in initials', (
-    tester,
-  ) async {
-    final data = _game(name: 'Yang, Jingyun (ryan)', clocks: false);
-    await _pump(tester, data, grid: true, width: 177, listPreview: true);
-    expect(find.text('Yang, J.', findRichText: true), findsOneWidget);
-    expect(
-      find.bySemanticsLabel(RegExp(r'Yang, Jingyun \(ryan\)')),
-      findsOneWidget,
-    );
   });
 
   testWidgets('grid shortens given names before dropping them', (tester) async {
