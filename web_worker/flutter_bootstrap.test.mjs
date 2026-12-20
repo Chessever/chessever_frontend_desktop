@@ -7,7 +7,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../web/flutter_bootstrap.js', import.meta.url), 'utf8')
-  .replace('{{flutter_js}}', '').replace('{{flutter_build_config}}', '');
+  .replace('{{flutter_js}}', '');
 
 class Element {
   constructor(tag) {
@@ -26,7 +26,8 @@ class Element {
   focus() { this.focused = true; }
 }
 
-function boot({ error, storage = new Map(), bootPresent = true, storageThrows = false, fetchHangs = false }) {
+function boot({ error, storage = new Map(), bootPresent = true, storageThrows = false, fetchHangs = false,
+  blockedWasm = false, initializer }) {
   const bootEl = new Element('div');
   const reloads = [];
   const fetches = [];
@@ -49,10 +50,18 @@ function boot({ error, storage = new Map(), bootPresent = true, storageThrows = 
   };
   const _flutter = {
     buildConfig: { builds: [{ compileTarget: 'dart2wasm' }, { compileTarget: 'dart2js' }] },
-    loader: { load: () => Promise.reject(error) },
+    loader: { load: ({ onEntrypointLoaded }) => {
+      if (!initializer) return Promise.reject(error);
+      onEntrypointLoaded(initializer);
+      return Promise.resolve();
+    } },
   };
   const errors = [];
-  runInNewContext(source, {
+  window._flutter = _flutter;
+  const script = source.replace('{{flutter_build_config}}',
+    blockedWasm ? '_flutter.supportsDart2Wasm = WebAssembly.validate([]);' : '');
+  runInNewContext(script, {
+    WebAssembly: blockedWasm ? undefined : WebAssembly,
     window, document, _flutter, Date,
     console: { error: (e) => errors.push(e) },
     fetch: (url, init) => {
@@ -66,6 +75,27 @@ function boot({ error, storage = new Map(), bootPresent = true, storageThrows = 
 }
 
 const missingWasm = new Error('Failed to load main.dart.f0dbeaca.wasm: 404');
+
+test('async entry failure offers one manual retry without replaying the landing URL', async () => {
+  for (const initializer of [
+    { async initializeEngine() { throw new Error('unavailable renderer'); } },
+    { async initializeEngine() { return { async runApp() { throw new Error('startup failed'); } }; } },
+  ]) {
+    for (const bootPresent of [true, false]) {
+      const run = boot({ initializer, bootPresent });
+      await run.settle();
+      assert.equal(run.fetches.length, 0);
+      assert.equal(run.reloads.length, 0);
+      assert.equal(run.bootEl.className, bootPresent ? 'message' : '');
+      if (!bootPresent) continue;
+      assert.equal(run.bootEl.attributes.role, 'alert');
+      const reload = run.bootEl.firstChild.firstChild;
+      assert.equal(reload.textContent, 'Reload');
+      reload.listeners.click();
+      assert.equal(run.reloads.length, 1);
+    }
+  }
+});
 
 test('only the Wasm build is a candidate', () => {
   const { _flutter } = boot({ error: missingWasm });
@@ -150,7 +180,18 @@ test('an unsupported browser gets its notice naming chessever.com, with no retry
   await run.settle();
   assert.equal(run.reloads.length, 0);
   assert.match(run.bootEl.innerHTML, /This browser cannot run ChessEver/);
-  assert.match(run.bootEl.innerHTML, /Open chessever\.com in a current version/);
+  assert.match(run.bootEl.innerHTML, /Chrome or Edge 137\+, Firefox 147\+, or Safari 26\.2\+/);
+  assert.match(run.bootEl.innerHTML, /href="https:\/\/chessever\.com\/download"/);
+  assert.match(run.bootEl.innerHTML, /iOS or iPadOS 26\.2/);
   assert.doesNotMatch(run.bootEl.innerHTML, /app\.chessever\.com/);
   assert.equal(run.bootEl.children.length, 0);
+});
+
+test('a disabled WebAssembly API reaches build selection and the accessible unsupported notice', async () => {
+  const run = boot({ blockedWasm: true, error: new Error('could not find a build compatible') });
+  await run.settle();
+  assert.equal(run._flutter.supportsDart2Wasm, false);
+  assert.equal(run.reloads.length, 0);
+  assert.equal(run.bootEl.attributes.role, 'alert');
+  assert.match(run.bootEl.innerHTML, /This browser cannot run ChessEver/);
 });

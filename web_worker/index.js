@@ -5,11 +5,12 @@ import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { countryPage, countryPreview } from './rankings_ssr.js';
 import { relayRankings } from './rankings_relay.js';
 import { appRatings } from './app_ratings.js';
+import { BR_PREFIX, brotliVariant, isBootAsset } from './boot_assets.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
-import { eventDocument, loadEventDocument } from './events_ssr.js';
+import { eventDocument, eventSummary, loadEventDocument } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
@@ -253,6 +254,15 @@ async function route(request, url, env, ctx) {
     serveAppDocument(request, url, env, ctx);
 }
 
+// Fetch the existing stylesheet while the preview is still arriving. Keep
+// the ordinary link in appShell and reserve the notice's position on browsers
+// that cannot run Flutter before the first body chunk is ready.
+function preparePreview(shell) {
+  return shell.replace('<body>', '<body data-public-preview>')
+    .replace('<script id="chessever-appearance">', tag =>
+      '<link rel="preload" href="ssr.css" as="style">\n  ' + tag);
+}
+
 async function serveAppDocument(request, url, env, ctx) {
   // Resolve HEAD through the same route as GET, but never start a preview read.
   const head = request.method === 'HEAD';
@@ -309,7 +319,7 @@ async function serveAppDocument(request, url, env, ctx) {
   const country = env.RANKINGS_SITE && countryPage(page, shell);
   const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler);
   if (country && !crawler) {
-    shell = shell.replace('var streamedCountry = null;', () =>
+    shell = preparePreview(shell).replace('var streamedCountry = null;', () =>
       'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
   }
   // Keep the route title and canonical if the separate Next metadata read fails.
@@ -344,16 +354,27 @@ async function serveAppDocument(request, url, env, ctx) {
     }
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
+    if (!crawler && event) {
+      const summary = eventSummary(event, url.searchParams, result);
+      if (summary) {
+        shell = preparePreview(shell).replace(marker, () => marker + summary);
+      }
+    }
     if (card || schema?.length) {
       let metadata = card || '<title>ChessEver</title>';
       if (card) shell = shell.replace(/<meta name="description"[^>]*>/, '');
-      if (card?.includes('name="theme-color"')) shell = shell.replace(/<meta name="theme-color"[^>]*>/, '');
+      if (card && card.includes('name="theme-color"')) shell = shell.replace(/<meta name="theme-color"[^>]*>/, '');
       if (schema?.length) {
         const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }).replaceAll('<', '\\u003c');
         metadata += `<script type="application/ld+json">${json}</script>`;
       }
       shell = shell.replace('<title>ChessEver</title>', () =>
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
+    }
+    // Only plain overview URLs use the lightweight public header. Leave
+    // auth callbacks and deep links with query parameters to Flutter.
+    if (!crawler && player && !url.search && result.markup) {
+      shell = preparePreview(shell).replace(marker, () => marker + result.markup);
     }
   }
   if (!crawler && !country) {
@@ -403,18 +424,26 @@ function previewHeaders(response) {
   return response;
 }
 
+function missingBuildAsset() {
+  return new Response('Not found', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+  });
+}
+
 async function serveAsset(request, env, documentPath) {
-  const asset = await env.ASSETS.fetch(request);
   const path = new URL(request.url).pathname;
+  if (path.startsWith(BR_PREFIX)) return missingBuildAsset();
+  const boot = isBootAsset(path);
+  const variant = boot && await brotliVariant(request, env.ASSETS);
+  const asset = variant || await env.ASSETS.fetch(request);
   const build = BUILD_PATH.test(path);
   if (build && (asset.status === 404 || asset.headers.get('Content-Type')?.startsWith('text/html'))) {
     await asset.body?.cancel();
-    return new Response('Not found', {
-      status: 404,
-      headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
-    });
+    return missingBuildAsset();
   }
-  const response = new Response(asset.body, asset);
+  // Keep encodeBody: 'manual' on the already compressed stream.
+  const response = variant || new Response(asset.body, asset);
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
   }
@@ -427,7 +456,10 @@ async function serveAsset(request, env, documentPath) {
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {
-    response.headers.set('Cache-Control', IMMUTABLE);
+    response.headers.set('Cache-Control', variant ? IMMUTABLE + ', no-transform' : IMMUTABLE);
+    if (boot && !/(^|,)\s*(accept-encoding|\*)\s*(,|$)/i.test(response.headers.get('Vary') || '')) {
+      response.headers.append('Vary', 'Accept-Encoding');
+    }
   }
   return response;
 }

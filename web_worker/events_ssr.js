@@ -158,6 +158,35 @@ function eventFacts(card, showState = true) {
   return facts.length ? `<p>${facts.map(escape).join(' · ')}</p>` : '';
 }
 
+// Interactive visitors already receive the public head. Use only the stable
+// facts from its exact tournament, never a board, a result or a live badge.
+export function eventSummary(event, query, metadata) {
+  if (!['about', 'players', 'games'].includes(event.section) || !metadata.head ||
+      metadata.missing || metadata.robots || metadata.canonical !== event.canonical) return '';
+  // Broadcast redirects can name a tour. Leave auth callbacks, filters,
+  // editions and round selections to the normal Flutter deep-link handler.
+  if (query.size && !(event.section === 'games' && query.size === 1 &&
+      /^[a-z0-9]{8}$/i.test(query.get('tour') ?? ''))) return '';
+
+  const root = PUBLIC_SITE + '/events/' + event.endpoint.searchParams.get('slug');
+  const events = list(metadata.schema).filter(node => node?.['@type'] === 'SportsEvent');
+  if (events.length !== 1) return '';
+  const [item] = events;
+  if (item.sport !== 'Chess' || item.url !== root || item['@id'] !== root + '#event') return '';
+
+  // A cancelled or postponed event may still carry its original dates.
+  if (item.eventStatus !== 'https://schema.org/EventScheduled') return '';
+  const text = value => typeof value === 'string' && value.length <= 300 ? value.trim() : '';
+  const date = value => typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+  const title = text(item.name);
+  const { startDate: start, endDate: end } = item;
+  if (!title || !date(start) || (end != null && (!date(end) || end < start))) return '';
+  const location = item.location?.['@type'] === 'Place' ? text(item.location.name) : '';
+  return appShell('/events', title, '<div class="toolbar"><div><h1>' + escape(title) + '</h1>' +
+    eventFacts({ start, end, location }, false) + '</div>' + link('events', 'All events') + '</div>');
+}
+
 function picker(label, options, selected, href) {
   if (options.length < 2) return '';
   const current = options.find(item => item.id === selected || item.slug === selected) ?? options[0];

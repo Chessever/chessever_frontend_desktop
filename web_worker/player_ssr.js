@@ -122,7 +122,18 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
     const name = [person.honorificPrefix, person.name].filter((value) => typeof value === 'string' && value).join(' ');
     const description = typeof page.description === 'string' ? page.description : '';
     const schema = { '@context': 'https://schema.org', '@graph': [publisher, person, page, breadcrumb].filter(Boolean) };
-    if (metadataOnly) return { ...content.seo, schema: schema['@graph'], markup: '' };
+    if (metadataOnly) {
+      // The verified graph already has the identity and FIDE ratings. Leave
+      // the photo, history and recent games to Flutter on interactive visits.
+      const result = { ...content.seo, schema: schema['@graph'], markup: '' };
+      try {
+        const header = profileHeader(person, canonical, 'overview', content.links, { showPhoto: false });
+        result.markup = appShell(canonical.pathname, name, header);
+      } catch {
+        // A malformed optional field must not discard a valid SEO head.
+      }
+      return result;
+    }
     const header = profileHeader(person, canonical, 'overview', content.links);
     const history = await chart;
     const stats = performance(content, description);

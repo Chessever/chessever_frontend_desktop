@@ -212,8 +212,8 @@ for asset, stub in loaded_by_name.items():
 # fetch() (CORS mode, same-origin credentials) and import()s the .mjs, both
 # resolved against document.baseURI; `as="fetch" crossorigin` and
 # modulepreload match those requests exactly, so nothing downloads twice.
-# Added from script only where the Wasm build can run (Flutter's own WasmGC
-# check), so a browser shown the unsupported notice never fetches 5 MB. A
+# Share the compiled entry's actual feature check. WasmGC by itself is
+# insufficient for current Dart builds, in particular on older WebKit. A
 # browser without SharedWorker opens the app database on the main thread
 # (lib/web/web_boot.dart), which fetches the SQLite wasm with a plain fetch()
 # too; preload it there alongside the app.
@@ -229,11 +229,24 @@ sqlite_asset = re.search(r"_wasmAsset = '([^']+)'",
 if not sqlite_asset or not (web / sqlite_asset.group(1)).is_file():
     raise SystemExit('lib/web/shims/local_sqlite_web.dart names no SQLite '
                      'wasm present in the build')
+bootstrap = (web / 'flutter_bootstrap.js').read_text()
+checks = re.findall(r'^_flutter\.supportsDart2Wasm = (.+);$', bootstrap, re.M)
+if len(checks) != 1 or 'WebAssembly.validate(' not in checks[0]:
+    # If a future SDK changes its probe, skip these speculative downloads.
+    # The actual app still uses the SDK's own build selection below.
+    print('No Dart feature check found. Skipping Flutter preloads.', file=sys.stderr)
+    checks = ['false']
 entry_script = f"""<script>
     (function () {{
       try {{
-        if (!WebAssembly.validate(new Uint8Array(
-            [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]))) return;
+        if (!({checks[0]})) return;
+        // Only speculate for browser engines this SDK currently accepts.
+        // Flutter still selects the actual build and checks WebGL itself.
+        if (navigator.vendor !== "Google Inc." && navigator.vendor !== "Apple Computer, Inc." &&
+            navigator.userAgent.indexOf("Edg/") === -1) {{
+          var firefox = navigator.userAgent.match(/Firefox\\/([0-9]+)/);
+          if (navigator.vendor !== "" || !firefox || Number(firefox[1]) < 147) return;
+        }}
       }} catch (e) {{ return; }}
       function link(rel, href, fetchLike) {{
         var el = document.createElement("link");
@@ -274,20 +287,31 @@ available = {slug: start['saved'] for slug in start.get('cards', {})
 html = html.replace(start_marker, json.dumps(available, separators=(',', ':')))
 index.write_text(html.replace(entry_marker, entry_script))
 
-# 6. Font preloads. Uri.encodeFull keeps these characters, so the URLs match
-# the engine's.
-links = []
+# 6. Keep the font requests low priority and conditional on the same entry
+# preload. Static link tags would start even on the unsupported page.
+fonts = []
 for family in manifest:
     for font in family['fonts']:
-        href = 'assets/' + quote(font['asset'], safe="/:@!$&'()*+,;=-._~")
-        links.append(f'<link rel="preload" href="{href}" as="fetch" '
-                     f'crossorigin fetchpriority="low">')
+        fonts.append('assets/' + quote(font['asset'], safe="/:@!$&'()*+,;=-._~"))
+font_script = f"""<script>
+    if (document.head.querySelector('link[rel="preload"][href="{entry_wasm}"]')) {{
+      {json.dumps(fonts)}.forEach(function (href) {{
+        var el = document.createElement("link");
+        el.rel = "preload";
+        el.as = "fetch";
+        el.crossOrigin = "anonymous";
+        el.setAttribute("fetchpriority", "low");
+        el.href = href;
+        document.head.appendChild(el);
+      }});
+    }}
+  </script>"""
 marker = '<!-- flutter-font-preloads -->'
 index = web / 'index.html'
 html = index.read_text()
 if html.count(marker) != 1:
     raise SystemExit(f'{index} must contain {marker} exactly once')
-index.write_text(html.replace(marker, '\n  '.join(links)))
+index.write_text(html.replace(marker, font_script))
 
 # Resolve the same hashed chessground assets for the HTML boards. Relative
 # CSS URLs work at the app root and under the /webapp/ mount.
@@ -329,7 +353,10 @@ unhashed = [str(p.relative_to(web)) for p in (web / 'assets').rglob('*')
 if unhashed:
     raise SystemExit(f'Files under assets/ without a content hash: {unhashed}')
 print(f'Fonts: dropped {len(dropped)} unused Inter weights, preloading '
-      f'{len(links)}; {old_manifest.name} -> {new_manifest.name}')
+      f'{len(fonts)}; {old_manifest.name} -> {new_manifest.name}')
 PY
+
+# Offer Brotli for the immutable startup files through the asset Worker.
+node scripts/precompress_web.mjs "$web_output"
 
 echo "Built $web_output ($(du -sh "$web_output" | cut -f1))"
