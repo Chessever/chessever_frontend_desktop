@@ -192,6 +192,7 @@ final standingsSearchQueryProvider = StateProvider.autoDispose<String>(
 @immutable
 class PlayerTourStandingsSnapshot {
   const PlayerTourStandingsSnapshot({
+    this.fromGamesOnly = false,
     this.broadcastId = '',
     this.selectedTourId = '',
     required this.tourIds,
@@ -203,6 +204,7 @@ class PlayerTourStandingsSnapshot {
     standings: <PlayerStandingModel>[],
   );
 
+  final bool fromGamesOnly;
   final String broadcastId;
   final String selectedTourId;
   final Set<String> tourIds;
@@ -410,6 +412,7 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       var hasListeners = false;
       var listenerGeneration = 0;
       var rosterAuthoritativelyEmpty = false;
+      List<PlayerStandingModel> gameRows = const [];
       Future<void>? activeRefresh;
       var refreshQueued = false;
       late void Function(Duration delay) schedule;
@@ -423,21 +426,22 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       }) {
         if (disposed) return;
         final rows = standings.toList(growable: false);
-        if (authoritative) {
-          if (source == _StandingSnapshotSource.roster) {
-            controller.add(rows);
-          }
-          return;
-        }
-
         if (source == _StandingSnapshotSource.roster) {
           rosterAuthoritativelyEmpty = rows.isEmpty;
           if (rosterAuthoritativelyEmpty) {
             accumulator.clear();
-            controller.add(const <PlayerStandingModel>[]);
+            // A tour without a roster can still have scored games.
+            controller.add(gameRows);
             return;
           }
         } else if (rosterAuthoritativelyEmpty) {
+          controller.add(gameRows);
+          return;
+        }
+        if (authoritative) {
+          if (source == _StandingSnapshotSource.roster) {
+            controller.add(rows);
+          }
           return;
         }
         controller.add(accumulator.merge(rows, source: source));
@@ -512,6 +516,12 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
         playerTourStandingsSnapshotProvider,
         (previous, next) {
           final snapshot = next.valueOrNull;
+          gameRows =
+              snapshot != null &&
+                      snapshot.fromGamesOnly &&
+                      snapshot.tourIds.singleOrNull == tourId
+                  ? snapshot.standings
+                  : const [];
           if (snapshot != null && snapshot.tourIds.contains(tourId)) {
             emit(snapshot.standings, source: _StandingSnapshotSource.live);
           }
@@ -948,6 +958,8 @@ class PlayerTourScreenNotifier
       broadcastId: selectedBroadcast.id,
       selectedTourId: aboutTourModel.id,
       tourIds: {for (final tour in relatedTours) tour.tour.id},
+      fromGamesOnly:
+          !useExternalOrder && allPlayers.isEmpty && scopedGames.isNotEmpty,
       standings: rankedStandings,
     );
   }
