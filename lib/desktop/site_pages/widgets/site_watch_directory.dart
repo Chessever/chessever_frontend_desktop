@@ -180,7 +180,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
                 note(
                   'Couldn’t refresh the library. Showing the videos already loaded.',
                 ),
-              if (library?.stale ?? false)
+              if (library?.outdated ?? false)
                 note('Showing the last complete library while videos refresh.'),
               if (library?.partial ?? false)
                 note(

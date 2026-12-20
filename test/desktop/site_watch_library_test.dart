@@ -267,6 +267,45 @@ void main() {
       );
     });
 
+    testWidgets('a library marked stale a minute after its refresh is not '
+        'called out of date, and is read again at the normal pace', (
+      tester,
+    ) async {
+      final fetched = DateTime.utc(2026, 12, 20, 2);
+      watchLibraryClock = () => fetched.add(const Duration(minutes: 1));
+      addTearDown(() => watchLibraryClock = DateTime.now);
+      var calls = 0;
+      await http.runWithClient(
+        () async {
+          await pump(tester);
+          await tester.pumpAndSettle();
+          expect(find.text('Winter Cup'), findsOneWidget);
+          expect(
+            find.text(
+              'Showing the last complete library while videos refresh.',
+            ),
+            findsNothing,
+          );
+          await tester.pump(kWatchLibraryStaleRetry);
+          await tester.pumpAndSettle();
+          expect(calls, 1, reason: 'no fast re-read for a fresh library');
+          await tester.pump(kWatchLibraryRefresh);
+          await tester.pumpAndSettle();
+          expect(calls, 2);
+        },
+        () => MockClient((_) async {
+          calls++;
+          return _ok(
+            watchLibraryJson(
+              [_cup()],
+              stale: true,
+              fetchedAt: fetched.toIso8601String(),
+            ),
+          );
+        }),
+      );
+    });
+
     testWidgets('an empty library says so', (tester) async {
       await http.runWithClient(() async {
         await pump(tester);
