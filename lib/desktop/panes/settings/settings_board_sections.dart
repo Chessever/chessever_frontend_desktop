@@ -80,7 +80,7 @@ class SettingsLoadingGroup extends StatelessWidget {
       width: width,
       height: 10,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(4),
       ),
     );
@@ -315,8 +315,8 @@ class SettingsSoundSection extends HookConsumerWidget {
                       child: Text(
                         volume,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: kSecondaryTextColor,
+                        style: TextStyle(
+                          color: context.chessColors.hint,
                           fontSize: 13,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -518,17 +518,17 @@ class SettingsAnalysisSection extends ConsumerWidget {
               caption: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     kTobySwitchDescription,
-                    style: kSettingsDescriptionStyle,
+                    style: kSettingsDescriptionStyle(context),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     account?.isPermanent == true
                         ? 'Saved to your account.'
                         : 'Saved on this device.',
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 12,
                     ),
                   ),

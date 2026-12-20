@@ -321,14 +321,14 @@ class _GateLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       alignment: Alignment.center,
-      child: const SizedBox(
+      child: SizedBox(
         width: 22,
         height: 22,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );

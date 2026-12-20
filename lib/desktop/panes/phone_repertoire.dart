@@ -157,12 +157,12 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
           ),
           middle: Semantics(
             header: true,
-            child: const Text(
+            child: Text(
               'Repertoire',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -196,14 +196,14 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
                                     width: 17,
                                     height: 17,
                                     alignment: Alignment.center,
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: kPrimaryColor,
+                                      color: context.chessColors.accent,
                                     ),
                                     child: Text(
                                       '$count',
-                                      style: const TextStyle(
-                                        color: kBackgroundColor,
+                                      style: TextStyle(
+                                        color: context.chessColors.background,
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -245,9 +245,9 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       semanticsLabel: 'Add to Repertoire',
       onPress: _chooseAdd,
       borderRadius: BorderRadius.circular(28),
-      child: const DecoratedBox(
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
@@ -259,7 +259,11 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
         ),
         child: SizedBox.square(
           dimension: 54,
-          child: Icon(FIcons.plus, size: 27, color: kBackgroundColor),
+          child: Icon(
+            FIcons.plus,
+            size: 27,
+            color: context.chessColors.background,
+          ),
         ),
       ),
     ),
@@ -362,7 +366,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
               subscribed: ref.watch(repertoireOpeningAccessProvider),
             );
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [_header(controls: controls), Expanded(child: _body())],
       ),
@@ -394,7 +398,7 @@ class _PhoneRepertoireFiltersState extends State<_PhoneRepertoireFilters> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 18),
-      Text(title, style: RepertoireType.heading),
+      Text(title, style: RepertoireType.heading(context)),
       const SizedBox(height: 9),
       Wrap(
         spacing: 8,
@@ -416,18 +420,21 @@ class _PhoneRepertoireFiltersState extends State<_PhoneRepertoireFilters> {
                     border: Border.all(
                       color:
                           item.key == selected
-                              ? kPrimaryColor.withValues(alpha: .4)
-                              : kDividerColor,
+                              ? context.chessColors.accent.withValues(alpha: .4)
+                              : context.chessColors.divider,
                     ),
                     color:
                         item.key == selected
-                            ? kPrimaryColor.withValues(alpha: .1)
-                            : kBlack3Color,
+                            ? context.chessColors.accent.withValues(alpha: .1)
+                            : context.chessColors.hover,
                   ),
                   child: Text(
                     item.value,
-                    style: RepertoireType.body.copyWith(
-                      color: item.key == selected ? kPrimaryColor : kWhiteColor,
+                    style: RepertoireType.body(context).copyWith(
+                      color:
+                          item.key == selected
+                              ? context.chessColors.accent
+                              : context.chessColors.foreground,
                     ),
                   ),
                 ),

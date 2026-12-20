@@ -62,7 +62,10 @@ class EventCopyAction extends HookWidget {
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
                 style: TextStyle(
-                  color: failed ? kLightYellowColor : kWhiteColor70,
+                  color:
+                      failed
+                          ? context.chessColors.highlight
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -86,8 +89,8 @@ class EventCopyAction extends HookWidget {
                   size: 17,
                   color:
                       state.value == _CopyState.ready
-                          ? kWhiteColor70
-                          : kPrimaryColor,
+                          ? context.chessColors.secondary
+                          : context.chessColors.accent,
                 ),
               ),
             ),

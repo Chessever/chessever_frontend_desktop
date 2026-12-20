@@ -122,9 +122,9 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(desktopWindowRoleProvider) == DesktopWindowRole.detached) {
-      return const Text(
+      return Text(
         'Manage Premium in Settings in the main ChessEver window.',
-        style: TextStyle(color: kWhiteColor70, height: 1.5),
+        style: TextStyle(color: context.chessColors.secondary, height: 1.5),
       );
     }
     final subscribed = ref.watch(subscriptionProvider).isSubscribed;
@@ -138,14 +138,14 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (subscribed)
-              const Text(
+              Text(
                 'Your ChessEver Premium membership is active.',
-                style: TextStyle(color: kWhiteColor70),
+                style: TextStyle(color: context.chessColors.secondary),
               )
             else if (snapshot.hasError) ...[
-              const Text(
+              Text(
                 'App Store prices could not be loaded.',
-                style: TextStyle(color: kWhiteColor70),
+                style: TextStyle(color: context.chessColors.secondary),
               ),
               const SizedBox(height: 12),
               DesktopDialogButton(
@@ -157,19 +157,19 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                     }),
               ),
             ] else if (packages == null)
-              const Text(
+              Text(
                 'Loading App Store prices…',
-                style: TextStyle(color: kWhiteColor70),
+                style: TextStyle(color: context.chessColors.secondary),
               )
             else ...[
               // App Review 3.1.2(c): say what the price buys before the
               // purchase button — the subscription, its length, its price
               // and what it unlocks.
-              const Text(
+              Text(
                 'ChessEver Premium is an auto-renewable subscription. '
                 'Every plan includes:',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   height: 1.4,
@@ -197,8 +197,8 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 const SizedBox(height: 4),
                 Text(
                   _MacAppStorePlan.of(selected).summary,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     height: 1.5,
                   ),
@@ -223,13 +223,17 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
               ),
             ],
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Payment is charged to your Apple Account at confirmation of '
               'purchase. The subscription renews automatically at the same '
               'price for the same period unless cancelled at least 24 hours '
               'before the current period ends. Manage or cancel in your App '
               'Store account settings.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+                height: 1.5,
+              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -264,7 +268,10 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
               const SizedBox(height: 12),
               Text(
                 _message!,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ],
           ],

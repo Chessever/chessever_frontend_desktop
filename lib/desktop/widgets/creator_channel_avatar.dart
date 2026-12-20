@@ -245,7 +245,7 @@ class CreatorChannelAvatar extends ConsumerWidget {
                     bottom: -2,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: kBlack3Color,
+                        color: context.chessColors.hover,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Padding(

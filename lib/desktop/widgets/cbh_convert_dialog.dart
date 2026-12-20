@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -116,12 +117,26 @@ class _CbhConvertDialogState extends State<CbhConvertDialog> {
           width: 540,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: const Color(0xFF18181B),
+            color:
+                (context.chessColors.isLight
+                    ? context.chessColors.panel
+                    : const Color(0xFF18181B)),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF3F3F46)),
+            border: Border.all(
+              color:
+                  (context.chessColors.isLight
+                      ? context.chessColors.divider
+                      : const Color(0xFF3F3F46)),
+            ),
           ),
           child: DefaultTextStyle(
-            style: const TextStyle(color: Color(0xFFE4E4E7), fontSize: 14),
+            style: TextStyle(
+              color:
+                  context.chessColors.isLight
+                      ? context.chessColors.foreground
+                      : const Color(0xFFE4E4E7),
+              fontSize: 14,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -156,20 +171,29 @@ class _CbhConvertDialogState extends State<CbhConvertDialog> {
                 ),
                 if (_detailsExpanded) ...[
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Select the .cbh index together with its .cbp, .cbt, .cbc, .cbs, .cbg, and .cba files. Unencrypted CBV archives can be opened directly. Variations, custom starting positions, and null moves are decoded. Original annotation frames are kept exactly in PGN headers.\n\n'
                     'No records are skipped. Supported guiding text is kept as readable notes. Unknown guiding text formats, Chess960, and invalid moves stop conversion; the original files stay unchanged. Text bytes that cannot be displayed remain in the archived annotation frame.\n\n'
                     'Copies go to Converted Databases. Edited copies are never overwritten.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFFA1A1AA)),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color:
+                          (context.chessColors.isLight
+                              ? context.chessColors.secondary
+                              : const Color(0xFFA1A1AA)),
+                    ),
                   ),
                   if (_convertedPath != null &&
                       _service.preservationSummary != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       _service.preservationSummary!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFFA1A1AA),
+                        color:
+                            (context.chessColors.isLight
+                                ? context.chessColors.secondary
+                                : const Color(0xFFA1A1AA)),
                       ),
                     ),
                   ],
@@ -212,7 +236,12 @@ class _CbhConvertDialogState extends State<CbhConvertDialog> {
                 if (_error != null)
                   Text(
                     _error!,
-                    style: const TextStyle(color: Color(0xFFFCA5A5)),
+                    style: TextStyle(
+                      color:
+                          context.chessColors.isLight
+                              ? context.chessColors.error
+                              : const Color(0xFFFCA5A5),
+                    ),
                   ),
                 const SizedBox(height: 20),
                 OverflowBar(

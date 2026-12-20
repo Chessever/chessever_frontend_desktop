@@ -38,15 +38,15 @@ class LibraryChromeBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metaText = meta?.trim();
-    final accentColor = accent ?? kPrimaryColor;
+    final accentColor = accent ?? context.chessColors.accent;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color.withValues(alpha: 0.72),
+        color: context.chessColors.panel.withValues(alpha: 0.72),
         border:
             showBottomBorder
                 ? Border(
                   bottom: BorderSide(
-                    color: kDividerColor.withValues(alpha: 0.9),
+                    color: context.chessColors.divider.withValues(alpha: 0.9),
                   ),
                 )
                 : null,
@@ -95,8 +95,8 @@ class LibraryChromeBar extends StatelessWidget {
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.15,
@@ -110,7 +110,9 @@ class LibraryChromeBar extends StatelessWidget {
                           child: Text(
                             '·',
                             style: TextStyle(
-                              color: kWhiteColor.withValues(alpha: 0.28),
+                              color: context.chessColors.foreground.withValues(
+                                alpha: 0.28,
+                              ),
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -121,8 +123,8 @@ class LibraryChromeBar extends StatelessWidget {
                             metaText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kLightGreyColor,
+                            style: TextStyle(
+                              color: context.chessColors.muted,
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               fontFeatures: [FontFeature.tabularFigures()],
@@ -131,23 +133,14 @@ class LibraryChromeBar extends StatelessWidget {
                           ),
                         ),
                       ],
-                      if (badge != null) ...[
-                        const SizedBox(width: 8),
-                        badge!,
-                      ],
+                      if (badge != null) ...[const SizedBox(width: 8), badge!],
                     ],
                   ),
                 ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 10),
-                  trailing!,
-                ],
+                if (trailing != null) ...[const SizedBox(width: 10), trailing!],
               ],
             ),
-            if (bottom != null) ...[
-              const SizedBox(height: 6),
-              bottom!,
-            ],
+            if (bottom != null) ...[const SizedBox(height: 6), bottom!],
           ],
         ),
       ),

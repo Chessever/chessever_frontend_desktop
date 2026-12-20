@@ -17,7 +17,6 @@
   <meta name="description" content="ChessEver in your browser: live broadcasts, games, players and the opening explorer.">
   <meta name="theme-color" content="#141416">
   <meta name="color-scheme" content="dark">
-
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="ChessEver">
@@ -25,6 +24,36 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>ChessEver</title>
+  <!-- The Worker can supply theme-color in the page metadata above. -->
+  <script id="chessever-appearance">
+    (() => {
+      // Match readThemeMode() before Flutter starts, even with storage disabled.
+      let mode = 'system';
+      try {
+        const stored = localStorage.getItem('flutter.appearance.mode.v1');
+        if (stored === null) {
+          const legacy = localStorage.getItem('flutter.appearance.light.v1');
+          if (legacy === 'true') mode = 'light';
+          if (legacy === 'false') mode = 'dark';
+        } else {
+          const saved = JSON.parse(stored);
+          if (saved === 'light' || saved === 'dark') mode = saved;
+        }
+      } catch (_) { /* Keep following the device. */ }
+      const light = mode === 'light' ||
+        (mode === 'system' && typeof matchMedia === 'function' &&
+          matchMedia('(prefers-color-scheme: light)').matches);
+      const scheme = light ? 'light' : 'dark';
+      document.documentElement.dataset.theme = scheme;
+      function meta(name, value) {
+        const tag = document.querySelector('meta[name="' + name + '"]');
+        if (tag) tag.content = value;
+      }
+      meta('theme-color', light ? '#f5f5f7' : '#141416');
+      meta('color-scheme', scheme);
+      meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
+    })();
+  </script>
   <link rel="manifest" href="manifest.json">
   <script id="chessever-early-boot">
     // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart
@@ -380,7 +409,11 @@
   </script>
 
   <style>
-    html, body { margin: 0; height: 100%; background: #141416; }
+    html[data-theme="light"] {
+      --page-bg: #f5f5f7; --ink: #18181b; --muted: #52525b;
+      --boot-accent: #005f7f; --boot-track: #e4e4e7;
+    }
+    html, body { margin: 0; height: 100%; background: var(--page-bg, #141416); }
     /* Match CompactWebLayout. Give horizontal touch drags to Flutter without
        suppressing vertical scrolling, zoom or desktop trackpad navigation. */
     @media (pointer: coarse) and (width < 700px),
@@ -390,13 +423,13 @@
     #boot {
       position: fixed; inset: 0; z-index: 9;
       display: flex; align-items: center; justify-content: center;
-      background: #141416; pointer-events: none;
+      background: var(--page-bg, #141416); pointer-events: none;
       font: 500 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-      color: #8a8a90; letter-spacing: 0.01em;
+      color: var(--muted, #8a8a90); letter-spacing: 0.01em;
     }
     .boot-spinner {
       width: 24px; height: 24px; border-radius: 50%;
-      border: 2px solid #2c2c2e; border-top-color: #0fb4e5;
+      border: 2px solid var(--boot-track, #2c2c2e); border-top-color: var(--boot-accent, #0fb4e5);
       animation: boot-spin 0.75s linear infinite;
     }
     @keyframes boot-spin { to { transform: rotate(360deg); } }
@@ -405,16 +438,16 @@
       #boot:not(.message)::after { content: "Loading ChessEver…"; margin-left: 12px; }
     }
     /* flutter_bootstrap.js: unsupported browser or failed load. */
-    #boot.message { pointer-events: auto; z-index: 11; }
-    #boot.message > div { max-width: 420px; padding: 0 24px; }
+    #boot.message { pointer-events: auto; z-index: 11; align-items: flex-start; overflow-y: auto; }
+    #boot.message > div { max-width: 420px; margin-block: auto; padding: 20px 24px; }
     #boot.message h1 {
       margin: 0 0 12px; font-size: 22px; font-weight: 600; line-height: 1.3;
-      color: #f2f2f2; letter-spacing: 0;
+      color: var(--ink, #f2f2f2); letter-spacing: 0;
     }
-    #boot.message p { margin: 0; color: #a6a6a6; line-height: 1.5; }
-    #boot.message a { color: #f2f2f2; }
+    #boot.message p { margin: 0; color: var(--muted, #a6a6a6); line-height: 1.5; }
+    #boot.message a { color: var(--ink, #f2f2f2); }
     #boot.message .boot-brand {
-      margin: 0 0 20px; color: #0fb4e5; font-size: 13px; font-weight: 700;
+      margin: 0 0 20px; color: var(--boot-accent, #0fb4e5); font-size: 13px; font-weight: 700;
       letter-spacing: 0.08em; text-transform: uppercase;
     }
     #boot.message .boot-actions {
@@ -424,20 +457,20 @@
     #boot.message button {
       height: 38px; padding: 0 18px; border-radius: 8px; cursor: pointer;
       border: 1px solid rgba(15, 180, 229, 0.35);
-      background: rgba(15, 180, 229, 0.10); color: #0fb4e5;
+      background: rgba(15, 180, 229, 0.10); color: var(--boot-accent, #0fb4e5);
       font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
     #boot.message button:hover { background: rgba(15, 180, 229, 0.16); }
-    #boot.message button:focus-visible { outline: 2px solid #0fb4e5; outline-offset: 2px; }
+    #boot.message button:focus-visible { outline: 2px solid var(--boot-accent, #0fb4e5); outline-offset: 2px; }
     #boot.message .boot-actions a {
-      color: #a6a6a6; font-size: 14px; font-weight: 600; text-decoration: none;
+      color: var(--muted, #a6a6a6); font-size: 14px; font-weight: 600; text-decoration: none;
     }
-    #boot.message .boot-actions a:hover { color: #f2f2f2; }
+    #boot.message .boot-actions a:hover { color: var(--ink, #f2f2f2); }
     body:has(#public-page-preview main) #boot:not(.message),
     .flutter-ready #boot:not(.message),
     .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
     body:has(#public-page-preview main) #boot.message {
-      position: relative; z-index: 11; padding-block: 20px; background: #141416;
+      position: relative; z-index: 11; background: var(--page-bg, #141416);
     }
     body:has(#boot.message) #public-page-preview { position: relative; }
     /* The holiday strip, shown from the first paint (see the script after
@@ -459,8 +492,8 @@
       z-index: 10;
       overflow-y: auto;
       box-sizing: border-box;
-      background: #141416;
-      color: #f2f2f2;
+      background: var(--page-bg, #141416);
+      color: var(--ink, #f2f2f2);
       font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
   </style>
@@ -755,7 +788,9 @@
           if (!hasSnapshot("federations")) start("federations", priority);
         }
         function startPage(resource) {
-          if (!hasSnapshot("page." + resource)) start(resource, "high");
+          // Match RankingPreviews.pageKey. Older snapshots lack the summary.
+          var key = resource.replace(/^country\//, "country-v3/");
+          if (!hasSnapshot("page." + key)) start(resource, "high");
         }
         async function startCard(list) {
           var open = list + "-rating-leaders";

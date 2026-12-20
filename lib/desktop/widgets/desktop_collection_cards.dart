@@ -65,10 +65,44 @@ class DesktopDiscoveryActions {
   // final VoidCallback onHeadToHeadTap;
 }
 
-/// The tile surface: the game cards' grey ([kBlack2Color]), one tonal step
-/// above the page ([kBackgroundColor]), so Discovery and the cards below it
-/// read as one family.
-const Color _kTileSurface = kBlack2Color;
+/// The monochrome pieces only ship on charcoal. Subtract their luminance
+/// from ice blue to give them navy outlines without filtering the whole tile.
+Widget _hubArt(
+  BuildContext context,
+  String asset, {
+  int? cacheWidth,
+  int? cacheHeight,
+  double? height,
+  BoxFit fit = BoxFit.cover,
+  Color? darkTint,
+}) {
+  final light = context.chessColors.isLight;
+  final hasLightArt = switch (asset) {
+    'assets/pngs/hub_collections_simple.webp' ||
+    'assets/pngs/hub_most_liked_icon.webp' ||
+    'assets/pngs/hub_news_simple.webp' ||
+    'assets/pngs/hub_reports_simple.webp' ||
+    'assets/pngs/hub_miniatures_icon.webp' => true,
+    _ => false,
+  };
+  return Image.asset(
+    light && hasLightArt ? asset.replaceFirst('.webp', '_light.webp') : asset,
+    height: height,
+    fit: fit,
+    alignment: Alignment.topCenter,
+    filterQuality: FilterQuality.medium,
+    color:
+        light
+            ? (hasLightArt ? const Color(0xFFE8F6FF) : const Color(0xFFE0FAFF))
+            : darkTint,
+    colorBlendMode:
+        light
+            ? (hasLightArt ? BlendMode.modulate : BlendMode.difference)
+            : BlendMode.lighten,
+    cacheWidth: cacheWidth,
+    cacheHeight: cacheHeight,
+  );
+}
 
 /// Tile height and the gap between tiles (Home v3).
 const double kDiscoveryTileHeight = 100;
@@ -242,10 +276,9 @@ class PhoneHomeTiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget art(String image) => Image.asset(
+    Widget art(String image) => _hubArt(
+      context,
       'assets/pngs/hub_$image.webp',
-      fit: BoxFit.cover,
-      alignment: Alignment.topCenter,
       cacheWidth: (220 * MediaQuery.devicePixelRatioOf(context)).round(),
     );
     Widget tile(
@@ -254,86 +287,84 @@ class PhoneHomeTiles extends StatelessWidget {
       Widget art,
       VoidCallback onTap, {
       bool myGames = false,
-    }) =>
-        DesktopTappable(
-          onPress: onTap,
-          semanticsLabel: '$name, $caption',
-          child: ExcludeSemantics(
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: _kTileSurface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: kDividerColor),
+    }) => DesktopTappable(
+      onPress: onTap,
+      semanticsLabel: '$name, $caption',
+      child: ExcludeSemantics(
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: context.chessColors.navigationSurface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: context.chessColors.navigationEdge),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              art,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      context.chessColors.navigationSurface.withAlpha(0x00),
+                      context.chessColors.navigationSurface.withAlpha(0x30),
+                      context.chessColors.navigationSurface,
+                    ],
+                    stops: [0, .35, .75],
+                  ),
+                ),
               ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  art,
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0x001A1A1C),
-                          Color(0x301A1A1C),
-                          _kTileSurface,
-                        ],
-                        stops: [0, .35, .75],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: context.chessColors.navigationTitle,
+                        ),
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            name,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: kWhiteColor,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        SizedBox(
-                          height:
-                              MediaQuery.textScalerOf(context).scale(12) * 2.5,
-                          child:
-                              myGames
-                                  ? MyGamesJobLine(
-                                    fallback: caption,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      height: 1.2,
-                                      color: kWhiteColor70,
-                                    ),
-                                  )
-                                  : Text(
-                                    caption,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      height: 1.2,
-                                      color: kWhiteColor70,
-                                    ),
-                                  ),
-                        ),
-                      ],
+                    const SizedBox(height: 3),
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(12) * 2.5,
+                      child:
+                          myGames
+                              ? MyGamesJobLine(
+                                fallback: caption,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.2,
+                                  color: context.chessColors.secondary,
+                                ),
+                              )
+                              : Text(
+                                caption,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.2,
+                                  color: context.chessColors.secondary,
+                                ),
+                              ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-        );
+        ),
+      ),
+    );
     Widget rankingsArt() => Consumer(
       builder: (_, ref, _) {
         final faces = ref.watch(desktopMosaicFacesProvider(false));
@@ -343,12 +374,12 @@ class PhoneHomeTiles extends StatelessWidget {
             animate: false,
           );
         }
-        return const Align(
+        return Align(
           alignment: Alignment(0.45, -0.55),
           child: Icon(
             Icons.leaderboard_rounded,
             size: 82,
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
           ),
         );
       },
@@ -465,10 +496,10 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
     final radius = BorderRadius.circular(14);
     final edge =
         _focused
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : _hovered
-            ? kPrimaryColor.withValues(alpha: 0.45)
-            : kDividerColor;
+            ? context.chessColors.accent.withValues(alpha: 0.45)
+            : context.chessColors.navigationEdge;
     return Focus(
       canRequestFocus: false,
       onFocusChange: (focused) => setState(() => _focused = focused),
@@ -497,7 +528,7 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
               child: ClipRRect(
                 borderRadius: radius,
                 child: ColoredBox(
-                  color: _kTileSurface,
+                  color: context.chessColors.navigationSurface,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -506,7 +537,7 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                         width: widget.width,
                         hovered: _hovered,
                       ),
-                      const _TileFade(),
+                      _TileFade(highlighted: _hovered || _focused),
                       Positioned(
                         left: 16,
                         bottom: 13,
@@ -519,8 +550,8 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                               widget.entry.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.navigationTitle,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.2,
@@ -528,9 +559,9 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                             ),
                             // Your download, while it runs (contract 5.1).
                             if (widget.entry == _DiscoveryEntry.myGames)
-                              const MyGamesJobLine(
+                              MyGamesJobLine(
                                 style: TextStyle(
-                                  color: kWhiteColor70,
+                                  color: context.chessColors.secondary,
                                   fontSize: 11.5,
                                   height: 1.25,
                                   fontWeight: FontWeight.w600,
@@ -554,20 +585,39 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
 /// Fades the art into the tile from the left, so the name always sits on
 /// the plain surface.
 class _TileFade extends StatelessWidget {
-  const _TileFade();
+  const _TileFade({required this.highlighted});
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
+    if (context.chessColors.isLight) {
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              highlighted ? const Color(0xFFE4F5FF) : const Color(0xFFF6FBFF),
+              highlighted ? const Color(0xFFD2EBFF) : const Color(0xFFEBF6FF),
+              const Color(0x00E5F3FF),
+            ],
+            stops: const [0, .33, .78],
+          ),
+        ),
+      );
+    }
+    final surface = context.chessColors.navigationSurface;
+    return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            _kTileSurface,
-            Color(0xE61A1A1C),
-            Color(0xA61A1A1C),
-            Color(0x591A1A1C),
-            Color(0x1F1A1A1C),
-            Color(0x001A1A1C),
+            surface,
+            surface.withAlpha(0xE6),
+            surface.withAlpha(0xA6),
+            surface.withAlpha(0x59),
+            surface.withAlpha(0x1F),
+            surface.withAlpha(0x00),
           ],
           stops: [0.22, 0.32, 0.42, 0.52, 0.62, 0.72],
         ),
@@ -604,6 +654,7 @@ class _TileArt extends ConsumerWidget {
           child: DesktopFavoritesMosaic(
             useFavorites: !readOnly,
             animate: hovered,
+            featherColor: context.chessColors.navigationSurface,
           ),
         );
       case _DiscoveryEntry.countrymen:
@@ -613,9 +664,7 @@ class _TileArt extends ConsumerWidget {
           bottom: 0,
           width: width * 0.66,
           child: _FeatherLeft(
-            child: _DesktopCountryFlagBackground(
-              readOnlyPresentation: readOnly,
-            ),
+            child: DesktopCountryFlagBackground(readOnlyPresentation: readOnly),
           ),
         );
       default:
@@ -633,22 +682,20 @@ class _TileArt extends ConsumerWidget {
           bottom: 0,
           width: artWidth,
           child: _FeatherLeft(
-            child: AnimatedScale(
-              scale: hovered ? 1.04 : 1,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.centerRight,
-              child: Image.asset(
-                entry.art!,
-                fit: BoxFit.cover,
-                alignment: Alignment.topCenter,
-                filterQuality: FilterQuality.medium,
-                // Lifts the art's #0A0A0A ground to _kTileSurface directly in
-                // the image paint with zero offscreen ColorFiltered saveLayer.
-                color: _kTileSurface,
-                colorBlendMode: BlendMode.lighten,
-                // Decoded at the drawn width, not the asset's full size.
-                cacheWidth: (artWidth * 1.1 * dpr).round(),
+            // Transform paint can extend past a Stack even when its layout
+            // fits. Keep the zoom behind the stationary fade at every scale.
+            child: ClipRect(
+              child: AnimatedScale(
+                scale: hovered ? 1.04 : 1,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.centerRight,
+                child: _hubArt(
+                  context,
+                  entry.art!,
+                  darkTint: kBlack2Color,
+                  cacheWidth: (artWidth * 1.1 * dpr).round(),
+                ),
               ),
             ),
           ),
@@ -657,45 +704,49 @@ class _TileArt extends ConsumerWidget {
   }
 }
 
-/// Fades a picture into the opaque [_kTileSurface] toward its left edge using
+/// Fades a picture into the opaque tile surface toward its left edge using
 /// a foreground gradient instead of a `ShaderMask(BlendMode.dstIn)` saveLayer.
 class _FeatherLeft extends StatelessWidget {
   const _FeatherLeft({required this.child});
 
   final Widget child;
 
-  static const _gradient = LinearGradient(
-    colors: [
-      _kTileSurface,
-      Color(0xF21A1A1C),
-      Color(0xCC1A1A1C),
-      Color(0x8C1A1A1C),
-      Color(0x4D1A1A1C),
-      Color(0x1A1A1A1C),
-      Color(0x001A1A1C),
-    ],
-    stops: [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66],
-  );
-
   @override
   Widget build(BuildContext context) {
+    final surface = context.chessColors.navigationSurface;
+    final gradient = LinearGradient(
+      colors: [
+        surface,
+        surface.withAlpha(0xF2),
+        surface.withAlpha(0xCC),
+        surface.withAlpha(0x8C),
+        surface.withAlpha(0x4D),
+        surface.withAlpha(0x1A),
+        surface.withAlpha(0x00),
+      ],
+      stops: [0, 0.08, 0.18, 0.3, 0.42, 0.54, 0.66],
+    );
+
     return Stack(
       fit: StackFit.expand,
       children: [
         child,
-        const IgnorePointer(
-          child: DecoratedBox(decoration: BoxDecoration(gradient: _gradient)),
+        IgnorePointer(
+          child: DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
         ),
       ],
     );
   }
 }
 
-/// Rasterized country flag blended onto [_kTileSurface] without an Opacity
+/// Rasterized country flag blended onto the tile surface without an Opacity
 /// saveLayer or raw vector flag replay (used in the Countrymen tile & sticky
 /// toolbar dock chip).
-class _DesktopCountryFlagBackground extends ConsumerWidget {
-  const _DesktopCountryFlagBackground({this.readOnlyPresentation = false});
+class DesktopCountryFlagBackground extends ConsumerWidget {
+  const DesktopCountryFlagBackground({
+    super.key,
+    this.readOnlyPresentation = false,
+  });
 
   final bool readOnlyPresentation;
 
@@ -718,7 +769,9 @@ class _DesktopCountryFlagBackground extends ConsumerWidget {
             borderRadius: BorderRadius.zero,
           ),
         ),
-        ColoredBox(color: _kTileSurface.withValues(alpha: 0.75)),
+        ColoredBox(
+          color: context.chessColors.navigationSurface.withValues(alpha: 0.75),
+        ),
       ],
     );
   }
@@ -735,8 +788,8 @@ class _FlagPlaceholderArt extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            kWhiteColor.withValues(alpha: 0.1),
-            kWhiteColor.withValues(alpha: 0.05),
+            context.chessColors.foreground.withValues(alpha: 0.1),
+            context.chessColors.foreground.withValues(alpha: 0.05),
           ],
         ),
       ),
@@ -744,7 +797,7 @@ class _FlagPlaceholderArt extends StatelessWidget {
         child: Icon(
           Icons.public_rounded,
           size: 32,
-          color: kWhiteColor.withValues(alpha: 0.15),
+          color: context.chessColors.foreground.withValues(alpha: 0.15),
         ),
       ),
     );
@@ -842,10 +895,10 @@ class _DockChipState extends State<_DockChip> {
     final radius = BorderRadius.circular(9);
     final edge =
         _focused
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : _hovered
-            ? kPrimaryColor.withValues(alpha: 0.6)
-            : kDividerColor;
+            ? context.chessColors.accent.withValues(alpha: 0.6)
+            : context.chessColors.navigationEdge;
     return DesktopTooltip(
       message: widget.entry.title,
       child: Focus(
@@ -869,7 +922,7 @@ class _DockChipState extends State<_DockChip> {
                 child: ClipRRect(
                   borderRadius: radius,
                   child: ColoredBox(
-                    color: _kTileSurface,
+                    color: context.chessColors.navigationSurface,
                     child: _chipArt(context),
                   ),
                 ),
@@ -893,7 +946,7 @@ class _DockChipState extends State<_DockChip> {
           targetCell: 14,
         );
       case _DiscoveryEntry.countrymen:
-        return _DesktopCountryFlagBackground(
+        return DesktopCountryFlagBackground(
           readOnlyPresentation:
               SignedOutEventsPresentationScope.maybeOf(context) != null,
         );
@@ -905,13 +958,12 @@ class _DockChipState extends State<_DockChip> {
           maxWidth: double.infinity,
           child: Transform.translate(
             offset: const Offset(-size * 0.3, 0),
-            child: Image.asset(
+            child: _hubArt(
+              context,
               widget.entry.art!,
               height: size,
               fit: BoxFit.fitHeight,
-              filterQuality: FilterQuality.medium,
-              color: _kTileSurface,
-              colorBlendMode: BlendMode.lighten,
+              darkTint: kBlack2Color,
               cacheHeight: (size * dpr).round(),
             ),
           ),

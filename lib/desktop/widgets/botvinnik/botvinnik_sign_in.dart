@@ -97,10 +97,14 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Chats and your daily allowance live on your ChessEver account. '
             'Your draft stays in the composer.',
-            style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+              height: 1.45,
+            ),
           ),
           const SizedBox(height: 20),
           SignInWithGoogleButton(
@@ -124,7 +128,10 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
               liveRegion: true,
               child: Text(
                 _error!,
-                style: const TextStyle(color: kRedColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 12,
+                ),
               ),
             ),
           ],

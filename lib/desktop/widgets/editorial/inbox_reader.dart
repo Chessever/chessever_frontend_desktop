@@ -30,8 +30,8 @@ class InboxReader extends ConsumerWidget {
   final bool framed;
   final VoidCallback onRetryRead;
 
-  static const _bodyStyle = TextStyle(
-    color: kWhiteColor,
+  static TextStyle _bodyStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 16,
     height: 1.6,
   );
@@ -51,14 +51,17 @@ class InboxReader extends ConsumerWidget {
       children: [
         _Sender(date: message.publishedAt),
         const SizedBox(height: PageGrid.space4),
-        const SizedBox(height: 1, child: ColoredBox(color: kDividerColor)),
+        SizedBox(
+          height: 1,
+          child: ColoredBox(color: context.chessColors.divider),
+        ),
         const SizedBox(height: PageGrid.space6),
         Semantics(
           header: true,
           child: Text(
             message.title,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: narrow ? 21 : 24,
               letterSpacing: -.3,
               height: 1.28,
@@ -90,7 +93,7 @@ class InboxReader extends ConsumerWidget {
           Text(
             message.body,
             key: const ValueKey('inbox-full-text'),
-            style: _bodyStyle,
+            style: _bodyStyle(context),
           ),
         if (message.actionLabel case final label? when action != null)
           Padding(
@@ -118,8 +121,8 @@ class InboxReader extends ConsumerWidget {
               children: [
                 Text(
                   readError!,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 13,
                     height: 1.5,
                   ),
@@ -159,9 +162,11 @@ class InboxReader extends ConsumerWidget {
                   decoration:
                       framed
                           ? BoxDecoration(
-                            color: kBlack2Color,
+                            color: context.chessColors.panel,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: kDividerColor),
+                            border: Border.all(
+                              color: context.chessColors.divider,
+                            ),
                           )
                           : null,
                   child: letter(narrow: narrow),
@@ -176,49 +181,46 @@ class InboxReader extends ConsumerWidget {
 
   MarkdownStyleSheet _markdownStyle(BuildContext context) =>
       MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-        p: _bodyStyle,
-        h1: _bodyStyle.copyWith(
-          fontSize: 24,
-          fontWeight: FontWeight.w600,
-          height: 1.3,
-        ),
-        h2: _bodyStyle.copyWith(
-          fontSize: 21,
-          fontWeight: FontWeight.w600,
-          height: 1.4,
-        ),
-        h3: _bodyStyle.copyWith(
-          fontSize: 18,
-          fontWeight: FontWeight.w600,
-          height: 1.4,
-        ),
-        h4: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-        h5: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-        h6: _bodyStyle.copyWith(fontWeight: FontWeight.w600),
-        a: _bodyStyle.copyWith(color: kPrimaryColor),
-        listBullet: _bodyStyle,
-        blockquote: _bodyStyle.copyWith(color: kWhiteColor70),
+        p: _bodyStyle(context),
+        h1: _bodyStyle(
+          context,
+        ).copyWith(fontSize: 24, fontWeight: FontWeight.w600, height: 1.3),
+        h2: _bodyStyle(
+          context,
+        ).copyWith(fontSize: 21, fontWeight: FontWeight.w600, height: 1.4),
+        h3: _bodyStyle(
+          context,
+        ).copyWith(fontSize: 18, fontWeight: FontWeight.w600, height: 1.4),
+        h4: _bodyStyle(context).copyWith(fontWeight: FontWeight.w600),
+        h5: _bodyStyle(context).copyWith(fontWeight: FontWeight.w600),
+        h6: _bodyStyle(context).copyWith(fontWeight: FontWeight.w600),
+        a: _bodyStyle(context).copyWith(color: context.chessColors.accent),
+        listBullet: _bodyStyle(context),
+        blockquote: _bodyStyle(
+          context,
+        ).copyWith(color: context.chessColors.secondary),
         blockquoteDecoration: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
         ),
-        code: _bodyStyle.copyWith(
+        code: _bodyStyle(context).copyWith(
           fontFamily: 'monospace',
           fontSize: 13,
-          backgroundColor: kBlack3Color,
+          backgroundColor: context.chessColors.hover,
         ),
         codeblockDecoration: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
         ),
-        tableBody: _bodyStyle.copyWith(fontSize: 13),
-        tableHead: _bodyStyle.copyWith(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-        ),
-        tableBorder: TableBorder.all(color: kDividerColor),
-        horizontalRuleDecoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: kDividerColor)),
+        tableBody: _bodyStyle(context).copyWith(fontSize: 13),
+        tableHead: _bodyStyle(
+          context,
+        ).copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+        tableBorder: TableBorder.all(color: context.chessColors.divider),
+        horizontalRuleDecoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: context.chessColors.divider),
+          ),
         ),
       );
 }
@@ -245,10 +247,10 @@ class _Sender extends StatelessWidget {
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text(
+            Text(
               'ChessEver Team',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -257,7 +259,10 @@ class _Sender extends StatelessWidget {
               DateFormat.yMMMd(
                 Localizations.localeOf(context).toString(),
               ).format(date.toLocal()),
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
           ],
         ),

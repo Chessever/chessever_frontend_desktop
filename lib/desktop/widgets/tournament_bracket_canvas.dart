@@ -53,11 +53,13 @@ class DesktopKnockoutBracketCanvas extends StatelessWidget {
                   arrowheads: hasSeededRoutes,
                   matchRects: layout.matchRects,
                   focusedMatchKey: focusedMatchKey,
-                  futureColor: kWhiteColor.withValues(alpha: 0.4),
-                  confirmedColor: kWhiteColor.withValues(
+                  futureColor: context.chessColors.foreground.withValues(
+                    alpha: 0.4,
+                  ),
+                  confirmedColor: context.chessColors.foreground.withValues(
                     alpha: hasSeededRoutes ? 0.75 : 0.24,
                   ),
-                  focusedColor: kPrimaryColor.withValues(
+                  focusedColor: context.chessColors.accent.withValues(
                     alpha: hasSeededRoutes ? 0.9 : 0.82,
                   ),
                 ),
@@ -121,7 +123,10 @@ class _DesktopBracketStageHeader extends StatelessWidget {
             width: 3,
             height: 18,
             decoration: BoxDecoration(
-              color: isCurrent ? kPrimaryColor : kDividerColor,
+              color:
+                  isCurrent
+                      ? context.chessColors.accent
+                      : context.chessColors.divider,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -131,8 +136,8 @@ class _DesktopBracketStageHeader extends StatelessWidget {
               isPlacement ? '${stage.label} (losers)' : stage.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 height: 1.1,
                 fontWeight: FontWeight.w700,
@@ -145,21 +150,21 @@ class _DesktopBracketStageHeader extends StatelessWidget {
               width: 6,
               height: 6,
               decoration: BoxDecoration(
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: kPrimaryColor.withValues(alpha: 0.4),
+                    color: context.chessColors.accent.withValues(alpha: 0.4),
                     blurRadius: 5,
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 4),
-            const Text(
+            Text(
               'LIVE',
               style: TextStyle(
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 fontSize: 9.5,
                 height: 1,
                 fontWeight: FontWeight.w700,
@@ -209,7 +214,7 @@ class _DesktopBracketMatchCard extends StatelessWidget {
       onPress: match.isProjected ? null : onActivate,
       semanticsLabel: semantics.toString(),
       borderRadius: BorderRadius.circular(10),
-      hoverColor: kPrimaryColor.withValues(alpha: 0.055),
+      hoverColor: context.chessColors.accent.withValues(alpha: 0.055),
       // The border is painted as a foreground decoration over a fixed
       // 1 px inset, so blending its width 1 -> 1.4 on focus is paint-only:
       // as a layout border it shrank the rows by a fraction of a pixel
@@ -223,22 +228,26 @@ class _DesktopBracketMatchCard extends StatelessWidget {
           border: Border.all(
             color:
                 focused
-                    ? kPrimaryColor.withValues(alpha: 0.78)
-                    : kDividerColor.withValues(alpha: upcoming ? 0.55 : 1),
+                    ? context.chessColors.accent.withValues(alpha: 0.78)
+                    : context.chessColors.divider.withValues(
+                      alpha: upcoming ? 0.55 : 1,
+                    ),
             width: focused ? 1.4 : 1,
           ),
         ),
         decoration: BoxDecoration(
           color:
               focused
-                  ? kBlack3Color
-                  : kBlack2Color.withValues(alpha: upcoming ? 0.55 : 1),
+                  ? context.chessColors.hover
+                  : context.chessColors.panel.withValues(
+                    alpha: upcoming ? 0.55 : 1,
+                  ),
           borderRadius: BorderRadius.circular(10),
           boxShadow:
               focused
                   ? [
                     BoxShadow(
-                      color: kPrimaryColor.withValues(alpha: 0.13),
+                      color: context.chessColors.accent.withValues(alpha: 0.13),
                       blurRadius: 12,
                     ),
                   ]
@@ -261,7 +270,11 @@ class _DesktopBracketMatchCard extends StatelessWidget {
                       leader: match.leader?.id == match.participant1.id,
                     ),
                   ),
-                  const Divider(height: 1, thickness: 1, color: kDividerColor),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: context.chessColors.divider,
+                  ),
                   Expanded(
                     child: _DesktopBracketParticipantRow(
                       participant: match.participant2,
@@ -282,8 +295,8 @@ class _DesktopBracketMatchCard extends StatelessWidget {
                   bottom: 10,
                   child: Container(
                     width: 3,
-                    decoration: const BoxDecoration(
-                      color: kPrimaryColor,
+                    decoration: BoxDecoration(
+                      color: context.chessColors.accent,
                       borderRadius: BorderRadius.horizontal(
                         right: Radius.circular(2),
                       ),
@@ -319,10 +332,10 @@ class _DesktopBracketParticipantRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final foreground =
         eliminated
-            ? kLightGreyColor
+            ? context.chessColors.muted
             : upcoming
-            ? kWhiteColor70
-            : kWhiteColor;
+            ? context.chessColors.secondary
+            : context.chessColors.foreground;
     final metadata = <String>[
       if ((participant.title ?? '').trim().isNotEmpty)
         participant.title!.trim(),
@@ -370,10 +383,10 @@ class _DesktopBracketParticipantRow extends StatelessWidget {
                     ),
                     if (winner) ...[
                       const SizedBox(width: 3),
-                      const Icon(
+                      Icon(
                         Icons.check_rounded,
                         size: 13,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                       ),
                     ],
                   ],
@@ -387,8 +400,10 @@ class _DesktopBracketParticipantRow extends StatelessWidget {
                     style: TextStyle(
                       color:
                           eliminated
-                              ? kLightGreyColor.withValues(alpha: 0.72)
-                              : kWhiteColor70,
+                              ? context.chessColors.muted.withValues(
+                                alpha: 0.72,
+                              )
+                              : context.chessColors.secondary,
                       fontSize: 10,
                       height: 1,
                       fontWeight: FontWeight.w500,
@@ -406,12 +421,12 @@ class _DesktopBracketParticipantRow extends StatelessWidget {
               style: TextStyle(
                 color:
                     winner || leader
-                        ? kPrimaryColor
+                        ? context.chessColors.accent
                         : eliminated
-                        ? kLightGreyColor
+                        ? context.chessColors.muted
                         : upcoming
-                        ? kWhiteColor70
-                        : kWhiteColor,
+                        ? context.chessColors.secondary
+                        : context.chessColors.foreground,
                 fontSize: 15,
                 height: 1,
                 fontWeight: FontWeight.w700,

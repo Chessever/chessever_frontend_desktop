@@ -16,7 +16,11 @@ import 'package:chessever/theme/app_theme.dart';
 /// CLAUDE.md §3, but render text with our own theme tokens so the popover
 /// blends with the surrounding desktop pane.
 class EngineSettingsPopover extends ConsumerStatefulWidget {
-  const EngineSettingsPopover({super.key, this.dimension, this.unifiedAnalysis = false});
+  const EngineSettingsPopover({
+    super.key,
+    this.dimension,
+    this.unifiedAnalysis = false,
+  });
 
   final double? dimension;
   final bool unifiedAnalysis;
@@ -45,10 +49,11 @@ class _EngineSettingsPopoverState extends ConsumerState<EngineSettingsPopover>
       onPress: _controller.toggle,
     );
     final popover = FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
-        popoverBuilder: (context, _) => _PopoverBody(unified: widget.unifiedAnalysis),
+        popoverBuilder:
+            (context, _) => _PopoverBody(unified: widget.unifiedAnalysis),
         child: button,
       ),
     );
@@ -67,107 +72,132 @@ class _PopoverBody extends ConsumerWidget {
     final asyncSettings = ref.watch(engineSettingsProviderNew);
     final notifier = ref.read(engineSettingsProviderNew.notifier);
     final settings = asyncSettings.valueOrNull ?? const EngineSettings();
-    final preferences = unified ? ref.watch(boardAnalysisPreferencesProvider) : const BoardAnalysisPreferences();
-    final boardSettings = unified ? ref.read(boardAnalysisPreferencesProvider.notifier) : null;
+    final preferences =
+        unified
+            ? ref.watch(boardAnalysisPreferencesProvider)
+            : const BoardAnalysisPreferences();
+    final boardSettings =
+        unified ? ref.read(boardAnalysisPreferencesProvider.notifier) : null;
     final source = preferences.arrows(settings);
     // Toby off hides his bar switch and his arrows (the account's switch).
     final tobyOn = ref.watch(tobyEnabledProvider);
     final arrowSources = boardArrowSources(tobyEnabled: tobyOn);
 
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+      ),
       width: 320,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
-      child: SingleChildScrollView(child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Engine & board',
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Engine & board',
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _SwitchRow(
-            label: unified ? 'Stockfish analysis' : 'Engine analysis',
-            description: unified ? 'Show Stockfish’s suggested lines.' : 'Run Stockfish on the active position.',
-            value: unified ? preferences.stockfishAnalysis : settings.showEngineAnalysis,
-            onChange: boardSettings?.setStockfishAnalysis ?? notifier.toggleEngineAnalysis,
-          ),
-          const SizedBox(height: 10),
-          _SwitchRow(
-            label: unified ? 'Stockfish bar' : 'Evaluation gauge',
-            description: 'Show Stockfish’s evaluation beside the board.',
-            value: unified ? preferences.stockfishBar(settings) : settings.showEngineGauge,
-            onChange: boardSettings?.setStockfishBar ?? notifier.toggleEngineGauge,
-          ),
-          const SizedBox(height: 10),
-          if (boardSettings != null) ...[
+            const SizedBox(height: 14),
             _SwitchRow(
-              label: 'Toby',
-              description: kTobySwitchDescription,
-              value: preferences.tobyAnalysis,
-              onChange: boardSettings.setTobyAnalysis,
+              label: unified ? 'Stockfish analysis' : 'Engine analysis',
+              description:
+                  unified
+                      ? 'Show Stockfish’s suggested lines.'
+                      : 'Run Stockfish on the active position.',
+              value:
+                  unified
+                      ? preferences.stockfishAnalysis
+                      : settings.showEngineAnalysis,
+              onChange:
+                  boardSettings?.setStockfishAnalysis ??
+                  notifier.toggleEngineAnalysis,
             ),
             const SizedBox(height: 10),
-          ],
-          if (tobyOn) ...[
             _SwitchRow(
-              label: 'Toby bar',
-              description: 'Show Toby\'s chances beside the board.',
-              value: settings.showTobyBar,
-              onChange: notifier.toggleTobyBar,
+              label: unified ? 'Stockfish bar' : 'Evaluation gauge',
+              description: 'Show Stockfish’s evaluation beside the board.',
+              value:
+                  unified
+                      ? preferences.stockfishBar(settings)
+                      : settings.showEngineGauge,
+              onChange:
+                  boardSettings?.setStockfishBar ?? notifier.toggleEngineGauge,
             ),
             const SizedBox(height: 10),
-          ],
-          if (boardSettings == null)
-            _SwitchRow(
-              label: 'PV arrows',
-              description: 'Draw arrows for the top engine lines.',
-              value: settings.showPvArrows,
-              onChange: notifier.togglePvArrows,
-            )
-          else
+            if (boardSettings != null) ...[
+              _SwitchRow(
+                label: 'Toby',
+                description: kTobySwitchDescription,
+                value: preferences.tobyAnalysis,
+                onChange: boardSettings.setTobyAnalysis,
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (tobyOn) ...[
+              _SwitchRow(
+                label: 'Toby bar',
+                description: 'Show Toby\'s chances beside the board.',
+                value: settings.showTobyBar,
+                onChange: notifier.toggleTobyBar,
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (boardSettings == null)
+              _SwitchRow(
+                label: 'PV arrows',
+                description: 'Draw arrows for the top engine lines.',
+                value: settings.showPvArrows,
+                onChange: notifier.togglePvArrows,
+              )
+            else
+              _SegmentedRow(
+                label: 'Board arrows',
+                options: [
+                  for (final s in arrowSources) boardArrowSourceLabel(s),
+                ],
+                selectedIndex: arrowSources.indexOf(source),
+                onSelect:
+                    (index) => boardSettings.setArrows(arrowSources[index]),
+              ),
+            Divider(height: 24, color: context.chessColors.divider),
             _SegmentedRow(
-              label: 'Board arrows',
-              options: [for (final s in arrowSources) boardArrowSourceLabel(s)],
-              selectedIndex: arrowSources.indexOf(source),
-              onSelect: (index) => boardSettings.setArrows(arrowSources[index]),
+              label: 'Engine lines',
+              options: EngineSettings.principalVariationLabels,
+              selectedIndex:
+                  unified
+                      ? preferences.stockfishLineIndex
+                      : settings.principalVariationIndex,
+              onSelect:
+                  boardSettings?.setStockfishLineIndex ??
+                  notifier.setPrincipalVariationIndex,
             ),
-          const Divider(height: 24, color: kDividerColor),
-          _SegmentedRow(
-            label: 'Engine lines',
-            options: EngineSettings.principalVariationLabels,
-            selectedIndex: unified
-                ? preferences.stockfishLineIndex
-                : settings.principalVariationIndex,
-            onSelect: boardSettings?.setStockfishLineIndex ??
-                notifier.setPrincipalVariationIndex,
-          ),
-          const SizedBox(height: 12),
-          _SegmentedRow(
-            label: 'Search time',
-            options: EngineSettings.searchTimeLabels,
-            selectedIndex: settings.searchTimeIndex,
-            onSelect: notifier.setSearchTimeIndex,
-          ),
-          const SizedBox(height: 12),
-          _SegmentedRow(
-            label: unified ? 'Stockfish arrow count' : 'Board arrows',
-            options: EngineSettings.maxArrowsLabels,
-            selectedIndex: settings.maxArrowsOnBoard,
-            onSelect: notifier.setMaxArrowsOnBoard,
-          ),
-        ],
-      )),
+            const SizedBox(height: 12),
+            _SegmentedRow(
+              label: 'Search time',
+              options: EngineSettings.searchTimeLabels,
+              selectedIndex: settings.searchTimeIndex,
+              onSelect: notifier.setSearchTimeIndex,
+            ),
+            const SizedBox(height: 12),
+            _SegmentedRow(
+              label: unified ? 'Stockfish arrow count' : 'Board arrows',
+              options: EngineSettings.maxArrowsLabels,
+              selectedIndex: settings.maxArrowsOnBoard,
+              onSelect: notifier.setMaxArrowsOnBoard,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -196,8 +226,8 @@ class _SwitchRow extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -205,8 +235,8 @@ class _SwitchRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 description,
-                style: const TextStyle(
-                  color: kLightGreyColor,
+                style: TextStyle(
+                  color: context.chessColors.muted,
                   fontSize: 11,
                   height: 1.3,
                 ),
@@ -241,8 +271,8 @@ class _SegmentedRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -250,9 +280,9 @@ class _SegmentedRow extends StatelessWidget {
         const SizedBox(height: 6),
         Container(
           decoration: BoxDecoration(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           padding: const EdgeInsets.all(2),
           child: Row(
@@ -267,7 +297,7 @@ class _SegmentedRow extends StatelessWidget {
                       decoration: BoxDecoration(
                         color:
                             i == selectedIndex
-                                ? kPrimaryColor
+                                ? context.chessColors.accent
                                 : Colors.transparent,
                         borderRadius: BorderRadius.circular(4),
                       ),
@@ -277,8 +307,8 @@ class _SegmentedRow extends StatelessWidget {
                         style: TextStyle(
                           color:
                               i == selectedIndex
-                                  ? kBackgroundColor
-                                  : kWhiteColor70,
+                                  ? context.chessColors.background
+                                  : context.chessColors.secondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),

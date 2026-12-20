@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/providers/app_version_provider.dart';
+import 'package:chessever/theme/app_theme.dart';
 
 /// Trello #1247: on a laptop at Windows 125 % scaling the sidebar's Settings
 /// row was cut off at the bottom of the window. These heights are the window
@@ -53,60 +54,71 @@ void main() {
     });
   }
 
-  for (final expanded in [false, true]) {
-    testWidgets(
-      'signed-out sidebar offers Sign in as the first row, expanded=$expanded',
-      (tester) async {
-        var opened = 0;
-        await _pumpSidebar(
-          tester,
-          height: 640,
-          expanded: expanded,
-          pro: false,
-          web: true,
-          webVisitor: true,
-          onOpenUserProfile: () => opened++,
-          onSelect: (_) {},
-        );
-        expect(find.text('Continue as guest'), findsNothing);
-        for (final label in [
-          'Search',
-          'Home',
-          'Events',
-          'Settings',
-          'Get Premium',
-          'Download app',
-        ]) {
-          expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
-        }
-        final signInIcon = find.byIcon(Icons.login_rounded);
-        expect(signInIcon, findsOneWidget);
-        final iconRect = tester.getRect(signInIcon);
-        // Under the header, above Search, in the rail's icon column.
-        expect(iconRect.top, greaterThanOrEqualTo(kDesktopChromeBarHeight));
-        expect(
-          iconRect.bottom,
-          lessThan(tester.getRect(find.byIcon(Icons.search)).top),
-        );
-        expect(iconRect.center.dx, 36);
-        expect(_labelOpacity(tester, 'Sign in'), expanded ? 1 : 0);
-        expect(
-          tester.getRect(find.text('v$version')).bottom,
-          lessThanOrEqualTo(640),
-        );
-        // A visitor's Sign in opens the visitor sheet in place, never the
-        // profile tab.
-        debugVisitorGateNeedsAccount = true;
-        addTearDown(() => debugVisitorGateNeedsAccount = null);
-        await tester.tap(signInIcon);
-        await tester.pumpAndSettle();
-        expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
-        await tester.tap(find.text('Not now'));
-        await tester.pumpAndSettle();
-        expect(opened, 0);
-        expect(tester.takeException(), isNull);
-      },
-    );
+  for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+    for (final expanded in [false, true]) {
+      testWidgets(
+        'signed-out sidebar offers Sign in as the first row, expanded=$expanded, ${theme.brightness.name}',
+        (tester) async {
+          var opened = 0;
+          await _pumpSidebar(
+            tester,
+            height: 640,
+            expanded: expanded,
+            pro: false,
+            web: true,
+            webVisitor: true,
+            theme: theme,
+            onOpenUserProfile: () => opened++,
+            onSelect: (_) {},
+          );
+          expect(find.text('Continue as guest'), findsNothing);
+          for (final label in [
+            'Search',
+            'Home',
+            'Events',
+            'Settings',
+            'Get Premium',
+            'Download app',
+          ]) {
+            expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+          }
+          final signInIcon = find.byIcon(Icons.login_rounded);
+          expect(signInIcon, findsOneWidget);
+          final iconRect = tester.getRect(signInIcon);
+          // Under the header, above Search, in the rail's icon column.
+          expect(iconRect.top, greaterThanOrEqualTo(kDesktopChromeBarHeight));
+          expect(
+            iconRect.bottom,
+            lessThan(tester.getRect(find.byIcon(Icons.search)).top),
+          );
+          expect(iconRect.center.dx, 36);
+          expect(_labelOpacity(tester, 'Sign in'), expanded ? 1 : 0);
+          expect(
+            tester.getRect(find.text('v$version')).bottom,
+            lessThanOrEqualTo(640),
+          );
+          // A visitor's Sign in opens the visitor sheet in place, never the
+          // profile tab.
+          debugVisitorGateNeedsAccount = true;
+          addTearDown(() => debugVisitorGateNeedsAccount = null);
+          await tester.tap(signInIcon);
+          await tester.pumpAndSettle();
+          final heading = find.text(VisitorGateAction.generic.title);
+          expect(
+            tester.widget<Text>(heading).style?.color,
+            theme.extension<ChessColors>()!.foreground,
+          );
+          final dismiss = find.text('Not now');
+          await tester.ensureVisible(dismiss);
+          await tester.pumpAndSettle();
+          await tester.tap(dismiss.hitTestable());
+          await tester.pumpAndSettle();
+          expect(heading, findsNothing);
+          expect(opened, 0);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   }
 
   testWidgets(
@@ -340,7 +352,6 @@ void main() {
             }
 
             await tester.tap(settings);
-            // Allow the Forui press delay to elapse even with no pending frames.
             await tester.pump(const Duration(milliseconds: 250));
             await tester.pumpAndSettle();
             expect(selected, [DesktopPane.settings]);
@@ -527,6 +538,7 @@ Future<void> _pumpSidebar(
   required bool pro,
   bool web = false,
   bool webVisitor = false,
+  ThemeData? theme,
   VoidCallback? onOpenUserProfile,
   VoidCallback? onHowToUse,
   DesktopPane? current,
@@ -545,6 +557,7 @@ Future<void> _pumpSidebar(
         webVisitorProvider.overrideWithValue(webVisitor),
       ],
       child: MaterialApp(
+        theme: theme,
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,

@@ -17,8 +17,8 @@ class DesktopSearchField extends StatefulWidget {
     required this.onChanged,
     this.hintText = 'Search…',
     this.autofocus = false,
-    this.fillColor = kBlack2Color,
-    this.hintColor = kWhiteColor70,
+    this.fillColor,
+    this.hintColor,
     this.trailing,
     this.onClear,
     this.maxWidth,
@@ -32,8 +32,8 @@ class DesktopSearchField extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final String hintText;
   final bool autofocus;
-  final Color fillColor;
-  final Color hintColor;
+  final Color? fillColor;
+  final Color? hintColor;
   final Widget? trailing;
 
   /// Runs after clearing both the input and upstream search query.
@@ -105,6 +105,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
 
   @override
   Widget build(BuildContext context) {
+    final hintColor = widget.hintColor ?? context.chessColors.metadata;
     final hasText = widget.controller.text.isNotEmpty;
     final maxWidth =
         widget.maxWidth ??
@@ -117,22 +118,22 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
         height: desktopToolbarControlHeight,
         padding: EdgeInsets.only(left: 12, right: hasText ? 6 : 12),
         decoration: BoxDecoration(
-          color: widget.fillColor,
+          color: widget.fillColor ?? context.chessColors.panel,
           borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         // Paint focus immediately over a fixed border. Keeping the decoration
         // mounted preserves the editable, selection, focus and caret position.
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
           border: Border.all(
-            color: _focused ? kPrimaryColor : Colors.transparent,
+            color: _focused ? context.chessColors.accent : Colors.transparent,
             width: 1.5,
           ),
         ),
         child: Row(
           children: [
-            Icon(Icons.search, size: 16, color: widget.hintColor),
+            Icon(Icons.search, size: 16, color: hintColor),
             const SizedBox(width: 10),
             Expanded(
               child: Shortcuts(
@@ -167,16 +168,16 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                         // Keep clear button in sync with text changes.
                         setState(() {});
                       },
-                      cursorColor: kPrimaryColor,
-                      style: const TextStyle(color: kWhiteColor, fontSize: 13),
+                      cursorColor: context.chessColors.accent,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
+                        fontSize: 13,
+                      ),
                       decoration: InputDecoration(
                         isCollapsed: true,
                         border: InputBorder.none,
                         hintText: widget.hintText,
-                        hintStyle: TextStyle(
-                          color: widget.hintColor,
-                          fontSize: 13,
-                        ),
+                        hintStyle: TextStyle(color: hintColor, fontSize: 13),
                       ),
                     ),
                   ),
@@ -188,12 +189,12 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                 label: 'Clear search field',
                 focusRingRadius: 6,
                 onPress: _clear,
-                child: const SizedBox.square(
+                child: SizedBox.square(
                   dimension: 28,
                   child: Icon(
                     Icons.close_rounded,
                     size: 16,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                 ),
               ),

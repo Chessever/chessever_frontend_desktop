@@ -76,7 +76,10 @@ class _SettingsBoardLookState extends State<SettingsBoardLook> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: previewing ? kWhiteColor : kSecondaryTextColor,
+                  color:
+                      previewing
+                          ? context.chessColors.foreground
+                          : context.chessColors.hint,
                   fontSize: 12,
                 ),
               ),
@@ -186,7 +189,9 @@ class SettingsPreviewBoard extends StatelessWidget {
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: kWhiteColor.withValues(alpha: 0.08)),
+            border: Border.all(
+              color: context.chessColors.foreground.withValues(alpha: 0.08),
+            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -200,7 +205,9 @@ class SettingsPreviewBoard extends StatelessWidget {
                   showArrow
                       ? {
                         Arrow(
-                          color: kPrimaryColor.withValues(alpha: 0.85),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.85,
+                          ),
                           orig: Square.g8,
                           dest: Square.f6,
                         ),
@@ -224,8 +231,8 @@ class _PickerCaption extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Text(
         text,
-        style: const TextStyle(
-          color: kSecondaryTextColor,
+        style: TextStyle(
+          color: context.chessColors.hint,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
         ),
@@ -355,11 +362,11 @@ class _ChoiceTileState extends State<_ChoiceTile> {
     final selected = widget.selected;
     final ring =
         selected
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : (_focused
-                ? kPrimaryColor.withValues(alpha: 0.6)
+                ? context.chessColors.accent.withValues(alpha: 0.6)
                 : (_hovered
-                    ? kWhiteColor.withValues(alpha: 0.35)
+                    ? context.chessColors.foreground.withValues(alpha: 0.35)
                     : Colors.transparent));
     return DesktopTooltip(
       message: widget.label,

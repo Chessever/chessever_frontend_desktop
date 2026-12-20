@@ -9,10 +9,12 @@ import 'package:chessever/desktop/panes/settings/settings_account_sections.dart'
 import 'package:chessever/desktop/panes/settings/settings_board_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/keyboard_shortcuts_section.dart';
+import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -24,6 +26,7 @@ export 'package:chessever/desktop/panes/settings/settings_system_sections.dart'
 
 /// The sections of the Settings page, in page order.
 enum SettingsSectionId {
+  appearance('Appearance', Icons.brightness_6_outlined),
   board('Board', Icons.grid_view_rounded),
   sound('Sound', Icons.volume_up_outlined),
   notation('Notation', Icons.format_list_numbered_rounded),
@@ -189,6 +192,7 @@ class SettingsPane extends HookConsumerWidget {
     }, const []);
 
     Widget sectionBody(SettingsSectionId id) => switch (id) {
+      SettingsSectionId.appearance => const _AppearanceSection(),
       SettingsSectionId.board => const SettingsBoardSection(),
       SettingsSectionId.sound => const SettingsSoundSection(),
       SettingsSectionId.notation => const SettingsNotationSection(),
@@ -212,7 +216,7 @@ class SettingsPane extends HookConsumerWidget {
     ];
 
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
@@ -231,7 +235,7 @@ class SettingsPane extends HookConsumerWidget {
                   child: Text(
                     'Settings',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: compact ? 22 : 24,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
@@ -308,8 +312,10 @@ class SettingsPane extends HookConsumerWidget {
                 Container(
                   height: 50,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    border: Border(bottom: BorderSide(color: kDividerColor)),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: context.chessColors.divider),
+                    ),
                   ),
                   child: _JumpPill(
                     visible: true,
@@ -370,7 +376,7 @@ class _SettingsIndex extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 10, bottom: 14),
               child: SizedBox(
                 height: 32,
@@ -379,7 +385,7 @@ class _SettingsIndex extends ConsumerWidget {
                   child: Text(
                     'Settings',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
@@ -408,8 +414,8 @@ class _SettingsIndex extends ConsumerWidget {
                 padding: const EdgeInsets.only(left: 10, top: 12),
                 child: Text(
                   'ChessEver $version',
-                  style: const TextStyle(
-                    color: kTertiaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.tertiary,
                     fontSize: 11.5,
                   ),
                 ),
@@ -444,11 +450,14 @@ class _IndexItemState extends State<_IndexItem> {
     final selected = widget.selected;
     final fill =
         selected
-            ? kBlack3Color
+            ? context.chessColors.hover
             : (_hovered
-                ? kBlack3Color.withValues(alpha: 0.6)
+                ? context.chessColors.hover.withValues(alpha: 0.6)
                 : Colors.transparent);
-    final fg = selected || _hovered ? kWhiteColor : kWhiteColor70;
+    final fg =
+        selected || _hovered
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
     return Semantics(
       selected: selected,
       child: DesktopKeyboardAction(
@@ -477,7 +486,10 @@ class _IndexItemState extends State<_IndexItem> {
                     Icon(
                       widget.id.icon,
                       size: 16,
-                      color: selected ? kWhiteColor : kSecondaryTextColor,
+                      color:
+                          selected
+                              ? context.chessColors.foreground
+                              : context.chessColors.hint,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -537,7 +549,7 @@ class _JumpPill extends StatelessWidget {
               opacity: visible ? 1 : 0,
               duration: const Duration(milliseconds: 160),
               child: FTheme(
-                data: FThemes.zinc.dark,
+                data: context.chessColors.forui,
                 child: FPopover(
                   semanticsLabel: 'Settings sections',
                   // Focus moves into the menu when it opens, so Escape (the
@@ -550,9 +562,11 @@ class _JumpPill extends StatelessWidget {
                         width: 220,
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: kBlack2Color,
+                          color: context.chessColors.panel,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: kDividerColor),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
                         ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -585,9 +599,13 @@ class _JumpPill extends StatelessWidget {
                                 horizontal: 12,
                               ),
                               decoration: BoxDecoration(
-                                color: kBlack3Color.withValues(alpha: 0.96),
+                                color: context.chessColors.hover.withValues(
+                                  alpha: 0.96,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: kDividerColor),
+                                border: Border.all(
+                                  color: context.chessColors.divider,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.35),
@@ -602,22 +620,22 @@ class _JumpPill extends StatelessWidget {
                                   Icon(
                                     current.icon,
                                     size: 15,
-                                    color: kWhiteColor,
+                                    color: context.chessColors.foreground,
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
                                     current.label,
-                                    style: const TextStyle(
-                                      color: kWhiteColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.foreground,
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   const SizedBox(width: 6),
-                                  const Icon(
+                                  Icon(
                                     Icons.unfold_more_rounded,
                                     size: 15,
-                                    color: kSecondaryTextColor,
+                                    color: context.chessColors.hint,
                                   ),
                                 ],
                               ),
@@ -631,6 +649,61 @@ class _JumpPill extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AppearanceSection extends ConsumerWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsSectionHeader(
+          icon: Icons.brightness_6_outlined,
+          title: 'Appearance',
+        ),
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              label: 'Theme',
+              description:
+                  'Choose how ChessEver looks without changing your chessboard.',
+              trailing: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Keep all three options together on phones. Allow wrapping
+                  // when larger system text needs its natural width.
+                  final compact = constraints.maxWidth < 360;
+                  return SettingsSegmented(
+                    expand:
+                        compact &&
+                        constraints.maxWidth >= 248 &&
+                        MediaQuery.textScalerOf(context).scale(13) <= 13,
+                    choices: [
+                      for (final option in ThemeMode.values)
+                        if (compact && option == ThemeMode.system)
+                          const SettingsChoice('System')
+                        else
+                          SettingsChoice(
+                            option.label,
+                            icon: compact ? null : option.icon,
+                          ),
+                    ],
+                    selectedIndex: mode.index,
+                    onSelect:
+                        (index) => ref
+                            .read(themeModeProvider.notifier)
+                            .select(ThemeMode.values[index]),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

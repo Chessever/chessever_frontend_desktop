@@ -103,7 +103,7 @@ class PlayPane extends ConsumerWidget {
             };
     if (sessionActive) {
       return ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: PlaySessionLifecycleListener(tabId: tabId, child: content),
       );
     }
@@ -111,7 +111,7 @@ class PlayPane extends ConsumerWidget {
     // its subtitle and the faces are its segmented control, so switching
     // faces moves nothing and the title, tabs and content share both edges.
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: PageScaffold(
         title: 'Play',
         // Folds into the bar while a face scrolls (a short or narrow pane);
@@ -191,6 +191,7 @@ class _PlayTopTabs extends StatelessWidget {
                     flex: tab.label.length + 4,
                     child: FButton.raw(
                       style: desktopSegmentButtonStyle(
+                        context,
                         selected: tab.value == selected,
                       ),
                       selected: tab.value == selected,
@@ -203,8 +204,8 @@ class _PlayTopTabs extends StatelessWidget {
                             style: TextStyle(
                               color:
                                   tab.value == selected
-                                      ? kWhiteColor
-                                      : kWhiteColor70,
+                                      ? context.chessColors.foreground
+                                      : context.chessColors.secondary,
                               fontWeight: FontWeight.w600,
                               fontSize: 12,
                             ),
@@ -409,7 +410,7 @@ class _ClaimCard extends StatelessWidget {
     final primary = definitions.last;
     final extras = definitions.take(definitions.length - 1).toList();
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 620),
         child: Container(
@@ -417,7 +418,7 @@ class _ClaimCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: primary.color.withValues(alpha: 0.70)),
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             boxShadow: [
               BoxShadow(
                 color: primary.color.withValues(alpha: 0.20),
@@ -436,11 +437,11 @@ class _ClaimCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Badge earned',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: kSecondaryTextColor,
+                  color: context.chessColors.hint,
                   fontSize: 12,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 1.2,
@@ -491,8 +492,8 @@ class _ClaimCard extends StatelessWidget {
               Text(
                 primary.title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 28,
                   fontWeight: FontWeight.w900,
                   height: 1.05,
@@ -504,8 +505,8 @@ class _ClaimCard extends StatelessWidget {
                     ? primary.description
                     : '${definitions.length} badges are ready for your cabinet.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.45,
                 ),
@@ -546,7 +547,7 @@ class _ClaimCard extends StatelessWidget {
               Align(
                 alignment: Alignment.center,
                 child: FButton(
-                  style: playPrimaryActionButtonStyle(),
+                  style: playPrimaryActionButtonStyle(context),
                   prefix: const Icon(Icons.inventory_2_outlined),
                   onPress: claiming ? null : onClaim,
                   child: Text(
@@ -559,10 +560,10 @@ class _ClaimCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'Tap anywhere to claim',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: kSecondaryTextColor, fontSize: 11),
+                style: TextStyle(color: context.chessColors.hint, fontSize: 11),
               ),
             ],
           ),
@@ -652,7 +653,7 @@ class _PlaySetupScreen extends ConsumerWidget {
     final notifier = ref.read(playSetupProvider.notifier);
     final hasPreset = config.category != TimeControlCategory.custom;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: PlaySetupPage(
         // Each column still fits three color choices or a bot row at 338px.
         stackBelow: 700,
@@ -666,8 +667,8 @@ class _PlaySetupScreen extends ConsumerWidget {
                       '${config.incrementSeconds == 0 ? ' per side' : ' + ${config.incrementSeconds}s per move'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                       ),
                     )
@@ -772,7 +773,8 @@ class _ClockTab extends StatelessWidget {
       TimeControlCategory.classical => FIcons.hourglass,
       TimeControlCategory.custom => FIcons.slidersHorizontal,
     };
-    final color = selected ? kPrimaryColor : kWhiteColor70;
+    final color =
+        selected ? context.chessColors.accent : context.chessColors.secondary;
     return FButton.raw(
       selected: selected,
       onPress: onTap,
@@ -786,7 +788,10 @@ class _ClockTab extends StatelessWidget {
           border: Border(
             bottom: BorderSide(
               width: 2,
-              color: selected ? kPrimaryColor : kDividerColor,
+              color:
+                  selected
+                      ? context.chessColors.accent
+                      : context.chessColors.divider,
             ),
           ),
         ),
@@ -826,7 +831,7 @@ class _PresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FButton.raw(
-      style: _choiceStyle(selected),
+      style: _choiceStyle(context, selected),
       selected: selected,
       onPress: onTap,
       child: SizedBox(
@@ -835,7 +840,10 @@ class _PresetChip extends StatelessWidget {
           child: Text(
             preset.shorthand,
             style: TextStyle(
-              color: selected ? kPrimaryColor : kWhiteColor,
+              color:
+                  selected
+                      ? context.chessColors.accent
+                      : context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w700,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -969,8 +977,8 @@ class _NumberFieldState extends State<_NumberField> {
       children: [
         Text(
           widget.label,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
@@ -981,8 +989,8 @@ class _NumberFieldState extends State<_NumberField> {
           controller: _controller,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 15,
             fontWeight: FontWeight.w700,
             fontFeatures: [FontFeature.tabularFigures()],
@@ -990,22 +998,22 @@ class _NumberFieldState extends State<_NumberField> {
           decoration: InputDecoration(
             isDense: true,
             filled: true,
-            fillColor: kBlack3Color,
+            fillColor: context.chessColors.hover,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
               vertical: 10,
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(7),
-              borderSide: const BorderSide(color: kDividerColor),
+              borderSide: BorderSide(color: context.chessColors.divider),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(7),
-              borderSide: const BorderSide(color: kDividerColor),
+              borderSide: BorderSide(color: context.chessColors.divider),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(7),
-              borderSide: const BorderSide(color: kPrimaryColor),
+              borderSide: BorderSide(color: context.chessColors.accent),
             ),
           ),
           onChanged: (raw) {
@@ -1075,7 +1083,7 @@ class _EngineRow extends ConsumerWidget {
     final (icon, accent, description) = switch (engine) {
       BotEngineKind.stockfish => (
         FIcons.cpu,
-        kActiveCalendarColor,
+        context.chessColors.active,
         'Precise play at your chosen Elo',
       ),
       BotEngineKind.maia => (
@@ -1089,14 +1097,14 @@ class _EngineRow extends ConsumerWidget {
         'Five distinct playing styles',
       ),
     };
-    final tint = unavailable ? kSecondaryTextColor : accent;
+    final tint = unavailable ? context.chessColors.hint : accent;
     final badge = _EngineInstallBadge(
       install: install,
       onInstall:
           () => ref.read(engineInstallProvider(engine).notifier).install(),
     );
     return FButton.raw(
-      style: _choiceStyle(selected),
+      style: _choiceStyle(context, selected),
       selected: selected,
       onPress: unavailable ? null : onTap,
       child: Padding(
@@ -1129,7 +1137,10 @@ class _EngineRow extends ConsumerWidget {
                       Text(
                         engine.displayName,
                         style: TextStyle(
-                          color: unavailable ? kWhiteColor70 : kWhiteColor,
+                          color:
+                              unavailable
+                                  ? context.chessColors.secondary
+                                  : context.chessColors.foreground,
                           fontSize: 14,
                           height: 1.25,
                           fontWeight: FontWeight.w700,
@@ -1141,8 +1152,8 @@ class _EngineRow extends ConsumerWidget {
                           style: TextStyle(
                             color:
                                 unavailable
-                                    ? kSecondaryTextColor
-                                    : kWhiteColor70,
+                                    ? context.chessColors.hint
+                                    : context.chessColors.secondary,
                             fontSize: 12,
                             height: 1.3,
                           ),
@@ -1154,15 +1165,15 @@ class _EngineRow extends ConsumerWidget {
                 ),
                 if (!stackBadge) badge,
                 if (selected)
-                  const Icon(
+                  Icon(
                     Icons.check_circle_rounded,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     size: 18,
                   )
                 else if (!unavailable)
-                  const Icon(
+                  Icon(
                     Icons.circle_outlined,
-                    color: kSubtleIconColor,
+                    color: context.chessColors.hint,
                     size: 18,
                   ),
               ],
@@ -1188,6 +1199,7 @@ class _EngineInstallBadge extends StatelessWidget {
       final retry = status == EngineInstallStatus.failed;
       return FButton(
         style: playSecondaryActionButtonStyle(
+          context,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         ),
         onPress: onInstall,
@@ -1202,16 +1214,17 @@ class _EngineInstallBadge extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        if (ready) const Icon(Icons.circle, size: 6, color: kPositiveColor),
+        if (ready)
+          Icon(Icons.circle, size: 6, color: context.chessColors.positive),
         Text(
           unavailable ? 'Unavailable' : describeEngineState(install),
           style: TextStyle(
             color:
                 unavailable
-                    ? kSecondaryTextColor
+                    ? context.chessColors.hint
                     : ready
-                    ? kWhiteColor70
-                    : kPrimaryColor,
+                    ? context.chessColors.secondary
+                    : context.chessColors.accent,
             fontSize: 12,
             fontWeight: FontWeight.w500,
           ),
@@ -1241,7 +1254,7 @@ class _ColorSection extends StatelessWidget {
           Expanded(
             child: FButton.raw(
               selected: config.color == choice,
-              style: _choiceStyle(config.color == choice),
+              style: _choiceStyle(context, config.color == choice),
               onPress: () => notifier.setColor(choice),
               child: Padding(
                 padding: const EdgeInsets.all(1.5),
@@ -1261,8 +1274,8 @@ class _ColorSection extends StatelessWidget {
                             style: TextStyle(
                               color:
                                   config.color == choice
-                                      ? kPrimaryColor
-                                      : kWhiteColor,
+                                      ? context.chessColors.accent
+                                      : context.chessColors.foreground,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1417,15 +1430,15 @@ class _StartBar extends ConsumerWidget {
           (style) => style.copyWith(
             decoration: FWidgetStateMap({
               WidgetState.disabled: BoxDecoration(
-                color: kBlack3Color,
+                color: context.chessColors.hover,
                 borderRadius: BorderRadius.circular(8),
               ),
               WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-                color: kActiveCalendarColor,
+                color: context.chessColors.active,
                 borderRadius: BorderRadius.circular(8),
               ),
               WidgetState.any: BoxDecoration(
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 borderRadius: BorderRadius.circular(8),
               ),
             }),
@@ -1444,20 +1457,29 @@ class _StartBar extends ConsumerWidget {
             children: [
               Icon(
                 Icons.play_arrow_rounded,
-                color: canStart ? kBackgroundColor : kSecondaryTextColor,
+                color:
+                    canStart
+                        ? context.chessColors.background
+                        : context.chessColors.hint,
                 size: 22,
               ),
               Text(
                 'Play now',
                 style: TextStyle(
-                  color: canStart ? kBackgroundColor : kSecondaryTextColor,
+                  color:
+                      canStart
+                          ? context.chessColors.background
+                          : context.chessColors.hint,
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               if (premiumStart)
                 PlayPremiumMark(
-                  color: canStart ? kBackgroundColor : kSecondaryTextColor,
+                  color:
+                      canStart
+                          ? context.chessColors.background
+                          : context.chessColors.hint,
                 ),
             ],
           ),
@@ -1511,21 +1533,24 @@ class PlayPremiumMark extends StatelessWidget {
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle) _choiceStyle(bool selected) {
+FBaseButtonStyle Function(FButtonStyle) _choiceStyle(
+  BuildContext context,
+  bool selected,
+) {
   BoxDecoration decoration({bool hover = false}) => BoxDecoration(
     color:
         selected
-            ? kPrimaryColor.withValues(alpha: hover ? 0.18 : 0.11)
+            ? context.chessColors.accent.withValues(alpha: hover ? 0.18 : 0.11)
             : hover
-            ? kDividerColor
-            : kBlack3Color,
+            ? context.chessColors.divider
+            : context.chessColors.hover,
     border: Border.all(
       color:
           selected
-              ? kPrimaryColor
+              ? context.chessColors.accent
               : hover
-              ? kSubtleIconColor
-              : kDividerColor,
+              ? context.chessColors.hint
+              : context.chessColors.divider,
       width: selected ? 1.5 : 1,
     ),
     borderRadius: BorderRadius.circular(8),
@@ -1534,8 +1559,8 @@ FBaseButtonStyle Function(FButtonStyle) _choiceStyle(bool selected) {
     (style) => style.copyWith(
       decoration: FWidgetStateMap({
         WidgetState.disabled: BoxDecoration(
-          color: kBlack2Color,
-          border: Border.all(color: kDividerColor),
+          color: context.chessColors.panel,
+          border: Border.all(color: context.chessColors.divider),
           borderRadius: BorderRadius.circular(8),
         ),
         WidgetState.hovered | WidgetState.pressed: decoration(hover: true),

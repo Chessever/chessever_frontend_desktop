@@ -114,7 +114,7 @@ class _MemorialAboutContent extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.fromLTRB(28, 26, 28, 30),
                   decoration: BoxDecoration(
-                    color: kBlack2Color,
+                    color: context.chessColors.panel,
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(
@@ -125,7 +125,7 @@ class _MemorialAboutContent extends StatelessWidget {
                         style: Theme.of(
                           context,
                         ).textTheme.headlineSmall?.copyWith(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -155,8 +155,8 @@ class _MemorialAboutContent extends StatelessWidget {
                       for (var index = 0; index < summary.length; index++) ...[
                         Text(
                           summary[index],
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 15,
                             height: 1.65,
                           ),
@@ -166,10 +166,10 @@ class _MemorialAboutContent extends StatelessWidget {
                       ],
                       if (highlights.isNotEmpty) ...[
                         const SizedBox(height: 32),
-                        const Text(
+                        Text(
                           'Career highlights',
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                           ),
@@ -204,7 +204,7 @@ class _PerformanceSummary extends StatelessWidget {
         height: 112,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(14),
         ),
         child: const SizedBox(
@@ -222,16 +222,16 @@ class _PerformanceSummary extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 26),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Chess record',
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w700,
             ),
@@ -280,8 +280,8 @@ class _LifeFact extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -289,8 +289,8 @@ class _LifeFact extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             value,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
@@ -299,8 +299,8 @@ class _LifeFact extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               detail!,
-              style: const TextStyle(
-                color: kSecondaryTextColor,
+              style: TextStyle(
+                color: context.chessColors.hint,
                 fontSize: 12.5,
                 height: 1.35,
               ),
@@ -328,8 +328,8 @@ class _CareerHighlight extends StatelessWidget {
             width: 72,
             child: Text(
               highlight.year,
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -339,8 +339,8 @@ class _CareerHighlight extends StatelessWidget {
           Expanded(
             child: Text(
               highlight.label,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13.5,
                 height: 1.45,
               ),
@@ -372,7 +372,7 @@ class _MemorialAboutStatus extends StatelessWidget {
             ),
             const SizedBox(width: 10),
           ],
-          Text(message, style: const TextStyle(color: kSecondaryTextColor)),
+          Text(message, style: TextStyle(color: context.chessColors.hint)),
         ],
       ),
     );

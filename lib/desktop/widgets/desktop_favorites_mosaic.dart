@@ -230,7 +230,7 @@ class DesktopFavoritesMosaic extends ConsumerStatefulWidget {
     this.animate = false,
     this.tilt = kMosaicTilt,
     this.feather = true,
-    this.featherColor = kBlack2Color,
+    this.featherColor,
     this.targetCell = 52,
   });
 
@@ -242,7 +242,7 @@ class DesktopFavoritesMosaic extends ConsumerStatefulWidget {
 
   /// Surface colour the feather dissolves into (avoids an offscreen ShaderMask
   /// saveLayer on every scroll frame).
-  final Color featherColor;
+  final Color? featherColor;
   final double targetCell;
 
   @override
@@ -375,7 +375,7 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
       ),
     );
     if (widget.feather) {
-      final surface = widget.featherColor;
+      final surface = widget.featherColor ?? context.chessColors.panel;
       // Paint a foreground gradient matching the opaque tile surface instead
       // of a dstIn ShaderMask, eliminating an offscreen saveLayer on every
       // scroll frame in Skwasm.
@@ -416,8 +416,11 @@ class _Disc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(shape: BoxShape.circle, color: kBlack3Color),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: context.chessColors.hover,
+      ),
     );
   }
 }
@@ -442,7 +445,9 @@ class _FaceCircle extends StatelessWidget {
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.12),
+        ),
       ),
       child: ClipOval(
         child: Image.network(

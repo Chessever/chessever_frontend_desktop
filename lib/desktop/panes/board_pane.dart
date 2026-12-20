@@ -11025,7 +11025,7 @@ class _PictureInPictureBoardOverlayState
                           child: ColoredBox(
                             color: Colors.black.withValues(alpha: 0.52),
                             child: FTheme(
-                              data: FThemes.zinc.dark,
+                              data: context.chessColors.forui,
                               child: Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceEvenly,
@@ -11080,9 +11080,11 @@ class _PictureInPictureTopController extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(bottom: BorderSide(color: kDividerColor, width: 1)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(
+          bottom: BorderSide(color: context.chessColors.divider, width: 1),
+        ),
       ),
       child: Row(
         children: [
@@ -11098,10 +11100,12 @@ class _PictureInPictureTopController extends StatelessWidget {
               // window_manager has no window to drag there.
               child:
                   kIsWeb
-                      ? _pictureInPictureTitle
+                      ? _pictureInPictureTitle(context)
                       : Semantics(
                         label: 'Drag picture in picture window',
-                        child: DragToMoveArea(child: _pictureInPictureTitle),
+                        child: DragToMoveArea(
+                          child: _pictureInPictureTitle(context),
+                        ),
                       ),
             ),
           ),
@@ -11121,7 +11125,7 @@ class _PictureInPictureTopController extends StatelessWidget {
 const String _pictureInPictureReturnLabel =
     kIsWeb ? 'Return to the ChessEver tab' : 'Return to main window';
 
-const Widget _pictureInPictureTitle = Padding(
+Widget _pictureInPictureTitle(BuildContext context) => Padding(
   padding: EdgeInsets.symmetric(horizontal: 8),
   child: Align(
     alignment: Alignment.centerLeft,
@@ -11130,7 +11134,7 @@ const Widget _pictureInPictureTitle = Padding(
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: kWhiteColor,
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
@@ -11157,7 +11161,7 @@ class _PictureInPictureTopBarButton extends StatelessWidget {
         button: true,
         label: tooltip,
         child: FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: SizedBox.square(
             dimension: 32,
             child: FButton.icon(
@@ -11177,7 +11181,11 @@ class _PictureInPictureTopBarButton extends StatelessWidget {
                 ),
               ),
               onPress: onPress,
-              child: Icon(icon, size: 18, color: kWhiteColor),
+              child: Icon(
+                icon,
+                size: 18,
+                color: context.chessColors.foreground,
+              ),
             ),
           ),
         ),
@@ -11251,9 +11259,10 @@ class _RailIconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = primary ? kPrimaryColor : kWhiteColor70;
+    final color =
+        primary ? context.chessColors.accent : context.chessColors.secondary;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: tooltip,
         child: SizedBox.square(
@@ -12014,7 +12023,7 @@ class _BoardArea extends ConsumerWidget {
     Object? boardStackKey;
 
     final boardSurface = Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       padding: EdgeInsets.all(chromeMetrics.outerPadding),
       child: ValueListenableBuilder<double?>(
         valueListenable: boardSizePreference,
@@ -12082,6 +12091,7 @@ class _BoardArea extends ConsumerWidget {
               if (boardStack == null || stackKey != boardStackKey) {
                 boardStackKey = stackKey;
                 boardStack = _buildBoardStack(
+                  context,
                   boardSize: boardSize,
                   boardWithBar: boardWithBar,
                   maxBoardSize: maxBoardSize,
@@ -12192,7 +12202,8 @@ class _BoardArea extends ConsumerWidget {
   /// The board, its eval bar, the two player rows and the resize grip at one
   /// resolved board size. Kept free of live constraints so [build] can reuse
   /// the result across layout passes that leave the board size unchanged.
-  Widget _buildBoardStack({
+  Widget _buildBoardStack(
+    BuildContext context, {
     required double boardSize,
     required double boardWithBar,
     required double maxBoardSize,
@@ -12340,7 +12351,7 @@ class _BoardArea extends ConsumerWidget {
               RepaintBoundary(
                 key: shareCaptureKey,
                 child: ColoredBox(
-                  color: kBackgroundColor,
+                  color: context.chessColors.background,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -13297,7 +13308,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: (wide ? wideIdentity : narrowIdentity).copyWith(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w600,
             ),
           );
@@ -13327,11 +13338,11 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     pair: pair,
                     full: true,
                     style: style.copyWith(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontWeight: FontWeight.w600,
                     ),
                     titleStyle: style.copyWith(
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                       fontWeight: FontWeight.w600,
                     ),
                     flag:
@@ -13368,7 +13379,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     }
                   },
           textStyle: style.copyWith(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontWeight: FontWeight.w600,
           ),
           onOpenPlayerInNewTab: (player) => _openProfileInNewTab(ref, player),
@@ -13441,10 +13452,12 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: kBlack3Color,
+                      color: context.chessColors.hover,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: kWhiteColor.withValues(alpha: 0.10),
+                        color: context.chessColors.foreground.withValues(
+                          alpha: 0.10,
+                        ),
                       ),
                     ),
                     child:
@@ -13457,14 +13470,18 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                             )
                             : Container(
                               decoration: BoxDecoration(
-                                color: const Color(0xFF2A2B2F),
+                                color:
+                                    context.chessColors.isLight
+                                        ? context.chessColors.hover
+                                        : const Color(0xFF2A2B2F),
                                 borderRadius: BorderRadius.circular(7),
                               ),
                               alignment: Alignment.center,
                               child: Text(
                                 avatarInitials,
                                 style: TextStyle(
-                                  color: kWhiteColor.withValues(alpha: 0.78),
+                                  color: context.chessColors.foreground
+                                      .withValues(alpha: 0.78),
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.4,
@@ -13507,7 +13524,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                             Text(
                               resolvedTitle,
                               style: detailStyle.copyWith(
-                                color: kPrimaryColor,
+                                color: context.chessColors.accent,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -13521,7 +13538,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                             Text(
                               '$rating',
                               style: detailStyle.copyWith(
-                                color: kWhiteColor70,
+                                color: context.chessColors.secondary,
                                 fontWeight: FontWeight.w500,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
@@ -14446,9 +14463,9 @@ class PhoneBoardResultMark extends StatelessWidget {
         key: const ValueKey('phone-board-result-mark'),
         style: TextStyle(
           color: switch (result) {
-            DesktopBoardPlayerResult.won => kPrimaryColor,
-            DesktopBoardPlayerResult.lost => kRedColor,
-            DesktopBoardPlayerResult.draw => kWhiteColor70,
+            DesktopBoardPlayerResult.won => context.chessColors.accent,
+            DesktopBoardPlayerResult.lost => context.chessColors.error,
+            DesktopBoardPlayerResult.draw => context.chessColors.secondary,
           },
           fontSize: 15,
           fontWeight: FontWeight.w600,
@@ -14470,15 +14487,24 @@ String _desktopBoardResultLabel(DesktopBoardPlayerResult result) {
 
 /// A finished game's result segment as the watching board's clock capsule
 /// draws it (WON / LOST / DRAW). The play board shows the same.
-BoardClockResult boardClockResultFor(DesktopBoardPlayerResult result) => (
+BoardClockResult boardClockResultFor(
+  BuildContext context,
+  DesktopBoardPlayerResult result,
+) => (
   label: _desktopBoardResultLabel(result),
-  color: _desktopBoardResultColor(result),
+  color: _desktopBoardResultColor(context, result),
 );
 
-Color _desktopBoardResultColor(DesktopBoardPlayerResult result) {
+Color _desktopBoardResultColor(
+  BuildContext context,
+  DesktopBoardPlayerResult result,
+) {
+  final colors = context.chessColors;
   return switch (result) {
-    DesktopBoardPlayerResult.won => kPrimaryColor.withValues(alpha: 0.78),
-    DesktopBoardPlayerResult.lost => kRedColor.withValues(alpha: 0.82),
+    DesktopBoardPlayerResult.won =>
+      colors.isLight ? colors.accent : colors.accent.withValues(alpha: 0.78),
+    DesktopBoardPlayerResult.lost =>
+      colors.isLight ? colors.error : colors.error.withValues(alpha: 0.82),
     DesktopBoardPlayerResult.draw => kMoveStatDrawColor,
   };
 }
@@ -14547,7 +14573,7 @@ class _PlayerClock extends StatelessWidget {
                     parseAwardedPoints(customPoints) == null
                         ? _desktopBoardResultLabel(result)
                         : formatAwardedPoints(customPoints!),
-                color: _desktopBoardResultColor(result),
+                color: _desktopBoardResultColor(context, result),
               ),
       clockBuilder:
           fallbackText.isEmpty

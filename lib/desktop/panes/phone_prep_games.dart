@@ -9,7 +9,7 @@ class _PhonePrepGames extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sources = _statsSources(tab.player);
+    final sources = _statsSources(context, tab.player);
     final source =
         sources.where((s) => s.path == tab.preferredSourcePath).firstOrNull ??
         sources.firstOrNull;

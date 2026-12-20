@@ -159,6 +159,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
       choices: [
         if (showTours)
           ..._choices(
+            context,
             'Section',
             [
               if (canCombine) {'id': '', 'title': 'Combined'},
@@ -169,6 +170,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
           ),
         if (hasTours && details.editions.isNotEmpty)
           ..._choices(
+            context,
             'Edition',
             details.editions,
             details.edition,
@@ -187,6 +189,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
   }
 
   List<Widget> _choices(
+    BuildContext context,
     String name,
     List<Map<String, dynamic>> items,
     String? selected,
@@ -198,8 +201,8 @@ class PhoneCatalogHeader extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
         child: Text(
           name,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),

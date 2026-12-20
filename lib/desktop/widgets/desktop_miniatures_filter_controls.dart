@@ -28,7 +28,7 @@ class DesktopMiniaturesFilterButton extends ConsumerWidget {
     final hasActive = activeCount > 0;
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: hasActive ? 'Filters · $activeCount active' : 'Filters',
         child: _FilterTriggerButton(
@@ -65,7 +65,7 @@ class DesktopPremiumGamesFilterButton extends ConsumerWidget {
     final hasActive = activeCount > 0;
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: hasActive ? 'Filters · $activeCount active' : 'Filters',
         child: _FilterTriggerButton(
@@ -143,9 +143,9 @@ class _PremiumGamesFilterDialogState extends State<_PremiumGamesFilterDialog> {
         constraints: const BoxConstraints(maxWidth: 460, maxHeight: 640),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.28),
@@ -441,9 +441,9 @@ class _MiniaturesFilterDialogState extends State<_MiniaturesFilterDialog> {
         constraints: const BoxConstraints(maxWidth: 460, maxHeight: 640),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.28),
@@ -842,9 +842,9 @@ class _FilterHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.auto_awesome_rounded,
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
             size: 17,
           ),
           const SizedBox(width: 10),
@@ -855,8 +855,8 @@ class _FilterHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                     height: 1.1,
@@ -870,8 +870,8 @@ class _FilterHeader extends StatelessWidget {
                   style: TextStyle(
                     color:
                         hasActive
-                            ? kPrimaryColor
-                            : kWhiteColor.withValues(alpha: 0.5),
+                            ? context.chessColors.accent
+                            : context.chessColors.subduedText(darkAlpha: 0.5),
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     height: 1.1,
@@ -912,8 +912,8 @@ class _FilterSection extends StatelessWidget {
           children: [
             Text(
               title.toUpperCase(),
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.7,
@@ -923,8 +923,8 @@ class _FilterSection extends StatelessWidget {
             if (subtitle != null)
               Text(
                 subtitle!,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -978,14 +978,16 @@ class _FilterChipButtonState extends State<_FilterChipButton> {
     final selected = widget.selected;
     final border =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.55)
+            ? context.chessColors.accent.withValues(alpha: 0.55)
             : (_hovered
-                ? kWhiteColor.withValues(alpha: 0.30)
-                : kWhiteColor.withValues(alpha: 0.12));
+                ? context.chessColors.foreground.withValues(alpha: 0.30)
+                : context.chessColors.foreground.withValues(alpha: 0.12));
     final bg =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.12)
-            : (_hovered ? kBlack3Color : kBlack3Color.withValues(alpha: 0.55));
+            ? context.chessColors.accent.withValues(alpha: 0.12)
+            : (_hovered
+                ? context.chessColors.hover
+                : context.chessColors.hover.withValues(alpha: 0.55));
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
@@ -1016,7 +1018,11 @@ class _FilterChipButtonState extends State<_FilterChipButton> {
                         Icon(
                           widget.icon,
                           size: 12,
-                          color: Color.lerp(kWhiteColor70, kPrimaryColor, t),
+                          color: Color.lerp(
+                            context.chessColors.secondary,
+                            context.chessColors.accent,
+                            t,
+                          ),
                         ),
                         const SizedBox(width: 6),
                       ],
@@ -1045,7 +1051,11 @@ class _FilterChipButtonState extends State<_FilterChipButton> {
                           Text(
                             widget.label,
                             style: TextStyle(
-                              color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                              color: Color.lerp(
+                                context.chessColors.secondary,
+                                context.chessColors.foreground,
+                                t,
+                              ),
                               fontSize: 11,
                               fontWeight:
                                   selected ? FontWeight.w700 : FontWeight.w500,
@@ -1124,16 +1134,20 @@ class _FilterTriggerButtonState extends State<_FilterTriggerButton> {
             decoration: BoxDecoration(
               color:
                   active
-                      ? kPrimaryColor.withValues(alpha: 0.12)
-                      : (_hovered ? kBlack3Color : Colors.transparent),
+                      ? context.chessColors.accent.withValues(alpha: 0.12)
+                      : (_hovered
+                          ? context.chessColors.hover
+                          : Colors.transparent),
               borderRadius: BorderRadius.circular(6),
               border: Border.all(
                 color:
                     active
-                        ? kPrimaryColor.withValues(alpha: 0.45)
+                        ? context.chessColors.accent.withValues(alpha: 0.45)
                         : (_hovered
-                            ? kWhiteColor.withValues(alpha: 0.18)
-                            : kDividerColor),
+                            ? context.chessColors.foreground.withValues(
+                              alpha: 0.18,
+                            )
+                            : context.chessColors.divider),
               ),
             ),
             child: Row(
@@ -1142,13 +1156,19 @@ class _FilterTriggerButtonState extends State<_FilterTriggerButton> {
                 Icon(
                   Icons.tune_rounded,
                   size: 13,
-                  color: active ? kPrimaryColor : kWhiteColor70,
+                  color:
+                      active
+                          ? context.chessColors.accent
+                          : context.chessColors.secondary,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   'Filters',
                   style: TextStyle(
-                    color: active ? kWhiteColor : kWhiteColor70,
+                    color:
+                        active
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.3,
@@ -1162,13 +1182,13 @@ class _FilterTriggerButtonState extends State<_FilterTriggerButton> {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       '${widget.activeCount}',
-                      style: const TextStyle(
-                        color: kBackgroundColor,
+                      style: TextStyle(
+                        color: context.chessColors.background,
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -1239,12 +1259,12 @@ class _YearRangeState extends State<_YearRange> {
                   setState(() => _range = reset);
                   widget.onChanged(null, null);
                 },
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.only(bottom: 6),
                   child: Text(
                     'Reset',
                     style: TextStyle(
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.5,

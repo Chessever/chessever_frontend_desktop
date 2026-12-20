@@ -281,7 +281,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     final body = Builder(builder: buildBody);
     if (phone) {
       return FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: PhoneDiscoveryPage(
           title: 'Reports',
           icon: Icons.assessment_rounded,
@@ -302,8 +302,8 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
                 onRefresh:
                     () =>
                         ref.read(reportsPaginationProvider.notifier).refresh(),
-                color: kPrimaryColor,
-                backgroundColor: kBlack2Color,
+                color: context.chessColors.accent,
+                backgroundColor: context.chessColors.panel,
                 child: body,
               ),
         ),
@@ -513,7 +513,7 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
               onSelect: select,
               child:
                   phone && layout == DesktopCardLayout.compact
-                      ? _reportPairing(game, card)
+                      ? _reportPairing(context, game, card)
                       : card,
             );
           }
@@ -656,13 +656,17 @@ class _CollapsedReportType extends StatelessWidget {
       key: const ValueKey('reports_collapsed_type'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(reportGameTypeIcon(type), size: 16, color: kWhiteColor70),
+        Icon(
+          reportGameTypeIcon(type),
+          size: 16,
+          color: context.chessColors.secondary,
+        ),
         const SizedBox(width: 6),
         Text(
           reportGameTypeLabel(type),
           maxLines: 1,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -701,7 +705,10 @@ class _DayHeaderState extends State<_DayHeader> {
   @override
   Widget build(BuildContext context) {
     final count = widget.count == 1 ? '1 report' : '${widget.count} reports';
-    final fg = _hovered ? kWhiteColor : kWhiteColor70;
+    final fg =
+        _hovered
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
     return Semantics(
       button: true,
       expanded: widget.expanded,
@@ -726,7 +733,10 @@ class _DayHeaderState extends State<_DayHeader> {
             height: _kDayHeaderHeight,
             padding: const EdgeInsets.symmetric(horizontal: _kDayHeaderBleed),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : const Color(0x00000000),
+              color:
+                  _hovered
+                      ? context.chessColors.hover
+                      : const Color(0x00000000),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -738,7 +748,12 @@ class _DayHeaderState extends State<_DayHeader> {
                   child: Icon(Icons.expand_more_rounded, size: 18, color: fg),
                 ),
                 const SizedBox(width: 6),
-                Text(widget.label, style: PageTitleRow.sectionStyle),
+                Text(
+                  widget.label,
+                  style: PageTitleRow.sectionStyle.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Text(
                   count,
@@ -774,7 +789,10 @@ class _ListEnd extends StatelessWidget {
           children: [
             Text(
               reports.error!,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 10),
             _ReportsActionButton(
@@ -787,12 +805,12 @@ class _ListEnd extends StatelessWidget {
       );
     }
     if (reports.isLoading || reports.hasMore) return const _Spinner();
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.fromLTRB(20, 8, 20, 28),
       child: Center(
         child: Text(
           'No more reports',
-          style: TextStyle(color: kLightGreyColor, fontSize: 12),
+          style: TextStyle(color: context.chessColors.muted, fontSize: 12),
         ),
       ),
     );
@@ -804,14 +822,14 @@ class _Spinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.all(24),
       child: Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -848,8 +866,8 @@ class _Message extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -860,7 +878,10 @@ class _Message extends StatelessWidget {
               child: Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             if (actionLabel != null && onAction != null) ...[

@@ -50,10 +50,6 @@ const double _kNarrowBelow = 720;
 /// From this pane width the toolbar fits on one row.
 const double _kToolbarOneRowFrom = 940;
 
-/// Side A's wins, draws, side B's wins: the phone's inks.
-const Color _kAWinInk = kPrimaryColor;
-const Color _kBWinInk = kRedColor;
-
 /// What reading a matchup asks of the access policy.
 const DesktopAccessContext kHeadToHeadAccessContext = DesktopAccessContext(
   feature: DesktopFeature.headToHead,
@@ -280,7 +276,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     if (loaded?.hasMore ?? false) _scheduleLoadCheck();
 
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < _kNarrowBelow;
@@ -585,7 +581,7 @@ class _Toolbar extends StatelessWidget {
             : DesktopTooltip(
               message: 'Refresh',
               child: FTheme(
-                data: FThemes.zinc.dark,
+                data: context.chessColors.forui,
                 child: FButton.icon(
                   style: FButtonStyle.ghost(),
                   onPress: onRefresh,
@@ -731,10 +727,10 @@ class _MatchupPanelState extends State<_MatchupPanel> {
         ),
       );
     } else {
-      middle = const Text(
+      middle = Text(
         'vs',
         style: TextStyle(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -744,9 +740,9 @@ class _MatchupPanelState extends State<_MatchupPanel> {
     return Container(
       key: const ValueKey('versus_score_card'),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
       child: Column(
@@ -777,7 +773,7 @@ class _MatchupPanelState extends State<_MatchupPanel> {
                         DesktopTooltip(
                           message: 'Swap sides',
                           child: FTheme(
-                            data: FThemes.zinc.dark,
+                            data: context.chessColors.forui,
                             child: FButton.icon(
                               key: const ValueKey('versus_swap'),
                               style: FButtonStyle.ghost(),
@@ -822,8 +818,8 @@ class _MatchupPanelState extends State<_MatchupPanel> {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12.5,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -852,10 +848,10 @@ class _MatchupPanelState extends State<_MatchupPanel> {
                             turns: _details ? 0.5 : 0,
                             duration: const Duration(milliseconds: 200),
                             curve: Curves.easeOutCubic,
-                            child: const Icon(
+                            child: Icon(
                               Icons.expand_more_rounded,
                               size: 16,
-                              color: kPrimaryColor,
+                              color: context.chessColors.accent,
                             ),
                           ),
                           onTap: () => setState(() => _details = !_details),
@@ -935,7 +931,7 @@ class _TotalScore extends StatelessWidget {
         child: Text.rich(
           TextSpan(
             style: TextStyle(
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               fontSize: narrow ? 28 : 40,
               fontWeight: FontWeight.w700,
               height: 1.1,
@@ -944,13 +940,13 @@ class _TotalScore extends StatelessWidget {
             children: [
               TextSpan(
                 text: versusPoints(total.aPoints),
-                style: const TextStyle(color: _kAWinInk),
+                style: TextStyle(color: context.chessColors.accent),
               ),
               // Room on both sides of the dash so the two figures read apart.
               const TextSpan(text: '  –  '),
               TextSpan(
                 text: versusPoints(total.bPoints),
-                style: const TextStyle(color: _kBWinInk),
+                style: TextStyle(color: context.chessColors.error),
               ),
             ],
           ),
@@ -1004,14 +1000,17 @@ class _SideButtonState extends ConsumerState<_SideButton> {
         width: portraitSize,
         height: portraitSize,
         decoration: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(12),
         ),
         alignment: Alignment.center,
         child: Icon(
           players ? Icons.person_add_alt_rounded : Icons.flag_outlined,
           size: widget.narrow ? 22 : 28,
-          color: _hovered ? kWhiteColor : kWhiteColor70,
+          color:
+              _hovered
+                  ? context.chessColors.foreground
+                  : context.chessColors.secondary,
         ),
       );
       text =
@@ -1020,8 +1019,8 @@ class _SideButtonState extends ConsumerState<_SideButton> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: textAlign,
-            style: const TextStyle(
-              color: kPrimaryColor,
+            style: TextStyle(
+              color: context.chessColors.accent,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
@@ -1055,7 +1054,10 @@ class _SideButtonState extends ConsumerState<_SideButton> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: textAlign,
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12.5,
+                  ),
                 ),
               Text(
                 name,
@@ -1063,7 +1065,7 @@ class _SideButtonState extends ConsumerState<_SideButton> {
                 overflow: TextOverflow.ellipsis,
                 textAlign: textAlign,
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: widget.narrow ? 15 : 19,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
@@ -1088,8 +1090,8 @@ class _SideButtonState extends ConsumerState<_SideButton> {
                         details,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -1149,7 +1151,10 @@ class _SideButtonState extends ConsumerState<_SideButton> {
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.all(widget.narrow ? 8 : 10),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : const Color(0x00000000),
+              color:
+                  _hovered
+                      ? context.chessColors.hover
+                      : const Color(0x00000000),
               borderRadius: BorderRadius.circular(12),
             ),
             child: content,
@@ -1217,9 +1222,9 @@ class _TallyBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final parts = [
       for (final (count, color) in [
-        (tally.aWins, _kAWinInk),
-        (tally.draws, kWhiteColor.withValues(alpha: 0.22)),
-        (tally.bWins, _kBWinInk),
+        (tally.aWins, context.chessColors.accent),
+        (tally.draws, context.chessColors.foreground.withValues(alpha: 0.22)),
+        (tally.bWins, context.chessColors.error),
       ])
         if (count > 0) (count, color),
     ];
@@ -1229,7 +1234,7 @@ class _TallyBar extends StatelessWidget {
           tally.games == 0
               ? DecoratedBox(
                 decoration: BoxDecoration(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(4),
                 ),
               )
@@ -1276,7 +1281,7 @@ class _TallyLegend extends StatelessWidget {
           ),
           TextSpan(
             text: n == 1 ? ' $one' : ' ${one}s',
-            style: const TextStyle(color: kWhiteColor70),
+            style: TextStyle(color: context.chessColors.secondary),
           ),
         ],
         style: const TextStyle(fontSize: 13),
@@ -1286,11 +1291,30 @@ class _TallyLegend extends StatelessWidget {
     );
     return Row(
       children: [
-        Expanded(child: part(tally.aWins, 'win', _kAWinInk, TextAlign.left)),
         Expanded(
-          child: part(tally.draws, 'draw', kWhiteColor, TextAlign.center),
+          child: part(
+            tally.aWins,
+            'win',
+            context.chessColors.accent,
+            TextAlign.left,
+          ),
         ),
-        Expanded(child: part(tally.bWins, 'win', _kBWinInk, TextAlign.right)),
+        Expanded(
+          child: part(
+            tally.draws,
+            'draw',
+            context.chessColors.foreground,
+            TextAlign.center,
+          ),
+        ),
+        Expanded(
+          child: part(
+            tally.bWins,
+            'win',
+            context.chessColors.error,
+            TextAlign.right,
+          ),
+        ),
       ],
     );
   }
@@ -1307,7 +1331,7 @@ class _TallyTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const head = TextStyle(color: kWhiteColor70, fontSize: 12);
+    final head = TextStyle(color: context.chessColors.secondary, fontSize: 12);
     TextStyle figure(Color color) => TextStyle(
       color: color,
       fontSize: 13,
@@ -1347,22 +1371,24 @@ class _TallyTable extends StatelessWidget {
           TableRow(
             decoration:
                 g > 0 && i == 0
-                    ? const BoxDecoration(
-                      border: Border(top: BorderSide(color: kDividerColor)),
+                    ? BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: context.chessColors.divider),
+                      ),
                     )
                     : null,
             children: [
               cell(
                 label,
-                const TextStyle(color: kWhiteColor, fontSize: 13),
+                TextStyle(color: context.chessColors.foreground, fontSize: 13),
                 first: true,
               ),
-              cell('${tally.aWins}', figure(_kAWinInk)),
-              cell('${tally.draws}', figure(kWhiteColor)),
-              cell('${tally.bWins}', figure(_kBWinInk)),
+              cell('${tally.aWins}', figure(context.chessColors.accent)),
+              cell('${tally.draws}', figure(context.chessColors.foreground)),
+              cell('${tally.bWins}', figure(context.chessColors.error)),
               cell(
                 '${versusPoints(tally.aPoints)}–${versusPoints(tally.bPoints)}',
-                figure(kWhiteColor),
+                figure(context.chessColors.foreground),
               ),
             ],
           ),
@@ -1423,7 +1449,8 @@ class _FooterActionState extends State<_FooterAction> {
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: _hovered ? kBlack3Color : const Color(0x00000000),
+            color:
+                _hovered ? context.chessColors.hover : const Color(0x00000000),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -1431,8 +1458,8 @@ class _FooterActionState extends State<_FooterAction> {
             children: [
               Text(
                 widget.label,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1458,12 +1485,12 @@ class _Spinner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.all(padding),
-      child: const Center(
+      child: Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -1496,8 +1523,8 @@ class _Message extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
             ),
@@ -1509,7 +1536,10 @@ class _Message extends StatelessWidget {
               child: Text(
                 body!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
           ],

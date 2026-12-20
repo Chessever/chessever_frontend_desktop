@@ -61,27 +61,36 @@ class _DesktopHeaderIconButtonState extends State<DesktopHeaderIconButton> {
       // can only move the glyph. Selected stays cyan, hover lifts to white.
       foreground =
           widget.selected
-              ? kPrimaryColor
+              ? context.chessColors.accent
               : widget.disabled
-              ? kWhiteColor.withValues(alpha: 0.45)
+              ? context.chessColors.foreground.withValues(alpha: 0.45)
               : _hovered
-              ? kWhiteColor
-              : kWhiteColor70;
+              ? context.chessColors.foreground
+              : context.chessColors.secondary;
       background = Colors.transparent;
       borderColor = Colors.transparent;
     } else if (widget.selected) {
-      foreground = kPrimaryColor;
-      background = kPrimaryColor.withValues(alpha: _hovered ? 0.20 : 0.12);
-      borderColor = kPrimaryColor.withValues(alpha: _hovered ? 0.52 : 0.36);
+      foreground = context.chessColors.accent;
+      background = context.chessColors.accent.withValues(
+        alpha: _hovered ? 0.20 : 0.12,
+      );
+      borderColor = context.chessColors.accent.withValues(
+        alpha: _hovered ? 0.52 : 0.36,
+      );
     } else if (widget.disabled) {
-      foreground = kWhiteColor.withValues(alpha: 0.45);
+      foreground = context.chessColors.foreground.withValues(alpha: 0.45);
       background = Colors.transparent;
-      borderColor = kDividerColor;
+      borderColor = context.chessColors.divider;
     } else {
-      foreground = _hovered ? kWhiteColor : kWhiteColor70;
-      background = _hovered ? kBlack3Color : Colors.transparent;
+      foreground =
+          _hovered
+              ? context.chessColors.foreground
+              : context.chessColors.secondary;
+      background = _hovered ? context.chessColors.hover : Colors.transparent;
       borderColor =
-          _hovered ? kWhiteColor.withValues(alpha: 0.20) : kDividerColor;
+          _hovered
+              ? context.chessColors.foreground.withValues(alpha: 0.20)
+              : context.chessColors.divider;
     }
 
     return DesktopTooltip(

@@ -351,9 +351,9 @@ class DesktopEventsPane extends HookConsumerWidget {
             )
             : null;
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child:
             phone ??
             // The app's page: one title, every control on one toolbar row
@@ -431,7 +431,11 @@ class _DirectoryCategories extends StatelessWidget {
     final narrow =
         compact && MediaQuery.sizeOf(context).width < 365 && month != null;
     final archive = FButton.raw(
-      style: _eventButtonStyle(context, border: kDividerColor, radius: 8),
+      style: _eventButtonStyle(
+        context,
+        border: context.chessColors.divider,
+        radius: 8,
+      ),
       onPress:
           () => openDesktopWebLocation(
             Uri.parse('/events/chesscom'),
@@ -461,7 +465,7 @@ class _DirectoryCategories extends StatelessWidget {
                         ? 13
                         : 14,
                 fontWeight: FontWeight.w600,
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
               ),
             ),
           ),
@@ -489,8 +493,8 @@ class _DirectoryCategories extends StatelessWidget {
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 label,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 15,
                                 ),
@@ -498,10 +502,10 @@ class _DirectoryCategories extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 5),
-                          const Icon(
+                          Icon(
                             FIcons.chevronDown,
                             size: 16,
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                           ),
                         ],
                       ),
@@ -984,12 +988,14 @@ class _DirectoryResults extends HookConsumerWidget {
                               key,
                               style:
                                   compact
-                                      ? const TextStyle(
+                                      ? TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w600,
-                                        color: kWhiteColor,
+                                        color: context.chessColors.foreground,
                                       )
-                                      : PageTitleRow.sectionStyle,
+                                      : PageTitleRow.sectionStyle.copyWith(
+                                        color: context.chessColors.foreground,
+                                      ),
                             ),
                           ),
                         ),

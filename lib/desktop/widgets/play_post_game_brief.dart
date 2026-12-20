@@ -280,7 +280,7 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: large ? 32 : 22,
               fontWeight: FontWeight.w900,
               height: 1.1,
@@ -293,7 +293,7 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: kSecondaryTextColor,
+              color: context.chessColors.hint,
               fontSize: large ? 13 : 12,
               fontWeight: FontWeight.w600,
             ),
@@ -450,7 +450,7 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
       mainAxisSize: MainAxisSize.min,
       children: [
         FButton(
-          style: playPrimaryActionButtonStyle(),
+          style: playPrimaryActionButtonStyle(context),
           prefix: const Icon(Icons.replay_rounded),
           onPress: widget.onRematch,
           child: const Text('Rematch'),
@@ -480,14 +480,16 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
     );
 
     final decoration = BoxDecoration(
-      color: kBlack3Color,
+      color: context.chessColors.hover,
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: kWhiteColor.withValues(alpha: 0.06)),
+      border: Border.all(
+        color: context.chessColors.foreground.withValues(alpha: 0.06),
+      ),
     );
 
     if (!fill) {
       return FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           decoration: decoration,
@@ -507,7 +509,7 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
     final moves = widget.moves;
     final movesLabel = widget.movesLabel;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < _kBriefNarrowWidth;
@@ -523,7 +525,7 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
                 Flexible(
                   child: ScrollEdgeArrows(
                     shrinkWrap: true,
-                    background: kBlack3Color,
+                    background: context.chessColors.hover,
                     child: SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -561,8 +563,8 @@ class _PlayPostGameBriefState extends ConsumerState<PlayPostGameBrief> {
                   padding: const EdgeInsets.only(left: 4),
                   child: Text(
                     movesLabel,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
@@ -597,10 +599,18 @@ class _RatingFigure extends StatelessWidget {
     final delta = rating.delta;
     final deltaColor =
         delta > 0
-            ? Color.lerp(kGreenColor, kWhiteColor, 0.25)!
+            ? Color.lerp(
+              context.chessColors.statusGreen,
+              context.chessColors.foreground,
+              0.25,
+            )!
             : delta < 0
-            ? Color.lerp(kRedColor, kWhiteColor, 0.25)!
-            : kWhiteColor70;
+            ? Color.lerp(
+              context.chessColors.error,
+              context.chessColors.foreground,
+              0.25,
+            )!
+            : context.chessColors.secondary;
     final sign = delta > 0 ? '+' : (delta < 0 ? '−' : '±');
     final provisional = rating.provisional ? '?' : '';
     return Column(
@@ -616,7 +626,7 @@ class _RatingFigure extends StatelessWidget {
             Text(
               '${rating.after}$provisional',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: large ? 32 : 22,
                 fontWeight: FontWeight.w900,
                 height: 1.1,
@@ -640,8 +650,8 @@ class _RatingFigure extends StatelessWidget {
           '${rating.ladder}, was ${rating.before}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -653,8 +663,8 @@ class _RatingFigure extends StatelessWidget {
             'Help used: ${(rating.gainFactor * 100).round()}% of the gain',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -692,7 +702,10 @@ class _Figure extends StatelessWidget {
         Text(
           shown,
           style: TextStyle(
-            color: value == null ? kSecondaryTextColor : kWhiteColor,
+            color:
+                value == null
+                    ? context.chessColors.hint
+                    : context.chessColors.foreground,
             fontSize: large ? 24 : 18,
             fontWeight: FontWeight.w800,
             height: 1.15,
@@ -705,7 +718,7 @@ class _Figure extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: kSecondaryTextColor,
+            color: context.chessColors.hint,
             fontSize: large ? 12 : 11,
             fontWeight: FontWeight.w600,
           ),
@@ -717,7 +730,7 @@ class _Figure extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: kWhiteColor.withValues(alpha: 0.45),
+              color: context.chessColors.subduedText(darkAlpha: 0.45),
               fontSize: large ? 12 : 11,
               fontWeight: FontWeight.w500,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -747,7 +760,10 @@ class _TobyLine extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: muted ? kSecondaryTextColor : kWhiteColor70,
+            color:
+                muted
+                    ? context.chessColors.hint
+                    : context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -773,8 +789,8 @@ class _ReviewProgress extends StatelessWidget {
       children: [
         Text(
           'Reviewing your moves  $done / $total',
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             fontFeatures: [FontFeature.tabularFigures()],
@@ -790,7 +806,7 @@ class _ReviewProgress extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const ColoredBox(color: kBlack2Color),
+                ColoredBox(color: context.chessColors.panel),
                 TweenAnimationBuilder<double>(
                   tween: Tween<double>(end: fraction),
                   duration: const Duration(milliseconds: 240),
@@ -799,7 +815,7 @@ class _ReviewProgress extends StatelessWidget {
                       (context, value, _) => FractionallySizedBox(
                         alignment: Alignment.centerLeft,
                         widthFactor: value,
-                        child: const ColoredBox(color: kWhiteColor70),
+                        child: ColoredBox(color: context.chessColors.secondary),
                       ),
                 ),
               ],
@@ -843,7 +859,10 @@ class _MarkCounts extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: count == 0 ? kSecondaryTextColor : kWhiteColor70,
+                  color:
+                      count == 0
+                          ? context.chessColors.hint
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -853,7 +872,10 @@ class _MarkCounts extends StatelessWidget {
             Text(
               '$count',
               style: TextStyle(
-                color: count == 0 ? kSecondaryTextColor : kWhiteColor,
+                color:
+                    count == 0
+                        ? context.chessColors.hint
+                        : context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -908,8 +930,8 @@ class _MarkCounts extends StatelessWidget {
                   style: TextStyle(
                     color:
                         (counts[mark] ?? 0) == 0
-                            ? kSecondaryTextColor
-                            : kWhiteColor,
+                            ? context.chessColors.hint
+                            : context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -918,8 +940,8 @@ class _MarkCounts extends StatelessWidget {
                 const SizedBox(width: 3),
                 Text(
                   _markGlyph(mark),
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.hint,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
@@ -967,7 +989,7 @@ class _LevelProgress extends StatelessWidget {
               // Chevrons climb and one settles beside the new level.
               PlayRewardBurst(
                 motion: PlayRewardMotion.levelUp,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 size: 20,
                 onceKey: 'level:${after.level}',
               ),
@@ -979,7 +1001,10 @@ class _LevelProgress extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: rewards.leveledUp ? kWhiteColor : kWhiteColor70,
+                  color:
+                      rewards.leveledUp
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
@@ -987,8 +1012,8 @@ class _LevelProgress extends StatelessWidget {
             ),
             Text(
               '${after.xpToNext} XP to level ${after.level + 1}',
-              style: const TextStyle(
-                color: kSecondaryTextColor,
+              style: TextStyle(
+                color: context.chessColors.hint,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -1004,7 +1029,7 @@ class _LevelProgress extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const ColoredBox(color: kBlack2Color),
+                ColoredBox(color: context.chessColors.panel),
                 // Starts at the level's old fill (never at zero for a game
                 // inside one level), so a stalled ticker still reads true.
                 TweenAnimationBuilder<double>(
@@ -1015,7 +1040,7 @@ class _LevelProgress extends StatelessWidget {
                       (context, value, _) => FractionallySizedBox(
                         alignment: Alignment.centerLeft,
                         widthFactor: value,
-                        child: const ColoredBox(color: kPrimaryColor),
+                        child: ColoredBox(color: context.chessColors.accent),
                       ),
                 ),
               ],
@@ -1050,8 +1075,8 @@ class _LevelProgress extends StatelessWidget {
                       : 'New badge tiers: ${tiers.join(', ')}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),

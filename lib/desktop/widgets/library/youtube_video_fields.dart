@@ -160,7 +160,10 @@ class _YoutubeVideoFieldsState extends State<YoutubeVideoFields> {
       Align(
         alignment: Alignment.centerLeft,
         child: FButton(
-          style: desktopDialogButtonStyle(tone: DesktopDialogButtonTone.ghost),
+          style: desktopDialogButtonStyle(
+            context,
+            tone: DesktopDialogButtonTone.ghost,
+          ),
           onPress:
               widget.enabled
                   ? () => setState(() => _advanced = !_advanced)

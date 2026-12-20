@@ -32,7 +32,9 @@ class MatchPlayColorMark extends StatelessWidget {
             // Black one needs it to read on the dark rail.
             border: Border.all(
               color:
-                  isWhite ? kWhiteColor : kWhiteColor.withValues(alpha: 0.55),
+                  isWhite
+                      ? context.chessColors.foreground
+                      : context.chessColors.foreground.withValues(alpha: 0.55),
             ),
           ),
         ),

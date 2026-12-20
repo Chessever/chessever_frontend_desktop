@@ -29,9 +29,15 @@ Uri rankingsApiBase({required bool inBrowser, Uri? page, String? mount}) {
   );
 }
 
-typedef RankingPlayers = ({List<RankedPlayer> players, String? nextCursor});
+typedef RankingPlayers =
+    ({List<RankedPlayer> players, String? nextCursor, String? summary});
 typedef RankingQuery =
     ({String? category, String? country, RankingList list, bool all});
+
+String? _summaryText(Object? value) =>
+    value is String && value.trim().isNotEmpty && value.length <= 400
+        ? value
+        : null;
 
 typedef RankingPeak = ({int? rating, DateTime? period});
 
@@ -53,7 +59,10 @@ class RankedPlayer {
       classical = json['rating'] as int?,
       rapid = json['rapid_rating'] as int?,
       blitz = json['blitz_rating'] as int?,
-      profilePath = json['profilePath'] as String?,
+      profilePath = switch (json['profilePath']) {
+        final String path => path,
+        _ => null,
+      },
       birthYear = json['birthday'] as int?,
       inactive =
           (json['flag'] as String?)?.toLowerCase().contains('i') ?? false,
@@ -77,6 +86,19 @@ class RankedPlayer {
   final RankingPeak classicalPeak;
   final RankingPeak rapidPeak;
   final RankingPeak blitzPeak;
+
+  // Only the server knows whether this profile is public. Keep its canonical
+  // slug (including transliteration) and verify it belongs to this row.
+  static final _countryPath = RegExp(
+    r'^(/player/[a-z0-9][a-z0-9-]{0,119}/([1-9][0-9]{0,15}))(?:/overview)?$',
+  );
+
+  String? get countryProfilePath {
+    final match = _countryPath.firstMatch(profilePath ?? '');
+    return match != null && match[2] == '$id' && id <= 9007199254740991
+        ? match[1]
+        : null;
+  }
 
   RankingPeak peak(RankingList list) => switch (list) {
     RankingList.classical => classicalPeak,
@@ -621,10 +643,32 @@ class RankingsReader {
         if (search.isNotEmpty) 'q': search,
       },
     );
-    final players = _players(result.data['players']);
+    final rows = result.data['players'];
+    final players = _players(rows);
     final nextCursor = result.data['nextCursor'] as String?;
-    final page = (players: players, nextCursor: nextCursor);
-    if (firstPage && result.canSave && result.revision != null) {
+    final title =
+        firstPage
+            ? countryRankingTitle(query.country, query.list, query.all)
+            : null;
+    final summary = result.data['rankingSummary'];
+    final page = (
+      players: players,
+      nextCursor: nextCursor,
+      summary:
+          title != null && summary is Map && summary['title'] == title
+              ? _summaryText(summary['description'])
+              : null,
+    );
+    // A response from an older server can carry the same rating revision.
+    // Persist only rows with profile decisions and, where expected, a summary.
+    if (firstPage &&
+        result.canSave &&
+        result.revision != null &&
+        (title == null || page.summary != null) &&
+        (query.country == null ||
+            (rows as List).every(
+              (row) => row is Map && row.containsKey('profilePath'),
+            ))) {
       previews._rememberPage(query, page, result.revision!);
     }
     if (result.canSave &&

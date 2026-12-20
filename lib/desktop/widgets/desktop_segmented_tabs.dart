@@ -54,10 +54,10 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (wrap) return _wrappedTabs();
+          if (wrap) return _wrappedTabs(context);
 
           final tabCount = tabs.isEmpty ? 1 : tabs.length;
           final compact =
@@ -66,13 +66,13 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
               constraints.maxWidth.isFinite &&
               constraints.maxWidth / tabCount < _kCompactExpandedSegmentWidth;
 
-          return _segmentedRow(compact: compact);
+          return _segmentedRow(context, compact: compact);
         },
       ),
     );
   }
 
-  Widget _wrappedTabs() {
+  Widget _wrappedTabs(BuildContext context) {
     return Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -81,15 +81,15 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
           if (height > _kSegmentedTabsHeight)
             ConstrainedBox(
               constraints: BoxConstraints(minHeight: height),
-              child: _segmentButton(tab: tab),
+              child: _segmentButton(context, tab: tab),
             )
           else
-            _segmentButton(tab: tab),
+            _segmentButton(context, tab: tab),
       ],
     );
   }
 
-  Widget _segmentedRow({required bool compact}) {
+  Widget _segmentedRow(BuildContext context, {required bool compact}) {
     return DesktopSegmentFrame(
       height: height,
       child: Row(
@@ -102,16 +102,19 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
           for (var i = 0; i < tabs.length; i++) ...[
             if (i > 0) const SizedBox(width: 3),
             if (expand)
-              Expanded(child: _segmentButton(tab: tabs[i], compact: compact))
+              Expanded(
+                child: _segmentButton(context, tab: tabs[i], compact: compact),
+              )
             else
-              _segmentButton(tab: tabs[i]),
+              _segmentButton(context, tab: tabs[i]),
           ],
         ],
       ),
     );
   }
 
-  Widget _segmentButton({
+  Widget _segmentButton(
+    BuildContext context, {
     required DesktopSegmentedTab<T> tab,
     bool compact = false,
   }) {
@@ -125,6 +128,7 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
           label: tab.label,
           child: FButton(
             style: desktopSegmentButtonStyle(
+              context,
               selected: isSelected,
               wrap: wrap,
               compact: true,
@@ -142,6 +146,7 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     final stretched = expand && !wrap;
     return FButton(
       style: desktopSegmentButtonStyle(
+        context,
         selected: isSelected,
         wrap: wrap,
         compact: compact,
@@ -173,9 +178,9 @@ class DesktopSegmentFrame extends StatelessWidget {
     height: height,
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: kDividerColor),
+      border: Border.all(color: context.chessColors.divider),
     ),
     child: child,
   );
@@ -222,7 +227,7 @@ class DesktopSegmentButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final glyph = mark ?? (icon == null ? null : Icon(icon));
     Widget button = FButton(
-      style: desktopSegmentButtonStyle(selected: selected),
+      style: desktopSegmentButtonStyle(context, selected: selected),
       mainAxisSize: MainAxisSize.min,
       selected: selected,
       onPress: onPress,
@@ -238,7 +243,7 @@ class DesktopSegmentButton extends StatelessWidget {
       button = DesktopTooltip(message: message, child: button);
     }
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopSegmentFrame(height: height, child: button),
     );
   }
@@ -281,7 +286,7 @@ class DesktopSegmentIconButton extends StatelessWidget {
         child: Semantics(
           selected: toggle ? selected : null,
           child: FButton.icon(
-            style: desktopSegmentButtonStyle(selected: selected),
+            style: desktopSegmentButtonStyle(context, selected: selected),
             selected: selected,
             onPress: onPress,
             child: Icon(icon, semanticLabel: label),
@@ -290,7 +295,7 @@ class DesktopSegmentIconButton extends StatelessWidget {
       ),
     );
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child:
           framed ? DesktopSegmentFrame(height: height, child: button) : button,
     );
@@ -334,7 +339,8 @@ class _StableWeightLabel extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle(
+  BuildContext context, {
   required bool selected,
   bool wrap = false,
   bool compact = false,
@@ -343,8 +349,8 @@ FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle({
     (style) => style.copyWith(
       decoration:
           wrap
-              ? _segmentWrapDecoration(selected: selected)
-              : _segmentDecoration(selected: selected),
+              ? _segmentWrapDecoration(context, selected: selected)
+              : _segmentDecoration(context, selected: selected),
       contentStyle:
           (content) => content.copyWith(
             padding:
@@ -355,28 +361,34 @@ FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle({
                       vertical: 7,
                     ),
             spacing: compact ? 0 : (wrap ? 6 : 7),
-            textStyle: _segmentTextStyle(selected: selected),
-            iconStyle: _segmentIconStyle(selected: selected),
+            textStyle: _segmentTextStyle(context, selected: selected),
+            iconStyle: _segmentIconStyle(context, selected: selected),
           ),
       iconContentStyle:
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-            iconStyle: _segmentIconStyle(selected: selected),
+            iconStyle: _segmentIconStyle(context, selected: selected),
           ),
     ),
   );
 }
 
-FWidgetStateMap<TextStyle> _segmentTextStyle({required bool selected}) {
+FWidgetStateMap<TextStyle> _segmentTextStyle(
+  BuildContext context, {
+  required bool selected,
+}) {
   return FWidgetStateMap({
     WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: kWhiteColor,
+      color: context.chessColors.foreground,
       fontSize: 12,
       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
       letterSpacing: 0,
     ),
     WidgetState.any: TextStyle(
-      color: selected ? kWhiteColor : kWhiteColor70,
+      color:
+          selected
+              ? context.chessColors.foreground
+              : context.chessColors.secondary,
       fontSize: 12,
       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
       letterSpacing: 0,
@@ -384,63 +396,85 @@ FWidgetStateMap<TextStyle> _segmentTextStyle({required bool selected}) {
   });
 }
 
-FWidgetStateMap<IconThemeData> _segmentIconStyle({required bool selected}) {
+FWidgetStateMap<IconThemeData> _segmentIconStyle(
+  BuildContext context, {
+  required bool selected,
+}) {
   return FWidgetStateMap({
-    WidgetState.hovered | WidgetState.pressed: const IconThemeData(
-      color: kWhiteColor,
+    WidgetState.hovered | WidgetState.pressed: IconThemeData(
+      color: context.chessColors.foreground,
       size: 14,
     ),
     WidgetState.any: IconThemeData(
-      color: selected ? kWhiteColor70 : kLightGreyColor,
+      color:
+          selected ? context.chessColors.secondary : context.chessColors.muted,
       size: 14,
     ),
   });
 }
 
-FWidgetStateMap<BoxDecoration> _segmentWrapDecoration({
+FWidgetStateMap<BoxDecoration> _segmentWrapDecoration(
+  BuildContext context, {
   required bool selected,
 }) {
   return FWidgetStateMap({
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-      color: selected ? kPrimaryColor.withValues(alpha: 0.09) : kBlack3Color,
+      color:
+          selected
+              ? context.chessColors.accent.withValues(alpha: 0.09)
+              : context.chessColors.hover,
       borderRadius: BorderRadius.circular(999),
       border: Border.all(
         color:
             selected
-                ? kPrimaryColor.withValues(alpha: 0.22)
-                : kWhiteColor.withValues(alpha: 0.18),
+                ? context.chessColors.accent.withValues(alpha: 0.22)
+                : context.chessColors.foreground.withValues(alpha: 0.18),
       ),
     ),
     WidgetState.any: BoxDecoration(
-      color: selected ? kPrimaryColor.withValues(alpha: 0.06) : kBlack2Color,
+      color:
+          selected
+              ? context.chessColors.accent.withValues(alpha: 0.06)
+              : context.chessColors.panel,
       borderRadius: BorderRadius.circular(999),
       border: Border.all(
-        color: selected ? kPrimaryColor.withValues(alpha: 0.18) : kDividerColor,
+        color:
+            selected
+                ? context.chessColors.accent.withValues(alpha: 0.18)
+                : context.chessColors.divider,
       ),
     ),
   });
 }
 
-FWidgetStateMap<BoxDecoration> _segmentDecoration({required bool selected}) {
+FWidgetStateMap<BoxDecoration> _segmentDecoration(
+  BuildContext context, {
+  required bool selected,
+}) {
   return FWidgetStateMap({
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-      color: selected ? kPrimaryColor.withValues(alpha: 0.09) : kBlack3Color,
+      color:
+          selected
+              ? context.chessColors.accent.withValues(alpha: 0.09)
+              : context.chessColors.hover,
       borderRadius: BorderRadius.circular(7),
       border: Border.all(
         color:
             selected
-                ? kPrimaryColor.withValues(alpha: 0.22)
-                : kWhiteColor.withValues(alpha: 0.14),
+                ? context.chessColors.accent.withValues(alpha: 0.22)
+                : context.chessColors.foreground.withValues(alpha: 0.14),
       ),
     ),
     WidgetState.any: BoxDecoration(
       color:
-          selected ? kPrimaryColor.withValues(alpha: 0.06) : Colors.transparent,
+          selected
+              ? context.chessColors.accent.withValues(alpha: 0.06)
+              : Colors.transparent,
       borderRadius: BorderRadius.circular(7),
       border: Border.all(
         color:
             selected
-                ? kPrimaryColor.withValues(alpha: 0.18)
+                ? context.chessColors.accent.withValues(alpha: 0.18)
                 : Colors.transparent,
       ),
     ),

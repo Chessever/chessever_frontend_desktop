@@ -304,9 +304,9 @@ class PlaySetupCard extends StatelessWidget {
     final phone = isCompactWebLayout(context);
     return Container(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       padding:
           phone
@@ -340,8 +340,8 @@ class PlaySetupCardTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.6,
@@ -404,7 +404,7 @@ class PlaySetupStartBar extends StatelessWidget {
     final trailing = phone ? 20.0 : math.max(20.0, 96 - PageInset.of(context));
     final inline = phone && compactSummary != null;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
         padding:
             inline
@@ -414,10 +414,10 @@ class PlaySetupStartBar extends StatelessWidget {
             inline
                 ? null
                 : BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: kPrimaryColor.withValues(alpha: 0.28),
+                    color: context.chessColors.accent.withValues(alpha: 0.28),
                   ),
                 ),
         child: Column(
@@ -432,8 +432,8 @@ class PlaySetupStartBar extends StatelessWidget {
                       heading ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
@@ -458,8 +458,8 @@ class PlaySetupStartBar extends StatelessWidget {
                       Text(
                         compactSummary!,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -501,7 +501,10 @@ class PlaySetupStartBar extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: detailIsError ? kRedColor : kSecondaryTextColor,
+                  color:
+                      detailIsError
+                          ? context.chessColors.error
+                          : context.chessColors.hint,
                   fontSize: 12,
                   height: 1.4,
                 ),
@@ -536,7 +539,7 @@ class _FactView extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontSize: small ? 13 : 16,
             fontWeight: FontWeight.w700,
             height: 1.2,
@@ -548,8 +551,8 @@ class _FactView extends StatelessWidget {
           fact.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 12,
             height: 1.3,
           ),
@@ -560,7 +563,7 @@ class _FactView extends StatelessWidget {
     return Row(
       spacing: 12,
       children: [
-        Icon(fact.icon, color: kWhiteColor70, size: 21),
+        Icon(fact.icon, color: context.chessColors.secondary, size: 21),
         Expanded(child: text),
       ],
     );

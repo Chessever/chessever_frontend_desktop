@@ -44,7 +44,11 @@ class _PhoneRankingBar extends StatelessWidget {
               ),
             ),
             if (parent != null) ...[
-              const Icon(FIcons.chevronRight, size: 14, color: kWhiteColor70),
+              Icon(
+                FIcons.chevronRight,
+                size: 14,
+                color: context.chessColors.secondary,
+              ),
               Flexible(
                 child: _Action(
                   parent.$1,
@@ -219,7 +223,11 @@ class _Breadcrumbs extends StatelessWidget {
         children: [
           for (final (i, (label, onPress)) in trail.indexed) ...[
             if (i > 0)
-              const Icon(FIcons.chevronRight, size: 13, color: kWhiteColor70),
+              Icon(
+                FIcons.chevronRight,
+                size: 13,
+                color: context.chessColors.secondary,
+              ),
             _Action(label, onPress, link: true, compact: true, crumb: true),
           ],
         ],
@@ -242,6 +250,7 @@ class _RankingHero extends HookWidget {
     this.federation,
     this.federationOverview,
     this.showCountryFacts = false,
+    this.useCountrySummary = false,
     this.allCountryPlayers = false,
     this.officialAverage = false,
   });
@@ -255,6 +264,7 @@ class _RankingHero extends HookWidget {
   final RankedFederation? federation;
   final FederationOverview? federationOverview;
   final bool showCountryFacts;
+  final bool useCountrySummary;
   final bool allCountryPlayers;
   final bool officialAverage;
 
@@ -275,24 +285,43 @@ class _RankingHero extends HookWidget {
           icon: Icon(
             expanded.value ? FIcons.chevronUp : FIcons.info,
             size: 20,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
           ),
           onPress: () => expanded.value = !expanded.value,
         ),
       ],
     );
-    if (phone && !expanded.value) return header;
+    if (phone && !expanded.value) {
+      if (!useCountrySummary) return header;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [header, const SizedBox(height: 6), _BodyCopy(description)],
+      );
+    }
     final ratings =
         players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
-    final top = federationOverview?.topRating ?? ratings.firstOrNull;
     final leader =
         federationOverview?.topPlayerName ?? players.firstOrNull?.name;
-    final average =
-        federationOverview?.topTenAverage ??
-        (officialAverage ? federation?.average : null) ??
-        (officialAverage || ratings.isEmpty
-            ? null
-            : (ratings.reduce((a, b) => a + b) / ratings.length).round());
+    final int? top;
+    final int? average;
+    if (useCountrySummary) {
+      // The overview can be older than the rows. Use the summary's own
+      // batch and never label a partial average as a top-ten statistic.
+      final first = players.firstOrNull?.rating(list);
+      top = first != null && first > 0 ? first : null;
+      average =
+          ratings.length == 10 && ratings.every((rating) => rating > 0)
+              ? (ratings.reduce((a, b) => a + b) / 10).round()
+              : null;
+    } else {
+      top = federationOverview?.topRating ?? ratings.firstOrNull;
+      average =
+          federationOverview?.topTenAverage ??
+          (officialAverage ? federation?.average : null) ??
+          (officialAverage || ratings.isEmpty
+              ? null
+              : (ratings.reduce((a, b) => a + b) / ratings.length).round());
+    }
     final facts = <(String, int?)>[
       if (showCountryFacts)
         (
@@ -328,7 +357,10 @@ class _RankingHero extends HookWidget {
                 if (phone) ...[
                   Text(
                     eyebrow,
-                    style: const TextStyle(color: kPrimaryColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.accent,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -337,7 +369,10 @@ class _RankingHero extends HookWidget {
                   const SizedBox(height: 8),
                   Text(
                     note!,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ],
@@ -367,8 +402,8 @@ class _RankingHero extends HookWidget {
                                   : NumberFormat.decimalPattern(
                                     'en',
                                   ).format(value),
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -382,7 +417,7 @@ class _RankingHero extends HookWidget {
                 ],
               ),
             ],
-            if (top != null && leader != null) ...[
+            if (!useCountrySummary && top != null && leader != null) ...[
               const SizedBox(height: 16),
               _BodyCopy(
                 showCountryFacts
@@ -496,8 +531,8 @@ class _CategoryCard extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
@@ -507,8 +542,8 @@ class _CategoryCard extends StatelessWidget {
                       description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                       ),
                     ),
@@ -533,8 +568,8 @@ class _RatingIcon extends StatelessWidget {
     width: 40,
     height: 40,
     decoration: BoxDecoration(
-      color: kBackgroundColor,
-      border: Border.all(color: kDividerColor),
+      color: context.chessColors.background,
+      border: Border.all(color: context.chessColors.divider),
       borderRadius: BorderRadius.circular(8),
     ),
     // The adjacent heading already names the time control.
@@ -645,8 +680,8 @@ class _FilterGroup<T> extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -729,8 +764,12 @@ class _Title extends StatelessWidget {
       label,
       style:
           small
-              ? PageTitleRow.sectionStyle
-              : PageTitleRow.sectionStyle.copyWith(fontSize: 22, height: 1.12),
+              ? PageTitleRow.sectionStyle.copyWith(
+                color: context.chessColors.foreground,
+              )
+              : PageTitleRow.sectionStyle
+                  .copyWith(color: context.chessColors.foreground)
+                  .copyWith(fontSize: 22, height: 1.12),
     ),
   );
 }
@@ -744,7 +783,7 @@ class _Eyebrow extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     label.toUpperCase(),
     style: TextStyle(
-      color: muted ? kWhiteColor70 : kPrimaryColor,
+      color: muted ? context.chessColors.secondary : context.chessColors.accent,
       fontSize: muted ? 10 : 11,
       letterSpacing: muted ? .8 : 1.6,
       fontWeight: FontWeight.w700,
@@ -761,7 +800,11 @@ class _BodyCopy extends StatelessWidget {
     constraints: const BoxConstraints(maxWidth: 720),
     child: Text(
       label,
-      style: const TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 13,
+        height: 1.45,
+      ),
     ),
   );
 }
@@ -783,7 +826,7 @@ class _PaneHeading extends StatelessWidget {
     children: [
       Padding(
         padding: const EdgeInsets.only(top: 5),
-        child: Icon(icon, size: 20, color: kPrimaryColor),
+        child: Icon(icon, size: 20, color: context.chessColors.accent),
       ),
       const SizedBox(width: 10),
       Expanded(
@@ -823,9 +866,9 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kDividerColor),
+      border: Border.all(color: context.chessColors.divider),
     ),
     clipBehavior: Clip.antiAlias,
     child: child,
@@ -836,10 +879,10 @@ class _RankingDivider extends StatelessWidget {
   const _RankingDivider();
 
   @override
-  Widget build(BuildContext context) => const SizedBox(
+  Widget build(BuildContext context) => SizedBox(
     height: 1,
     width: double.infinity,
-    child: ColoredBox(color: kDividerColor),
+    child: ColoredBox(color: context.chessColors.divider),
   );
 }
 
@@ -906,10 +949,10 @@ class _Action extends StatelessWidget {
                 style: TextStyle(
                   color:
                       link || (segment && selected)
-                          ? kPrimaryColor
+                          ? context.chessColors.accent
                           : selected
-                          ? kWhiteColor
-                          : kWhiteColor70,
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: compact ? 12 : 13,
                   fontWeight: FontWeight.w600,
                 ),

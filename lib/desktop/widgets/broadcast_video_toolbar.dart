@@ -183,8 +183,9 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
       }
     }
     localAdded.sort(
-      (a, b) =>
-          localOrder[a.streams.first.id]!.compareTo(localOrder[b.streams.first.id]!),
+      (a, b) => localOrder[a.streams.first.id]!.compareTo(
+        localOrder[b.streams.first.id]!,
+      ),
     );
     final byId = {
       for (final group in rest)
@@ -286,8 +287,8 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
     final hasStreams = widget.streams.isNotEmpty;
     final onAddVideo = widget.onAddVideo;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: SizedBox(
         height: BroadcastVideoToolbar.slot + 12,
@@ -431,7 +432,7 @@ class _AddVideoButton extends StatelessWidget {
         height: BroadcastVideoToolbar.slot,
         child: Center(
           child: FTheme(
-            data: FThemes.zinc.dark,
+            data: context.chessColors.forui,
             child: FTappable(
               style: _withoutForuiBounce,
               onPress: onPress,
@@ -448,16 +449,26 @@ class _AddVideoButton extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color:
-                            lit ? kPrimaryColor.withValues(alpha: 0.12) : null,
+                            lit
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.12,
+                                )
+                                : null,
                         border: Border.all(
-                          color: lit ? kPrimaryColor : kDividerColor,
+                          color:
+                              lit
+                                  ? context.chessColors.accent
+                                  : context.chessColors.divider,
                         ),
                       ),
                       child: Center(
                         child: Icon(
                           Icons.add_rounded,
                           size: 20,
-                          color: lit ? kPrimaryColor : kWhiteColor70,
+                          color:
+                              lit
+                                  ? context.chessColors.accent
+                                  : context.chessColors.secondary,
                         ),
                       ),
                     ),
@@ -489,7 +500,7 @@ class _StreamPageButton extends StatelessWidget {
   Widget build(BuildContext context) => DesktopTooltip(
     message: label,
     child: FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FTappable(
         style: _withoutForuiBounce,
         onPress: onPress,
@@ -503,11 +514,11 @@ class _StreamPageButton extends StatelessWidget {
                 size: 20,
                 color:
                     onPress == null
-                        ? kWhiteColor70.withValues(alpha: 0.22)
+                        ? context.chessColors.secondary.withValues(alpha: 0.22)
                         : (states.contains(WidgetState.hovered) ||
                             states.contains(WidgetState.focused))
-                        ? kPrimaryColor
-                        : kWhiteColor70,
+                        ? context.chessColors.accent
+                        : context.chessColors.secondary,
               ),
             ),
       ),
@@ -531,7 +542,7 @@ class _VideoToggleAction extends StatelessWidget {
     return DesktopTooltip(
       message: label,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: FTappable(
           style: _withoutForuiBounce,
           onPress: onPress,
@@ -542,7 +553,9 @@ class _VideoToggleAction extends StatelessWidget {
             // Web `.ce-video__icon-action`: unboxed, 28px ink that turns
             // primary on hover/focus and stays primary while the video shows.
             final foreground =
-                visible || hovered || focused ? kPrimaryColor : kWhiteColor70;
+                visible || hovered || focused
+                    ? context.chessColors.accent
+                    : context.chessColors.secondary;
             return _PressScale(
               child: SizedBox(
                 width: BroadcastVideoToolbar.slot,
@@ -781,7 +794,7 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
     );
     if (!_multiple) return trigger;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _menuController,
         popoverAnchor:
@@ -839,7 +852,7 @@ class _StreamMarkButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FTappable(
         style: _withoutForuiBounce,
         onPress: onPress,
@@ -848,7 +861,8 @@ class _StreamMarkButton extends StatelessWidget {
           final hovered = states.contains(WidgetState.hovered);
           final focused = states.contains(WidgetState.focused);
           final lit = selected || focused || hovered;
-          final rim = lit ? kPrimaryColor : kDividerColor;
+          final rim =
+              lit ? context.chessColors.accent : context.chessColors.divider;
           // Web unboxed flag: one full cyan ring for the selected stream, no
           // fill and no second inset ring, so the flag itself stays legible.
           final circle = SizedBox(
@@ -905,7 +919,10 @@ class _StreamMark extends StatelessWidget {
         return Icon(
           Icons.videocam_rounded,
           size: 22,
-          color: highlighted ? kPrimaryColor : kWhiteColor70,
+          color:
+              highlighted
+                  ? context.chessColors.accent
+                  : context.chessColors.secondary,
         );
       case BroadcastToolbarVideoKind.language:
         final code = group.countryCode;
@@ -915,7 +932,10 @@ class _StreamMark extends StatelessWidget {
           return Icon(
             Icons.public_rounded,
             size: 22,
-            color: highlighted ? kPrimaryColor : kWhiteColor70,
+            color:
+                highlighted
+                    ? context.chessColors.accent
+                    : context.chessColors.secondary,
           );
         }
         return _CircularLanguageFlag(countryCode: code);
@@ -941,7 +961,11 @@ class _CircularLanguageFlag extends StatelessWidget {
   Widget build(BuildContext context) {
     final artwork = _rectangularFlagArtwork(countryCode);
     if (artwork == null) {
-      return const Icon(Icons.public_rounded, size: 22, color: kWhiteColor70);
+      return Icon(
+        Icons.public_rounded,
+        size: 22,
+        color: context.chessColors.secondary,
+      );
     }
     return SizedBox(
       width: size,
@@ -1001,16 +1025,20 @@ class _CameraMark extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.videocam_rounded, size: 16, color: kWhiteColor70),
+        Icon(
+          Icons.videocam_rounded,
+          size: 16,
+          color: context.chessColors.secondary,
+        ),
         if (number != null)
           Text(
             '$number',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w800,
               height: 1,
               fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
             ),
           ),
       ],
@@ -1032,7 +1060,7 @@ class _StreamCountBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FTappable(
         style: _withoutForuiBounce,
         onPress: onPress,
@@ -1051,15 +1079,18 @@ class _StreamCountBadge extends StatelessWidget {
                   focused
                       ? BoxDecoration(
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: kPrimaryColor, width: 2),
+                        border: Border.all(
+                          color: context.chessColors.accent,
+                          width: 2,
+                        ),
                       )
                       : null,
               child: Text(
                 '$count',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w800,
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   height: 1,
                 ),
               ),
@@ -1146,14 +1177,17 @@ class _GroupStreamMenuState extends State<_GroupStreamMenu> {
             onPress: () => widget.onPin(stream.id),
             child:
                 showActions
-                    ? const Text(
+                    ? Text(
                       'Pin',
-                      style: TextStyle(fontSize: 14, color: kPrimaryColor),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: context.chessColors.accent,
+                      ),
                     )
-                    : const Icon(
+                    : Icon(
                       Icons.push_pin_outlined,
                       size: 14,
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                     ),
           ),
           const SizedBox(width: 4),
@@ -1176,7 +1210,7 @@ class _GroupStreamAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: DesktopTooltip(
       message: label,
       child: FTappable(
@@ -1193,7 +1227,7 @@ class _GroupStreamAction extends StatelessWidget {
                 color:
                     states.contains(WidgetState.hovered) ||
                             states.contains(WidgetState.focused)
-                        ? kPrimaryColor.withValues(alpha: 0.12)
+                        ? context.chessColors.accent.withValues(alpha: 0.12)
                         : Colors.transparent,
               ),
               child: Center(child: child),
@@ -1216,9 +1250,9 @@ class _MenuSurface extends StatelessWidget {
       constraints: const BoxConstraints(maxHeight: 320),
       padding: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         boxShadow: const <BoxShadow>[
           BoxShadow(
             color: Color(0x73000000),
@@ -1251,10 +1285,10 @@ class _MenuHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
         ),
       ),
     );
@@ -1275,7 +1309,7 @@ class _MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FTappable(
         style: _withoutForuiBounce,
         onPress: onTap,
@@ -1288,7 +1322,7 @@ class _MenuRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               color:
                   selected || hovered || focused
-                      ? kPrimaryColor.withValues(alpha: 0.12)
+                      ? context.chessColors.accent.withValues(alpha: 0.12)
                       : Colors.transparent,
               child: Text(
                 label,
@@ -1296,7 +1330,10 @@ class _MenuRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 13,
-                  color: selected ? kPrimaryColor : kWhiteColor,
+                  color:
+                      selected
+                          ? context.chessColors.accent
+                          : context.chessColors.foreground,
                 ),
               ),
             ),

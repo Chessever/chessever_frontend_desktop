@@ -604,21 +604,25 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
         height: 40,
         padding: const EdgeInsets.only(left: 12, right: 4),
         decoration: BoxDecoration(
-          color: kBackgroundColor,
+          color: context.chessColors.background,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kBlack3Color),
+          border: Border.all(color: context.chessColors.hover),
         ),
         child: Row(
           children: [
-            const Icon(Icons.link_rounded, size: 15, color: kWhiteColor70),
+            Icon(
+              Icons.link_rounded,
+              size: 15,
+              color: context.chessColors.secondary,
+            ),
             const SizedBox(width: 9),
             Expanded(
               child: Text(
                 url,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -649,15 +653,15 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
         const BoardSettingsNew();
     final hasLink = _shareUrl != null;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Center(
         child: Container(
           width: 420,
           constraints: const BoxConstraints(maxHeight: 640),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.45),
@@ -675,17 +679,17 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 12, 0),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.share_rounded,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                       size: 18,
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Share Game',
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
@@ -707,7 +711,7 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
@@ -771,8 +775,8 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
@@ -785,8 +789,8 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 11,
                           ),
                         ),
@@ -804,12 +808,12 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
+                        SizedBox(
                           width: 22,
                           height: 22,
                           child: DesktopSpinner(
                             strokeWidth: 2.5,
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -819,8 +823,8 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                               : _isSavingGif
                               ? 'Saving GIF…'
                               : 'Preparing image…',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),

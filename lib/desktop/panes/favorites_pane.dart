@@ -96,7 +96,7 @@ class FavoritesPane extends HookConsumerWidget {
     // while the list scrolls (Home's collapse); the bar keeps the title, the
     // tabs, Live first and Filters on Games, and a search button.
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: CollapsingHeaderLayout(
         resetKey: selectedMode,
         collapsedBar: _FavoritesCollapsedBar(
@@ -125,19 +125,19 @@ class FavoritesPane extends HookConsumerWidget {
                     spacing: 20,
                     runSpacing: 8,
                     children: [
-                      const Row(
+                      Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.favorite_rounded,
                             size: 18,
-                            color: kRedColor,
+                            color: context.chessColors.error,
                           ),
                           SizedBox(width: 10),
                           Text(
                             'Favorites',
                             style: TextStyle(
-                              color: kWhiteColor,
+                              color: context.chessColors.foreground,
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
                               height: 1,
@@ -273,7 +273,11 @@ class _FavoritesCollapsedBar extends StatelessWidget {
     return CollapsedHeaderBar(
       title: 'Favorites',
       revealLabel: 'Show favorites header',
-      leading: const Icon(Icons.favorite_rounded, size: 18, color: kRedColor),
+      leading: Icon(
+        Icons.favorite_rounded,
+        size: 18,
+        color: context.chessColors.error,
+      ),
       navigation: _FavoritesModeTabs(
         selected: selectedMode,
         onChanged: onModeChanged,
@@ -954,25 +958,29 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
             decoration: BoxDecoration(
               color:
                   selected
-                      ? kRedColor.withValues(alpha: 0.88)
+                      ? context.chessColors.error.withValues(alpha: 0.88)
                       : _hovered
-                      ? kBlack3Color
-                      : kBlack2Color,
+                      ? context.chessColors.hover
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color:
                     selected
-                        ? kRedColor
+                        ? context.chessColors.error
                         : _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.42)
-                        : kDividerColor,
+                        ? context.chessColors.accent.withValues(alpha: 0.42)
+                        : context.chessColors.divider,
               ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (widget.icon != null) ...[
-                  Icon(widget.icon, color: kWhiteColor70, size: 13),
+                  Icon(
+                    widget.icon,
+                    color: context.chessColors.secondary,
+                    size: 13,
+                  ),
                   const SizedBox(width: 5),
                 ] else if ((widget.federation ?? '').isNotEmpty) ...[
                   FederationFlag(
@@ -998,7 +1006,10 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                       duration: const Duration(milliseconds: 140),
                       curve: Curves.easeOutCubic,
                       tween: ColorTween(
-                        end: selected ? kWhiteColor : kWhiteColor70,
+                        end:
+                            selected
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                       ),
                       builder:
                           (context, color, _) => Text(
@@ -1322,13 +1333,16 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
               duration: const Duration(milliseconds: 140),
               curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
-                color: _hovered ? kBlack3Color : kBlack2Color,
+                color:
+                    _hovered
+                        ? context.chessColors.hover
+                        : context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color:
                       _hovered
-                          ? kPrimaryColor.withValues(alpha: 0.35)
-                          : kDividerColor,
+                          ? context.chessColors.accent.withValues(alpha: 0.35)
+                          : context.chessColors.divider,
                 ),
                 // hover/press shadow now owned by MotionCard
               ),
@@ -1358,8 +1372,8 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
                                 p.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -1458,7 +1472,7 @@ class _PlayerAvatar extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(1.5),
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: FederationFlag(
@@ -1517,9 +1531,9 @@ class _MetaChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1533,13 +1547,13 @@ class _MetaChip extends StatelessWidget {
             ),
             const SizedBox(width: 5),
           ] else if (icon != null) ...[
-            Icon(icon, size: 11, color: kWhiteColor70),
+            Icon(icon, size: 11, color: context.chessColors.secondary),
             const SizedBox(width: 4),
           ],
           Text(
             label,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10.5,
               fontWeight: FontWeight.w500,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -1600,7 +1614,10 @@ class _StarToggleState extends State<_StarToggle> {
                 child: Icon(
                   widget.active ? widget.activeIcon : widget.inactiveIcon,
                   size: 18,
-                  color: widget.active ? kPrimaryColor : kWhiteColor70,
+                  color:
+                      widget.active
+                          ? context.chessColors.accent
+                          : context.chessColors.secondary,
                 ),
               ),
             ),
@@ -1616,7 +1633,7 @@ class _InlineLoader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(vertical: 24),
       child: Center(
         child: SizedBox(
@@ -1624,7 +1641,7 @@ class _InlineLoader extends StatelessWidget {
           height: 18,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -1637,13 +1654,13 @@ class _PaneLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 22,
         height: 22,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -1670,7 +1687,10 @@ class _PaneMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = tone == _PaneMessageTone.error ? kRedColor : kPrimaryColor;
+    final accent =
+        tone == _PaneMessageTone.error
+            ? context.chessColors.error
+            : context.chessColors.accent;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -1692,8 +1712,8 @@ class _PaneMessage extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
               ),
@@ -1702,7 +1722,7 @@ class _PaneMessage extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.muted, fontSize: 12),
             ),
             if (action != null) ...[const SizedBox(height: 16), action!],
           ],

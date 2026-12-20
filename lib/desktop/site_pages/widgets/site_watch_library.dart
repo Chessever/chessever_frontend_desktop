@@ -23,8 +23,13 @@ const kWatchLibraryMemory = Duration(minutes: 5);
 /// while a video is live the open page re-reads it this often.
 const kWatchLibraryRefresh = Duration(seconds: 60);
 
-/// The edge served the last complete library while the website refreshes
-/// it; read again soon to pick up the new one.
+/// A library older than this is out of date: the page says so and reads it
+/// again after [kWatchLibraryStaleRetry]. The website marks its snapshot
+/// stale a minute after each refresh, while the next one runs, so a stale
+/// mark alone means a library about a minute old, not an old one.
+const kWatchLibraryOutdated = Duration(minutes: 5);
+
+/// How soon an out-of-date library is read again.
 const kWatchLibraryStaleRetry = Duration(seconds: 15);
 
 class WatchLanguage {
@@ -114,6 +119,17 @@ class WatchLibrary {
   final bool stale;
 
   bool get hasLive => events.any((event) => event.live);
+
+  /// Served while the website refreshes it and older than
+  /// [kWatchLibraryOutdated] at [now]. A stale answer without a time counts.
+  bool outdatedAt(DateTime now) {
+    if (!stale) return false;
+    final fetched = fetchedAt;
+    return fetched == null || now.difference(fetched) > kWatchLibraryOutdated;
+  }
+
+  /// [outdatedAt] now, on the library's clock.
+  bool get outdated => outdatedAt(watchLibraryClock());
 }
 
 String? _text(Object? value) =>
@@ -355,9 +371,9 @@ final watchLibraryProvider = FutureProvider.autoDispose<WatchLibrary>((
   try {
     final library = await _readWatchLibrary(client, () => disposed);
     loadedAt = watchLibraryClock();
-    if (library.stale) {
+    if (library.outdated) {
       again = Timer(kWatchLibraryStaleRetry, refresh);
-    } else if (library.hasLive) {
+    } else if (library.stale || library.hasLive) {
       again = Timer(kWatchLibraryRefresh, refresh);
     }
     return library;

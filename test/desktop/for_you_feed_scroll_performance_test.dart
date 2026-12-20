@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -26,6 +27,7 @@ import 'package:chessever/repository/authentication/auth_repository.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/authentication/model/auth_state.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/desktop/state/tournament_live_first.dart';
@@ -83,12 +85,13 @@ void main() {
     bool showDiscoveryChrome = false,
     List<Object>? phoneActions,
     bool hasLive = true,
+    bool light = false,
   }) {
     final visibleEvents = feedEvents ?? events;
     final boardPreviews = feedSnapshots ?? snapshots;
     return ProviderScope(
       overrides: [
-        if (phoneActions != null) ...[
+        if (phoneActions != null || showDiscoveryChrome) ...[
           tournamentLiveGameEventIdsProvider.overrideWithValue(
             hasLive ? {events.first.id} : <String>{},
           ),
@@ -138,37 +141,33 @@ void main() {
         ),
       ],
       child: MaterialApp(
+        theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+        builder:
+            (context, child) =>
+                FTheme(data: context.chessColors.forui, child: child!),
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
             return Scaffold(
               body:
                   phoneActions != null
-                      ? FTheme(
-                        data: FThemes.zinc.dark,
-                        child: CompactWebLayout(
-                          enabled: true,
-                          child: PhoneWebActions(
-                            onSearch: () => phoneActions.add('search'),
-                            onProfile: ({onTodayOptions}) {
-                              phoneActions.add('profile');
-                              if (onTodayOptions != null) {
-                                phoneActions.add(onTodayOptions);
-                              }
-                            },
-                            onBotvinnik: () => phoneActions.add('botvinnik'),
-                            onPane: phoneActions.add,
-                            child: const TournamentsPane(
-                              tabId: desktopHomeTabId,
-                            ),
-                          ),
+                      ? CompactWebLayout(
+                        enabled: true,
+                        child: PhoneWebActions(
+                          onSearch: () => phoneActions.add('search'),
+                          onProfile: ({onTodayOptions}) {
+                            phoneActions.add('profile');
+                            if (onTodayOptions != null) {
+                              phoneActions.add(onTodayOptions);
+                            }
+                          },
+                          onBotvinnik: () => phoneActions.add('botvinnik'),
+                          onPane: phoneActions.add,
+                          child: const TournamentsPane(tabId: desktopHomeTabId),
                         ),
                       )
                       : showDiscoveryChrome
-                      ? FTheme(
-                        data: FThemes.zinc.dark,
-                        child: const TournamentsPane(tabId: tabId),
-                      )
+                      ? const TournamentsPane(tabId: tabId)
                       : buildDesktopForYouFeedForTesting(
                         tabId: tabId,
                         onOpenTournament: onOpenTournament,
@@ -194,39 +193,59 @@ void main() {
     expect(find.byType(LiveDesktopGameCard), findsWidgets);
   }
 
-  testWidgets('phone browser opens filters and Explore destinations', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      harness(feedEvents: const [], showDiscoveryChrome: true),
-    );
-    await tester.pumpAndSettle();
+  for (final light in [false, true]) {
+    testWidgets(
+      'phone browser opens filters and Explore destinations in ${light ? 'light' : 'dark'} mode',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          harness(
+            feedEvents: const [],
+            showDiscoveryChrome: true,
+            light: light,
+          ),
+        );
+        await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Filters'));
-    await tester.pumpAndSettle();
-    expect(find.text('Event filters'), findsOneWidget);
-    await tester.tap(find.text('Reset'));
-    await tester.pumpAndSettle();
-    expect(find.text('Event filters'), findsNothing);
+        await tester.tap(find.text('Filters'));
+        await tester.pumpAndSettle();
+        expect(find.text(VisitorGateAction.filterEvents.title), findsOneWidget);
+        await tester.ensureVisible(find.text('Not now'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(find.text(VisitorGateAction.filterEvents.title), findsNothing);
 
-    await tester.tap(find.text('Explore'));
-    await tester.pumpAndSettle();
-    final collections = find.text('Collections');
-    expect(collections, findsOneWidget);
-    await tester.tap(collections);
-    await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(TournamentsPane)),
+        // A signed-in player can open and reset the same filter controls.
+        debugVisitorGateNeedsAccount = false;
+        addTearDown(() => debugVisitorGateNeedsAccount = null);
+        await tester.tap(find.text('Filters'));
+        await tester.pumpAndSettle();
+        expect(find.text('Event filters'), findsOneWidget);
+        await tester.tap(find.text('Reset'));
+        await tester.pumpAndSettle();
+        expect(find.text('Event filters'), findsNothing);
+
+        await tester.tap(find.text('Explore'));
+        await tester.pumpAndSettle();
+        final collections = find.text('Collections');
+        expect(collections, findsOneWidget);
+        await tester.tap(collections);
+        await tester.pumpAndSettle();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(TournamentsPane)),
+        );
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.collections,
+        );
+        expect(tester.takeException(), isNull);
+      },
+      skip: !kIsWeb,
     );
-    expect(
-      container.read(desktopTabsProvider).active?.kind,
-      TabKind.collections,
-    );
-    expect(tester.takeException(), isNull);
-  }, skip: !kIsWeb);
+  }
 
   testWidgets('phone Home uses four destinations and retains Today on swipe', (
     tester,

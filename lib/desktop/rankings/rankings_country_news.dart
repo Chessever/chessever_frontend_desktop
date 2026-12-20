@@ -184,8 +184,8 @@ class _FederationStoryRow extends StatelessWidget {
               children: [
                 Text(
                   story.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -198,9 +198,13 @@ class _FederationStoryRow extends StatelessWidget {
             ),
           ),
           if (link?.id != null)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 8),
-              child: Icon(FIcons.chevronRight, size: 16, color: kWhiteColor70),
+              child: Icon(
+                FIcons.chevronRight,
+                size: 16,
+                color: context.chessColors.secondary,
+              ),
             ),
         ],
       ),

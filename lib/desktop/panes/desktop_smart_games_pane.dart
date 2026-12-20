@@ -178,7 +178,7 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
     // Players puts two lists side by side (leaderboard, scorecard), neither
     // of which owns the page, so that section keeps its header.
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: CollapsingHeaderLayout(
         resetKey: (type, miniaturesSection),
         enabled:
@@ -209,8 +209,8 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
                       children: [
                         Text(
                           copy.title,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 24,
                             fontWeight: FontWeight.w800,
                           ),
@@ -219,7 +219,9 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
                         Text(
                           copy.subtitle,
                           style: TextStyle(
-                            color: kWhiteColor.withValues(alpha: 0.68),
+                            color: context.chessColors.subduedText(
+                              darkAlpha: 0.68,
+                            ),
                             fontSize: 13,
                           ),
                         ),
@@ -1002,9 +1004,9 @@ class _SmartGamesTable extends ConsumerWidget {
 
     return DecoratedSliver(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       // Keep the column headings and rows in one paint order. Separate
       // slivers can paint the divider over a selected row at fractional DPR.
@@ -1085,8 +1087,8 @@ class _SmartGamesTableHeader extends StatelessWidget {
     return Container(
       height: height,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: const Row(
         children: [
@@ -1119,8 +1121,8 @@ class _HeaderText extends StatelessWidget {
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 10,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.5,
@@ -1162,8 +1164,8 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
         game.effectiveGameStatus == GameStatus.ongoing ? 'LIVE' : 'DONE';
     final statusColor =
         game.effectiveGameStatus == GameStatus.ongoing
-            ? kPrimaryColor
-            : kWhiteColor70;
+            ? context.chessColors.accent
+            : context.chessColors.secondary;
     return MouseRegion(
       onEnter: (_) {
         if (!scrollHoverSuppressed && !_hovered) {
@@ -1190,13 +1192,17 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
           decoration: BoxDecoration(
             color:
                 widget.selected
-                    ? kPrimaryColor.withValues(alpha: 0.12)
-                    : (_hovered ? kBlack3Color.withValues(alpha: 0.55) : null),
+                    ? context.chessColors.accent.withValues(alpha: 0.12)
+                    : (_hovered
+                        ? context.chessColors.hover.withValues(alpha: 0.55)
+                        : null),
             border:
                 widget.showDivider
                     ? Border(
                       bottom: BorderSide(
-                        color: kDividerColor.withValues(alpha: 0.75),
+                        color: context.chessColors.divider.withValues(
+                          alpha: 0.75,
+                        ),
                       ),
                     )
                     : null,
@@ -1265,8 +1271,8 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
                         child: Text(
                           desktopGameAverageRating(game).toString(),
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             fontFeatures: [FontFeature.tabularFigures()],
@@ -1280,8 +1286,8 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
                           _smartGameEventLabel(game),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                           ),
                         ),
@@ -1314,7 +1320,10 @@ class _PlayerCell extends StatelessWidget {
           Text(
             player.title,
             style: TextStyle(
-              color: muted ? kWhiteColor70 : kPrimaryColor,
+              color:
+                  muted
+                      ? context.chessColors.secondary
+                      : context.chessColors.accent,
               fontSize: 11,
               fontWeight: FontWeight.w800,
             ),
@@ -1326,8 +1335,8 @@ class _PlayerCell extends StatelessWidget {
             player.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
             ),
@@ -1337,8 +1346,8 @@ class _PlayerCell extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             player.rating.toString(),
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 11.5,
               fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -1378,8 +1387,8 @@ class _ResultCell extends StatelessWidget {
     };
     return Text(
       label,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w800,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -1407,7 +1416,7 @@ class _PaneMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = error ? Colors.redAccent : kPrimaryColor;
+    final color = error ? Colors.redAccent : context.chessColors.accent;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -1418,8 +1427,8 @@ class _PaneMessage extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -1429,14 +1438,14 @@ class _PaneMessage extends StatelessWidget {
               message,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.64),
+                color: context.chessColors.subduedText(darkAlpha: 0.64),
                 fontSize: 13,
               ),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 16),
               FTheme(
-                data: FThemes.zinc.dark,
+                data: context.chessColors.forui,
                 child: FButton(
                   style: FButtonStyle.outline(),
                   onPress: onAction,
@@ -1465,9 +1474,9 @@ class _SmartGamesLoadingSkeleton extends StatelessWidget {
 
         return Skeletonizer(
           ignorePointers: true,
-          effect: const ShimmerEffect(
+          effect: ShimmerEffect(
             baseColor: kBlackColor,
-            highlightColor: kDarkGreyColor,
+            highlightColor: context.chessColors.raised,
           ),
           child: DesktopScrollHost(
             child: CustomScrollView(
@@ -1553,9 +1562,9 @@ class _SmartSkeletonGameCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: EdgeInsets.all(compact ? 10 : 12),
@@ -1604,9 +1613,9 @@ class _InlineLoader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Skeletonizer(
       ignorePointers: true,
-      effect: const ShimmerEffect(
+      effect: ShimmerEffect(
         baseColor: kBlackColor,
-        highlightColor: kDarkGreyColor,
+        highlightColor: context.chessColors.raised,
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),

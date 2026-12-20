@@ -39,10 +39,11 @@ Future<bool> showDesktopBillingIssueDialog(
     context,
     maxWidth: 480,
     title: 'Payment failed',
-    builder: (ctx) => _BillingIssueBody(
-      expirationDate: expirationDate,
-      provider: provider,
-    ),
+    builder:
+        (ctx) => _BillingIssueBody(
+          expirationDate: expirationDate,
+          provider: provider,
+        ),
   );
   return result == true;
 }
@@ -162,12 +163,12 @@ class _BillingIssueBody extends StatelessWidget {
               width: 56,
               height: 56,
               decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.12),
+                color: context.chessColors.accent.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.credit_card_off_rounded,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 size: 28,
               ),
             ),
@@ -189,7 +190,7 @@ class _BillingIssueBody extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               height: 1.45,
-              color: Colors.white.withValues(alpha: 0.72),
+              color: context.chessColors.secondary,
             ),
           ),
           const SizedBox(height: 24),

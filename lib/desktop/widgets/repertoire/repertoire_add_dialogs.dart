@@ -172,7 +172,7 @@ class _PositionDialog extends HookWidget {
           Text(
             label ??
                 (line.atStart && !fixed ? 'Play a line' : 'Custom position'),
-            style: RepertoireType.heading,
+            style: RepertoireType.heading(context),
           ),
           const SizedBox(height: 6),
           Text(
@@ -181,10 +181,10 @@ class _PositionDialog extends HookWidget {
                 : line.atStart && !fixed
                 ? 'Drag a piece or click two squares to make a move.'
                 : 'Games that reach this position will appear in your repertoire.',
-            style: RepertoireType.note,
+            style: RepertoireType.note(context),
           ),
           const SizedBox(height: 18),
-          const Text('Position name', style: RepertoireType.body),
+          Text('Position name', style: RepertoireType.body(context)),
           const SizedBox(height: 8),
           RepertoireField(
             key: const ValueKey('repertoire-position-title'),
@@ -195,7 +195,7 @@ class _PositionDialog extends HookWidget {
           ),
           if (!fixed) ...[
             const SizedBox(height: 20),
-            const Text('Paste FEN or moves', style: RepertoireType.body),
+            Text('Paste FEN or moves', style: RepertoireType.body(context)),
             const SizedBox(height: 8),
             RepertoireField(
               key: const ValueKey('repertoire-position-fen'),
@@ -209,12 +209,14 @@ class _PositionDialog extends HookWidget {
             if (error.value case final problem?)
               Text(
                 problem,
-                style: RepertoireType.meta.copyWith(color: kRedColor),
+                style: RepertoireType.meta(
+                  context,
+                ).copyWith(color: context.chessColors.error),
               )
             else
-              const Text(
+              Text(
                 'You can keep playing from the pasted position.',
-                style: RepertoireType.meta,
+                style: RepertoireType.meta(context),
               ),
           ],
         ],
@@ -227,7 +229,7 @@ class _PositionDialog extends HookWidget {
           children: [
             Text(
               fixed ? 'Save position to Repertoire' : 'Add a position',
-              style: RepertoireType.title,
+              style: RepertoireType.title(context),
             ),
             const SizedBox(height: 18),
             Flexible(
@@ -311,10 +313,10 @@ class _PositionDialog extends HookWidget {
       note:
           added.value
               ? const Center(child: RepertoireAddedNote('Position added'))
-              : const Text(
+              : Text(
                 'Games that reach it show up, live ones too.',
                 textAlign: TextAlign.center,
-                style: RepertoireType.note,
+                style: RepertoireType.note(context),
               ),
       children: [
         SliverPadding(
@@ -325,7 +327,7 @@ class _PositionDialog extends HookWidget {
               children: [
                 if (ready) ...[
                   if (label != null) ...[
-                    Text(label, style: RepertoireType.heading),
+                    Text(label, style: RepertoireType.heading(context)),
                     const SizedBox(height: 8),
                   ],
                   RepertoireField(
@@ -349,23 +351,23 @@ class _PositionDialog extends HookWidget {
                       height: 44,
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.content_paste_rounded,
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                             size: 18,
                           ),
                           const SizedBox(width: 10),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               'Paste FEN or moves',
-                              style: RepertoireType.body,
+                              style: RepertoireType.body(context),
                             ),
                           ),
                           Icon(
                             entering.value
                                 ? Icons.expand_less
                                 : Icons.expand_more,
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                           ),
                         ],
                       ),
@@ -383,7 +385,9 @@ class _PositionDialog extends HookWidget {
                   if (error.value case final problem?)
                     Text(
                       problem,
-                      style: RepertoireType.note.copyWith(color: kRedColor),
+                      style: RepertoireType.note(
+                        context,
+                      ).copyWith(color: context.chessColors.error),
                     ),
                 ],
               ],

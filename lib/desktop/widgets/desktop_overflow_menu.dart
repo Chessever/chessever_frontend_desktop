@@ -34,7 +34,7 @@ class DesktopOverflowMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final first = actions.where((action) => action.onPress != null).firstOrNull;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopoverMenu(
         semanticsLabel: tooltip,
         autofocus: true,
@@ -51,7 +51,9 @@ class DesktopOverflowMenu extends StatelessWidget {
           FItem item(DesktopOverflowAction action) {
             final press = action.onPress;
             final color =
-                action.destructive && press != null ? kDangerColor : null;
+                action.destructive && press != null
+                    ? context.chessColors.danger
+                    : null;
             return FItem(
               title: Text(action.label, style: TextStyle(color: color)),
               prefix: Icon(action.icon, color: color, size: 16),

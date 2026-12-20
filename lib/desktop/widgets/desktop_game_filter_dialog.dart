@@ -44,7 +44,7 @@ Future<GameFilter?> showDesktopGameFilterDialog({
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: _DesktopGameFilterDialog(
             initialFilter: currentFilter,
             showFormatFilter: showFormatFilter,
@@ -93,13 +93,13 @@ class DesktopGameFilterButton extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Text(
                   '$activeCount',
-                  style: const TextStyle(
-                    color: kBackgroundColor,
+                  style: TextStyle(
+                    color: context.chessColors.background,
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     height: 1,
@@ -209,7 +209,7 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380, maxHeight: 600),
           child: Material(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(8),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -328,7 +328,7 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
                                   iconColor:
                                       (v) =>
                                           v == GameColorFilter.white
-                                              ? kWhiteColor
+                                              ? context.chessColors.foreground
                                               : null,
                                   onChanged: (v) => setState(() => _color = v),
                                 ),
@@ -371,12 +371,16 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       child: Row(
         children: [
-          const Icon(Icons.tune_outlined, size: 14, color: kPrimaryColor),
+          Icon(
+            Icons.tune_outlined,
+            size: 14,
+            color: context.chessColors.accent,
+          ),
           const SizedBox(width: 8),
-          const Text(
+          Text(
             'Filters',
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 13,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
@@ -387,13 +391,13 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.16),
+                color: context.chessColors.accent.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(4),
               ),
-              child: const Text(
+              child: Text(
                 'Active',
                 style: TextStyle(
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.6,
@@ -480,8 +484,8 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
   Widget _actions(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         children: [
@@ -598,8 +602,8 @@ class _FilterSection extends StatelessWidget {
           children: [
             Text(
               title.toUpperCase(),
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.7,
@@ -609,8 +613,8 @@ class _FilterSection extends StatelessWidget {
             if (subtitle != null)
               Text(
                 subtitle!,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -688,17 +692,20 @@ class _FilterChipButtonState extends State<_FilterChipButton> {
   @override
   Widget build(BuildContext context) {
     final selected = widget.selected;
-    final accent = selected ? kPrimaryColor : kWhiteColor70;
+    final accent =
+        selected ? context.chessColors.accent : context.chessColors.secondary;
     final border =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.55)
+            ? context.chessColors.accent.withValues(alpha: 0.55)
             : (_hovered
-                ? kWhiteColor.withValues(alpha: 0.30)
-                : kWhiteColor.withValues(alpha: 0.12));
+                ? context.chessColors.foreground.withValues(alpha: 0.30)
+                : context.chessColors.foreground.withValues(alpha: 0.12));
     final bg =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.12)
-            : (_hovered ? kBlack3Color : kBlack3Color.withValues(alpha: 0.55));
+            ? context.chessColors.accent.withValues(alpha: 0.12)
+            : (_hovered
+                ? context.chessColors.hover
+                : context.chessColors.hover.withValues(alpha: 0.55));
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
@@ -718,7 +725,12 @@ class _FilterChipButtonState extends State<_FilterChipButton> {
             // Icon and label colours fade on the same clock as the fill, so
             // a toggle doesn't snap the text while the chip eases.
             child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: selected ? kWhiteColor : kWhiteColor70),
+              tween: ColorTween(
+                end:
+                    selected
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
+              ),
               duration: _chipFade,
               curve: Curves.easeOutCubic,
               builder:
@@ -833,12 +845,12 @@ class _YearRangeState extends State<_YearRange> {
                   setState(() => _range = reset);
                   widget.onChanged(reset.start.round(), reset.end.round());
                 },
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.only(bottom: 6),
                   child: Text(
                     'Reset',
                     style: TextStyle(
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.5,

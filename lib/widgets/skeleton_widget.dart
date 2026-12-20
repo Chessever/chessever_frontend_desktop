@@ -18,8 +18,14 @@ class SkeletonWidget extends StatelessWidget {
       ignoreContainers: true,
       ignorePointers: true,
       effect: ShimmerEffect(
-        baseColor: kBlackColor,
-        highlightColor: kDarkGreyColor,
+        baseColor:
+            context.chessColors.isLight
+                ? context.chessColors.divider
+                : kBlackColor,
+        highlightColor:
+            context.chessColors.isLight
+                ? context.chessColors.background
+                : kDarkGreyColor,
       ),
       child: child,
     );

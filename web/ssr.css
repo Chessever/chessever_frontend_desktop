@@ -1,4 +1,19 @@
 /* Public HTML, scoped away from the Flutter view and the boot error panel. */
+html[data-theme="light"] #public-page-preview {
+  --accent: #005f7f;
+  --line: #e4e4e7;
+  --panel: #fff;
+  --hover: #ebebef;
+  --muted: #52525b;
+  --article: #27272a;
+  --nav: #e5f3ff;
+  --nav-edge: #c6dff4;
+  --active: #006987;
+  --selected: #bfe2ff;
+  --positive: #066835;
+  --negative: #b51f32;
+  --dock: #fffffff5;
+}
 #public-page-preview {
   --accent: #0fb4e5;
   --line: #2c2c2e;
@@ -11,10 +26,10 @@
   & main { display: grid; grid-template-columns: 240px 1fr; min-height: 100%; }
   & aside {
     position: sticky; top: 0; height: 100dvh; overflow: auto;
-    background: var(--panel); border-right: 1px solid var(--line); padding: 10px;
+    background: var(--nav, var(--panel)); border-right: 1px solid var(--nav-edge, var(--line)); padding: 10px;
   }
   & a { color: inherit; text-decoration: none; }
-  & a:hover { color: #fff; background: var(--hover); }
+  & a:hover { color: var(--ink, #fff); background: var(--hover); }
   & a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   & nav, & .toolbar, & form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   & nav { margin-block: 10px; }
@@ -22,13 +37,13 @@
     border-radius: 8px; padding: 8px 12px; display: flex; gap: 12px;
     align-items: center; font-weight: 600; color: var(--muted); font-size: 13px;
   }
-  & .brand { font-size: 18px; font-weight: 800; color: white; }
+  & .brand { font-size: 18px; font-weight: 800; color: var(--ink, white); }
   & .brand img { width: 28px; border-radius: 7px; }
   & aside nav { display: grid; gap: 4px; }
   & aside nav a { min-height: 42px; }
   & aside svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linejoin: round; stroke-linecap: round; }
-  & [aria-current], & nav a[aria-current] { background: #0fb4e51a; color: #62d6fc; }
-  & .tabbar { display: flex; align-items: center; height: 42px; border-bottom: 1px solid var(--line); background: var(--panel); padding: 4px 10px; gap: 6px; }
+  & [aria-current], & nav a[aria-current] { background: var(--selected, #0fb4e51a); color: var(--active, #62d6fc); }
+  & .tabbar { display: flex; align-items: center; height: 42px; border-bottom: 1px solid var(--nav-edge, var(--line)); background: var(--nav, var(--panel)); padding: 4px 10px; gap: 6px; }
   & .tabbar span { padding: 6px 14px; border-radius: 7px; background: var(--hover); font: 600 13px system-ui; max-width: 250px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   & .tabbar a { font-size: 18px; padding-block: 2px; }
   & .pane { padding: 16px 24px 48px; }
@@ -37,7 +52,7 @@
   & h3 { font-size: 15px; margin: 14px 0 6px; }
   & p { margin: 6px 0; color: var(--muted); }
   & article { max-width: 880px; margin: 12px auto; font-size: 15px; line-height: 1.65; }
-  & article p { margin: 12px 0; color: #dadadd; }
+  & article p { margin: 12px 0; color: var(--article, #dadadd); }
   & ul { padding: 0; list-style: none; }
   & li { padding: 12px; border-bottom: 1px solid var(--line); }
   & .grid, & .cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(340px,100%),1fr)); gap: 10px; }
@@ -50,13 +65,13 @@
   /* Offscreen cards skip rendering, so their covers download only as they
      near the viewport rather than all at once while the app boots. */
   & .grid li, & .cards a { content-visibility: auto; contain-intrinsic-size: auto 110px; }
-  & .cover { position: relative; flex: none; display: grid; place-items: center; width: 108px; aspect-ratio: 5/4; overflow: hidden; background: var(--hover); color: #65d7fa; border-radius: 8px; font-weight: 700; }
+  & .cover { position: relative; flex: none; display: grid; place-items: center; width: 108px; aspect-ratio: 5/4; overflow: hidden; background: var(--hover); color: var(--active, #65d7fa); border-radius: 8px; font-weight: 700; }
   & .cover > span { position: absolute; inset: 0; background: center / cover no-repeat; }
   & article > .cover { width: 100%; aspect-ratio: 16 / 9; }
   & .panel + .panel { margin-top: 10px; }
   & .cards a { font-size: 14px; }
-  & .stats span:first-child b { color: #53cf97; }
-  & .stats span:last-child b { color: #ff7878; }
+  & .stats span:first-child b { color: var(--positive, #53cf97); }
+  & .stats span:last-child b { color: var(--negative, #ff7878); }
   & .tabs, & nav[aria-label="Event sections"], & nav[aria-label="Event directories"] {
     flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; padding-block: 6px; border-bottom: 1px solid var(--line);
     & a { flex: none; }
@@ -65,7 +80,7 @@
   & input, & button, & summary { font: inherit; color: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 100%; }
   & summary, & button { cursor: pointer; }
   & details { position: relative; }
-  & summary small { position: absolute; left: 9px; top: -8px; background: #141416; padding-inline: 4px; color: var(--muted); }
+  & summary small { position: absolute; left: 9px; top: -8px; background: var(--page-bg, #141416); padding-inline: 4px; color: var(--muted); }
   & details nav { position: absolute; top: 100%; left: 0; z-index: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; width: min(260px,75vw); max-height: 300px; overflow: auto; display: grid; }
   & .scroll { overflow: auto; }
   & table { border-collapse: collapse; width: 100%; text-align: left; font-variant-numeric: tabular-nums; }
@@ -77,7 +92,7 @@
   & .profile p { font-size: 12px; }
   & .ratings { display: flex; margin-left: auto; gap: 8px; }
   & .ratings a { flex: 1; padding: 8px 14px; color: var(--muted); font-size: 12px; }
-  & .ratings b { display: block; color: white; font-size: 21px; }
+  & .ratings b { display: block; color: var(--ink, white); font-size: 21px; }
   & .profile + nav a { border-radius: 0; }
   & .profile + nav a[aria-current] { background: none; box-shadow: inset 0 -2px var(--accent); }
   & .dashboard { display: grid; grid-template-columns: 62fr 38fr; gap: 12px; margin-block: 12px; }
@@ -97,7 +112,7 @@
   @media (width < 700px), (pointer: coarse) and (width < 1000px) and (height < 500px) {
     & main { display: block; }
     & .tabbar, & .brand, & aside nav a { display: none; }
-    & aside { position: fixed; inset: auto auto max(12px,env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); z-index: 2; padding: 4px; height: auto; border: 1px solid #ffffff24; border-radius: 30px; background: #252527ee; }
+    & aside { position: fixed; inset: auto auto max(12px,env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); z-index: 2; padding: 4px; height: auto; border: 1px solid var(--nav-edge, #ffffff24); border-radius: 30px; background: var(--dock, #252527ee); }
     & aside nav { display: flex; flex-wrap: nowrap; margin: 0; }
     & aside nav :is([href="./"],[href="events"],[href="search"]) { display: flex; width: 60px; height: 46px; border-radius: 26px; }
     & form { display: grid; width: 100%; grid-template-columns: 1fr 132px auto; }

@@ -164,7 +164,7 @@ class _ArchivePage extends HookWidget {
     final competition = SizedBox(
       width: 220,
       child: FTheme(
-        data: sitePageControlsTheme,
+        data: sitePageControlsTheme(context),
         child: Semantics(
           container: true,
           label: 'Competition',
@@ -187,7 +187,7 @@ class _ArchivePage extends HookWidget {
     final yearSelect = SizedBox(
       width: 150,
       child: FTheme(
-        data: sitePageControlsTheme,
+        data: sitePageControlsTheme(context),
         child: Semantics(
           container: true,
           label: 'Year',
@@ -220,7 +220,7 @@ class _ArchivePage extends HookWidget {
               children: [
                 Text(
                   'Some updates are unavailable. Latest saved result: ${_date(value.editions.first.date)}.',
-                  style: kSiteBodyStyle,
+                  style: kSiteBodyStyle(context),
                 ),
                 sitePagePill(
                   label: 'Retry',
@@ -230,8 +230,9 @@ class _ArchivePage extends HookWidget {
               ],
             ),
           switch (view) {
-            ChesscomArchiveView.edition => _editionPage(edition),
+            ChesscomArchiveView.edition => _editionPage(context, edition),
             ChesscomArchiveView.player => _playerPage(
+              context,
               chesscomEarnings(value.editions)[location.detail],
             ),
             _ => _ArchiveList(
@@ -256,7 +257,7 @@ class _ArchivePage extends HookWidget {
           onPress: onRetry,
         ),
       ),
-      _ => const Text('Loading the archive…', style: kSiteBodyStyle),
+      _ => Text('Loading the archive…', style: kSiteBodyStyle(context)),
     };
 
     return SitePageFrame(
@@ -296,8 +297,8 @@ class _ArchivePage extends HookWidget {
     );
   }
 
-  Widget _editionPage(ChesscomEdition? edition) {
-    if (edition == null) return _missing('Edition unavailable');
+  Widget _editionPage(BuildContext context, ChesscomEdition? edition) {
+    if (edition == null) return _missing(context, 'Edition unavailable');
     final sources = edition.sources.where((source) {
       final uri = Uri.tryParse(source);
       return uri?.scheme == 'https' &&
@@ -317,24 +318,24 @@ class _ArchivePage extends HookWidget {
             ),
           ),
         ], onLink),
-        _heading(edition.name, lead: true),
+        _heading(context, edition.name, lead: true),
         Text(
           '${_date(edition.date)}${edition.dateVerified ? '' : ' · Date under review'}',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
         if (edition.partialAwards)
-          const Text(
+          Text(
             'Partial award record. The recipient list may be incomplete.',
-            style: kSiteBodyStyle,
+            style: kSiteBodyStyle(context),
           ),
         if (edition.coverage case final coverage?)
-          Text(coverage, style: kSiteBodyStyle),
+          Text(coverage, style: kSiteBodyStyle(context)),
         if (edition.winningAward?.name ?? edition.resultWinner
             case final winner?)
-          Text('Winner: $winner', style: kSiteBodyStyle),
-        _heading('Prize recipients'),
+          Text('Winner: $winner', style: kSiteBodyStyle(context)),
+        _heading(context, 'Prize recipients'),
         if (edition.awards.isEmpty)
-          const Text('No monetary awards verified.', style: kSiteBodyStyle)
+          Text('No monetary awards verified.', style: kSiteBodyStyle(context))
         else
           SiteTableView(
             table: SiteTable(
@@ -358,7 +359,7 @@ class _ArchivePage extends HookWidget {
             onLink: onLink,
           ),
         if (edition.games.isNotEmpty) ...[
-          _heading('Games'),
+          _heading(context, 'Games'),
           _links([
             for (final archive in edition.games)
               SiteLink(
@@ -368,11 +369,11 @@ class _ArchivePage extends HookWidget {
               ),
           ], onLink),
         ],
-        _heading('Sources'),
+        _heading(context, 'Sources'),
         if (sources.isEmpty)
-          const Text(
+          Text(
             'No official source link is available for this historical record.',
-            style: kSiteBodyStyle,
+            style: kSiteBodyStyle(context),
           )
         else
           _links([
@@ -392,8 +393,8 @@ class _ArchivePage extends HookWidget {
     );
   }
 
-  Widget _playerPage(ChesscomEarnings? entry) {
-    if (entry == null) return _missing('Player unavailable');
+  Widget _playerPage(BuildContext context, ChesscomEarnings? entry) {
+    if (entry == null) return _missing(context, 'Player unavailable');
     final player = entry.player;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -410,17 +411,17 @@ class _ArchivePage extends HookWidget {
               href: desktopWebPlayerPath(player.name, id),
             ),
         ], onLink),
-        _heading('${player.displayName} prize money', lead: true),
-        Text(player.ratingDetails, style: kSiteBodyStyle),
+        _heading(context, '${player.displayName} prize money', lead: true),
+        Text(player.ratingDetails, style: kSiteBodyStyle(context)),
         Text(
           '${_money(entry.cents)} · ${entry.editions.length} prize editions · ${entry.wins.length} wins',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
-        const Text(
+        Text(
           'Recorded awards across covered competitions.',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
-        _heading('Prize history'),
+        _heading(context, 'Prize history'),
         SiteTableView(
           table: SiteTable(
             columns: const ['Event', 'Award', 'Amount'],
@@ -448,11 +449,11 @@ class _ArchivePage extends HookWidget {
     );
   }
 
-  Widget _missing(String title) => Column(
+  Widget _missing(BuildContext context, String title) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: PageGrid.space3,
     children: [
-      _heading(title, lead: true),
+      _heading(context, title, lead: true),
       _links([
         const SiteLink(
           label: 'Browse Chess.com Events',
@@ -471,19 +472,24 @@ Widget _links(List<SiteLink> links, SiteHrefHandler onLink) => SiteInlineLinks(
 
 /// A heading in the archive's body: the app's section style, a little
 /// larger for the record a detail page is about ([lead]).
-Widget _heading(String text, {bool lead = false}) => Padding(
-  padding: const EdgeInsets.only(top: PageGrid.space3),
-  child: Semantics(
-    header: true,
-    child: Text(
-      text,
-      style:
-          lead
-              ? PageTitleRow.sectionStyle.copyWith(fontSize: 20)
-              : PageTitleRow.sectionStyle,
-    ),
-  ),
-);
+Widget _heading(BuildContext context, String text, {bool lead = false}) =>
+    Padding(
+      padding: const EdgeInsets.only(top: PageGrid.space3),
+      child: Semantics(
+        header: true,
+        child: Text(
+          text,
+          style:
+              lead
+                  ? PageTitleRow.sectionStyle
+                      .copyWith(color: context.chessColors.foreground)
+                      .copyWith(fontSize: 20)
+                  : PageTitleRow.sectionStyle.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
+        ),
+      ),
+    );
 
 enum _Metric { amount, wins, podiums }
 
@@ -557,16 +563,18 @@ class _ArchiveList extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 760),
           child: Text(
             kChesscomEventsPage.description,
-            style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+            style: kSiteBodyStyle(
+              context,
+            ).copyWith(color: context.chessColors.secondary),
           ),
         ),
         Text(
           '${selected.length} recorded editions · ${players.length} prize recipients · '
           '${_money(players.values.fold(0, (total, row) => total + row.cents))} USD in documented awards',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
         if (overview && query.isEmpty) ...[
-          _heading('Explore competitions'),
+          _heading(context, 'Explore competitions'),
           _links([
             for (final entry in chesscomCompetitions.entries)
               SiteLink(
@@ -591,9 +599,11 @@ class _ArchiveList extends StatelessWidget {
               children: [
                 Semantics(
                   header: true,
-                  child: const Text(
+                  child: Text(
                     'Player earnings',
-                    style: PageTitleRow.sectionStyle,
+                    style: PageTitleRow.sectionStyle.copyWith(
+                      color: context.chessColors.foreground,
+                    ),
                   ),
                 ),
                 DesktopSegmentedTabs<_Metric>(
@@ -618,9 +628,9 @@ class _ArchiveList extends StatelessWidget {
             ),
           ),
           if (leaders.isEmpty)
-            const Text(
+            Text(
               'No prize recipients in this selection.',
-              style: kSiteBodyStyle,
+              style: kSiteBodyStyle(context),
             )
           else
             _earningsTable(leaders.take(overview ? 7 : limit.value).toList()),
@@ -635,11 +645,11 @@ class _ArchiveList extends StatelessWidget {
             ),
         ],
         if (view != ChesscomArchiveView.earnings) ...[
-          _heading(overview ? 'Recent results' : 'All results'),
+          _heading(context, overview ? 'Recent results' : 'All results'),
           if (results.isEmpty)
-            const Text(
+            Text(
               'No matching editions. Try another player or clear your search.',
-              style: kSiteBodyStyle,
+              style: kSiteBodyStyle(context),
             ),
           for (final edition in results.take(overview ? 5 : limit.value))
             _EditionResult(edition: edition, onLink: onLink),
@@ -666,11 +676,11 @@ class _ArchiveList extends StatelessWidget {
               onPress: () => limit.value += 20,
             ),
           ),
-        _heading('Coverage & sources'),
-        const Text(
+        _heading(context, 'Coverage & sources'),
+        Text(
           'The archive records reported awards and fixed prizes calculated from official results and prize rules. '
           'Coverage starts in 2026. Recorded amounts are gross USD figures.',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
         SiteFaqItem(
           faq: const SiteFaq('How we count prizes', [
@@ -682,11 +692,11 @@ class _ArchiveList extends StatelessWidget {
         ),
         Text(
           '${selected.where((edition) => edition.partialAwards).length} selected editions have partial prize records.',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
-        const Text(
+        Text(
           'Independent coverage by ChessEver. Not affiliated with Chess.com.',
-          style: kSiteBodyStyle,
+          style: kSiteBodyStyle(context),
         ),
       ],
     );
@@ -731,9 +741,9 @@ class _EditionResult extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
     decoration: BoxDecoration(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kDividerColor),
+      border: Border.all(color: context.chessColors.divider),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -743,8 +753,8 @@ class _EditionResult extends StatelessWidget {
           header: true,
           child: Text(
             edition.name,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 15,
               fontWeight: FontWeight.w600,
               height: 1.35,
@@ -760,8 +770,8 @@ class _EditionResult extends StatelessWidget {
                 case final winner?)
               'Winner: $winner',
           ].join(' · '),
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 13,
             height: 1.5,
           ),

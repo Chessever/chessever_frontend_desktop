@@ -170,12 +170,12 @@ class _SavedSmartEventCard extends ConsumerWidget {
                       ),
                 ),
               )
-              : const Padding(
+              : Padding(
                 padding: EdgeInsets.all(8),
                 child: Icon(
                   Icons.bookmark_rounded,
                   size: 16,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                 ),
               ),
     );
@@ -224,7 +224,7 @@ class _SmartEventCardFrameState extends State<_SmartEventCardFrame> {
             decoration: BoxDecoration(
               color: Color.alphaBlend(
                 accent.withValues(alpha: _hovered ? 0.14 : 0.08),
-                kBlack2Color,
+                context.chessColors.panel,
               ),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
@@ -241,8 +241,8 @@ class _SmartEventCardFrameState extends State<_SmartEventCardFrame> {
                         request.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                         ),
@@ -258,7 +258,7 @@ class _SmartEventCardFrameState extends State<_SmartEventCardFrame> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.66),
+                      color: context.chessColors.subduedText(darkAlpha: 0.66),
                       fontSize: 12,
                     ),
                   ),
@@ -266,8 +266,8 @@ class _SmartEventCardFrameState extends State<_SmartEventCardFrame> {
                 const SizedBox(height: 22),
                 Text(
                   '${widget.count} $countLabel',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -310,7 +310,12 @@ class _IconActionState extends State<_IconAction> {
               // Eases with the card's own 140 ms hover fade instead of
               // snapping.
               child: TweenAnimationBuilder<Color?>(
-                tween: ColorTween(end: _hovered ? kWhiteColor : kWhiteColor70),
+                tween: ColorTween(
+                  end:
+                      _hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
+                ),
                 duration: const Duration(milliseconds: 140),
                 curve: Curves.easeOut,
                 builder:

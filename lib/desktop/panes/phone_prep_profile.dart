@@ -209,8 +209,8 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
                   : playerWorkspaceDisplayName(player),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -239,13 +239,19 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: .10),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: .24)),
+        color: context.chessColors.accent.withValues(alpha: .10),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: .24),
+        ),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.account_tree_outlined, size: 16, color: kPrimaryColor),
+          Icon(
+            Icons.account_tree_outlined,
+            size: 16,
+            color: context.chessColors.accent,
+          ),
           SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -253,11 +259,15 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
               ),
             ),
           ),
-          Icon(FIcons.chevronRight, size: 16, color: kPrimaryColor),
+          Icon(
+            FIcons.chevronRight,
+            size: 16,
+            color: context.chessColors.accent,
+          ),
         ],
       ),
     ),
@@ -288,7 +298,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
           path: _public,
           gameCount: totalGames ?? 0,
           kind: PlayerWorkspaceSource.chessever,
-          accent: kPrimaryColor,
+          accent: context.chessColors.accent,
         ),
       for (final s in local)
         if (s.kind != PlayerWorkspaceSource.combined)
@@ -312,7 +322,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
             path: 'account:${account.identityKey}',
             gameCount: 0,
             kind: account.source,
-            accent: _sourceAccentColor(account.source),
+            accent: _sourceAccentColor(context, account.source),
           ),
     ];
     final selected =
@@ -462,7 +472,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
   Widget _sharedProfile() => LayoutBuilder(
     builder: (context, box) {
       final short = box.maxHeight < 475;
-      final local = _statsSources(player);
+      final local = _statsSources(context, player);
       final download =
           local
               .where((s) => s.kind == PlayerWorkspaceSource.chessever)
@@ -638,25 +648,28 @@ class _PrepNeedsGames extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.account_tree_outlined,
             size: 32,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'No games yet',
             style: TextStyle(
               fontSize: 18,
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Download games from a connected account or import a PGN file.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: kWhiteColor70),
+            style: TextStyle(
+              fontSize: 14,
+              color: context.chessColors.secondary,
+            ),
           ),
           const SizedBox(height: 18),
           DesktopDialogButton(
@@ -689,12 +702,12 @@ class _PhoneTrees extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Opening trees',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 17,
                 ),
               ),
@@ -729,14 +742,18 @@ class _PhoneTrees extends StatelessWidget {
                         decoration: BoxDecoration(
                           color:
                               side == option
-                                  ? kPrimaryColor.withValues(alpha: .13)
-                                  : kBlack2Color,
+                                  ? context.chessColors.accent.withValues(
+                                    alpha: .13,
+                                  )
+                                  : context.chessColors.panel,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color:
                                 side == option
-                                    ? kPrimaryColor.withValues(alpha: .52)
-                                    : kDividerColor,
+                                    ? context.chessColors.accent.withValues(
+                                      alpha: .52,
+                                    )
+                                    : context.chessColors.divider,
                           ),
                         ),
                         child: Text(
@@ -745,7 +762,10 @@ class _PhoneTrees extends StatelessWidget {
                               : _prepSideLabel(option),
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: side == option ? kPrimaryColor : kWhiteColor,
+                            color:
+                                side == option
+                                    ? context.chessColors.accent
+                                    : context.chessColors.foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -789,8 +809,8 @@ class _PhoneTreeCard extends StatelessWidget {
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
@@ -798,7 +818,10 @@ class _PhoneTreeCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 subtitle,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -808,7 +831,7 @@ class _PhoneTreeCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(12),
       ),
       child: LayoutBuilder(

@@ -157,6 +157,7 @@ class _PlayRatingChartState extends State<PlayRatingChart>
                 return CustomPaint(
                   size: _lastSize,
                   painter: _PlayRatingChartPainter(
+                    palette: context.chessColors,
                     points: pts,
                     accent: widget.accent,
                     progress: _progress.value,
@@ -175,7 +176,9 @@ class _PlayRatingChartState extends State<PlayRatingChart>
 }
 
 class _PlayRatingChartPainter extends CustomPainter {
+  final ChessColors palette;
   _PlayRatingChartPainter({
+    required this.palette,
     required this.points,
     required this.accent,
     required this.progress,
@@ -318,7 +321,7 @@ class _PlayRatingChartPainter extends CustomPainter {
       final pt = xy(nearestIdx);
       final guidePaint =
           Paint()
-            ..color = kWhiteColor.withValues(alpha: 0.18)
+            ..color = palette.foreground.withValues(alpha: 0.18)
             ..strokeWidth = 1;
       canvas.drawLine(
         Offset(pt.dx, plotRect.top),
@@ -334,7 +337,7 @@ class _PlayRatingChartPainter extends CustomPainter {
   void _paintGrid(Canvas canvas, Rect rect) {
     final gridPaint =
         Paint()
-          ..color = kDividerColor.withValues(alpha: 0.55)
+          ..color = palette.divider.withValues(alpha: 0.55)
           ..strokeWidth = 1;
     for (var i = 0; i <= 4; i++) {
       final y = rect.top + rect.height * i / 4;
@@ -344,9 +347,9 @@ class _PlayRatingChartPainter extends CustomPainter {
 
   void _paintEmptyHint(Canvas canvas, Rect rect) {
     final tp = TextPainter(
-      text: const TextSpan(
+      text: TextSpan(
         text: 'No rated games yet.',
-        style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
+        style: TextStyle(color: palette.hint, fontSize: 12),
       ),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: rect.width);
@@ -362,7 +365,7 @@ class _PlayRatingChartPainter extends CustomPainter {
           text: value.round().toString(),
           style: TextStyle(
             fontFamily: axisFontFamily,
-            color: kSecondaryTextColor,
+            color: palette.hint,
             fontSize: 10,
             fontFeatures: const [FontFeature.tabularFigures()],
             fontWeight: FontWeight.w700,
@@ -411,7 +414,7 @@ class _PlayRatingChartPainter extends CustomPainter {
         text: fmt(first),
         style: TextStyle(
           fontFamily: axisFontFamily,
-          color: kSecondaryTextColor,
+          color: palette.hint,
           fontSize: 10,
           fontWeight: FontWeight.w700,
         ),
@@ -425,7 +428,7 @@ class _PlayRatingChartPainter extends CustomPainter {
         text: fmt(last),
         style: TextStyle(
           fontFamily: axisFontFamily,
-          color: kSecondaryTextColor,
+          color: palette.hint,
           fontSize: 10,
           fontWeight: FontWeight.w700,
         ),
@@ -444,10 +447,10 @@ class _PlayRatingChartPainter extends CustomPainter {
     final deltaText = point.delta >= 0 ? '+${point.delta}' : '${point.delta}';
     final deltaColor =
         point.delta > 0
-            ? kGreenColor
+            ? palette.statusGreen
             : point.delta < 0
-            ? kRedColor
-            : kSecondaryTextColor;
+            ? palette.error
+            : palette.hint;
 
     final months = [
       'Jan',
@@ -469,8 +472,8 @@ class _PlayRatingChartPainter extends CustomPainter {
     final tpDate = TextPainter(
       text: TextSpan(
         text: dateLabel,
-        style: const TextStyle(
-          color: kSecondaryTextColor,
+        style: TextStyle(
+          color: palette.hint,
           fontSize: 10,
           fontWeight: FontWeight.w700,
         ),
@@ -483,8 +486,8 @@ class _PlayRatingChartPainter extends CustomPainter {
         children: [
           TextSpan(
             text: '${point.rating}',
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: palette.foreground,
               fontSize: 14,
               fontWeight: FontWeight.w900,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -523,12 +526,12 @@ class _PlayRatingChartPainter extends CustomPainter {
     );
     canvas.drawRRect(
       box,
-      Paint()..color = kBlack2Color.withValues(alpha: 0.96),
+      Paint()..color = palette.panel.withValues(alpha: 0.96),
     );
     canvas.drawRRect(
       box,
       Paint()
-        ..color = kDividerColor
+        ..color = palette.divider
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
@@ -587,6 +590,7 @@ class _PlayRatingChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PlayRatingChartPainter old) =>
+      old.palette != palette ||
       old.points != points ||
       old.progress != progress ||
       old.axisFontFamily != axisFontFamily ||

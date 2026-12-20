@@ -70,8 +70,8 @@ class CollapsedHeaderBar extends StatelessWidget {
       title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 15,
         fontWeight: FontWeight.w700,
       ),
@@ -86,9 +86,9 @@ class CollapsedHeaderBar extends StatelessWidget {
     return Container(
       height: height,
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      decoration: const BoxDecoration(
-        color: kBackgroundColor,
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.background,
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: LayoutBuilder(
         builder: (context, bounds) {

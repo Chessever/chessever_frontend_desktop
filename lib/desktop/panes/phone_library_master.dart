@@ -220,9 +220,9 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
         );
       }
       if (games.games.isEmpty) {
-        return const Text(
+        return Text(
           'No games found',
-          style: TextStyle(color: kWhiteColor70),
+          style: TextStyle(color: context.chessColors.secondary),
         );
       }
       return null;
@@ -258,8 +258,8 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                     icon: Badge.count(
                       count: filter.activeFilterCount,
                       isLabelVisible: filter.hasActiveFilters,
-                      backgroundColor: kPrimaryColor,
-                      textColor: kBackgroundColor,
+                      backgroundColor: context.chessColors.accent,
+                      textColor: context.chessColors.background,
                       child: const Icon(FIcons.slidersHorizontal),
                     ),
                     onPress: filters,
@@ -326,8 +326,8 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                                 '${games.hasMore ? '+' : ''} games found'
                                 '${games.totalCountIsEstimate ? ' in the newest 6,000' : ''}'
                             : '${estimate ? '~' : ''}${formatCompactCount(count)} games',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                         ),
                       ),

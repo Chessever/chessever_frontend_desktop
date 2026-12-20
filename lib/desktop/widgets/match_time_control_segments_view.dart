@@ -32,8 +32,6 @@ String _semanticsLabel(MatchTimeControlSegment segment) =>
     '${segment.label}, games ${segment.firstGame} to ${segment.lastGame}'
     '${segment.finishedGames > 0 ? ', ${matchSegmentScoreLabel(segment)}' : ''}';
 
-final Color _muted = kWhiteColor.withValues(alpha: 0.46);
-
 const TextStyle _labelStyle = TextStyle(
   fontSize: 10,
   fontWeight: FontWeight.w700,
@@ -52,7 +50,8 @@ class MatchSegmentDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = _labelStyle.copyWith(color: _muted);
+    final muted = context.chessColors.metadata;
+    final style = _labelStyle.copyWith(color: muted);
     return Semantics(
       container: true,
       label: _semanticsLabel(segment),
@@ -61,14 +60,14 @@ class MatchSegmentDivider extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 6, 12, 1),
           child: Row(
             children: [
-              Icon(matchTempoIcon(segment.tempo), size: 11, color: _muted),
+              Icon(matchTempoIcon(segment.tempo), size: 11, color: muted),
               const SizedBox(width: 3),
               Text(segment.label, maxLines: 1, style: style),
               const SizedBox(width: 7),
-              const Expanded(
+              Expanded(
                 child: SizedBox(
                   height: 1,
-                  child: ColoredBox(color: kDividerColor),
+                  child: ColoredBox(color: context.chessColors.divider),
                 ),
               ),
               if (segment.finishedGames > 0) ...[
@@ -103,8 +102,9 @@ class MatchSegmentStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = _labelStyle.copyWith(color: _muted, fontSize: 10.5);
-    final scoreStyle = style.copyWith(color: kWhiteColor70);
+    final muted = context.chessColors.metadata;
+    final style = _labelStyle.copyWith(color: muted, fontSize: 10.5);
+    final scoreStyle = style.copyWith(color: context.chessColors.secondary);
     return Semantics(
       container: true,
       label: segments.map(_semanticsLabel).join('; '),
@@ -119,7 +119,7 @@ class MatchSegmentStrip extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(matchTempoIcon(segment.tempo), size: 11, color: _muted),
+                  Icon(matchTempoIcon(segment.tempo), size: 11, color: muted),
                   const SizedBox(width: 2),
                   Text(segment.label, maxLines: 1, style: style),
                   if (segment.finishedGames > 0) ...[

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:chessever/desktop/widgets/board_3d/board_3d_moves.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
@@ -106,10 +107,15 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(position.dispose);
     addTearDown(() => commandSubscription?.cancel());
+    final dispatcher = tester.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
           home: ValueListenableBuilder(
             valueListenable: position,
             builder:
@@ -193,6 +199,26 @@ void main() {
       'White Player',
     );
 
+    Color toolbarSurface() {
+      final ancestors = find.ancestor(
+        of: find.text('Theme'),
+        matching: find.byType(DecoratedBox),
+      );
+      return (tester.widget<DecoratedBox>(ancestors.first).decoration
+              as BoxDecoration)
+          .color!;
+    }
+
+    final before = jsonDecode(frame().stateMessage)['value']['studio'];
+    expect(toolbarSurface(), const Color(0xff202226));
+    dispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(toolbarSurface(), ChessColors.light.panel);
+    expect(
+      tester.widget<Text>(find.text('Theme')).style?.color,
+      ChessColors.light.secondary,
+    );
+    expect(jsonDecode(frame().stateMessage)['value']['studio'], before);
     final toolbarTop = tester.getTopLeft(find.text('Lighting')).dy;
     await tester.tap(find.text('Lighting'));
     await tester.pumpAndSettle();

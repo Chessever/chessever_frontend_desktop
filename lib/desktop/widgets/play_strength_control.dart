@@ -40,8 +40,8 @@ class PlayStrengthControl extends StatelessWidget {
             else
               Text(
                 playStrengthControlTitle(engine),
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0,
@@ -51,7 +51,10 @@ class PlayStrengthControl extends StatelessWidget {
             Text(
               playStrengthLabel(engine, normalized),
               style: TextStyle(
-                color: compact ? kWhiteColor : kPrimaryColor,
+                color:
+                    compact
+                        ? context.chessColors.foreground
+                        : context.chessColors.accent,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0,
@@ -64,8 +67,8 @@ class PlayStrengthControl extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             caption ?? playStrengthControlCaption(engine),
-            style: const TextStyle(
-              color: kTertiaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.tertiary,
               fontSize: 11,
               height: 1.35,
               letterSpacing: 0,
@@ -116,8 +119,8 @@ class _EloSlider extends StatelessWidget {
       tooltipFormatter: (v) => v.round().toString(),
       style:
           (style) => style.copyWith(
-            activeColor: FWidgetStateMap.all(kPrimaryColor),
-            inactiveColor: FWidgetStateMap.all(kDividerColor),
+            activeColor: FWidgetStateMap.all(context.chessColors.accent),
+            inactiveColor: FWidgetStateMap.all(context.chessColors.divider),
             borderRadius: BorderRadius.circular(999),
             childPadding: const EdgeInsets.symmetric(
               horizontal: 6,
@@ -128,13 +131,14 @@ class _EloSlider extends StatelessWidget {
             thumbStyle:
                 (thumb) => thumb.copyWith(
                   borderWidth: 2,
-                  borderColor: FWidgetStateMap.all(kPrimaryColor),
-                  color: FWidgetStateMap.all(kWhiteColor),
+                  borderColor: FWidgetStateMap.all(context.chessColors.accent),
+                  color: FWidgetStateMap.all(context.chessColors.foreground),
                 ),
           ),
     );
-    final min = Text('${range.$1}', style: _axisStyle);
-    final max = Text('${range.$2}', style: _axisStyle);
+    final labelStyle = _axisStyle.copyWith(color: context.chessColors.hint);
+    final min = Text('${range.$1}', style: labelStyle);
+    final max = Text('${range.$2}', style: labelStyle);
     if (isCompactWebLayout(context)) {
       return Row(spacing: 8, children: [min, Expanded(child: slider), max]);
     }
@@ -235,10 +239,10 @@ class _ModeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FButton.raw(
         selected: selected,
-        style: _modeButtonStyle(selected: selected),
+        style: _modeButtonStyle(context, selected: selected),
         onPress: onPress,
         child:
             !compact
@@ -248,7 +252,10 @@ class _ModeChip extends StatelessWidget {
                     child: Text(
                       option.label,
                       style: TextStyle(
-                        color: selected ? kPrimaryColor : kWhiteColor,
+                        color:
+                            selected
+                                ? context.chessColors.accent
+                                : context.chessColors.foreground,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -274,7 +281,10 @@ class _ModeChip extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: selected ? kPrimaryColor : kWhiteColor,
+                            color:
+                                selected
+                                    ? context.chessColors.accent
+                                    : context.chessColors.foreground,
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0,
@@ -285,8 +295,8 @@ class _ModeChip extends StatelessWidget {
                           option.description,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kSecondaryTextColor,
+                          style: TextStyle(
+                            color: context.chessColors.hint,
                             fontSize: 11,
                             height: 1.25,
                             letterSpacing: 0,
@@ -302,13 +312,13 @@ class _ModeChip extends StatelessWidget {
 }
 
 const TextStyle _axisStyle = TextStyle(
-  color: kSecondaryTextColor,
   fontSize: 12,
   letterSpacing: 0,
   fontFeatures: [FontFeature.tabularFigures()],
 );
 
-FBaseButtonStyle Function(FButtonStyle style) _modeButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _modeButtonStyle(
+  BuildContext context, {
   required bool selected,
 }) {
   return FButtonStyle.ghost(
@@ -316,19 +326,28 @@ FBaseButtonStyle Function(FButtonStyle style) _modeButtonStyle({
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
           color:
-              selected ? kPrimaryColor.withValues(alpha: 0.18) : kBlack3Color,
+              selected
+                  ? context.chessColors.accent.withValues(alpha: 0.18)
+                  : context.chessColors.hover,
           border: Border.all(
             color:
-                selected ? kPrimaryColor : kWhiteColor.withValues(alpha: 0.16),
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.foreground.withValues(alpha: 0.16),
             width: selected ? 1.5 : 1,
           ),
           borderRadius: BorderRadius.circular(8),
         ),
         WidgetState.any: BoxDecoration(
           color:
-              selected ? kPrimaryColor.withValues(alpha: 0.12) : kBlack3Color,
+              selected
+                  ? context.chessColors.accent.withValues(alpha: 0.12)
+                  : context.chessColors.hover,
           border: Border.all(
-            color: selected ? kPrimaryColor : kDividerColor,
+            color:
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.divider,
             width: selected ? 1.5 : 1,
           ),
           borderRadius: BorderRadius.circular(8),

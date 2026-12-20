@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
@@ -6,14 +7,8 @@ import 'package:forui/forui.dart';
 /// design system as the rest of the desktop port instead of next to it.
 ///
 /// Per AGENTS.md §7, desktop chrome (sidebar, dialogs, dropdowns, tooltips)
-/// must use forui — not Material. forui resolves its dialog route + style
-/// from the nearest [FTheme]; most desktop call sites sit under Material
-/// with no [FTheme] ancestor, so [FTheme.of] would silently fall back to
-/// `FThemes.zinc.light`, whose barrier is a near-transparent `0x33` dim
-/// rather than the `0x7A` dim the dark chrome expects. This helper pins the
-/// route style to [FThemes.zinc.dark] and wraps the body in a local
-/// dark [FTheme] — the same trick [DesktopTooltip]/[DesktopDialogButton]
-/// use — so the look is correct regardless of the call site's theme.
+/// use forui. Resolve the barrier from the caller and the content from the
+/// dialog's own context so an open dialog follows theme changes.
 ///
 /// [useRootNavigator] defaults to `true` to match Material's `showDialog`,
 /// keeping dialogs above the whole shell (the export progress dialog also
@@ -39,7 +34,7 @@ Future<T?> showDesktopDialog<T>(
     context: context,
     useRootNavigator: useRootNavigator,
     barrierDismissible: barrierDismissible,
-    routeStyle: (_) => FThemes.zinc.dark.dialogRouteStyle,
+    routeStyle: (_) => context.chessColors.forui.dialogRouteStyle,
     builder: (dialogContext, style, animation) {
       Widget content = child ?? Builder(builder: builder!);
       if (width != null) {
@@ -47,7 +42,7 @@ Future<T?> showDesktopDialog<T>(
       } else if (constraints != null) {
         content = ConstrainedBox(constraints: constraints, child: content);
       }
-      return FTheme(data: FThemes.zinc.dark, child: content);
+      return FTheme(data: dialogContext.chessColors.forui, child: content);
     },
   );
 }

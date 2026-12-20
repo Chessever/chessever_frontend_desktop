@@ -142,19 +142,24 @@ class PhoneNotationFooterButton extends StatelessWidget {
         width: _PhoneNotationFooterWidth.of(context),
         height: kPhoneNotationFooterButtonHeight,
         child: FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: FTappable(
             onPress: onTap,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color:
                     dimmed
-                        ? kBlack3Color.withValues(alpha: 0.5)
+                        ? context.chessColors.hover.withValues(alpha: 0.5)
                         : background == null
-                        ? kBlack3Color
-                        : Color.alphaBlend(background!, kBlack3Color),
+                        ? context.chessColors.hover
+                        : Color.alphaBlend(
+                          background!,
+                          context.chessColors.hover,
+                        ),
                 borderRadius: radius,
-                border: Border.all(color: borderColor ?? kDividerColor),
+                border: Border.all(
+                  color: borderColor ?? context.chessColors.divider,
+                ),
               ),
               child: Stack(
                 children: [
@@ -180,7 +185,9 @@ class PhoneNotationFooterButton extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color:
-                                    dimmed ? kTertiaryTextColor : kWhiteColor,
+                                    dimmed
+                                        ? context.chessColors.tertiary
+                                        : context.chessColors.foreground,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -263,12 +270,14 @@ class PhoneGameReportButton extends StatelessWidget {
                 : 'Generate report',
         semanticsValue: running ? '$percentage percent' : null,
         background:
-            selected && !running ? kPrimaryColor.withValues(alpha: .1) : null,
+            selected && !running
+                ? context.chessColors.accent.withValues(alpha: .1)
+                : null,
         borderColor:
             completed
                 ? const Color(0xFF28833A)
                 : running || selected
-                ? kPrimaryColor.withValues(alpha: 0.7)
+                ? context.chessColors.accent.withValues(alpha: 0.7)
                 : null,
         fill:
             running
@@ -280,7 +289,7 @@ class PhoneGameReportButton extends StatelessWidget {
                     widthFactor: progress,
                     heightFactor: 1,
                     child: ColoredBox(
-                      color: kPrimaryColor.withValues(alpha: 0.16),
+                      color: context.chessColors.accent.withValues(alpha: 0.16),
                     ),
                   ),
                 )
@@ -294,10 +303,10 @@ class PhoneGameReportButton extends StatelessWidget {
           size: 19,
           color:
               !enabled
-                  ? kLightGreyColor
+                  ? context.chessColors.muted
                   : completed
-                  ? kGreenColor2
-                  : kPrimaryColor,
+                  ? context.chessColors.success
+                  : context.chessColors.accent,
         ),
       );
     },
@@ -341,8 +350,8 @@ class PhoneLikeCountHeart extends StatelessWidget {
                   label,
                   maxLines: 1,
                   textScaler: TextScaler.noScaling,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     height: 1,
                     fontWeight: FontWeight.w700,

@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
@@ -70,7 +71,7 @@ class BotvinnikLaunchButton extends ConsumerWidget {
       BotvinnikLaunchVariant.icon => SizedBox.square(
         dimension: toolbarHeight,
         child: FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: Semantics(
             label: tooltip,
             child: FButton.icon(

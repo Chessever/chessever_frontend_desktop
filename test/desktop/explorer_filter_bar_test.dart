@@ -151,38 +151,50 @@ void main() {
     expect(cleared.yearFrom, isNull);
   });
 
-  testWidgets('offers Bullet and Ultrabullet opening-tree filters', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            backgroundColor: kBackgroundColor,
-            body: ExplorerFilterBar(),
+  for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+    testWidgets(
+      'offers Bullet and Ultrabullet for local opening trees in ${theme.brightness.name} mode',
+      (tester) async {
+        tester.view.physicalSize = const Size(1400, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              gamebaseExplorerProvider.overrideWith(
+                (ref) =>
+                    GamebaseExplorerNotifier(ref)
+                      ..setLocalDatabaseTreeMode(true),
+              ),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(body: ExplorerFilterBar()),
+            ),
           ),
-        ),
-      ),
+        );
+
+        expect(find.text('Bullet'), findsOneWidget);
+        expect(find.text('Ultrabullet'), findsOneWidget);
+
+        final colors = theme.extension<ChessColors>()!;
+        Color? bulletLabel() =>
+            tester.widget<Text>(find.text('Bullet')).style?.color;
+        expect(bulletLabel(), colors.secondary);
+        await tester.tap(find.text('Bullet'));
+        await tester.pumpAndSettle();
+        expect(bulletLabel(), colors.accent);
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(ExplorerFilterBar)),
+        );
+        expect(container.read(gamebaseExplorerProvider).filters.timeControls, [
+          TimeControl.bullet,
+        ]);
+      },
     );
-
-    expect(find.text('Bullet'), findsOneWidget);
-    expect(find.text('Ultrabullet'), findsOneWidget);
-
-    await tester.tap(find.text('Bullet'));
-    await tester.pump();
-
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(ExplorerFilterBar)),
-    );
-    expect(container.read(gamebaseExplorerProvider).filters.timeControls, [
-      TimeControl.bullet,
-    ]);
-  });
-
+  }
 
   testWidgets('scoped player Build Tree filter chips update filters', (
     tester,
@@ -208,6 +220,9 @@ void main() {
       ),
     );
 
+    // The API tree only accepts Classical, Rapid and Blitz.
+    expect(find.text('Bullet'), findsNothing);
+    expect(find.text('Ultrabullet'), findsNothing);
     await tester.tap(find.text('Classical'));
     await tester.pump();
 

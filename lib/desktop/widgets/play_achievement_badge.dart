@@ -44,7 +44,7 @@ class PlayAchievementBadgeArt extends StatelessWidget {
     final lit = unlocked && (reached == null || reached > 0);
     final metal =
         !lit
-            ? kWhiteColor.withValues(alpha: 0.30)
+            ? context.chessColors.foreground.withValues(alpha: 0.30)
             : reached != null
             ? playBadgeTierMetal(reached)
             : spec.metal;
@@ -77,7 +77,10 @@ class PlayAchievementBadgeArt extends StatelessWidget {
             alignment: const Alignment(0, -0.14),
             child: Icon(
               spec.icon,
-              color: lit ? metal : kWhiteColor.withValues(alpha: 0.38),
+              color:
+                  lit
+                      ? metal
+                      : context.chessColors.foreground.withValues(alpha: 0.38),
               size: size * 0.34,
             ),
           ),
@@ -125,7 +128,11 @@ class _TierMarks extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color:
-                      i < reached ? metal : kWhiteColor.withValues(alpha: 0.10),
+                      i < reached
+                          ? metal
+                          : context.chessColors.foreground.withValues(
+                            alpha: 0.10,
+                          ),
                   borderRadius: BorderRadius.circular(mark * 0.18),
                 ),
               ),

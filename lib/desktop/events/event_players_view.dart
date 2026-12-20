@@ -54,7 +54,7 @@ class EventPlayersView extends StatelessWidget {
                   ),
                   if (players.sections.isEmpty && players.named != null)
                     SliverToBoxAdapter(
-                      child: Text(players.named!, style: _nameStyle),
+                      child: Text(players.named!, style: _nameStyle(context)),
                     ),
                   for (final section in players.sections)
                     _PlayerSection(
@@ -63,7 +63,9 @@ class EventPlayersView extends StatelessWidget {
                       onOpen: (player) => onOpen(section, player),
                     ),
                   if (players.note case final note?)
-                    SliverToBoxAdapter(child: Text(note, style: _detailStyle)),
+                    SliverToBoxAdapter(
+                      child: Text(note, style: _detailStyle(context)),
+                    ),
                 ],
               ),
             ),
@@ -94,13 +96,13 @@ class _Heading extends StatelessWidget {
           child: Text(
             title,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: subsection ? 15 : 19,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
-        if (subtitle != null) Text(subtitle!, style: _detailStyle),
+        if (subtitle != null) Text(subtitle!, style: _detailStyle(context)),
       ],
     ),
   );
@@ -136,7 +138,7 @@ class _PlayerSection extends StatelessWidget {
           if (players.isNotEmpty)
             DecoratedSliver(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(12),
               ),
               sliver: SliverList.separated(
@@ -148,10 +150,10 @@ class _PlayerSection extends StatelessWidget {
                       loading: identical(pending, players[index]),
                     ),
                 separatorBuilder:
-                    (_, _) => const Padding(
+                    (_, _) => Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
                       child: ColoredBox(
-                        color: kDividerColor,
+                        color: context.chessColors.divider,
                         child: SizedBox(height: 1),
                       ),
                     ),
@@ -163,7 +165,7 @@ class _PlayerSection extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   '${partial ? 'Announced players average' : 'Average rating'} $average',
-                  style: _detailStyle,
+                  style: _detailStyle(context),
                 ),
               ),
             ),
@@ -173,17 +175,14 @@ class _PlayerSection extends StatelessWidget {
   }
 }
 
-const _nameStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _nameStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 14,
   fontWeight: FontWeight.w600,
   height: 1.3,
 );
-const _detailStyle = TextStyle(
-  color: kWhiteColor70,
-  fontSize: 13,
-  height: 1.45,
-);
+TextStyle _detailStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 13, height: 1.45);
 
 class _PlayerRow extends StatelessWidget {
   const _PlayerRow({
@@ -218,20 +217,20 @@ class _PlayerRow extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          Expanded(child: Text(player.name, style: _nameStyle)),
+          Expanded(child: Text(player.name, style: _nameStyle(context))),
           if (player.rating case final rating?)
             Text(
               '$rating',
-              style: _nameStyle.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: _nameStyle(
+                context,
+              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
             ),
           SizedBox(
             width: 14,
@@ -239,15 +238,15 @@ class _PlayerRow extends StatelessWidget {
                 href == null
                     ? null
                     : loading
-                    ? const Icon(
+                    ? Icon(
                       FIcons.ellipsis,
                       size: 14,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     )
-                    : const Icon(
+                    : Icon(
                       FIcons.chevronRight,
                       size: 14,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
           ),
         ],
@@ -266,7 +265,7 @@ class _PlayerRow extends StatelessWidget {
       semanticsLabel: 'Open player, $label',
       onPress: () => onOpen(player),
       borderRadius: BorderRadius.circular(8),
-      hoverColor: kBlack3Color,
+      hoverColor: context.chessColors.hover,
       child: ExcludeSemantics(
         child: Builder(
           builder:
@@ -275,7 +274,7 @@ class _PlayerRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   border:
                       Focus.of(context).hasPrimaryFocus
-                          ? Border.all(color: kPrimaryColor)
+                          ? Border.all(color: context.chessColors.accent)
                           : null,
                 ),
                 child: row,

@@ -403,9 +403,9 @@ class CollectionsPane extends HookConsumerWidget {
     }
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: ResizableSplitView(
           axis: Axis.horizontal,
           storageKey: 'collections_pane.main',
@@ -591,7 +591,7 @@ class _CollectionsRail extends ConsumerWidget {
       collectionCatalogProvider(const CollectionSearchQuery()),
     );
     return Container(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -737,7 +737,7 @@ class _MyBooksView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final books = ref.watch(ownBooksProvider);
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -746,10 +746,10 @@ class _MyBooksView extends ConsumerWidget {
             child: Row(
               children: [
                 if (!isCompactWebLayout(context))
-                  const Text(
+                  Text(
                     'My books',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 17,
                       fontWeight: FontWeight.w600,
                     ),
@@ -788,8 +788,8 @@ class _MyBooksView extends ConsumerWidget {
                           error is CollectionPublisherException
                               ? error.message
                               : 'Your collections could not be loaded.',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                           ),
                         ),
@@ -887,8 +887,8 @@ class _OwnBookRow extends StatelessWidget {
                     collection.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -902,13 +902,16 @@ class _OwnBookRow extends StatelessWidget {
                     ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '${collection.gameCount} games · ${collection.viewCount} reads · ${collection.starCount} stars',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.metadata,
                       fontSize: 12,
                     ),
                   ),
@@ -944,8 +947,8 @@ class _RailNote extends StatelessWidget {
         children: [
           Text(
             text,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 12,
               height: 1.4,
             ),
@@ -976,7 +979,7 @@ class _AuthorPhoto extends StatelessWidget {
     final glyph = Icon(
       Icons.person_outline_rounded,
       size: size * 0.9,
-      color: kLightGreyColor,
+      color: context.chessColors.metadata,
     );
     final address = url?.trim() ?? '';
     if (address.isEmpty) return SizedBox.square(dimension: size, child: glyph);
@@ -1033,12 +1036,12 @@ class _CollectionsBar extends StatelessWidget {
         builder:
             (context, constraints) => Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 28,
                   child: Icon(
                     Icons.auto_stories_outlined,
                     size: 17,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1062,8 +1065,8 @@ class _CollectionsBar extends StatelessWidget {
                       insideAuthor ? author!.name : 'Collections',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1343,7 +1346,7 @@ class _CatalogList extends HookConsumerWidget {
     }
 
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1629,8 +1632,8 @@ class _AuthorAbout extends StatelessWidget {
                           children: [
                             Text(
                               author.name,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -1645,8 +1648,8 @@ class _AuthorAbout extends StatelessWidget {
                                 if (author.gameCount > 0)
                                   collectionGamesLabel(author.gameCount),
                               ].join(' · '),
-                              style: const TextStyle(
-                                color: kLightGreyColor,
+                              style: TextStyle(
+                                color: context.chessColors.metadata,
                                 fontSize: 12,
                               ),
                             ),
@@ -1657,17 +1660,20 @@ class _AuthorAbout extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   if (paragraphs.isEmpty)
-                    const Text(
+                    Text(
                       'No author description available yet.',
-                      style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
+                        fontSize: 13,
+                      ),
                     )
                   else
                     for (var i = 0; i < paragraphs.length; i++) ...[
                       if (i > 0) const SizedBox(height: 10),
                       SelectableText(
                         paragraphs[i],
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 13,
                           height: 1.55,
                         ),
@@ -1713,9 +1719,9 @@ class CollectionWorkspacePane extends HookConsumerWidget {
       return empty;
     }
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: _CollectionWorkspace(
           key: ValueKey(args.slug),
           args: args,
@@ -1960,7 +1966,9 @@ class _CollectionWorkspace extends HookConsumerWidget {
         canSearch: !locked && shownTab != CollectionWorkspaceSection.about,
         searchHint: searchingGames ? 'Search collection' : 'Search players',
         searchTrailing:
-            searchingGames ? _filterButton(activeFilters, editFilters) : null,
+            searchingGames
+                ? _filterButton(context, activeFilters, editFilters)
+                : null,
         pageBuilder: (_, index) {
           final page = CollectionWorkspaceSection.values[index];
           final body = content(page);
@@ -2055,10 +2063,10 @@ class _CollectionWorkspace extends HookConsumerWidget {
                 CollectionShareButton(collection: detail),
                 const SizedBox(width: 12),
                 if (detail.kind == CollectionKind.book) ...[
-                  const Icon(
+                  Icon(
                     Icons.visibility_outlined,
                     size: 14,
-                    color: kLightGreyColor,
+                    color: context.chessColors.metadata,
                   ),
                   const SizedBox(width: 5),
                   LibraryCatalogMutedCell('$views'),
@@ -2125,11 +2133,13 @@ class _WorkspaceIconWell extends StatelessWidget {
     height: size,
     alignment: Alignment.center,
     decoration: BoxDecoration(
-      color: kPrimaryColor.withValues(alpha: 0.12),
+      color: context.chessColors.accent.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(size * 0.22),
-      border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+      border: Border.all(
+        color: context.chessColors.accent.withValues(alpha: 0.35),
+      ),
     ),
-    child: Icon(icon, color: kPrimaryColor, size: size * 0.5),
+    child: Icon(icon, color: context.chessColors.accent, size: size * 0.5),
   );
 }
 
@@ -2245,10 +2255,10 @@ class _GamesScopeBar extends StatelessWidget {
                       label: sectionLabel!,
                       icon: Icons.segment_rounded,
                       tooltip: 'Select chapter or round',
-                      trailing: const Icon(
+                      trailing: Icon(
                         Icons.expand_more_rounded,
                         size: 15,
-                        color: kLightGreyColor,
+                        color: context.chessColors.metadata,
                       ),
                       onPress: () {
                         final box = context.findRenderObject() as RenderBox?;

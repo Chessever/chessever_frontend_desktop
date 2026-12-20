@@ -76,28 +76,28 @@ class _BotvinnikAiConsentDialogState extends State<BotvinnikAiConsentDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Allow Botvinnik to share your questions with AI services?',
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'ChessEver sends your messages, recent conversation history and attached chess screen context to Cloudflare Workers AI. Requests also include language, timezone, platform and app version. Questions may contain personal information you type.',
-            style: TextStyle(color: kWhiteColor70, height: 1.5),
+            style: TextStyle(color: context.chessColors.secondary, height: 1.5),
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'For research, search terms derived from your questions and source URLs may be sent to TinyFish. ChessEver saves conversations with your account and may save research evidence for later answers. Avoid sharing sensitive information.',
-            style: TextStyle(color: kWhiteColor70, height: 1.5),
+            style: TextStyle(color: context.chessColors.secondary, height: 1.5),
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Using AI is optional. You can stop future sharing in Settings > Botvinnik > AI data sharing. Stopping sharing does not delete saved chats.',
-            style: TextStyle(color: kWhiteColor70, height: 1.5),
+            style: TextStyle(color: context.chessColors.secondary, height: 1.5),
           ),
           const SizedBox(height: 12),
           DesktopDialogButton(
@@ -124,7 +124,7 @@ class _BotvinnikAiConsentDialogState extends State<BotvinnikAiConsentDialog> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: kRedColor)),
+            Text(_error!, style: TextStyle(color: context.chessColors.error)),
           ],
           const SizedBox(height: 20),
           Wrap(

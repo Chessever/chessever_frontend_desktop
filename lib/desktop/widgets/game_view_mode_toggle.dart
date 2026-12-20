@@ -167,9 +167,9 @@ class _ToggleButtonState extends State<_ToggleButton> {
                 decoration: BoxDecoration(
                   color:
                       selected
-                          ? kPrimaryColor.withValues(alpha: .12)
+                          ? context.chessColors.accent.withValues(alpha: .12)
                           : _hovered
-                          ? kBlack3Color
+                          ? context.chessColors.hover
                           : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
@@ -178,10 +178,10 @@ class _ToggleButtonState extends State<_ToggleButton> {
                   size: widget.size >= 34 ? 18 : 16,
                   color:
                       selected
-                          ? kPrimaryColor
+                          ? context.chessColors.accent
                           : _hovered
-                          ? kWhiteColor
-                          : kWhiteColor70,
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                 ),
               ),
             ),

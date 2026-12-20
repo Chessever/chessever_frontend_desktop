@@ -264,17 +264,22 @@ void main() {
         final scaffold = find.byType(PageScaffold);
         expect(scaffold, findsOneWidget);
         expect(tester.widget<PageScaffold>(scaffold).title, title);
-        expect(
-          tester.widget<PageScaffold>(scaffold).background,
-          kBackgroundColor,
-        );
+        final colors = tester.element(scaffold).chessColors;
+        final surface =
+            find
+                .descendant(of: scaffold, matching: find.byType(ColoredBox))
+                .first;
+        expect(tester.widget<ColoredBox>(surface).color, colors.background);
         // One title, in the app's title style.
         final heading = find.descendant(
           of: find.byType(PageTitleRow),
           matching: find.text(title),
         );
         expect(heading, findsOneWidget);
-        expect(tester.widget<Text>(heading).style, PageTitleRow.titleStyle);
+        expect(
+          tester.widget<Text>(heading).style,
+          PageTitleRow.titleStyle.copyWith(color: colors.foreground),
+        );
         if (name == 'hub') {
           // A blank subtitle would still add a line and its spacing.
           expect(tester.widget<PageScaffold>(scaffold).subtitle, isNull);

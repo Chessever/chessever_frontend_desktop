@@ -24,16 +24,19 @@ class CombinedGroupHeader extends StatelessWidget {
           (context, states, child) => Container(
             margin: EdgeInsets.only(bottom: expanded ? 8 : 0),
             constraints: const BoxConstraints(minHeight: 44),
-            foregroundDecoration: const BoxDecoration(
+            foregroundDecoration: BoxDecoration(
               border: Border(
-                bottom: BorderSide(color: kDividerColor, width: 0.5),
+                bottom: BorderSide(
+                  color: context.chessColors.divider,
+                  width: 0.5,
+                ),
               ),
             ),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(4),
               border:
                   states.contains(WidgetState.focused)
-                      ? Border.all(color: kPrimaryColor)
+                      ? Border.all(color: context.chessColors.accent)
                       : null,
             ),
             // Same columns as the round card above it (RoundHeaderCard: a
@@ -50,8 +53,8 @@ class CombinedGroupHeader extends StatelessWidget {
                     style: TextStyle(
                       color:
                           states.contains(WidgetState.hovered)
-                              ? kWhiteColor
-                              : kWhiteColor70,
+                              ? context.chessColors.foreground
+                              : context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
@@ -63,7 +66,7 @@ class CombinedGroupHeader extends StatelessWidget {
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
                   size: 18,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                 ),
               ],
             ),

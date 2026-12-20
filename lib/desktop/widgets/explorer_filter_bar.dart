@@ -84,9 +84,9 @@ class ExplorerFilterBar extends ConsumerWidget {
     return Container(
       height: 42,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: DesktopScrollHost(
         child: SingleChildScrollView(
@@ -200,8 +200,8 @@ class _GroupLabel extends StatelessWidget {
       padding: const EdgeInsets.only(right: 6),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color: context.chessColors.muted,
           fontSize: 9,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.6,
@@ -220,7 +220,7 @@ class _RailDivider extends StatelessWidget {
       width: 1,
       height: 18,
       margin: const EdgeInsets.symmetric(horizontal: 8),
-      color: kDividerColor,
+      color: context.chessColors.divider,
     );
   }
 }
@@ -260,13 +260,19 @@ class _FilterChipState extends State<_FilterChip> {
   Widget build(BuildContext context) {
     final active = widget.active;
     final fg =
-        active ? kPrimaryColor : (_hovered ? kWhiteColor : kWhiteColor70);
+        active
+            ? context.chessColors.accent
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
     final bg =
         active
-            ? kPrimaryColor.withValues(alpha: 0.14)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.14)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final border =
-        active ? kPrimaryColor.withValues(alpha: 0.45) : kDividerColor;
+        active
+            ? context.chessColors.accent.withValues(alpha: 0.45)
+            : context.chessColors.divider;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),

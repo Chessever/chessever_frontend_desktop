@@ -107,10 +107,7 @@ void main() {
         ),
       );
       // Built (it is in the cache extent), but outside the viewport.
-      expect(
-        find.byType(DesktopSpinner, skipOffstage: false),
-        findsOneWidget,
-      );
+      expect(find.byType(DesktopSpinner, skipOffstage: false), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 16));
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.binding.hasScheduledFrame, isFalse);

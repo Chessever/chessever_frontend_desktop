@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -203,6 +204,6 @@ class _DesktopTooltipState extends State<DesktopTooltip>
     if (context.findAncestorWidgetOfExactType<FTheme>() != null) {
       return tooltip;
     }
-    return FTheme(data: FThemes.zinc.dark, child: tooltip);
+    return FTheme(data: context.chessColors.forui, child: tooltip);
   }
 }

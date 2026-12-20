@@ -338,7 +338,7 @@ class _RoundWall extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(0, 8, 10, 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -348,13 +348,13 @@ class _RoundWall extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Round Wall',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -362,7 +362,10 @@ class _RoundWall extends StatelessWidget {
                 ),
                 Text(
                   '${watched.length}',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -499,7 +502,7 @@ class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
     final settings = ref.watch(boardSettingsProviderNew).valueOrNull;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(5),
       ),
       child: Column(
@@ -520,9 +523,9 @@ class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
                             : clocks.join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                     ),
@@ -583,9 +586,9 @@ class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
                       pairing,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                     ),
                   ),
@@ -594,9 +597,9 @@ class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
                       padding: const EdgeInsets.only(left: 4),
                       child: Text(
                         result,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                     ),
@@ -699,13 +702,17 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
                 decoration: BoxDecoration(
                   color:
                       lit
-                          ? kWhiteColor.withValues(alpha: 0.08)
+                          ? context.chessColors.foreground.withValues(
+                            alpha: 0.08,
+                          )
                           : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
                     color:
                         _focused
-                            ? kWhiteColor.withValues(alpha: 0.32)
+                            ? context.chessColors.foreground.withValues(
+                              alpha: 0.32,
+                            )
                             : Colors.transparent,
                   ),
                 ),
@@ -713,7 +720,10 @@ class _HeaderIconButtonState extends State<_HeaderIconButton> {
                 child: Icon(
                   widget.icon,
                   size: 15,
-                  color: lit ? kWhiteColor : kWhiteColor70,
+                  color:
+                      lit
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                 ),
               ),
             ),
@@ -1185,9 +1195,11 @@ class _DropPreviewState extends State<_DropPreview> {
             },
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: kBlack2Color.withValues(alpha: 0.62),
+                color: context.chessColors.panel.withValues(alpha: 0.62),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kWhiteColor.withValues(alpha: 0.26)),
+                border: Border.all(
+                  color: context.chessColors.foreground.withValues(alpha: 0.26),
+                ),
               ),
               child: Center(
                 child: Padding(
@@ -1200,8 +1212,8 @@ class _DropPreviewState extends State<_DropPreview> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         height: 1.2,

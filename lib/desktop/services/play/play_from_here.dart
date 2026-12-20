@@ -470,7 +470,7 @@ class _PlayFromHereDialogState extends ConsumerState<_PlayFromHereDialog> {
                 children: [
                   Expanded(
                     child: FButton(
-                      style: playSecondaryActionButtonStyle(),
+                      style: playSecondaryActionButtonStyle(context),
                       prefix: const Icon(Icons.close_rounded),
                       onPress: () => Navigator.of(context).pop(),
                       child: const Text('Cancel'),
@@ -479,7 +479,7 @@ class _PlayFromHereDialogState extends ConsumerState<_PlayFromHereDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: FButton(
-                      style: playPrimaryActionButtonStyle(),
+                      style: playPrimaryActionButtonStyle(context),
                       prefix: const Icon(Icons.play_arrow_rounded),
                       onPress: () {
                         if (engineReady(install) && !admitDesktopPlay(ref)) {
@@ -516,13 +516,13 @@ class _DialogHeader extends StatelessWidget {
   const _DialogHeader();
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Play from here',
           style: TextStyle(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontSize: 18,
             fontWeight: FontWeight.w700,
           ),
@@ -531,7 +531,11 @@ class _DialogHeader extends StatelessWidget {
         Text(
           'Continue from the current board position against a bot. A ready bot '
           'starts immediately in a new Play tab.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5),
+          style: TextStyle(
+            color: context.chessColors.secondary,
+            fontSize: 12,
+            height: 1.5,
+          ),
         ),
       ],
     );
@@ -715,12 +719,15 @@ class _ClockSection extends StatelessWidget {
               const _FieldLabel('Clock'),
               const SizedBox(width: 8),
               if (inherited)
-                const Flexible(
+                Flexible(
                   child: Text(
                     'from the live game',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: kSecondaryTextColor, fontSize: 11),
+                    style: TextStyle(
+                      color: context.chessColors.hint,
+                      fontSize: 11,
+                    ),
                   ),
                 ),
             ],
@@ -733,9 +740,12 @@ class _ClockSection extends StatelessWidget {
               const _FieldLabel('Clock'),
               const SizedBox(width: 8),
               if (inherited)
-                const Text(
+                Text(
                   'inherited from live game',
-                  style: TextStyle(color: kSecondaryTextColor, fontSize: 11),
+                  style: TextStyle(
+                    color: context.chessColors.hint,
+                    fontSize: 11,
+                  ),
                 ),
               const Spacer(),
               mirrorToggle,
@@ -773,9 +783,11 @@ class _MirrorToggle extends StatelessWidget {
       style:
           value
               ? playPrimaryActionButtonStyle(
+                context,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
               )
               : playSecondaryActionButtonStyle(
+                context,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
               ),
       mainAxisSize: MainAxisSize.min,
@@ -808,6 +820,7 @@ class _ClockPresetsRow extends StatelessWidget {
         for (final p in _presets)
           FButton(
             style: playSecondaryActionButtonStyle(
+              context,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             ),
             mainAxisSize: MainAxisSize.min,
@@ -853,21 +866,21 @@ class _SideClockCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 14, color: kWhiteColor70),
+              Icon(icon, size: 14, color: context.chessColors.secondary),
               const SizedBox(width: 6),
               Text(
                 title,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -875,8 +888,8 @@ class _SideClockCard extends StatelessWidget {
               const Spacer(),
               Text(
                 _formatBase(baseSeconds),
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 11,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -896,12 +909,12 @@ class _SideClockCard extends StatelessWidget {
                   onChanged: (v) => setHms(newH: v),
                 ),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
                   ':',
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -916,12 +929,12 @@ class _SideClockCard extends StatelessWidget {
                   onChanged: (v) => setHms(newM: v),
                 ),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
                   ':',
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1024,8 +1037,8 @@ class _HmsFieldState extends State<_HmsField> {
       children: [
         Text(
           widget.label,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 10,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.4,
@@ -1050,8 +1063,8 @@ class _HmsFieldState extends State<_HmsField> {
                   horizontal: 6,
                 ),
                 contentTextStyle: FWidgetStateMap.all(
-                  const TextStyle(
-                    color: kWhiteColor,
+                  TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -1072,21 +1085,31 @@ class _EngineHint extends StatelessWidget {
   Widget build(BuildContext context) {
     if (engineReady(install)) {
       return Row(
-        children: const [
-          Icon(Icons.check_circle_outline, size: 14, color: kGreenColor),
+        children: [
+          Icon(
+            Icons.check_circle_outline,
+            size: 14,
+            color: context.chessColors.statusGreen,
+          ),
           SizedBox(width: 6),
-          Text('Bot ready', style: TextStyle(color: kGreenColor, fontSize: 12)),
+          Text(
+            'Bot ready',
+            style: TextStyle(
+              color: context.chessColors.statusGreen,
+              fontSize: 12,
+            ),
+          ),
         ],
       );
     }
     return Row(
       children: [
-        const Icon(Icons.info_outline, size: 14, color: kSecondaryTextColor),
+        Icon(Icons.info_outline, size: 14, color: context.chessColors.hint),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             'This bot needs to be prepared first. Open setup, then choose Prepare on that bot.',
-            style: const TextStyle(color: kSecondaryTextColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 12),
           ),
         ),
       ],
@@ -1102,8 +1125,8 @@ class _FieldLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
-        color: kSecondaryTextColor,
+      style: TextStyle(
+        color: context.chessColors.hint,
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.5,

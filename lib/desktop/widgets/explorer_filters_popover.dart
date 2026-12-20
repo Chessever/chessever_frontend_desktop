@@ -65,7 +65,10 @@ class _ExplorerFiltersPopoverButtonState
             decoration: BoxDecoration(
               color: Colors.transparent,
               borderRadius: BorderRadius.circular(7),
-              border: focused ? Border.all(color: kPrimaryColor) : null,
+              border:
+                  focused
+                      ? Border.all(color: context.chessColors.accent)
+                      : null,
             ),
             child: Stack(
               alignment: Alignment.center,
@@ -75,10 +78,10 @@ class _ExplorerFiltersPopoverButtonState
                   size: 21,
                   color:
                       activeCount > 0
-                          ? kPrimaryColor
+                          ? context.chessColors.accent
                           : hovered || focused
-                          ? kWhiteColor
-                          : kWhiteColor70,
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                 ),
                 if (activeCount > 0)
                   Positioned(
@@ -86,17 +89,17 @@ class _ExplorerFiltersPopoverButtonState
                     right: 2,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 3),
                         child: Text(
                           '$activeCount',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
-                            color: kBackgroundColor,
+                            color: context.chessColors.background,
                           ),
                         ),
                       ),
@@ -124,7 +127,7 @@ class _ExplorerFiltersPopoverButtonState
     final hasActive = activeCount > 0;
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder:
@@ -132,7 +135,7 @@ class _ExplorerFiltersPopoverButtonState
               width: 360,
               height: 560,
               child: ColoredBox(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 child: DesktopExplorerFilters(
                   scopedPlayer: widget.scopedPlayer,
                 ),
@@ -161,18 +164,23 @@ class _ExplorerFiltersPopoverButtonState
                           decoration: BoxDecoration(
                             color:
                                 hasActive
-                                    ? kPrimaryColor.withValues(alpha: 0.12)
+                                    ? context.chessColors.accent.withValues(
+                                      alpha: 0.12,
+                                    )
                                     : (_hovered
-                                        ? kBlack3Color
+                                        ? context.chessColors.hover
                                         : Colors.transparent),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
                               color:
                                   hasActive
-                                      ? kPrimaryColor.withValues(alpha: 0.45)
+                                      ? context.chessColors.accent.withValues(
+                                        alpha: 0.45,
+                                      )
                                       : (_hovered
-                                          ? kWhiteColor.withValues(alpha: 0.18)
-                                          : kDividerColor),
+                                          ? context.chessColors.foreground
+                                              .withValues(alpha: 0.18)
+                                          : context.chessColors.divider),
                             ),
                           ),
                           child: Row(
@@ -182,7 +190,9 @@ class _ExplorerFiltersPopoverButtonState
                                 Icons.tune_rounded,
                                 size: widget.compact ? 20 : 13,
                                 color:
-                                    hasActive ? kPrimaryColor : kWhiteColor70,
+                                    hasActive
+                                        ? context.chessColors.accent
+                                        : context.chessColors.secondary,
                               ),
                               if (!widget.compact) ...[
                                 const SizedBox(width: 6),
@@ -190,7 +200,9 @@ class _ExplorerFiltersPopoverButtonState
                                   'Filters',
                                   style: TextStyle(
                                     color:
-                                        hasActive ? kWhiteColor : kWhiteColor70,
+                                        hasActive
+                                            ? context.chessColors.foreground
+                                            : context.chessColors.secondary,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.3,
@@ -205,13 +217,13 @@ class _ExplorerFiltersPopoverButtonState
                                     vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: kPrimaryColor,
+                                    color: context.chessColors.accent,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
                                     '$activeCount',
-                                    style: const TextStyle(
-                                      color: kBackgroundColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.background,
                                       fontSize: 10,
                                       fontWeight: FontWeight.w800,
                                       fontFeatures: [

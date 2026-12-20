@@ -3,6 +3,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/sidebar_rail.dart';
 import 'package:chessever/providers/app_version_provider.dart';
@@ -36,6 +37,7 @@ class DesktopSidebarFooter extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
     final version = ref.watch(appVersionProvider).valueOrNull;
     final versionLabel = version == null ? '' : 'v$version';
     final text = SizedBox(
@@ -46,8 +48,11 @@ class DesktopSidebarFooter extends ConsumerWidget {
         softWrap: false,
         textAlign: touch ? TextAlign.start : TextAlign.end,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color:
+              context.chessColors.isLight
+                  ? context.chessColors.navigationLabel
+                  : context.chessColors.muted,
           fontSize: 11,
           height: 1.2,
           fontFeatures: [FontFeature.tabularFigures()],
@@ -69,11 +74,11 @@ class DesktopSidebarFooter extends ConsumerWidget {
                         iconStyle: FWidgetStateMap({
                           WidgetState.hovered |
                               WidgetState.pressed: IconThemeData(
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                             size: touch ? 20 : 16,
                           ),
                           WidgetState.any: IconThemeData(
-                            color: kWhiteColor70,
+                            color: context.chessColors.navigationLabel,
                             size: touch ? 20 : 16,
                           ),
                         }),
@@ -86,7 +91,7 @@ class DesktopSidebarFooter extends ConsumerWidget {
           ),
         );
     final actions = FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -98,6 +103,38 @@ class DesktopSidebarFooter extends ConsumerWidget {
             onHelp,
           ),
           button('Feedback', Icons.feedback_outlined, onFeedback),
+          if (!collapsed)
+            FPopoverMenu(
+              semanticsLabel: 'Theme',
+              autofocus: true,
+              menuAnchor: Alignment.bottomRight,
+              childAnchor: Alignment.topRight,
+              spacing: const FPortalSpacing(6),
+              style: (style) => style.copyWith(maxWidth: 208),
+              menuBuilder:
+                  (context, controller, _) => [
+                    FItemGroup(
+                      children: [
+                        for (final option in ThemeMode.values)
+                          FItem(
+                            title: Text(option.label),
+                            prefix: Icon(option.icon),
+                            selected: option == mode,
+                            suffix: option == mode ? Icon(FIcons.check) : null,
+                            onPress: () {
+                              controller.hide();
+                              ref
+                                  .read(themeModeProvider.notifier)
+                                  .select(option);
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+              builder:
+                  (context, controller, _) =>
+                      button('Theme', mode.icon, controller.toggle),
+            ),
         ],
       ),
     );

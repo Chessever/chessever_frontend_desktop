@@ -116,15 +116,15 @@ Future<bool> showLibraryDeleteFolderConfirmation(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -139,17 +139,17 @@ Future<bool> showLibraryDeleteFolderConfirmation(
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.delete_forever_outlined,
-                        color: Color(0xFFEB5757),
+                        color: ctx.chessColors.destructive,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Delete "${folder.name}"?',
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: ctx.chessColors.foreground,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -159,12 +159,12 @@ Future<bool> showLibraryDeleteFolderConfirmation(
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'This permanently deletes the folder, all subfolders, '
                     'databases, and every game inside them. This cannot be '
                     'undone.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -298,7 +298,7 @@ class _LibraryFolderDialogState extends State<_LibraryFolderDialog> {
     final canShowKindSelector = !widget.isRename && widget.allowKindSelection;
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Center(
         child: Material(
           type: MaterialType.transparency,
@@ -306,9 +306,9 @@ class _LibraryFolderDialogState extends State<_LibraryFolderDialog> {
             width: 460,
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.4),
@@ -340,14 +340,14 @@ class _LibraryFolderDialogState extends State<_LibraryFolderDialog> {
                                 ? Icons.storage_rounded
                                 : Icons.create_new_folder_outlined),
                         size: 18,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           widget.title,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -375,11 +375,11 @@ class _LibraryFolderDialogState extends State<_LibraryFolderDialog> {
                   ],
                   if (canShowParentSelector) ...[
                     if (widget.availableParents.isEmpty)
-                      const Text(
+                      Text(
                         'No folders yet. Create a folder first to nest a '
                         'database under it.',
                         style: TextStyle(
-                          color: Color(0xFFEB5757),
+                          color: context.chessColors.destructive,
                           fontSize: 12,
                         ),
                       )
@@ -440,13 +440,14 @@ class _TypeSelector extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
           Expanded(
             child: _segment(
+              context,
               'Folder',
               kind == LibraryFolderCreateKind.folder,
               () => onChanged(LibraryFolderCreateKind.folder),
@@ -454,6 +455,7 @@ class _TypeSelector extends StatelessWidget {
           ),
           Expanded(
             child: _segment(
+              context,
               'Database',
               kind == LibraryFolderCreateKind.database,
               () => onChanged(LibraryFolderCreateKind.database),
@@ -464,7 +466,12 @@ class _TypeSelector extends StatelessWidget {
     );
   }
 
-  Widget _segment(String label, bool selected, VoidCallback onTap) {
+  Widget _segment(
+    BuildContext context,
+    String label,
+    bool selected,
+    VoidCallback onTap,
+  ) {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -472,14 +479,18 @@ class _TypeSelector extends StatelessWidget {
         height: 30,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? kBlack2Color : Colors.transparent,
+          color: selected ? context.chessColors.panel : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
-          border: selected ? Border.all(color: kDividerColor) : null,
+          border:
+              selected ? Border.all(color: context.chessColors.divider) : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? kWhiteColor : kWhiteColor70,
+            color:
+                selected
+                    ? context.chessColors.foreground
+                    : context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -505,10 +516,10 @@ class _ParentSelector extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Parent folder',
           style: TextStyle(
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
@@ -516,7 +527,7 @@ class _ParentSelector extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: FSelect<String>.rich(
             key: ValueKey(selectedId),
             initialValue: selectedId,
@@ -563,10 +574,10 @@ class _NameField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Name',
           style: TextStyle(
-            color: kLightGreyColor,
+            color: context.chessColors.muted,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
@@ -576,21 +587,30 @@ class _NameField extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: hasError ? const Color(0xFFEB5757) : kDividerColor,
+              color:
+                  hasError
+                      ? context.chessColors.destructive
+                      : context.chessColors.divider,
             ),
           ),
           child: TextField(
             controller: controller,
             focusNode: focusNode,
             maxLength: 60,
-            style: const TextStyle(color: kWhiteColor, fontSize: 13),
-            cursorColor: kPrimaryColor,
-            decoration: const InputDecoration(
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 13,
+            ),
+            cursorColor: context.chessColors.accent,
+            decoration: InputDecoration(
               hintText: 'e.g. Caro-Kann prep',
-              hintStyle: TextStyle(color: kLightGreyColor, fontSize: 13),
+              hintStyle: TextStyle(
+                color: context.chessColors.muted,
+                fontSize: 13,
+              ),
               border: InputBorder.none,
               isCollapsed: true,
               counterText: '',
@@ -602,9 +622,12 @@ class _NameField extends StatelessWidget {
         ),
         if (hasError) ...[
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Name cannot be empty.',
-            style: TextStyle(color: Color(0xFFEB5757), fontSize: 11),
+            style: TextStyle(
+              color: context.chessColors.destructive,
+              fontSize: 11,
+            ),
           ),
         ],
       ],

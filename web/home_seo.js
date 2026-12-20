@@ -98,7 +98,11 @@ export function installHomeMetadata() {
         return;
       }
       observer.disconnect();
-      initialTags.forEach(node => node.remove());
+      // A page can provide the theme-color tag. After first paint Flutter
+      // keeps that tag in sync with the app across all workspaces.
+      for (const node of initialTags) {
+        if (node.name !== 'theme-color') node.remove();
+      }
       if (document.title === initialPage) document.title = 'ChessEver';
       initialPage = null;
       document.head.append(description);

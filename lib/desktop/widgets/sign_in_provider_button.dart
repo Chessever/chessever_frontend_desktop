@@ -150,7 +150,10 @@ class _SignInProviderSurfaceState extends State<SignInProviderSurface> {
                     _focused
                         ? BoxDecoration(
                           borderRadius: radius,
-                          border: Border.all(color: kPrimaryColor, width: 2),
+                          border: Border.all(
+                            color: context.chessColors.accent,
+                            width: 2,
+                          ),
                         )
                         : null,
                 child: ClipRRect(

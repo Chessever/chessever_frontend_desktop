@@ -34,7 +34,7 @@ class DesktopFriendlyState extends StatelessWidget {
     this.primaryAction,
     this.secondaryAction,
     this.tertiaryAction,
-    this.accent = kPrimaryColor,
+    this.accent,
   });
 
   final IconData icon;
@@ -46,12 +46,13 @@ class DesktopFriendlyState extends StatelessWidget {
 
   /// Tints the icon tile. The brand accent by default; a quieter grey suits
   /// a state the reader cannot change.
-  final Color accent;
+  final Color? accent;
 
   static const double maxWidth = 440;
 
   @override
   Widget build(BuildContext context) {
+    final accent = this.accent ?? context.chessColors.accent;
     final actions = [
       if (primaryAction case final action?) (action, true),
       if (secondaryAction case final action?) (action, false),
@@ -81,8 +82,8 @@ class DesktopFriendlyState extends StatelessWidget {
                 Text(
                   title,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     height: 1.3,
@@ -92,8 +93,8 @@ class DesktopFriendlyState extends StatelessWidget {
                 Text(
                   message,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 13,
                     height: 1.45,
                   ),

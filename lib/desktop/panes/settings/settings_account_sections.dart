@@ -107,7 +107,10 @@ class SettingsAccountSection extends HookConsumerWidget {
               padding: const EdgeInsets.only(top: 10),
               child: Text(
                 error.value!,
-                style: const TextStyle(color: kDangerColor, fontSize: 12.5),
+                style: TextStyle(
+                  color: context.chessColors.danger,
+                  fontSize: 12.5,
+                ),
               ),
             );
 
@@ -304,14 +307,16 @@ class _InitialsAvatar extends StatelessWidget {
       height: 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         shape: BoxShape.circle,
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.12),
+        ),
       ),
       child: Text(
         initials,
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -332,15 +337,15 @@ Future<void> _confirmSignOut(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -355,10 +360,10 @@ Future<void> _confirmSignOut(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
+                    Text(
                       'Sign out?',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: ctx.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
@@ -371,8 +376,8 @@ Future<void> _confirmSignOut(
                           : 'You will be signed out of ${account.email}. You '
                               'can sign back in any time; settings on this '
                               'device stay as they are.',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: ctx.chessColors.secondary,
                         fontSize: 13,
                         height: 1.5,
                       ),
@@ -597,13 +602,13 @@ class SettingsPremiumSection extends HookConsumerWidget {
                           ? SettingsChipTone.neutral
                           : SettingsChipTone.positive,
                 ),
-                Text(description, style: kSettingsDescriptionStyle),
+                Text(description, style: kSettingsDescriptionStyle(context)),
               ],
             ),
             if (hint != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(hint, style: kSettingsDescriptionStyle),
+                child: Text(hint, style: kSettingsDescriptionStyle(context)),
               ),
           ],
         ),
@@ -648,7 +653,10 @@ class SettingsPremiumSection extends HookConsumerWidget {
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
             child: Text(
               error.value!,
-              style: const TextStyle(color: kDangerColor, fontSize: 12.5),
+              style: TextStyle(
+                color: context.chessColors.danger,
+                fontSize: 12.5,
+              ),
             ),
           ),
       ],
@@ -665,7 +673,7 @@ class _LoadingPlanRow extends StatelessWidget {
       width: w,
       height: h,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(4),
       ),
     );

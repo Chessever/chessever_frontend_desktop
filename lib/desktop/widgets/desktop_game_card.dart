@@ -73,7 +73,7 @@ class GameCardPlayerActions extends InheritedWidget {
     }
     return DesktopTappable(
       semanticsLabel: 'Open $name',
-      hoverColor: kPrimaryColor.withValues(alpha: 0.12),
+      hoverColor: context.chessColors.accent.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(4),
       onPress: () {
         final card =
@@ -420,9 +420,11 @@ class _GameDragFeedback extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.6)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.6),
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.4),
@@ -434,7 +436,11 @@ class _GameDragFeedback extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.grid_4x4_outlined, size: 14, color: kPrimaryColor),
+            Icon(
+              Icons.grid_4x4_outlined,
+              size: 14,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
@@ -442,8 +448,8 @@ class _GameDragFeedback extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -495,12 +501,14 @@ class _ListLayoutState extends State<_ListLayout>
     final leftIsWhite = _firstSideIsWhite(data);
     final fill =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.10)
+            ? context.chessColors.accent.withValues(alpha: 0.10)
             : _hovered
-            ? kGameListRowHoverColor
+            ? (context.chessColors.isLight
+                ? context.chessColors.hover
+                : kGameListRowHoverColor)
             : inPanel
             ? const Color(0x00000000)
-            : kBlack2Color;
+            : context.chessColors.panel;
     final likes = DesktopBoardLikeBadge.maybeOf(context);
     final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: _ListColumns.edge),
@@ -588,10 +596,16 @@ class _ListLayoutState extends State<_ListLayout>
                     border: Border.all(
                       color:
                           widget.selected
-                              ? kPrimaryColor.withValues(alpha: 0.96)
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.96,
+                              )
                               : _hovered
-                              ? kPrimaryColor.withValues(alpha: 0.45)
-                              : kGameCardEdgeColor,
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.45,
+                              )
+                              : (context.chessColors.isLight
+                                  ? context.chessColors.edge
+                                  : kGameCardEdgeColor),
                     ),
                   ),
                   child: ClipRRect(
@@ -753,7 +767,7 @@ class _ListEloCell extends StatelessWidget {
         softWrap: false,
         textAlign: alignEnd ? TextAlign.right : TextAlign.left,
         style: _kListText.copyWith(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontWeight: FontWeight.w500,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
@@ -780,7 +794,7 @@ class _ListResult extends StatelessWidget {
         height: 22,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kDividerColor,
+            color: context.chessColors.divider,
             borderRadius: BorderRadius.circular(6),
           ),
           child: Center(
@@ -791,7 +805,7 @@ class _ListResult extends StatelessWidget {
               softWrap: false,
               textAlign: TextAlign.center,
               style: _kListText.copyWith(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontWeight: FontWeight.w700,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -807,7 +821,10 @@ class _ListResult extends StatelessWidget {
       softWrap: false,
       textAlign: TextAlign.center,
       style: _kListText.copyWith(
-        color: live ? kGreenColor2 : kWhiteColor.withValues(alpha: 0.4),
+        color:
+            live
+                ? context.chessColors.success
+                : context.chessColors.subduedText(darkAlpha: 0.4),
         fontWeight: live ? FontWeight.w700 : FontWeight.w600,
       ),
     );
@@ -827,7 +844,9 @@ class _ListOpeningCell extends StatelessWidget {
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
-      style: _kListText.copyWith(color: kWhiteColor.withValues(alpha: 0.5)),
+      style: _kListText.copyWith(
+        color: context.chessColors.subduedText(darkAlpha: 0.5),
+      ),
     );
   }
 }
@@ -865,7 +884,9 @@ class _ListEval extends StatelessWidget {
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(3),
-            border: Border.all(color: kWhiteColor.withValues(alpha: 0.14)),
+            border: Border.all(
+              color: context.chessColors.foreground.withValues(alpha: 0.14),
+            ),
           ),
           child: ClipRRect(borderRadius: BorderRadius.circular(3), child: b),
         ),
@@ -931,7 +952,7 @@ class _ListEvalText extends ConsumerWidget {
       softWrap: false,
       textAlign: TextAlign.right,
       style: _kListText.copyWith(
-        color: kWhiteColor70,
+        color: context.chessColors.secondary,
         fontWeight: FontWeight.w600,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -992,12 +1013,12 @@ class _HorizontalEvalBar extends StatelessWidget {
           }
           final f = fen;
           if (f == null || f.isEmpty) {
-            return const DesktopEvalMidpoint(
+            return DesktopEvalMidpoint(
               axis: Axis.horizontal,
               child: Row(
                 children: [
-                  Expanded(child: ColoredBox(color: kWhiteColor)),
-                  Expanded(child: ColoredBox(color: kPopUpColor)),
+                  const Expanded(child: ColoredBox(color: kWhiteColor)),
+                  const Expanded(child: ColoredBox(color: kPopUpColor)),
                 ],
               ),
             );
@@ -1061,10 +1082,13 @@ class _ListPlayerUnit extends StatelessWidget {
     final result = _resultFor(data, isWhite: isWhite);
     final lost = data.status.isFinished && result == '0';
     final won = data.status.isFinished && result == '1';
-    final clock = _listClock(data, isWhite: isWhite, base: _kListText);
+    final clock = _listClock(context, data, isWhite: isWhite, base: _kListText);
     final pair = data.pairFor(isWhite: isWhite);
     final nameStyle = _kListText.copyWith(
-      color: lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor,
+      color:
+          lost
+              ? context.chessColors.subduedText(darkAlpha: 0.55)
+              : context.chessColors.foreground,
       fontWeight: won ? FontWeight.w700 : FontWeight.w600,
     );
 
@@ -1089,7 +1113,7 @@ class _ListPlayerUnit extends StatelessWidget {
           DesktopPlainPlayerTitle(
             title: title,
             compact: true,
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
           ),
           const SizedBox(width: 5),
         ],
@@ -1108,8 +1132,9 @@ class _ListPlayerUnit extends StatelessWidget {
                       titleStyle:
                           columns.showTitle
                               ? desktopPlainPlayerTitleStyle(
+                                context: context,
                                 compact: true,
-                                color: kPrimaryColor,
+                                color: context.chessColors.accent,
                               )
                               : null,
                       flag: const ConsultationPairFlagSize(
@@ -1164,6 +1189,7 @@ class _ListPlayerUnit extends StatelessWidget {
 /// [base] sets the size and line metrics (the list row passes its shared
 /// text style so the figures sit on the row's baseline).
 Widget? _listClock(
+  BuildContext context,
   GameCardData data, {
   required bool isWhite,
   TextStyle base = const TextStyle(fontSize: 12),
@@ -1188,7 +1214,10 @@ Widget? _listClock(
       lastMoveTime: data.lastMoveTime,
       isActive: running,
       style: base.copyWith(
-        color: running ? kPrimaryColor : kWhiteColor.withValues(alpha: 0.55),
+        color:
+            running
+                ? context.chessColors.accent
+                : context.chessColors.subduedText(darkAlpha: 0.55),
         fontWeight: FontWeight.w700,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -1233,19 +1262,23 @@ class _CompactLayoutState extends State<_CompactLayout>
     final topIsWhite = _gridTopIsWhite(data);
     final edge =
         widget.selected
-            ? kPrimaryColor.withValues(alpha: 0.96)
+            ? context.chessColors.accent.withValues(alpha: 0.96)
             : _hovered
-            ? kWhiteColor.withValues(alpha: 0.16)
-            : kGameCardEdgeColor;
+            ? context.chessColors.foreground.withValues(alpha: 0.16)
+            : (context.chessColors.isLight
+                ? context.chessColors.edge
+                : kGameCardEdgeColor);
     final fill =
         widget.selected
             ? Color.alphaBlend(
-              kPrimaryColor.withValues(alpha: 0.06),
-              kBlack2Color,
+              context.chessColors.accent.withValues(alpha: 0.06),
+              context.chessColors.panel,
             )
             : _hovered
-            ? kGameListRowHoverColor
-            : kBlack2Color;
+            ? (context.chessColors.isLight
+                ? context.chessColors.hover
+                : kGameListRowHoverColor)
+            : context.chessColors.panel;
     final opening = desktopTableDisplayValue(data.openingName);
     return MouseRegion(
       onEnter: (_) {
@@ -1311,7 +1344,9 @@ class _CompactLayoutState extends State<_CompactLayout>
                                     softWrap: false,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: kWhiteColor.withValues(alpha: 0.5),
+                                      color: context.chessColors.subduedText(
+                                        darkAlpha: 0.5,
+                                      ),
                                       fontSize: 11,
                                       height: 1.2,
                                     ),
@@ -1320,10 +1355,10 @@ class _CompactLayoutState extends State<_CompactLayout>
                                 if (!data.status.isFinished &&
                                     data.hasStarted) ...[
                                   const SizedBox(width: 8),
-                                  const Text(
+                                  Text(
                                     'Live',
                                     style: TextStyle(
-                                      color: kGreenColor2,
+                                      color: context.chessColors.success,
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                       height: 1.2,
@@ -1378,8 +1413,11 @@ class _CardPlayerLine extends StatelessWidget {
     final finished = data.status.isFinished;
     final won = finished && result == '1';
     final lost = finished && result == '0';
-    final clock = _listClock(data, isWhite: isWhite);
-    final nameColor = lost ? kWhiteColor.withValues(alpha: 0.55) : kWhiteColor;
+    final clock = _listClock(context, data, isWhite: isWhite);
+    final nameColor =
+        lost
+            ? context.chessColors.subduedText(darkAlpha: 0.55)
+            : context.chessColors.foreground;
     final nameStyle = TextStyle(
       color: nameColor,
       fontSize: 13,
@@ -1388,10 +1426,10 @@ class _CardPlayerLine extends StatelessWidget {
     final pair = data.pairFor(isWhite: isWhite);
     final resultColor =
         won
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : lost
-            ? kWhiteColor.withValues(alpha: 0.4)
-            : kWhiteColor70;
+            ? context.chessColors.subduedText(darkAlpha: 0.4)
+            : context.chessColors.secondary;
     return SizedBox(
       height: 18,
       child: Row(
@@ -1414,7 +1452,10 @@ class _CardPlayerLine extends StatelessWidget {
               DesktopPlainPlayerTitle(
                 title: title,
                 compact: true,
-                color: locked ? kWhiteColor70 : kPrimaryColor,
+                color:
+                    locked
+                        ? context.chessColors.secondary
+                        : context.chessColors.accent,
               ),
               const SizedBox(width: 5),
             ],
@@ -1437,8 +1478,12 @@ class _CardPlayerLine extends StatelessWidget {
                               pair: pair,
                               style: nameStyle,
                               titleStyle: desktopPlainPlayerTitleStyle(
+                                context: context,
                                 compact: true,
-                                color: locked ? kWhiteColor70 : kPrimaryColor,
+                                color:
+                                    locked
+                                        ? context.chessColors.secondary
+                                        : context.chessColors.accent,
                               ),
                               flag: const ConsultationPairFlagSize(
                                 width: 18,
@@ -1458,7 +1503,7 @@ class _CardPlayerLine extends StatelessWidget {
                     '$rating',
                     maxLines: 1,
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.45),
+                      color: context.chessColors.subduedText(darkAlpha: 0.45),
                       fontSize: 11.5,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -1533,8 +1578,12 @@ class _GridLayout extends StatelessWidget {
             decoration: BoxDecoration(
               color:
                   selected
-                      ? kBlack3Color
-                      : Color.lerp(kBlack2Color, kBlack3Color, hover),
+                      ? context.chessColors.hover
+                      : Color.lerp(
+                        context.chessColors.panel,
+                        context.chessColors.hover,
+                        hover,
+                      ),
               borderRadius: BorderRadius.circular(12),
               // Selection keeps a persistent shadow; hover/press shadow is
               // owned by the [MotionCard] dock.
@@ -1542,7 +1591,9 @@ class _GridLayout extends StatelessWidget {
                   selected
                       ? [
                         BoxShadow(
-                          color: kPrimaryColor.withValues(alpha: 0.18),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.18,
+                          ),
                           blurRadius: 8,
                           spreadRadius: 0.5,
                         ),
@@ -1551,10 +1602,10 @@ class _GridLayout extends StatelessWidget {
               border: Border.all(
                 color:
                     selected
-                        ? kPrimaryColor.withValues(alpha: 0.96)
+                        ? context.chessColors.accent.withValues(alpha: 0.96)
                         : Color.lerp(
-                          kDividerColor,
-                          kPrimaryColor.withValues(alpha: 0.16),
+                          context.chessColors.divider,
+                          context.chessColors.accent.withValues(alpha: 0.16),
                           hover,
                         )!,
                 width: selected ? 2 : 1,
@@ -1848,11 +1899,11 @@ class _BoardPreview extends ConsumerWidget {
 
     if (resolvedFen.isEmpty) {
       return Container(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         alignment: Alignment.center,
-        child: const Icon(
+        child: Icon(
           Icons.hourglass_empty_rounded,
-          color: kLightGreyColor,
+          color: context.chessColors.muted,
           size: 18,
         ),
       );
@@ -1970,7 +2021,7 @@ class _PlayerRow extends StatelessWidget {
     final isClockRunning = isOngoing && isOnMove && data.lastMoveTime != null;
     final pair = data.pairFor(isWhite: isWhite);
     final nameStyle = TextStyle(
-      color: kWhiteColor,
+      color: context.chessColors.foreground,
       fontSize: compact ? 11.5 : 14,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.05,
@@ -1996,7 +2047,10 @@ class _PlayerRow extends StatelessWidget {
             DesktopPlainPlayerTitle(
               title: title,
               compact: compact,
-              color: locked ? kWhiteColor70 : kPrimaryColor,
+              color:
+                  locked
+                      ? context.chessColors.secondary
+                      : context.chessColors.accent,
             ),
             const SizedBox(width: 6),
           ],
@@ -2021,8 +2075,12 @@ class _PlayerRow extends StatelessWidget {
                             pair: pair,
                             style: nameStyle,
                             titleStyle: desktopPlainPlayerTitleStyle(
+                              context: context,
                               compact: compact,
-                              color: locked ? kWhiteColor70 : kPrimaryColor,
+                              color:
+                                  locked
+                                      ? context.chessColors.secondary
+                                      : context.chessColors.accent,
                             ),
                             flag: ConsultationPairFlagSize(
                               width: compact ? 16 : 22,
@@ -2044,7 +2102,7 @@ class _PlayerRow extends StatelessWidget {
                 Text(
                   '($rating)',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: compact ? 10.5 : 12,
                     fontWeight: FontWeight.w500,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -2071,8 +2129,8 @@ class _PlayerRow extends StatelessWidget {
             compact: compact,
             color:
                 locked
-                    ? kWhiteColor70
-                    : _resultBadgeColor(data.status, isWhite),
+                    ? context.chessColors.secondary
+                    : _resultBadgeColor(context, data.status, isWhite),
           ),
         ],
       ],
@@ -2096,7 +2154,8 @@ class _ClockPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = isActive ? kPrimaryColor : kWhiteColor70;
+    final fg =
+        isActive ? context.chessColors.accent : context.chessColors.secondary;
     final pill = Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 5 : 7,
@@ -2105,12 +2164,14 @@ class _ClockPill extends StatelessWidget {
       decoration: BoxDecoration(
         color:
             isActive
-                ? kPrimaryColor.withValues(alpha: 0.08)
-                : kBlack3Color.withValues(alpha: 0.6),
+                ? context.chessColors.accent.withValues(alpha: 0.08)
+                : context.chessColors.hover.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color:
-              isActive ? kPrimaryColor.withValues(alpha: 0.42) : kDividerColor,
+              isActive
+                  ? context.chessColors.accent.withValues(alpha: 0.42)
+                  : context.chessColors.divider,
           width: 0.7,
         ),
       ),
@@ -2173,11 +2234,11 @@ class _ResultBadge extends StatelessWidget {
   }
 }
 
-Color _resultBadgeColor(GameStatus status, bool isWhite) {
-  if (status == GameStatus.draw) return kLightGreyColor;
+Color _resultBadgeColor(BuildContext context, GameStatus status, bool isWhite) {
+  if (status == GameStatus.draw) return context.chessColors.metadata;
   final won =
       isWhite ? status == GameStatus.whiteWins : status == GameStatus.blackWins;
-  return won ? kPrimaryColor : kRedColor;
+  return won ? context.chessColors.accent : context.chessColors.error;
 }
 
 class _NoEvalSplit extends StatelessWidget {
@@ -2185,10 +2246,10 @@ class _NoEvalSplit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    return Column(
       children: [
-        Expanded(child: ColoredBox(color: kPopUpColor)),
-        Expanded(child: ColoredBox(color: kWhiteColor)),
+        const Expanded(child: ColoredBox(color: kPopUpColor)),
+        const Expanded(child: ColoredBox(color: kWhiteColor)),
       ],
     );
   }
@@ -2255,13 +2316,34 @@ const BoxDecoration kDesktopGameListPanelDecoration = BoxDecoration(
   border: Border.fromBorderSide(BorderSide(color: kGameCardEdgeColor)),
 );
 
+BoxDecoration desktopGameListPanelDecoration(BuildContext context) =>
+    kDesktopGameListPanelDecoration.copyWith(
+      color: context.chessColors.panel,
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+      border: Border.fromBorderSide(
+        BorderSide(
+          color:
+              (context.chessColors.isLight
+                  ? context.chessColors.edge
+                  : kGameCardEdgeColor),
+        ),
+      ),
+    );
+
 /// A hairline above every list row but the first.
-Widget desktopGameListRowDivider(int index, Widget row) {
+Widget desktopGameListRowDivider(BuildContext context, int index, Widget row) {
   if (index == 0) return row;
   return DecoratedBox(
     position: DecorationPosition.foreground,
-    decoration: const BoxDecoration(
-      border: Border(top: BorderSide(color: _kGameListDividerColor)),
+    decoration: BoxDecoration(
+      border: Border(
+        top: BorderSide(
+          color:
+              (context.chessColors.isLight
+                  ? context.chessColors.divider
+                  : _kGameListDividerColor),
+        ),
+      ),
     ),
     child: row,
   );
@@ -2425,7 +2507,7 @@ class DesktopGameCardsFlow extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.topLeft,
                   child: DecoratedBox(
-                    decoration: kDesktopGameListPanelDecoration,
+                    decoration: desktopGameListPanelDecoration(context),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: kGameListPanelPadding,
@@ -2439,6 +2521,7 @@ class DesktopGameCardsFlow extends StatelessWidget {
                             SizedBox(
                               height: cellHeight,
                               child: desktopGameListRowDivider(
+                                context,
                                 i,
                                 itemBuilder(context, i),
                               ),
@@ -2484,7 +2567,7 @@ class DesktopGameCardsFlow extends StatelessWidget {
         if (layout == DesktopCardLayout.list) {
           return DesktopGameListPanelScope(
             child: DecoratedBox(
-              decoration: kDesktopGameListPanelDecoration,
+              decoration: desktopGameListPanelDecoration(context),
               child: ListView.builder(
                 controller: scrollController,
                 padding: (padding ?? EdgeInsets.zero).add(
@@ -2493,8 +2576,11 @@ class DesktopGameCardsFlow extends StatelessWidget {
                 itemExtent: metrics.tileHeight,
                 itemCount: itemCount,
                 itemBuilder:
-                    (context, i) =>
-                        desktopGameListRowDivider(i, itemBuilder(context, i)),
+                    (context, i) => desktopGameListRowDivider(
+                      context,
+                      i,
+                      itemBuilder(context, i),
+                    ),
               ),
             ),
           );
@@ -2553,7 +2639,7 @@ class DesktopGameCardsSliverFlow extends StatelessWidget {
     final children = SliverChildBuilderDelegate(
       layout == DesktopCardLayout.list
           ? (context, i) =>
-              desktopGameListRowDivider(i, itemBuilder(context, i))
+              desktopGameListRowDivider(context, i, itemBuilder(context, i))
           : itemBuilder,
       childCount: itemCount,
       // Only cards in the cache window should keep live subscriptions.
@@ -2587,7 +2673,7 @@ class DesktopGameCardsSliverFlow extends StatelessWidget {
             // One panel holds every row; hairlines separate them.
             return DesktopGameListPanelScope(
               child: DecoratedSliver(
-                decoration: kDesktopGameListPanelDecoration,
+                decoration: desktopGameListPanelDecoration(context),
                 sliver: SliverPadding(
                   padding: const EdgeInsets.symmetric(
                     vertical: kGameListPanelPadding,
