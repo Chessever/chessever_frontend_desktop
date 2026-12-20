@@ -14,7 +14,8 @@ class DesktopEventsPane extends HookConsumerWidget {
         defaultEventDirectory;
     final search = useTextEditingController(text: selection.query);
     final focus = useFocusNode();
-    // The directory header and its compact bar share one fold controller.
+    // Drives the header fold below, so the floating search can bring a
+    // folded header back with its field focused.
     final fold = useMemoized(CollapsingHeaderController.new);
     useEffect(() => fold.dispose, [fold]);
     final searching = useState(selection.query.isNotEmpty);
@@ -99,16 +100,6 @@ class DesktopEventsPane extends HookConsumerWidget {
       ref.read(eventBoardTimingProvider).start(id);
     }
 
-    void openSearch() {
-      searching.value = true;
-      if (fold.collapsed) {
-        // The folded header excludes focus until the field is visible.
-        fold.reveal(focus: focus);
-      } else {
-        focus.requestFocus();
-      }
-    }
-
     void closeSearch() {
       focus.unfocus();
       search.clear();
@@ -175,6 +166,7 @@ class DesktopEventsPane extends HookConsumerWidget {
         compact: compact,
         preview: preview,
         byActivity: value.period == EventPeriod.current && byActivity.value,
+        onLive: toggleLive,
         onClearDay: () => selectMonth(null),
         onBrowseAll:
             value.filter == EventDirectoryFilter.all
@@ -184,6 +176,18 @@ class DesktopEventsPane extends HookConsumerWidget {
         now: now.value,
         onPrevious: () => apply(change(page: value.page - 1)),
         onOpen: open,
+        onSearch:
+            compact && !searchVisible
+                ? () {
+                  searching.value = true;
+                  if (fold.phase == CollapsingHeaderPhase.expanded) {
+                    focus.requestFocus();
+                  } else {
+                    // A folded header excludes focus: show it, then focus.
+                    fold.reveal(focus: focus);
+                  }
+                }
+                : null,
       );
     }
 
@@ -327,22 +331,6 @@ class DesktopEventsPane extends HookConsumerWidget {
                               key: const ValueKey('directory-search'),
                               padding: const EdgeInsets.only(top: 6),
                               child: searchField,
-                            )
-                          else
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: PhoneListTools(
-                                searchKey: const ValueKey(
-                                  'directory-open-search',
-                                ),
-                                searchLabel: 'Search events',
-                                onSearch: openSearch,
-                                liveFirst: byActivity.value,
-                                onLiveFirst:
-                                    selection.period == EventPeriod.current
-                                        ? toggleLive
-                                        : null,
-                              ),
                             ),
                         ],
                       ),
@@ -355,14 +343,8 @@ class DesktopEventsPane extends HookConsumerWidget {
                   revealLabel: 'Show event filters',
                   navigation: phoneTitles(),
                   scrollNavigation: false,
-                  trailing: [
-                    DesktopDialogIconButton(
-                      key: const ValueKey('directory-folded-search'),
-                      icon: FIcons.search,
-                      tooltip: 'Search events',
-                      onPress: openSearch,
-                    ),
-                  ],
+                  searchFocus: searchVisible ? focus : null,
+                  searchTooltip: 'Search events',
                 ),
                 body: list,
               ),
@@ -672,12 +654,14 @@ class _DirectoryResults extends HookConsumerWidget {
     required this.compact,
     required this.preview,
     required this.byActivity,
+    required this.onLive,
     required this.onClearDay,
     required this.onBrowseAll,
     required this.onClearSearch,
     required this.now,
     required this.onPrevious,
     required this.onOpen,
+    this.onSearch,
   });
 
   final String tabId;
@@ -685,12 +669,14 @@ class _DirectoryResults extends HookConsumerWidget {
   final bool compact;
   final bool preview;
   final bool byActivity;
+  final VoidCallback onLive;
   final VoidCallback onClearDay;
   final VoidCallback? onBrowseAll;
   final VoidCallback? onClearSearch;
   final DateTime now;
   final VoidCallback onPrevious;
   final void Function(EventCardData card, EventCardData? preview) onOpen;
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -892,6 +878,11 @@ class _DirectoryResults extends HookConsumerWidget {
         ..addAll(sections);
     }
     final showMore = next != null;
+    final tools =
+        compact &&
+        onSearch != null &&
+        !preview &&
+        !PhoneWebActions.keyboardVisibleOf(context);
     void retry() => ref.invalidate(provider);
     final content = NotificationListener<ScrollUpdateNotification>(
       onNotification: (event) {
@@ -1049,7 +1040,14 @@ class _DirectoryResults extends HookConsumerWidget {
                         ),
                       ),
                     SliverToBoxAdapter(
-                      child: SizedBox(height: compact ? 84 : PageGrid.space6),
+                      child: SizedBox(
+                        height:
+                            tools
+                                ? (current ? 136 : 74)
+                                : compact
+                                ? 18
+                                : PageGrid.space6,
+                      ),
                     ),
                   ],
                 ),
@@ -1060,9 +1058,50 @@ class _DirectoryResults extends HookConsumerWidget {
       ),
     );
     if (!compact) return content;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: PageGrid.compactGutter),
-      child: content,
+    return PhoneScrollScope(
+      enabled: tools,
+      page: (tabId, selection, byActivity),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: PageGrid.compactGutter,
+            ),
+            child: content,
+          ),
+          if (tools)
+            PositionedDirectional(
+              end: PageGrid.compactGutter,
+              bottom: 10,
+              child: PhoneFloatingActions(
+                child: Flex(
+                  direction:
+                      MediaQuery.sizeOf(context).height < 500
+                          ? Axis.horizontal
+                          : Axis.vertical,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    if (current && (groups.isNotEmpty || byActivity))
+                      PhoneGlassButton(
+                        label:
+                            byActivity ? 'Turn off Live first' : 'Live first',
+                        liveFirst: byActivity,
+                        disc: 50,
+                        onPress: onLive,
+                      ),
+                    PhoneGlassButton(
+                      label: 'Search events',
+                      onPress: onSearch!,
+                      disc: 50,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

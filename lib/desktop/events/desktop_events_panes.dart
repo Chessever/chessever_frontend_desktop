@@ -22,6 +22,7 @@ import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/desktop/events/event_news.dart';
 import 'package:chessever/desktop/events/event_player_navigation.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
+import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';

@@ -842,14 +842,11 @@ void main() {
       (tester) async {
         final container = await mount(tester, const Size(320, 568));
         if (shots != null) await capturePhoneShot(tester, shots, 'phone-small');
-        final openSearch = find.byKey(const ValueKey('directory-open-search'));
-        final liveFirst = find.byKey(const ValueKey('event-live-first'));
-        expect(find.text('Live now'), findsOneWidget);
-        expect(tester.getSemantics(liveFirst), isSemantics(isToggled: true));
-        expect(
-          tester.getRect(openSearch).bottom,
-          lessThanOrEqualTo(tester.getRect(find.text('Live now')).top),
+        Finder action(String label) => find.byWidgetPredicate(
+          (w) => w is PhoneGlassButton && w.label == label,
         );
+        expect(find.text('Live now'), findsOneWidget);
+        expect(action('Turn off Live first'), findsOneWidget);
         double top(String name) => tester.getTopLeft(find.text(name)).dy;
         final next = DateTime.now().add(const Duration(hours: 2, minutes: 26));
         final localHeading =
@@ -876,21 +873,16 @@ void main() {
           top('Tata Steel Chess'),
           greaterThan(top('London Chess Classic')),
         );
-        expect(openSearch.hitTestable(), findsNothing);
-        expect(liveFirst.hitTestable(), findsNothing);
-        // Both actions stay reachable from the folding bar, away from cards.
-        expect(
-          find.byKey(const ValueKey('directory-folded-search')).hitTestable(),
-          findsOneWidget,
-        );
-        await tester.tap(find.byKey(const ValueKey('collapsed-header-reveal')));
+        expect(action('Search events').hitTestable(), findsNothing);
+        expect(action('Turn off Live first').hitTestable(), findsNothing);
+        await tester.dragFrom(const Offset(155, 305), const Offset(0, 60));
         await tester.pumpAndSettle();
-        expect(openSearch.hitTestable(), findsOneWidget);
-        await tester.tap(liveFirst);
+        expect(action('Search events').hitTestable(), findsOneWidget);
+        await tester.tap(action('Turn off Live first'));
         await tester.pumpAndSettle();
         expect(find.text('Live now'), findsNothing);
         expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
-        await tester.tap(openSearch);
+        await tester.tap(action('Search events'));
         await tester.pumpAndSettle();
         // The field opens ready to type: one tap, not two.
         expect(
@@ -1037,7 +1029,11 @@ void main() {
       'stars and favorite players rank ahead of live broadcasts without a refetch',
       (tester) async {
         final container = await mount(tester, const Size(390, 760));
-        await tester.tap(find.bySemanticsLabel('Live first'));
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is PhoneGlassButton && w.label == 'Turn off Live first',
+          ),
+        );
         await tester.pumpAndSettle();
         double top(String name) => tester.getTopLeft(find.text(name)).dy;
         expect(top('Norway Chess'), lessThan(top('Zurich Open')));

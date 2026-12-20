@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -63,7 +64,8 @@ class PhoneRoundMemory {
   }
 }
 
-/// Keep the list mounted when opening or clearing the search field.
+/// The overlay has its own state. Scrolling it offscreen should never
+/// rebuild the grid or tear down a live game's subscription.
 class PhoneEventListFrame extends StatelessWidget {
   const PhoneEventListFrame({
     super.key,
@@ -84,23 +86,44 @@ class PhoneEventListFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final short = MediaQuery.sizeOf(context).height < 420;
     final tools = !searching && !PhoneWebActions.keyboardVisibleOf(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (tools)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: PhoneListTools(
-              searchKey: const ValueKey('event-search'),
-              searchLabel: searchLabel,
-              onSearch: onSearch,
-              liveFirst: liveFirst,
-              onLiveFirst: onLiveFirst,
+    return PhoneScrollScope(
+      enabled: tools,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          if (tools)
+            PositionedDirectional(
+              bottom: 16,
+              end: 16,
+              child: PhoneFloatingActions(
+                child: Flex(
+                  direction: short ? Axis.horizontal : Axis.vertical,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 12,
+                  children: [
+                    if (onLiveFirst case final toggle?)
+                      PhoneGlassButton(
+                        key: const ValueKey('event-live-first'),
+                        label: liveFirst ? 'Turn off Live first' : 'Live first',
+                        onPress: toggle,
+                        disc: 52,
+                        liveFirst: liveFirst,
+                      ),
+                    PhoneGlassButton(
+                      key: const ValueKey('event-search'),
+                      label: searchLabel,
+                      onPress: onSearch,
+                      disc: 52,
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        Expanded(child: child),
-      ],
+        ],
+      ),
     );
   }
 }
