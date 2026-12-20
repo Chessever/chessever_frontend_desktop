@@ -38,6 +38,34 @@ const _overview = {
 void main() {
   final base = rankingsApiBase(inBrowser: false);
 
+  test(
+    'country profiles require a public path for the exact FIDE identity',
+    () {
+      String? path(Object? value) =>
+          RankedPlayer.fromJson({
+            'fideid': 42,
+            'name': 'García, José',
+            'profilePath': value,
+          }).countryProfilePath;
+      const valid = '/player/jose-garcia/42';
+      expect(path(valid), valid);
+      expect(path('$valid/overview'), valid);
+      for (final invalid in [
+        null,
+        false,
+        '/player/jose-garcia/43',
+        'https://example.org$valid',
+        '//example.org$valid',
+        '/player/../42',
+        '$valid?redirect=other',
+        '$valid-reused',
+        '$valid/games',
+      ]) {
+        expect(path(invalid), isNull, reason: '$invalid');
+      }
+    },
+  );
+
   group('publication-backed rankings', () {
     final rapid = rankingCategory(RankingList.rapid, RankingGroup.women);
     final query = (
@@ -55,82 +83,102 @@ void main() {
     var count = 5;
     var unavailable = false;
     var verified = true;
-    RankingsReader open({bool denied = false, String release = ''}) =>
-        RankingsReader(
-          MockClient((request) async {
-            calls.add(request.url);
-            final endpoint = request.url.pathSegments.last;
-            if (endpoint == 'publication') {
-              if (unavailable) return http.Response('', 503);
-              return http.Response(
-                jsonEncode({
-                  'players': version,
-                  'federations': federationVersion,
-                }),
-                200,
-              );
-            }
-            final directory = endpoint == 'federations';
-            return http.Response(
-              jsonEncode(
-                directory
-                    ? {
-                      'federations': [
-                        for (final (i, code)
-                            in 'POL USA IND ARM FRA CHN ENG UKR GER UZB HUN'
-                                .split(' ')
-                                .indexed)
-                          {
-                            'code': code,
-                            'slug': code.toLowerCase(),
-                            'name': code,
-                            'rank': i + 1,
-                            'topTenAverage':
-                                federationVersion.startsWith('f') ? 2700 : 2701,
-                          },
-                      ],
-                    }
-                    : {
-                      'players': [
-                        for (var i = 1; i <= count; i++)
-                          {
-                            'fideid': i,
-                            'name': 'Player $i',
-                            'rank': i,
-                            'rating': 2800 - i,
-                            'rapid_rating':
-                                version.startsWith('a') ? 2700 - i : 2710 - i,
-                            'blitz_rating': 2600 - i,
-                            'birthday': 1990,
-                            'flag': 'i',
-                            'peak_rating': 2801,
-                            'peak_rating_period': '2025-11-01',
-                          },
-                      ],
-                      'nextCursor': 'second-page',
-                    },
-              ),
-              200,
-              headers: {
-                if (verified)
-                  'X-Ranking-Revision': directory ? federationVersion : version,
-                'Cache-Control': policy,
-              },
-            );
-          }),
-          base,
-          now: () => now,
-          previews: RankingPreviews(
-            release: release,
-            now: () => now,
-            read: (key) => denied ? throw StateError('denied') : disk[key],
-            write: (key, value) {
-              if (denied) throw StateError('denied');
-              disk[key] = value;
-            },
-            remove: disk.remove,
+    var legacy = false;
+    Object? summary;
+    String? profile(int i) => i == 1 ? null : '/player/player-$i/$i';
+    RankingsReader open({
+      bool denied = false,
+      String release = '',
+    }) => RankingsReader(
+      MockClient((request) async {
+        calls.add(request.url);
+        final endpoint = request.url.pathSegments.last;
+        if (endpoint == 'publication') {
+          if (unavailable) return http.Response('', 503);
+          return http.Response(
+            jsonEncode({'players': version, 'federations': federationVersion}),
+            200,
+          );
+        }
+        final directory = endpoint == 'federations';
+        final country = request.url.pathSegments.contains('country');
+        return http.Response(
+          jsonEncode(
+            directory
+                ? {
+                  'federations': [
+                    for (final (i, code)
+                        in 'POL USA IND ARM FRA CHN ENG UKR GER UZB HUN'
+                            .split(' ')
+                            .indexed)
+                      {
+                        'code': code,
+                        'slug': code.toLowerCase(),
+                        'name': code,
+                        'rank': i + 1,
+                        'topTenAverage':
+                            federationVersion.startsWith('f') ? 2700 : 2701,
+                      },
+                  ],
+                }
+                : {
+                  if (country)
+                    'rankingSummary':
+                        endpoint == 'IND'
+                            ? summary
+                            : {
+                              'title': countryRankingTitle(
+                                endpoint,
+                                RankingList.values.byName(
+                                  request.url.queryParameters['list'] ??
+                                      'classical',
+                                ),
+                                request.url.queryParameters['scope'] == 'all',
+                              ),
+                              'description': 'Summary for $endpoint',
+                            },
+                  'players': [
+                    for (var i = 1; i <= count; i++)
+                      {
+                        'fideid': i,
+                        'name': 'Player $i',
+                        if (!legacy && country) 'profilePath': profile(i),
+                        'rank': i,
+                        'rating': 2800 - i,
+                        'rapid_rating':
+                            version.startsWith('a') ? 2700 - i : 2710 - i,
+                        'blitz_rating': 2600 - i,
+                        'birthday': 1990,
+                        'flag': 'i',
+                        'peak_rating': 2801,
+                        'peak_rating_period': '2025-11-01',
+                      },
+                  ],
+                  'nextCursor': 'second-page',
+                },
           ),
+          200,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            if (verified)
+              'X-Ranking-Revision': directory ? federationVersion : version,
+            'Cache-Control': policy,
+          },
         );
+      }),
+      base,
+      now: () => now,
+      previews: RankingPreviews(
+        release: release,
+        now: () => now,
+        read: (key) => denied ? throw StateError('denied') : disk[key],
+        write: (key, value) {
+          if (denied) throw StateError('denied');
+          disk[key] = value;
+        },
+        remove: disk.remove,
+      ),
+    );
     setUp(() {
       disk.clear();
       calls.clear();
@@ -141,6 +189,11 @@ void main() {
       policy = 'public';
       unavailable = false;
       verified = true;
+      legacy = false;
+      summary = {
+        'title': 'Top Chess Players in India – FIDE Classical Rankings',
+        'description': 'First-page ranking summary',
+      };
     });
 
     String seed({DateTime? saved, int rows = 5}) => jsonEncode({
@@ -222,7 +275,7 @@ void main() {
         final dec = seed(saved: DateTime.utc(2026, 12, 31));
         now = DateTime.utc(2027);
         final reader = open(release: dec, denied: true);
-          expect(reader.previews.releaseTopTen(), isNull);
+        expect(reader.previews.releaseTopTen(), isNull);
         expect(
           reader.previews.players(
             rankingCategory(RankingList.blitz, RankingGroup.girls),
@@ -260,6 +313,8 @@ void main() {
         expect(reader.previews.federations(), hasLength(11));
         final cached = reader.previews.page(_country(list: RankingList.rapid))!;
         expect(cached.nextCursor, 'second-page');
+        expect(cached.players.first.profilePath, isNull);
+        expect(cached.players[1].profilePath, '/player/player-2/2');
         expect(cached.players.first.classicalPeak.rating, 2801);
         expect(
           cached.players.first.classicalPeak.period,
@@ -294,6 +349,54 @@ void main() {
           'federations',
         ]);
         expect(open().previews.federations()!.first.average, 2701);
+      },
+    );
+
+    test(
+      'only complete country summaries persist with their original list',
+      () async {
+        final india = _country(code: 'IND', list: RankingList.rapid);
+        const title = 'Top Chess Players in India – FIDE Rapid Rankings';
+        for (final invalid in [
+          null,
+          1,
+          summary,
+          {'title': title, 'description': '  '},
+          {'title': title, 'description': 's' * 401},
+        ]) {
+          summary = invalid;
+          final page = await open().players(india);
+          expect(page.summary, isNull);
+          expect(page.players, hasLength(5));
+          expect(open().previews.page(india), isNull);
+        }
+        const text = 'Two players share the highest rapid rating.';
+        summary = {'title': title, 'description': text};
+        final reader = open();
+        expect((await reader.players(india)).summary, text);
+        expect((await reader.players(india, cursor: 'next')).summary, isNull);
+        expect((await reader.players(india, search: 'name')).summary, isNull);
+        expect((await reader.players(_country())).summary, 'Summary for POL');
+        expect(open().previews.page(_country(code: 'IND')), isNull);
+        expect(open().previews.page(india)?.summary, text);
+        calls.clear();
+        expect((await open().players(india)).summary, text);
+        expect(calls.map((u) => u.pathSegments.last), ['publication']);
+      },
+    );
+
+    test(
+      'a legacy country response cannot pin rows without paths to the current revision',
+      () async {
+        legacy = true;
+        final reader = open();
+        final rows = await reader.players(_country());
+        expect(rows.players, hasLength(5));
+        expect(reader.previews.page(_country()), isNull);
+        legacy = false;
+        final refreshed = await open().players(_country());
+        expect(refreshed.players[1].countryProfilePath, '/player/player-2/2');
+        expect(calls.map((u) => u.pathSegments.last), ['POL', 'POL']);
       },
     );
 

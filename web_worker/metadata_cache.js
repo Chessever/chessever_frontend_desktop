@@ -12,7 +12,8 @@ const KEY_BASE = 'https://chessever.com/.chessever-apex-cache';
 // One key space per page family; the event one predates the others.
 const KEY_PREFIXES = {
   event: `${KEY_BASE}/event-head/v1`,
-  country: `${KEY_BASE}/country-head/v1`,
+  // Earlier ItemLists included a URL even when the profile is suppressed.
+  country: `${KEY_BASE}/country-head/v3`,
   watch: `${KEY_BASE}/watch-head/v1`,
 };
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';

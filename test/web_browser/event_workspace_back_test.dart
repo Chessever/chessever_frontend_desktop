@@ -187,6 +187,47 @@ void main() {
     },
   );
 
+  for (final size in [const Size(390, 664), const Size(1400, 900)]) {
+    test(
+      'country profile keeps its canonical slug across game and event Back at $size',
+      () async {
+        const ranking = '/chess-players/country/poland';
+        const player = '/player/jose-garcia/42';
+        history.replaceState(null, '', ranking);
+        await WebUrlSync.start(container, viewport: () => size);
+        final profile = openPlayerProfileFromContainer(
+          container,
+          const PlayerProfileArgs(
+            playerName: 'García, José',
+            fideId: 42,
+            canonicalPath: player,
+          ),
+        );
+        await flush();
+        expect(path(), '$player/overview');
+        container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+          profile: PlayerProfileSection.games,
+        };
+        await flush();
+        expect(path(), '$player/games');
+        final game = await showGame('UKMTO5qg');
+        await play(game, 1);
+        await headerBack();
+        expect(path(), '$player/games');
+        container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+          profile: PlayerProfileSection.events,
+        };
+        await flush();
+        expect(path(), '$player/events');
+        await visit('/events/cup/games?round=R7');
+        await headerBack();
+        expect(path(), '$player/events');
+        await headerBack();
+        expect(path(), ranking);
+      },
+    );
+  }
+
   test('wide search opening keeps one clean game entry across moves', () async {
     final search =
         Uri(

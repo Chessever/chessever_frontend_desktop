@@ -84,10 +84,11 @@ class RankingPreviews {
   }
 
   static String pageKey(RankingQuery query) {
+    // Match preloadRankings. Older snapshots lack the first-page summary.
     final path =
         query.country == null
             ? 'category/${query.category}'
-            : 'country/${query.country}';
+            : 'country-v3/${query.country}';
     final params = [
       if (query.country != null && query.list != RankingList.classical)
         'list=${query.list.name}',
@@ -281,7 +282,10 @@ class RankingPreviews {
         (cursor != null && (cursor.isEmpty || cursor.length > 512))) {
       return null;
     }
-    return (players: rows, nextCursor: cursor);
+    final summarized = query.country != null;
+    final summary = summarized ? _summaryText(json['summary']) : null;
+    if (summarized && summary == null) return null;
+    return (players: rows, nextCursor: cursor, summary: summary);
   });
 
   void _rememberPage(RankingQuery query, RankingPlayers page, String revision) {
@@ -292,6 +296,7 @@ class RankingPreviews {
       page,
       () => {
         'nextCursor': page.nextCursor,
+        if (page.summary != null) 'summary': page.summary,
         'rows': [
           for (final p in page.players)
             {

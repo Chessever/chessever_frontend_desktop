@@ -784,7 +784,9 @@
           if (!hasSnapshot("federations")) start("federations", priority);
         }
         function startPage(resource) {
-          if (!hasSnapshot("page." + resource)) start(resource, "high");
+          // Match RankingPreviews.pageKey. Older snapshots lack the summary.
+          var key = resource.replace(/^country\//, "country-v3/");
+          if (!hasSnapshot("page." + key)) start(resource, "high");
         }
         async function startCard(list) {
           var open = list + "-rating-leaders";

@@ -250,6 +250,7 @@ class _RankingHero extends HookWidget {
     this.federation,
     this.federationOverview,
     this.showCountryFacts = false,
+    this.useCountrySummary = false,
     this.allCountryPlayers = false,
     this.officialAverage = false,
   });
@@ -263,6 +264,7 @@ class _RankingHero extends HookWidget {
   final RankedFederation? federation;
   final FederationOverview? federationOverview;
   final bool showCountryFacts;
+  final bool useCountrySummary;
   final bool allCountryPlayers;
   final bool officialAverage;
 
@@ -289,18 +291,37 @@ class _RankingHero extends HookWidget {
         ),
       ],
     );
-    if (phone && !expanded.value) return header;
+    if (phone && !expanded.value) {
+      if (!useCountrySummary) return header;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [header, const SizedBox(height: 6), _BodyCopy(description)],
+      );
+    }
     final ratings =
         players.take(10).map((p) => p.rating(list)).whereType<int>().toList();
-    final top = federationOverview?.topRating ?? ratings.firstOrNull;
     final leader =
         federationOverview?.topPlayerName ?? players.firstOrNull?.name;
-    final average =
-        federationOverview?.topTenAverage ??
-        (officialAverage ? federation?.average : null) ??
-        (officialAverage || ratings.isEmpty
-            ? null
-            : (ratings.reduce((a, b) => a + b) / ratings.length).round());
+    final int? top;
+    final int? average;
+    if (useCountrySummary) {
+      // The overview can be older than the rows. Use the summary's own
+      // batch and never label a partial average as a top-ten statistic.
+      final first = players.firstOrNull?.rating(list);
+      top = first != null && first > 0 ? first : null;
+      average =
+          ratings.length == 10 && ratings.every((rating) => rating > 0)
+              ? (ratings.reduce((a, b) => a + b) / 10).round()
+              : null;
+    } else {
+      top = federationOverview?.topRating ?? ratings.firstOrNull;
+      average =
+          federationOverview?.topTenAverage ??
+          (officialAverage ? federation?.average : null) ??
+          (officialAverage || ratings.isEmpty
+              ? null
+              : (ratings.reduce((a, b) => a + b) / ratings.length).round());
+    }
     final facts = <(String, int?)>[
       if (showCountryFacts)
         (
@@ -396,7 +417,7 @@ class _RankingHero extends HookWidget {
                 ],
               ),
             ],
-            if (top != null && leader != null) ...[
+            if (!useCountrySummary && top != null && leader != null) ...[
               const SizedBox(height: 16),
               _BodyCopy(
                 showCountryFacts

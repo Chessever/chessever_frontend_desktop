@@ -771,12 +771,12 @@ class _CategoryPage extends StatelessWidget {
         tabs: null,
       ),
       heading:
-          (players, search) => [
+          (rows, search) => [
             _RankingHero(
               title: category.label,
               eyebrow: _ratingLabel(category.list, location.all),
               description: category.description,
-              players: players,
+              players: rows.players,
               list: category.list,
             ),
             SizedBox(height: phone ? 8 : PageGrid.space5),
@@ -1039,6 +1039,14 @@ class _CountryPage extends ConsumerWidget {
           final overview = ref.watch(federationOverviewProvider(query));
           final details = overview.valueOrNull;
           final showingNews = location.page == RankingsPage.countryNews;
+          final useSummary = !showingNews;
+          final description =
+              useSummary
+                  ? 'Explore FIDE ${location.list.name} ratings for '
+                      '${location.all ? '' : 'active '}chess players representing '
+                      '${rankingPlace(country.code, country.name)}.'
+                  : 'Compare the highest-rated players representing ${country.name} '
+                      'on FIDE’s ${location.list.name} rating list.';
           final newsQuery = (country: country.code, page: location.newsPage);
           final news =
               showingNews ? ref.watch(federationNewsProvider(newsQuery)) : null;
@@ -1096,25 +1104,24 @@ class _CountryPage extends ConsumerWidget {
                       (value) => value == 'news' ? showNews() : showPlayers(),
                 ),
           );
-          List<Widget> heading(List<RankedPlayer> players) => [
+          List<Widget> heading([_RankingRows? rows]) => [
             _RankingHero(
               title: title,
               eyebrow: _ratingLabel(location.list, location.all),
-              description:
-                  'Compare the highest-rated players representing ${country.name} '
-                  'on FIDE’s ${location.list.name} rating list.',
+              description: rows?.summary ?? description,
               note: [
-                if (details?.dataMonth case final month?)
+                if (details?.dataMonth case final month? when !useSummary)
                   'FIDE rating-list snapshot: $month.',
                 if (country.rank case final rank?)
                   'Classical federation rank: $rank.',
                 'Federation does not necessarily indicate citizenship.',
               ].join(' '),
-              players: players,
+              players: rows?.players ?? const [],
               list: location.list,
               federation: country,
               federationOverview: details,
               showCountryFacts: true,
+              useCountrySummary: useSummary,
               allCountryPlayers: location.all,
               officialAverage:
                   location.list == RankingList.classical && !location.all,
@@ -1136,7 +1143,7 @@ class _CountryPage extends ConsumerWidget {
             return _FederationNewsPage(
               key: ValueKey(location),
               header: header,
-              heading: heading(const []),
+              heading: heading(),
               countryName: country.name,
               news: news,
               page: location.newsPage,
@@ -1151,8 +1158,8 @@ class _CountryPage extends ConsumerWidget {
             countryName: country.name,
             header: header,
             heading:
-                (players, search) => [
-                  ...heading(players),
+                (rows, search) => [
+                  ...heading(rows),
                   if (overview.hasError)
                     _Message(
                       'Could not load federation statistics.',
@@ -1178,6 +1185,7 @@ class _CountryPage extends ConsumerWidget {
                   list: location.list,
                   all: location.all,
                   overview: details,
+                  useSummary: useSummary,
                   leader: players.firstOrNull,
                 ),
             footer:
@@ -1206,7 +1214,7 @@ class _RankingTable extends ConsumerStatefulWidget {
   final RankingQuery query;
   final _RankingHeader header;
   final String? countryName;
-  final List<Widget> Function(List<RankedPlayer>, Widget) heading;
+  final List<Widget> Function(_RankingRows, Widget) heading;
   final Widget Function(List<RankedPlayer>) about;
   final Widget? footer;
 
@@ -1223,6 +1231,7 @@ class _RankingRows {
   final seenPlayers = <int>{};
   final usedCursors = <String>{};
   String? nextCursor;
+  String? summary;
   bool loading = false;
   String? error;
 }
@@ -1245,7 +1254,10 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
   // its cursor for a different publication or combine two sets of ranks.
   void _openList() {
     final saved = ref.read(rankingsReaderProvider).previews.page(widget.query);
-    if (saved != null) _all.players.addAll(saved.players);
+    if (saved != null) {
+      _all.players.addAll(saved.players);
+      _all.summary = saved.summary;
+    }
     unawaited(_load(_all));
   }
 
@@ -1311,6 +1323,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
       if (!mounted || (rows != _all && rows != _matches)) return;
       setState(() {
         if (cursor == null) {
+          rows.summary = result.summary;
           rows.players.clear();
           rows.seenPlayers.clear();
           rows.usedCursors.clear();
@@ -1444,7 +1457,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  ...widget.heading(_all.players, search),
+                                  ...widget.heading(_all, search),
                                   if (phone && _expanded)
                                     Padding(
                                       padding: const EdgeInsets.only(
@@ -1488,6 +1501,8 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                                       (_, index) => _PlayerRow(
                                         rows.players[index],
                                         widget.query.list,
+                                        countryRanking:
+                                            widget.query.country != null,
                                         rank:
                                             rows.term.isEmpty
                                                 ? index + 1
@@ -1543,6 +1558,7 @@ class _PlayerRow extends ConsumerWidget {
     this.player,
     this.list, {
     this.rank,
+    this.countryRanking = false,
     this.compact = false,
     this.showDetails = false,
     this.wide = false,
@@ -1551,6 +1567,7 @@ class _PlayerRow extends ConsumerWidget {
   final RankedPlayer player;
   final RankingList list;
   final int? rank;
+  final bool countryRanking;
   final bool compact;
   final bool showDetails;
   final bool wide;
@@ -1558,10 +1575,11 @@ class _PlayerRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = stripDesktopPlayerTitlePrefix(player.name, player.title);
+    final countryPath = countryRanking ? player.countryProfilePath : null;
     void open() {
       WebEvent.playerSelect.track(WebPlacement.player);
       final path = player.profilePath;
-      if (path != null) {
+      if (!countryRanking && path != null) {
         final uri = Uri.tryParse(path);
         if (uri != null &&
             !uri.hasScheme &&
@@ -1581,6 +1599,7 @@ class _PlayerRow extends ConsumerWidget {
         PlayerProfileArgs(
           playerName: name,
           fideId: player.id,
+          canonicalPath: countryPath,
           title: player.title,
           federation: player.federation,
           rating: player.classical,
@@ -1602,25 +1621,23 @@ class _PlayerRow extends ConsumerWidget {
       if (peak.rating != null) 'Peak $peakRating',
       if (peak.period != null) peakPeriod,
     ].join(' · ');
-    final row = DesktopRankingsButton(
-      onPress: open,
-      child: _Row(
-        rank: rank == null ? null : desktopPlayerRankLabel(rank!),
-        label: displayName,
-        title: player.title,
-        flag: player.federation,
-        value: player.rating(list)?.toString() ?? '–',
-        inactive: showDetails && player.inactive,
-        subtitle:
-            !showDetails || wide
-                ? null
-                : isCompactWebLayout(context)
-                ? (phoneDetails.isEmpty ? null : phoneDetails)
-                : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
-        extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
-        compact: compact,
-      ),
+    final row = _Row(
+      rank: rank == null ? null : desktopPlayerRankLabel(rank!),
+      label: displayName,
+      title: player.title,
+      flag: player.federation,
+      value: player.rating(list)?.toString() ?? '–',
+      inactive: showDetails && player.inactive,
+      subtitle:
+          !showDetails || wide
+              ? null
+              : isCompactWebLayout(context)
+              ? (phoneDetails.isEmpty ? null : phoneDetails)
+              : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
+      extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
+      compact: compact,
     );
+    if (countryRanking && countryPath == null) return row;
     return GestureDetector(
       onSecondaryTapUp: (event) async {
         final favorites = ref.read(favoritePlayersProviderNew).valueOrNull;
@@ -1664,7 +1681,7 @@ class _PlayerRow extends ConsumerWidget {
           );
         }
       },
-      child: row,
+      child: DesktopRankingsButton(onPress: open, child: row),
     );
   }
 }

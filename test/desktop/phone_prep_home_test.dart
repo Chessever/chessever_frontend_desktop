@@ -178,6 +178,7 @@ class _Rankings extends Fake implements RankingsReader {
           }),
       ],
       nextCursor: paginate && cursor == null ? 'next' : null,
+      summary: null,
     );
   }
 }

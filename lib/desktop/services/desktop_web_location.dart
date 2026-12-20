@@ -315,7 +315,9 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           player?.fideId?.toString() ??
           player?.gamebasePlayerId;
       if (player == null || identity == null) return '/chess-players';
-      final path = desktopWebPlayerPath(player.playerName, identity);
+      final path =
+          player.canonicalPath ??
+          desktopWebPlayerPath(player.playerName, identity);
       final section =
           ref.watch(playerProfileSectionByTabIdProvider)[tab.id] ??
           (player.memorialRouteId == null

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { playerDocument } from '../../web_worker/player_ssr.js';
+import { countryPage, countryPreview } from '../../web_worker/rankings_ssr.js';
 
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 // Mirror the release substitution in scripts/build_web.sh.
@@ -179,12 +181,16 @@ test('invalid, inaccessible and oversized stored values do not suppress preloads
 
 test('only exact stored list pages suppress reads, while country overview and news stay live', async () => {
   const start = Date.UTC(2027, 0, 1);
-  const keys = new Set(['federations', 'page.country/POL?list=rapid&scope=all',
-    'page.category/rapid-rating-leaders?scope=all', 'page.country/NOR'].map(key => prefix + key));
+  const keys = new Set(['federations', 'page.country-v3/POL?list=rapid&scope=all',
+    'page.category/rapid-rating-leaders?scope=all', 'page.country-v3/NOR',
+    'page.country-v2/IND', 'page.country-v3/JPN?list=blitz',
+    'page.country/POL'].map(key => prefix + key)); // Old snapshot without profile paths.
   const localStorage = { getItem: key => keys.has(key) ? snapshot(start - 1) : null };
   for (const [path, expected] of [
     ['country/poland?scope=all&list=rapid', ['country/POL/overview?list=rapid&scope=all']],
     ['country/norway', ['country/NOR/overview']],
+    ['country/india', ['country/IND', 'country/IND/overview']],
+    ['country/japan?list=blitz', ['country/JPN/overview?list=blitz']],
     ['country/poland/news?page=2', ['country/POL/news?page=2', 'country/POL/overview']],
     ['country/poland', ['country/POL', 'country/POL/overview']],
     ['rapid-rating-leaders?scope=all', []],
@@ -310,6 +316,54 @@ test('a completed preload remains readable if its original fetch times out befor
   assert.deepEqual(await (await read('memorial')).json(), { players: [] });
 });
 
+for (const [slug, code] of [['uzbekistan', 'UZB'], ['philippines', 'PHI'], ['poland', 'POL']]) {
+  test(slug + ' links only the 50 visible players in both HTML responses with one ranking read', async () => {
+    const origin = 'https://chessever.com';
+    const path = '/chess-players/country/' + slug;
+    const page = { path, canonical: origin + path };
+    const country = countryPage(page, html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes)));
+    const players = Array.from({ length: 100 }, (_, i) => ({
+      fideid: i + 1, name: 'Player ' + (i + 1), title: 'GM', country: code, rating: 2700 - i,
+      profilePath: '/player/test-' + (i + 1) + '/' + (i + 1),
+    }));
+    for (const crawler of [false, true]) {
+      const calls = [];
+      const { markup } = await countryPreview(country, page, origin, {
+        fetch(req) {
+          calls.push(req.url);
+          return Response.json({ players, nextCursor: 'more' });
+        },
+      }, null, crawler);
+      assert.deepEqual(calls, [origin + '/api/chess-players/country/' + code]);
+      const rows = markup.match(/<tbody>(.*?)<\/tbody>/s)[1];
+      const links = [...rows.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)];
+      assert.equal(links.length, 50);
+      for (const [i, [, href, label]] of links.entries()) {
+        const url = new URL(href, origin + '/');
+        assert.equal(url.pathname, players[i].profilePath);
+        assert.equal(label, 'GM ' + players[i].name);
+        assert.equal(playerDocument(new Request(url), url).identity, String(players[i].fideid));
+      }
+      assert.equal(markup.includes('chessEverCountryReady'), !crawler);
+    }
+  });
+}
+
+test('country player text stays escaped and cannot link to a different or unavailable profile', async () => {
+  const paths = [null, undefined, '/player/someone/42', '/player/old/4-reused', '/player/test/0',
+    'https://example.org/player/test/6', '//example.org/player/test/7', '/player/../8',
+    '/player/test/9?from=search', '/player/test/10" onclick="alert(1)', '/player/valid/11'];
+  const players = paths.map((profilePath, i) => ({
+    name: '<A & B>', fideid: i === 4 ? 0 : i + 1, rating: 2200 - i, profilePath,
+  }));
+  const { markup } = await countryPreview({ title: 'Poland', resource: 'country/POL' },
+    { path: '/chess-players/country/poland' }, 'https://chessever.com',
+    { fetch: () => Response.json({ players }) }, null, true);
+  const rows = markup.match(/<tbody>(.*?)<\/tbody>/s)[1];
+  assert.equal(rows.match(/&lt;A &amp; B&gt;/g).length, players.length);
+  assert.deepEqual(rows.match(/<a [^>]*>/g), ['<a href="player/valid/11">']);
+});
+
 test('country SSR streams 50 safe rows and hands the full page to Flutter once', async () => {
   const { default: worker } = await import('../../web_worker/index.js');
   const path = 'chess-players/country/poland?scope=all&list=rapid&email=private';
@@ -343,7 +397,10 @@ test('country SSR streams 50 safe rows and hands the full page to Flutter once',
   const client = boot(path, { streamed: resource });
   assert.equal(client.calls.length, 2);
   const pending = client.read(resource);
-  runInNewContext(tail.match(/<script>(.*?)<\/script>/s)[1], { window: client.window });
+  runInNewContext(tail.match(/<script>(.*?)<\/script>/s)[1], { window: client.window, document: {
+    getElementById: () => ({ textContent: tail.split('id="country-rows">')[1].split('</script>')[0] }),
+    querySelector: () => null,
+  } });
   const result = await pending;
   assert.equal(result.headers.get('X-Ranking-Revision'), revision);
   assert.deepEqual(await result.json(), data);
@@ -395,6 +452,12 @@ test('a cold browser starts before metadata and a crawler reuses the head and st
   const head = Promise.withResolvers();
   const calls = [];
   const path = 'https://chessever.com/chess-players/country/india';
+  // A previous head could have published the URL despite the row's null path.
+  entries.set('https://chessever.com/.chessever-apex-cache/country-head/v2/chess-players/country/india',
+    Response.json({
+      head: '<title>Previous rankings</title>',
+      schema: [{ url: 'https://chessever.com/player/unlinked/2' }],
+    }, { headers: { 'X-ChessEver-Apex-Stored-At': String(Date.now()) } }));
   const env = {
     WEB_APEX_CUTOVER: '1',
     ASSETS: { fetch: () => new Response(html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes)),
@@ -402,7 +465,13 @@ test('a cold browser starts before metadata and a crawler reuses the head and st
     RANKINGS_SITE: { fetch(req) {
       calls.push(req.url);
       if (req.url === path) return head.promise;
-      return Response.json({ players: [{ name: 'Test GM', fideid: 1, rating: 2600 }] },
+      return Response.json({ players: [
+        { name: 'Test GM', fideid: 1, rating: 2600, profilePath: '/player/test-gm/1' },
+        { name: 'Unlinked', fideid: 2, rating: 2580, profilePath: null },
+      ], rankingSummary: {
+        title: 'Top Chess Players in India – FIDE Classical Rankings',
+        description: 'Test GM ranks No. 1 among active chess players representing India with a FIDE classical rating of 2600.',
+      } },
         { headers: { 'Cache-Control': 'public, s-maxage=86400' } });
     } },
   };
@@ -410,13 +479,110 @@ test('a cold browser starts before metadata and a crawler reuses the head and st
     headers: { 'User-Agent': ua },
   }), env, ctx)).text();
   const first = await visit('Mozilla/5.0 Chrome/130.0');
-  assert.match(first, /<td>Test GM<\/td>/);
-  assert.match(first, /<title>India · classical rankings/);
+  assert.doesNotMatch(first, /player\/unlinked\/2/);
+  assert.match(first, /<td><a href="player\/test-gm\/1">Test GM<\/a><\/td>/);
+  assert.match(first, /<td>Unlinked<\/td>/);
+  assert.match(first, /<title>Top Chess Players in India – FIDE Classical Rankings/);
+  assert.match(first, /<p>Test GM ranks No\. 1/);
   head.resolve(new Response('public', { headers: { 'Content-Type': 'text/html' } }));
   await Promise.all(tasks);
   const bot = await visit('Googlebot');
+  assert.doesNotMatch(bot, /player\/unlinked\/2/);
   assert.match(bot, /<title>India FIDE rankings<\/title>/);
-  assert.match(bot, /<td>Test GM<\/td>/);
+  assert.match(bot, /<td><a href="player\/test-gm\/1">Test GM<\/a><\/td>/);
+  assert.match(bot, /<td>Unlinked<\/td>/);
   assert.doesNotMatch(bot, /<script>window.chessEverCountryReady/);
   assert.deepEqual(calls.sort(), ['https://chessever.com/api/chess-players/country/IND', path]);
+});
+
+test('country summaries match the filtered URL and visible players without delaying or repeating the first batch', async () => {
+  const origin = 'https://chessever.com';
+  const shell = html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes));
+  for (const [slug, query, title] of [
+    ['india', '', 'Top Chess Players in India – FIDE Classical Rankings'],
+    ['philippines', '?list=rapid', 'Top Chess Players in the Philippines – FIDE Rapid Rankings'],
+    ['indonesia', '?list=blitz', 'Top Chess Players in Indonesia – FIDE Blitz Rankings'],
+    ['japan', '?list=rapid&scope=all', 'Japan Chess Rankings – FIDE Rapid (All Players)'],
+  ]) {
+    const path = '/chess-players/country/' + slug;
+    const page = { path, canonical: origin + path + query };
+    const country = countryPage(page, shell);
+    assert.equal(country.title, title);
+    const description = 'A & B share first place. </script><script>unsafe()</script>';
+    const players = Array.from({ length: slug === 'japan' ? 4 : 100 }, (_, i) => ({
+      fideid: i + 1, name: 'Player ' + (i + 1), country: codes[slug], rating: 2000,
+      profilePath: i === 0 ? null : i === 1 ? '/player/wrong/99' : '/player/test/' + (i + 1),
+    }));
+    const batch = { players, nextCursor: players.length === 100 ? 'more' : null, rankingSummary: { title, description } };
+    for (const crawler of [false, true]) {
+      const calls = [];
+      const { markup } = await countryPreview(country, page, origin, {
+        fetch(req) { calls.push(req.url); return Response.json(batch); },
+      }, null, crawler);
+      assert.deepEqual(calls, [origin + '/api/chess-players/country/' + codes[slug] + query]);
+      assert.ok(markup.includes('<h1>' + country.heading + '</h1><p>A &amp; B share first place.'));
+      assert.doesNotMatch(markup, /<script>unsafe/);
+      const schema = JSON.parse(markup.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+      assert.equal(schema.url, page.canonical);
+      assert.equal(schema.description, description);
+      assert.equal(schema.mainEntity.numberOfItems, Math.min(players.length, 50));
+      const items = schema.mainEntity.itemListElement;
+      assert.equal(items.length, (markup.match(/<tr>/g) ?? []).length - 1);
+      assert.equal(items[0].url, undefined);
+      assert.equal(items[1].url, undefined);
+      assert.equal(items[2].url, origin + '/player/test/3');
+      assert.equal(items.at(-1).position, items.length);
+      if (!crawler) {
+        let received, meta;
+        const textContent = markup.match(/<script type="application\/json" id="country-rows">(.*?)<\/script>/s)[1];
+        runInNewContext(markup.match(/<script>(.*?)<\/script>/s)[1], {
+          window: { chessEverCountryReady: data => {
+            assert.equal(data.headers['Content-Type'], 'application/json');
+            received = JSON.parse(data.bytes);
+          } },
+          document: {
+            getElementById: id => id === 'country-rows' && { textContent },
+            querySelector: () => ({ setAttribute: (_, text) => { meta = text; } }),
+          },
+        });
+        assert.equal(meta, description);
+        assert.deepEqual(received, batch);
+      }
+    }
+  }
+});
+
+test('country summaries ignore mismatched controls and retain a neutral fallback without inventing a date', async () => {
+  const path = '/chess-players/country/india';
+  const origin = 'https://chessever.com';
+  const page = { path, canonical: origin + path + '?list=blitz' };
+  const country = countryPage(page, html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes)));
+  const { markup } = await countryPreview(country, page, origin, {
+    fetch: () => Response.json({ players: [], rankingSummary: {
+      title: 'Top Chess Players in India – FIDE Rapid Rankings', description: 'Wrong Leader in April 2024',
+    } }),
+  }, null, true);
+  assert.match(markup, /<p>Explore FIDE blitz ratings/);
+  assert.doesNotMatch(markup, /Wrong Leader|April|No\. 1|ItemList/);
+});
+
+test('every country shell preserves the directory name, list and scope before the API responds', () => {
+  const shell = html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes));
+  const entries = [...identities.matchAll(/'([a-z0-9-]+)':\s*\(\s*'([A-Z]{3})',\s*'([^']+)'/g)];
+  assert.equal(entries.length, Object.keys(codes).length);
+  for (const [, slug, code, name] of entries) {
+    const path = '/chess-players/country/' + slug;
+    for (const label of ['Classical', 'Rapid', 'Blitz']) {
+      for (const all of [false, true]) {
+        const url = new URL(path, 'https://chessever.com');
+        if (label !== 'Classical') url.searchParams.set('list', label.toLowerCase());
+        if (all) url.searchParams.set('scope', 'all');
+        const page = countryPage({ path, canonical: url.href }, shell);
+        assert.equal(page.resource, 'country/' + code + url.search);
+        assert.ok(page.heading.includes(name), slug);
+        assert.equal(page.title, page.heading + ' – FIDE ' + label + (all ? ' (All Players)' : ' Rankings'));
+        assert.ok(page.description.includes(name), slug);
+      }
+    }
+  }
 });
