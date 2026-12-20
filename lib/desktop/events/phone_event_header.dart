@@ -11,6 +11,7 @@ import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -109,6 +110,7 @@ class PhoneEventHeader extends ConsumerWidget {
         isLive ?? tournament?.tourEventCategory == TourEventCategory.live;
     final narrow = MediaQuery.sizeOf(context).width < 360;
     final gutter = narrow ? 22.0 : 30.0;
+    final sideWidth = controls == null ? 44.0 : 88.0;
     final chipLabel = subtitle?.trim().isNotEmpty == true ? subtitle! : title;
 
     return Column(
@@ -121,10 +123,10 @@ class PhoneEventHeader extends ConsumerWidget {
             padding: EdgeInsets.symmetric(horizontal: narrow ? 0 : 8),
             child: Row(
               children: [
-                // Reserve both controls on every page so the competition
-                // stays centered when the board-view button disappears.
+                // Keep the competition centered without reserving unused
+                // space on pages with just the menu.
                 SizedBox(
-                  width: 88,
+                  width: sideWidth,
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: PhoneEventButton(
@@ -154,7 +156,7 @@ class PhoneEventHeader extends ConsumerWidget {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(
                           minHeight: 44,
-                          maxWidth: 260,
+                          maxWidth: 320,
                         ),
                         child: Center(
                           widthFactor: 1,
@@ -172,8 +174,8 @@ class PhoneEventHeader extends ConsumerWidget {
                             ),
                             child: Padding(
                               padding: EdgeInsets.symmetric(
-                                horizontal: narrow ? 9 : 12,
-                                vertical: 8,
+                                horizontal: narrow ? 4 : 7,
+                                vertical: 5,
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -185,12 +187,6 @@ class PhoneEventHeader extends ConsumerWidget {
                                         decoration: BoxDecoration(
                                           color: context.chessColors.accent,
                                           shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Color(0x550FB4E5),
-                                              blurRadius: 7,
-                                            ),
-                                          ],
                                         ),
                                         child: SizedBox.square(dimension: 8),
                                       ),
@@ -200,14 +196,14 @@ class PhoneEventHeader extends ConsumerWidget {
                                   Flexible(
                                     child: Text(
                                       chipLabel,
-                                      maxLines: 1,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         color: context.chessColors.foreground,
-                                        fontSize: 13,
-                                        height: 1.5,
-                                        letterSpacing: .3,
-                                        fontWeight: FontWeight.w500,
+                                        fontSize: 13.5,
+                                        height: 1.2,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -228,14 +224,11 @@ class PhoneEventHeader extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (controls != null) controls! else const SizedBox(width: 44),
+                if (controls != null) controls!,
                 if (hasMenu)
                   PhoneEventButton(
                     label: 'Event menu',
-                    icon: Transform.translate(
-                      offset: const Offset(-5, 0),
-                      child: const Icon(FIcons.ellipsisVertical, size: 21),
-                    ),
+                    icon: const Icon(FIcons.ellipsisVertical, size: 21),
                     onPress: menu,
                   )
                 else
@@ -437,12 +430,16 @@ class _EventStripState extends State<PhoneEventStrip> {
     _tap = null;
     if (_position != index && scroll != null && scroll.hasClients) {
       _tap = (from: _position, to: index.toDouble(), pixels: scroll.offset);
-    } else if (index == _active) {
-      scroll?.animateTo(
-        _offset,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-      );
+    } else if (index == _active && scroll != null && scroll.hasClients) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        scroll.jumpTo(_offset);
+      } else {
+        scroll.animateTo(
+          _offset,
+          duration: DesktopMotion.revealDuration,
+          curve: DesktopMotion.smoothOut,
+        );
+      }
     }
     if (motion != null) {
       motion.select(index);
@@ -480,15 +477,26 @@ class _EventStripState extends State<PhoneEventStrip> {
                     children: [
                       if (!widget.loading)
                         PositionedDirectional(
-                          start: position * width + 2,
+                          start: 2,
                           top: 3,
                           bottom: 3,
                           width: width - 4,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: context.chessColors.hover,
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(8),
+                          child: Transform.translate(
+                            offset: Offset(
+                              position *
+                                  width *
+                                  (Directionality.of(context) ==
+                                          TextDirection.rtl
+                                      ? -1
+                                      : 1),
+                              0,
+                            ),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: context.chessColors.hover,
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(8),
+                                ),
                               ),
                             ),
                           ),
@@ -540,21 +548,16 @@ class _EventStripState extends State<PhoneEventStrip> {
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                item.label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: Color.lerp(
-                    context.chessColors.secondary,
-                    context.chessColors.foreground,
-                    weight,
+              child: Opacity(
+                opacity: .72 + .28 * weight,
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
                   ),
-                  fontWeight: FontWeight.lerp(
-                    FontWeight.w500,
-                    FontWeight.w600,
-                    weight,
-                  ),
-                  fontSize: 14,
                 ),
               ),
             ),

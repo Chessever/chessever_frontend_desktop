@@ -12,7 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart'
@@ -37,6 +36,7 @@ import 'package:chessever/desktop/widgets/phone_engine_analysis_page.dart';
 import 'package:chessever/desktop/widgets/phone_scroll_drag_handoff.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
+import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
 import 'package:chessever/screens/gamebase/models/move_aggregate.dart';
@@ -2199,9 +2199,11 @@ class _RailIconButtonState extends State<_RailIconButton>
     with DeferredPointerStateMixin<_RailIconButton> {
   bool _hovered = false;
   bool _focused = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
     final active = widget.enabled && (widget.selected || _hovered || _focused);
     return DesktopTooltip(
       message: widget.tooltip,
@@ -2239,12 +2241,33 @@ class _RailIconButtonState extends State<_RailIconButton>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.enabled ? widget.onTap : null,
-              // Fill and foreground fade on the shared hover spring
-              // rather than swapping instantly on enter/exit.
-              child: SingleMotionBuilder(
-                value: active ? 1.0 : 0.0,
-                motion: DesktopMotion.hover,
-                builder: (context, a, _) => _buildBody(a.clamp(0.0, 1.0)),
+              onTapDown:
+                  widget.enabled
+                      ? (_) => setState(() => _pressed = true)
+                      : null,
+              onTapCancel:
+                  widget.enabled
+                      ? () => setState(() => _pressed = false)
+                      : null,
+              onTapUp:
+                  widget.enabled
+                      ? (_) => setState(() => _pressed = false)
+                      : null,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(
+                  end: widget.enabled && _pressed && !reduce ? .95 : 1,
+                ),
+                duration:
+                    reduce
+                        ? Duration.zero
+                        : _pressed
+                        ? DesktopMotion.pressDuration
+                        : DesktopMotion.feedbackDuration,
+                curve: DesktopMotion.smoothOut,
+                builder:
+                    (_, scale, child) =>
+                        MotionScale(scale: reduce ? 1 : scale, child: child),
+                child: _buildBody(active),
               ),
             ),
           ),
@@ -2253,7 +2276,7 @@ class _RailIconButtonState extends State<_RailIconButton>
     );
   }
 
-  Widget _buildBody(double a) {
+  Widget _buildBody(bool active) {
     final play =
         widget.icon == Icons.play_arrow_rounded ||
         widget.icon == Icons.pause_rounded;
@@ -2266,13 +2289,11 @@ class _RailIconButtonState extends State<_RailIconButton>
             ? (context.chessColors.isLight
                 ? context.chessColors.accent
                 : const Color(0xFFACEBFF))
-            : Color.lerp(
-              (context.chessColors.isLight
-                  ? context.chessColors.secondary
-                  : const Color(0xFFD8DCE2)),
-              context.chessColors.foreground,
-              a,
-            )!;
+            : active
+            ? context.chessColors.foreground
+            : (context.chessColors.isLight
+                ? context.chessColors.secondary
+                : const Color(0xFFD8DCE2));
     final icon = Icon(
       widget.icon,
       size: widget.glyphSize ?? (widget.boxed ? 26 : 21),
@@ -2291,26 +2312,24 @@ class _RailIconButtonState extends State<_RailIconButton>
                 : widget.selected
                 ? context.chessColors.accent.withValues(alpha: 0.14)
                 : play && widget.enabled
-                ? Color.lerp(
-                  (context.chessColors.isLight
-                      ? context.chessColors.accent.withAlpha(30)
-                      : const Color(0xFF30414B)),
-                  (context.chessColors.isLight
-                      ? context.chessColors.accent.withAlpha(52)
-                      : const Color(0xFF385665)),
-                  a,
-                )
+                ? active
+                    ? (context.chessColors.isLight
+                        ? context.chessColors.accent.withAlpha(52)
+                        : const Color(0xFF385665))
+                    : (context.chessColors.isLight
+                        ? context.chessColors.accent.withAlpha(30)
+                        : const Color(0xFF30414B))
                 : widget.boxed
-                ? Color.lerp(
-                  (context.chessColors.isLight
-                      ? context.chessColors.panel
-                      : const Color(0xFF24262A)),
-                  (context.chessColors.isLight
-                      ? context.chessColors.hover
-                      : const Color(0xFF30343A)),
-                  a,
-                )
-                : context.chessColors.accent.withValues(alpha: 0.16 * a),
+                ? active
+                    ? (context.chessColors.isLight
+                        ? context.chessColors.hover
+                        : const Color(0xFF30343A))
+                    : (context.chessColors.isLight
+                        ? context.chessColors.panel
+                        : const Color(0xFF24262A))
+                : context.chessColors.accent.withValues(
+                  alpha: active ? 0.16 : 0,
+                ),
         borderRadius: BorderRadius.circular(7),
         border: Border.all(
           color:

@@ -1,5 +1,6 @@
+import 'dart:math' show pi;
+
 import 'package:flutter/material.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -44,8 +45,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
     final date = widget.round.formattedRoundDateTime;
+    final live = widget.round.roundStatus == RoundStatus.live;
     if (compact) {
-      final live = widget.round.roundStatus == RoundStatus.live;
       return Semantics(
         expanded: widget.expanded,
         child: DesktopTappable(
@@ -101,13 +102,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                   ),
                 if (widget.onToggle != null) ...[
                   const SizedBox(width: 12),
-                  Icon(
-                    widget.expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: context.chessColors.secondary,
-                  ),
+                  RoundDisclosureIcon(expanded: widget.expanded, size: 20),
                 ],
               ],
             ),
@@ -130,8 +125,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: context.chessColors.metadata,
-        fontSize: 11,
+        color: context.chessColors.secondary,
+        fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
     );
@@ -161,9 +156,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
           onTapDown: (_) => setState(() => _pressed = true),
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOutCubic,
+          child: Container(
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
               color:
@@ -194,11 +187,20 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                       Flexible(child: titleText),
                       if (date.isNotEmpty) ...[
                         const SizedBox(width: 8),
-                        dateText,
+                        Flexible(child: dateText),
                       ],
                     ],
                   ),
                 ),
+                if (live)
+                  Text(
+                    'Live',
+                    style: TextStyle(
+                      color: context.chessColors.success,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
                 const SizedBox(width: 10),
                 if (widget.gameCount > 0)
                   Padding(
@@ -209,36 +211,53 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                           : '${widget.gameCount} games',
                       style: TextStyle(
                         color: context.chessColors.secondary,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
-                SingleMotionBuilder(
-                  value: widget.expanded ? 1.0 : 0.0,
-                  motion: DesktopMotion.layout,
-                  // Rasterized only mid-turn so the rotating chevron glides
-                  // instead of re-snapping its outline every frame, and
-                  // stays crisp vectors at rest (flutter#149652).
-                  builder:
-                      (context, t, child) => Transform.rotate(
-                        angle: t * 3.14159,
-                        filterQuality:
-                            (t > 0.001 && t < 0.999)
-                                ? FilterQuality.medium
-                                : null,
-                        child: child,
-                      ),
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: context.chessColors.secondary,
-                  ),
-                ),
+                RoundDisclosureIcon(expanded: widget.expanded, size: 18),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The list can change length immediately without tweening its layout.
+/// Only this fixed-size glyph turns, including on rapid reversals.
+class RoundDisclosureIcon extends StatelessWidget {
+  const RoundDisclosureIcon({
+    super.key,
+    required this.expanded,
+    required this.size,
+  });
+
+  final bool expanded;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final target = expanded ? 1.0 : 0.0;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: target),
+      duration: reduce ? Duration.zero : DesktopMotion.revealDuration,
+      curve: DesktopMotion.smoothOut,
+      builder: (context, progress, child) {
+        final t = reduce ? target : progress;
+        return Transform.rotate(
+          angle: t * pi,
+          filterQuality: t > .001 && t < .999 ? FilterQuality.medium : null,
+          child: child,
+        );
+      },
+      child: Icon(
+        Icons.keyboard_arrow_down_rounded,
+        size: size,
+        color: context.chessColors.secondary,
       ),
     );
   }

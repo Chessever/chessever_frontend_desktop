@@ -27,7 +27,7 @@ void main() {
       final game = ChessGame.fromPgn(
         'lichess-advice',
         '1. e4 {[%clk 1:00] $whiteAdvice} (1. d4 d5) '
-        'e5 (1... c5 2. Nf3) 2. Nf3 1-0',
+            'e5 (1... c5 2. Nf3) 2. Nf3 1-0',
       );
       final layout = ValueNotifier(mode);
       final collapse = NotationVariationCollapseController();
@@ -356,6 +356,22 @@ void main() {
       expect(toggledNag, 1);
     },
   );
+
+  testWidgets('desktop notation exposes one selected keyboard target', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(game: _sampleGame(), onJump: (_) {}, activePointer: const [0]),
+    );
+    await tester.pumpAndSettle();
+    final current = find.text('e4', findRichText: true).first;
+    final reply = find.text('e5', findRichText: true).first;
+    expect(
+      tester.getSemantics(current),
+      isSemantics(isFocusable: true, isSelected: true),
+    );
+    expect(tester.getSemantics(reply), isNot(isSemantics(isFocusable: true)));
+  });
 
   testWidgets('main notation moves do not install hover preview boards', (
     tester,
@@ -687,8 +703,7 @@ void main() {
       final rc8 = tester.getTopLeft(find.text('Rc8', findRichText: true));
       final e5 = tester.getTopLeft(find.text('e5', findRichText: true));
       expect(
-        e5.dy > rc8.dy + 4 ||
-            ((e5.dy - rc8.dy).abs() <= 4 && e5.dx > rc8.dx),
+        e5.dy > rc8.dy + 4 || ((e5.dy - rc8.dy).abs() <= 4 && e5.dx > rc8.dx),
         isTrue,
         reason: 'Black alternative 11...e5 must render after 11...Rc8.',
       );
@@ -733,13 +748,19 @@ void main() {
         ),
       );
 
-      expect(find.textContaining(sourceLabel, findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining(sourceLabel, findRichText: true),
+        findsOneWidget,
+      );
       expect(find.textContaining('[%src', findRichText: true), findsNothing);
 
       layoutMode.value = NotationLayoutMode.inline;
       await tester.pumpAndSettle();
 
-      expect(find.textContaining(sourceLabel, findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining(sourceLabel, findRichText: true),
+        findsOneWidget,
+      );
       expect(find.textContaining('[%src', findRichText: true), findsNothing);
     },
   );

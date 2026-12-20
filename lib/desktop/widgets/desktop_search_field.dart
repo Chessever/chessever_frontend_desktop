@@ -1,14 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
-import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/desktop/widgets/motion_translate.dart';
 
 /// Desktop search field — square edges, dark chrome, ⌘+F-friendly. Used inside
 /// pane chrome (Tournaments, Library, Calendar, Favorites, Countrymen) so each
@@ -40,9 +36,7 @@ class DesktopSearchField extends StatefulWidget {
   final Color? hintColor;
   final Widget? trailing;
 
-  /// If provided, a clear (×) button is shown when text is non-empty. The
-  /// callback is responsible for clearing both the controller text and any
-  /// upstream search-query state.
+  /// Runs after clearing both the input and upstream search query.
   final VoidCallback? onClear;
 
   /// The widest the field gets. Null: [DesktopButtonMetrics.searchFieldWidth]
@@ -96,6 +90,14 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
     super.dispose();
   }
 
+  void _clear() {
+    _focusNode.requestFocus();
+    widget.controller.clear();
+    widget.onChanged('');
+    widget.onClear?.call();
+    if (mounted) setState(() {});
+  }
+
   void _handleFocusChange() {
     if (!mounted) return;
     setState(() => _focused = _focusNode.hasFocus);
@@ -112,63 +114,23 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
             : DesktopButtonMetrics.searchFieldWidth);
     final field = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      // Spring-eased focus glow: when the user enters the field a soft
-      // primary-tinted halo blooms around the border, then settles. Done
-      // with motor's spring rather than a duration tween so the glow
-      // responds to rapid tab-jumps without timing artifacts.
-      child: SingleMotionBuilder(
-        value: _focused ? 1.0 : 0.0,
-        motion: DesktopMotion.layout,
-        builder: (context, t, child) {
-          return Container(
-            height: desktopToolbarControlHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: widget.fillColor ?? context.chessColors.panel,
-              borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
-              // Layout border stays 1 px so the icon, text and caret never
-              // shift while the focus spring runs; the extra 0.2 px of
-              // focused weight is painted over it below without insetting
-              // the content.
-              border: Border.all(
-                color:
-                    Color.lerp(
-                      context.chessColors.divider,
-                      context.chessColors.accent,
-                      t,
-                    )!,
-              ),
-              boxShadow:
-                  t > 0.02
-                      ? [
-                        BoxShadow(
-                          color: context.chessColors.accent.withValues(
-                            alpha: 0.18 * t,
-                          ),
-                          blurRadius: 12 * t,
-                        ),
-                      ]
-                      : null,
-            ),
-            // Always non-null: toggling it would insert a DecoratedBox above
-            // the child and remount the TextField mid-focus.
-            foregroundDecoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
-              border: Border.all(
-                color:
-                    t > 0.02
-                        ? Color.lerp(
-                          context.chessColors.divider,
-                          context.chessColors.accent,
-                          t,
-                        )!
-                        : Colors.transparent,
-                width: 1 + 0.2 * t,
-              ),
-            ),
-            child: child,
-          );
-        },
+      child: Container(
+        height: desktopToolbarControlHeight,
+        padding: EdgeInsets.only(left: 12, right: hasText ? 6 : 12),
+        decoration: BoxDecoration(
+          color: widget.fillColor ?? context.chessColors.panel,
+          borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
+          border: Border.all(color: context.chessColors.divider),
+        ),
+        // Paint focus immediately over a fixed border. Keeping the decoration
+        // mounted preserves the editable, selection, focus and caret position.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
+          border: Border.all(
+            color: _focused ? context.chessColors.accent : Colors.transparent,
+            width: 1.5,
+          ),
+        ),
         child: Row(
           children: [
             Icon(Icons.search, size: 16, color: hintColor),
@@ -188,9 +150,7 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
                           widget.onDismissEmpty?.call();
                           return null;
                         }
-                        widget.controller.clear();
-                        widget.onChanged('');
-                        widget.onClear?.call();
+                        _clear();
                         return null;
                       },
                     ),
@@ -225,13 +185,18 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
               ),
             ),
             if (hasText)
-              _ClearButton(
-                onTap: () {
-                  widget.controller.clear();
-                  widget.onChanged('');
-                  widget.onClear?.call();
-                  setState(() {});
-                },
+              DesktopKeyboardAction(
+                label: 'Clear search field',
+                focusRingRadius: 6,
+                onPress: _clear,
+                child: SizedBox.square(
+                  dimension: 28,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: context.chessColors.secondary,
+                  ),
+                ),
               ),
             if (widget.trailing != null) ...[
               const SizedBox(width: 6),
@@ -251,78 +216,5 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
           child: field,
         )
         : field;
-  }
-}
-
-class _ClearButton extends StatefulWidget {
-  const _ClearButton({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  State<_ClearButton> createState() => _ClearButtonState();
-}
-
-class _ClearButtonState extends State<_ClearButton>
-    with DeferredPointerStateMixin<_ClearButton> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-        onExit:
-            (_) => setStateAfterPointerEvent(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onTapDown: (_) => setStateAfterPointerEvent(() => _pressed = true),
-          onTapUp: (_) => setStateAfterPointerEvent(() => _pressed = false),
-          onTapCancel: () => setStateAfterPointerEvent(() => _pressed = false),
-          child: SingleMotionBuilder(
-            value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-            motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-            builder:
-                (context, scale, child) =>
-                    MotionScale(scale: scale, child: child),
-            // Fill and glyph colour ride one hover spring so they ease with
-            // the scale instead of snapping beside it.
-            child: SingleMotionBuilder(
-              value: _hovered ? 1.0 : 0.0,
-              motion: DesktopMotion.hover,
-              builder: (context, h, _) {
-                final t = h.clamp(0.0, 1.0);
-                return Container(
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: Color.lerp(
-                      Colors.transparent,
-                      context.chessColors.hover,
-                      t,
-                    ),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 12,
-                    color: Color.lerp(
-                      context.chessColors.muted,
-                      context.chessColors.foreground,
-                      t,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

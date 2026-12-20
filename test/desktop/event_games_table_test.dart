@@ -1111,9 +1111,9 @@ void main() {
       expect(recorder.calls, ['event-rail:fixture-board:true']);
 
       // The Board tab goes behind Home: the tour must stop polling for it.
-      ProviderScope.containerOf(
-        tester.element(find.byType(EventGamesTable)),
-      ).read(onScreen.notifier).state = false;
+      ProviderScope.containerOf(tester.element(find.byType(EventGamesTable)))
+          .read(onScreen.notifier)
+          .state = false;
       await tester.pump();
       await tester.pump();
       expect(recorder.calls, [
@@ -1226,7 +1226,6 @@ void main() {
     expect(lastBlitz, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
 
   test(
     'event rail standings use team rows when the boards are a team event',
@@ -1695,40 +1694,36 @@ void main() {
     },
   );
 
-
-
-
-  testWidgets(
-    'event rail hides clocks when they are unavailable',
-    (tester) async {
-      await tester.pumpWidget(
-        _wrap(
-          BoardTabGameArgs(
-            gameId: 'event-game-1',
-            pgn: '1. e4 e5 *',
-            label: 'Event game',
-            whiteName: 'White',
-            blackName: 'Black',
-            tournamentTitle: 'Event',
-            eventGames: [
-              _summary(
-                id: 'event-game-1',
-                roundLabel: 'Round 1',
-                status: GameStatus.ongoing,
-              ),
-            ],
-            gameListSelectedId: 'event-game-1',
-          ),
+  testWidgets('event rail hides clocks when they are unavailable', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        BoardTabGameArgs(
+          gameId: 'event-game-1',
+          pgn: '1. e4 e5 *',
+          label: 'Event game',
+          whiteName: 'White',
+          blackName: 'Black',
+          tournamentTitle: 'Event',
+          eventGames: [
+            _summary(
+              id: 'event-game-1',
+              roundLabel: 'Round 1',
+              status: GameStatus.ongoing,
+            ),
+          ],
+          gameListSelectedId: 'event-game-1',
         ),
-      );
-      await tester.pump();
+      ),
+    );
+    await tester.pump();
 
-      expect(find.text('--:--'), findsNothing);
-      expect(find.text('1'), findsNothing);
-      expect(find.text('0'), findsNothing);
-      expect(find.byType(AtomicCountdownText), findsNothing);
-    },
-  );
+    expect(find.text('--:--'), findsNothing);
+    expect(find.text('1'), findsNothing);
+    expect(find.text('0'), findsNothing);
+    expect(find.byType(AtomicCountdownText), findsNothing);
+  });
 
   testWidgets(
     'event rail shows results instead of clocks after the game finishes',
@@ -1807,9 +1802,6 @@ void main() {
       );
     },
   );
-
-
-
 
   test('event rail range selection follows visible row order', () {
     final games = [
@@ -2338,7 +2330,6 @@ void main() {
     expect(keys.any((key) => key.contains('finished-1')), isTrue);
   });
 
-
   testWidgets('unnamed database studies have labels and retain row identity', (
     tester,
   ) async {
@@ -2410,8 +2401,6 @@ void main() {
     expect(previous.librarySaveOrigin?.sourceIndex, 1424);
     expect(previous.pgn, rows.first.pgn);
   });
-
-
 
   testWidgets('database games rail virtualizes large local lists', (
     tester,
@@ -2918,8 +2907,6 @@ void main() {
     },
   );
 
-
-
   testWidgets('event round header preserves Armageddon round name', (
     tester,
   ) async {
@@ -2948,7 +2935,6 @@ void main() {
     expect(find.text('Round 1 / Armageddon'), findsOneWidget);
     expect(find.text('Round 1'), findsNothing);
   });
-
 
   testWidgets('upcoming round header prefers canonical round start time', (
     tester,
@@ -2982,6 +2968,45 @@ void main() {
     expect(find.text('25 May 11:00'), findsOneWidget);
     expect(find.text('22 May 00:00'), findsNothing);
     expect(find.byType(LiveFirstMark), findsNothing);
+  });
+
+  testWidgets('opening the last rail round brings its boards into view', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        BoardTabGameArgs(
+          gameId: '2-1',
+          gameListSelectedId: '2-1',
+          pgn: '1. e4 e5 *',
+          label: 'Event game',
+          whiteName: 'White',
+          blackName: 'Black',
+          tournamentTitle: 'Event',
+          eventGames: [
+            for (final round in [2, 1])
+              for (var board = 1; board <= 12; board++)
+                _summary(
+                  id: '$round-$board',
+                  boardNumber: board,
+                  roundLabel: 'R$round',
+                  whitePlayer: 'White $round-$board',
+                  startsAt: DateTime(2026, 1, round),
+                ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final heading = find.text('Round 1');
+    await tester.drag(find.byType(ListView).first, const Offset(0, -680));
+    await tester.pumpAndSettle();
+    final before = tester.getCenter(heading).dy;
+    expect(tester.getSemantics(heading), isSemantics(isFocusable: true));
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(heading).dy, lessThan(before));
+    expect(find.text('White 1-3').hitTestable(), findsOneWidget);
   });
 
   testWidgets('selected top event round stays collapsed after header tap', (
@@ -3377,7 +3402,6 @@ void main() {
     expect(split.layoutFor(watched).watchedTabIds, ['fixture-board']);
   });
 
-
   testWidgets('single click opens and highlights the selected game row', (
     tester,
   ) async {
@@ -3572,7 +3596,6 @@ void main() {
     expect(gamesByTab.length, 2);
   });
 
-
   testWidgets(
     'route context is the default rail when event context also exists',
     (tester) async {
@@ -3712,10 +3735,13 @@ void main() {
   });
 }
 
-Finder _roundRailScroll() => find.descendant(
-  of: find.byType(ListView),
-  matching: find.byType(Scrollable),
-).first;
+Finder _roundRailScroll() =>
+    find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
 
 Widget _wrap(
   BoardTabGameArgs args, {

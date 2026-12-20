@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, SemanticsRole;
 
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/widgets.dart';
@@ -132,12 +132,20 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
                     (query) => (query?.trim().length ?? 0) < 2,
                   ),
                 )));
+    // Keep the workspace mounted when a tab changes. The phone board owns
+    // its own reading order, independent of the surrounding browsing UI.
+    final landmark = !compact || kind != TabKind.board;
     return PhoneScrollScope(
       enabled: enabled,
       page: (id, kind, page),
       child: PhoneAppOfferHost(
         page: canOffer ? kind : null,
-        child: Column(children: children),
+        child: Semantics(
+          container: landmark,
+          explicitChildNodes: landmark,
+          role: landmark ? SemanticsRole.main : null,
+          child: Column(children: children),
+        ),
       ),
     );
   }
@@ -557,6 +565,10 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
     } else {
       final controller = page == PhoneHomePage.space ? _space : _discovery;
       if (controller.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          controller.jumpTo(0);
+          return;
+        }
         controller.animateTo(
           0,
           duration: const Duration(milliseconds: 260),
@@ -621,8 +633,7 @@ class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
             children: [
               // Home floats its dock over the page. Leave the last row
               // reachable even while the invitation is above the dock.
-              AnimatedPadding(
-                duration: duration,
+              Padding(
                 padding: EdgeInsets.only(
                   bottom:
                       _hasOffer && !_hidden
@@ -839,6 +850,11 @@ class PhoneGlassButton extends StatelessWidget {
     return DesktopTooltip(
       message: label,
       child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: label,
+        button: liveFirst == null,
+        onTap: onPress,
         toggled: liveFirst,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,

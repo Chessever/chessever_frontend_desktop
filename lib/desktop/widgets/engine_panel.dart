@@ -38,6 +38,7 @@ import 'package:chessever/screens/chessboard/game_review/classification_style.da
 import 'package:chessever/screens/chessboard/game_review/evaluation_graph_markers.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/move_classification_icon.dart';
 import 'package:chessever/desktop/widgets/engine_settings_popover.dart';
@@ -1550,6 +1551,7 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
     }
     return _rows[index] = _PvLine(
       phoneLayout: widget.phoneLayout,
+      lineNumber: index + 1,
       pv: pv,
       fen: widget.fen,
       onPlayUci: widget.onPlayUci == null ? null : _play,
@@ -2757,6 +2759,7 @@ Widget enginePvLineForTesting({
 
 class _PvLine extends StatefulWidget {
   const _PvLine({
+    this.lineNumber = 1,
     this.interactive = true,
     this.phoneLayout = false,
     required this.pv,
@@ -2768,6 +2771,7 @@ class _PvLine extends StatefulWidget {
   });
 
   final BoardPv pv;
+  final int lineNumber;
   final bool phoneLayout;
   final bool interactive;
   final String fen;
@@ -3041,6 +3045,19 @@ class _PvLineState extends State<_PvLine> {
             ? const <String>[]
             : _cachedTokens[_hoveredTokenIndex!].ucisUpTo;
 
+    void toggleLine() => setState(() => _expanded = !_expanded);
+    final action = _expanded ? 'Collapse engine line' : 'Expand engine line';
+    final chevron = DesktopTooltip(
+      message: action,
+      child: Icon(
+        _expanded
+            ? Icons.keyboard_arrow_down_rounded
+            : Icons.chevron_right_rounded,
+        size: widget.phoneLayout ? 20 : 16,
+        color: context.chessColors.secondary,
+      ),
+    );
+
     final body = KeyedSubtree(
       key: _lineAnchorKey,
       // Fill and border fade on the same hover spring as the row scale
@@ -3054,7 +3071,7 @@ class _PvLineState extends State<_PvLine> {
             padding:
                 widget.phoneLayout
                     ? const EdgeInsets.symmetric(horizontal: 3, vertical: 2)
-                    : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    : const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
             decoration: BoxDecoration(
               color: context.chessColors.hover.withValues(
                 alpha: kBlack3Color.a * h,
@@ -3103,21 +3120,22 @@ class _PvLineState extends State<_PvLine> {
                       ),
             ),
             const SizedBox(width: 4),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: DesktopTooltip(
-                message:
-                    _expanded ? 'Collapse engine line' : 'Expand engine line',
-                child: Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_down_rounded
-                      : Icons.chevron_right_rounded,
-                  size: widget.phoneLayout ? 20 : 16,
-                  color: context.chessColors.secondary,
+            if (widget.phoneLayout)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: toggleLine,
+                child: chevron,
+              )
+            else
+              DesktopKeyboardAction(
+                label: '$action ${widget.lineNumber}',
+                focusRingRadius: 4,
+                onPress: widget.interactive ? toggleLine : null,
+                child: SizedBox.square(
+                  dimension: 24,
+                  child: Center(child: chevron),
                 ),
               ),
-            ),
           ],
         ),
       ),

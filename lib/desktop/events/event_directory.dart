@@ -168,6 +168,11 @@ class DesktopEventsPane extends HookConsumerWidget {
         byActivity: value.period == EventPeriod.current && byActivity.value,
         onLive: toggleLive,
         onClearDay: () => selectMonth(null),
+        onBrowseAll:
+            value.filter == EventDirectoryFilter.all
+                ? () => apply(change(filter: EventDirectoryFilter.fide))
+                : null,
+        onClearSearch: value.query.isEmpty ? null : closeSearch,
         now: now.value,
         onPrevious: () => apply(change(page: value.page - 1)),
         onOpen: open,
@@ -655,6 +660,8 @@ class _DirectoryResults extends HookConsumerWidget {
     required this.byActivity,
     required this.onLive,
     required this.onClearDay,
+    required this.onBrowseAll,
+    required this.onClearSearch,
     required this.now,
     required this.onPrevious,
     required this.onOpen,
@@ -668,6 +675,8 @@ class _DirectoryResults extends HookConsumerWidget {
   final bool byActivity;
   final VoidCallback onLive;
   final VoidCallback onClearDay;
+  final VoidCallback? onBrowseAll;
+  final VoidCallback? onClearSearch;
   final DateTime now;
   final VoidCallback onPrevious;
   final void Function(EventCardData card, EventCardData? preview) onOpen;
@@ -929,12 +938,20 @@ class _DirectoryResults extends HookConsumerWidget {
                           ),
                         ),
                       ),
-                    if (first.hasError && !first.hasValue)
+                    if (first.hasError && !first.hasValue && !first.isLoading)
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: _EventsMessage(
-                          'Events could not be loaded.',
+                          'Couldn’t load ${selection.filter.label}',
                           onRetry: retry,
+                          action:
+                              onBrowseAll == null
+                                  ? null
+                                  : DesktopDialogButton(
+                                    icon: FIcons.globe,
+                                    label: 'Browse All Events',
+                                    onPress: onBrowseAll,
+                                  ),
                         ),
                       )
                     else if (pages.isEmpty)
@@ -943,8 +960,19 @@ class _DirectoryResults extends HookConsumerWidget {
                         child: _EventsLoading(),
                       )
                     else if (groups.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: _EventsMessage('No events match these filters.'),
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _EventsMessage(
+                          'No events match these filters.',
+                          action:
+                              onClearSearch == null
+                                  ? null
+                                  : DesktopDialogButton(
+                                    icon: FIcons.x,
+                                    label: 'Clear search',
+                                    onPress: onClearSearch,
+                                  ),
+                        ),
                       ),
                     for (final MapEntry(:key, :value) in groups.entries) ...[
                       if (key != selection.period.label)

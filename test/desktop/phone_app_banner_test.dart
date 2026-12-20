@@ -336,9 +336,16 @@ void main() {
       await tester.drag(list, const Offset(0, -130));
       await tester.pump(const Duration(milliseconds: 300));
       expect(get, findsNothing);
+      final top = tester.getTopLeft(list);
       await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      final initial = tester.getRect(list);
+      await tester.pump(const Duration(milliseconds: 75));
+      expect(tester.getRect(list), initial);
       await tester.pumpAndSettle();
       expect(get.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(list), top);
+      expect(tester.getRect(list), initial);
       expect(tester.getSize(list).height, lessThan(fullHeight));
       await tester.drag(list, const Offset(0, -125));
       await tester.pumpAndSettle();
@@ -396,6 +403,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     await tester.tap(get);
+    // The offer is removed immediately. Allow Forui's press timer to finish.
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
     expect(links.single.host, 'apps.apple.com');
     expect(get, findsNothing);

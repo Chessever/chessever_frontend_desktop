@@ -103,6 +103,7 @@ import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart'
     show pgnHasMoves;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 /// Per-round expansion for the desktop Games tab.
@@ -1009,14 +1010,19 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               gamesByRound: grouped.gamesByRound,
               upcomingPairingRoundIds: grouped.upcomingPairingRoundIds,
             );
+    // A live round may still be in the catalog before it has any boards.
+    // A search should only show rounds that contain actual matches.
+    final searching = persistedQuery.isNotEmpty;
+    final visibleRounds =
+        searching ? orderedRounds.where(hasRoundGames).toList() : orderedRounds;
     final displayRounds =
         compact
             ? phoneRoundOrder(
-              orderedRounds,
+              visibleRounds,
               grouped.gamesByRound,
               selectedRound,
             )
-            : orderedRounds;
+            : visibleRounds;
     final topRoundId =
         (compact &&
                 (selectedRound != null ||
@@ -1282,6 +1288,13 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
     final matches =
         knockoutPresentation == DesktopKnockoutGamesPresentation.matchSeries;
+    // Keep the search field under the pointer as filtering narrows the list.
+    final canFoldAll = displayRounds.length > 1;
+    final showFoldAll =
+        canFoldAll ||
+        (!compact && buildHeader != null && grouped.rounds.length > 1);
+    final toggleAll =
+        canFoldAll ? () => setAllRoundsExpanded(allRoundsCollapsed) : null;
     final roundActions =
         compact && buildHeader != null
             ? Column(
@@ -1338,24 +1351,28 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                   ),
               ],
             )
-            : displayRounds.length <= 1
+            : !showFoldAll
             ? null
             : DesktopKeyboardAction(
               label: collapseAllLabel,
               focusRingRadius: 6,
-              onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+              onPress: toggleAll,
               child: SizedBox(
                 width: compact ? 44 : null,
                 height: compact ? 44 : null,
                 child: header_icon.DesktopHeaderIconButton(
                   key: const ValueKey<String>('tournament-games-collapse-all'),
                   unboxed: true,
-                  message: collapseAllLabel,
+                  disabled: !canFoldAll,
+                  message:
+                      canFoldAll
+                          ? collapseAllLabel
+                          : 'No other rounds to collapse',
                   icon:
                       allRoundsCollapsed
                           ? Icons.unfold_more_rounded
                           : Icons.unfold_less_rounded,
-                  onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                  onPress: toggleAll,
                 ),
               ),
             );
@@ -1419,15 +1436,20 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               ),
               const SizedBox(height: 4),
             ],
-            if (displayRounds.isEmpty && grouped.matchFormatHeader == null)
+            if (displayRounds.isEmpty &&
+                (searching || grouped.matchFormatHeader == null))
               Expanded(
-                child:
-                    _searchController.text.trim().isNotEmpty
-                        ? _NoSearchResults(query: _searchController.text.trim())
-                        : TournamentGamesEmptyState(
-                          liveOnly: liveOnly,
-                          roundsScheduled: grouped.rounds.isNotEmpty,
-                        ),
+                child: TournamentGamesEmptyState(
+                  query: persistedQuery,
+                  liveOnly: liveOnly,
+                  roundsScheduled: grouped.rounds.isNotEmpty,
+                  onClearSearch: () {
+                    _searchController.clear();
+                    clearSearch();
+                    _searchFocus.requestFocus();
+                  },
+                  onShowAll: filter,
+                ),
               )
             else
               Expanded(
@@ -1672,39 +1694,6 @@ Widget _gamesNotice(BuildContext context, {required Widget child}) => Center(
           ? SingleChildScrollView(primary: false, child: child)
           : child,
 );
-
-class _NoSearchResults extends StatelessWidget {
-  const _NoSearchResults({required this.query});
-  final String query;
-
-  @override
-  Widget build(BuildContext context) {
-    return _gamesNotice(
-      context,
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.search_off_rounded,
-              size: 28,
-              color: context.chessColors.metadata,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No games match "$query"',
-              style: TextStyle(
-                color: context.chessColors.secondary,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class TournamentGamesHeaderControls extends ConsumerWidget {
   const TournamentGamesHeaderControls({
@@ -4813,6 +4802,8 @@ class _LoadingState extends StatelessWidget {
         width: 18,
         height: 18,
         child: DesktopSpinner(
+          fixedArc: true,
+          semanticsLabel: 'Loading games',
           strokeWidth: 2,
           valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
@@ -4835,26 +4826,32 @@ class TournamentGamesLoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              size: 32,
-              color: context.chessColors.metadata,
+            DesktopFeedbackTransition(
+              onMount: true,
+              child: Icon(
+                Icons.cloud_off_outlined,
+                size: 32,
+                color: context.chessColors.secondary,
+              ),
             ),
             const SizedBox(height: 12),
-            Text(
-              'Could not load games',
-              style: TextStyle(
-                color: context.chessColors.foreground,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Could not load games',
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 6),
             Text(
               'The tournament feed did not respond. Check your connection and try again.',
               style: TextStyle(
-                color: context.chessColors.metadata,
-                fontSize: 12,
+                color: context.chessColors.secondary,
+                fontSize: 14,
               ),
               textAlign: TextAlign.center,
             ),
@@ -4876,10 +4873,16 @@ class TournamentGamesEmptyState extends StatelessWidget {
   const TournamentGamesEmptyState({
     required this.liveOnly,
     this.roundsScheduled = false,
+    this.query = '',
+    this.onClearSearch,
+    this.onShowAll,
     super.key,
   });
 
   final bool liveOnly;
+  final String query;
+  final VoidCallback? onClearSearch;
+  final VoidCallback? onShowAll;
 
   /// The event has rounds, but none has boards yet: the pairings are
   /// not out, so "No rounds yet" would be wrong.
@@ -4887,52 +4890,88 @@ class TournamentGamesEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final searching = query.isNotEmpty;
     final icon =
-        liveOnly
-            ? Icons.radio_button_unchecked_rounded
-            : Icons.event_note_outlined;
+        searching
+            ? FIcons.search
+            : liveOnly
+            ? FIcons.radio
+            : FIcons.calendarDays;
     final title =
-        liveOnly
+        searching
+            ? 'No ${liveOnly ? 'live ' : ''}games match "$query"'
+            : liveOnly
             ? 'No live games right now'
             : roundsScheduled
             ? 'Pairings not published yet'
             : 'No rounds yet';
     final message =
-        !liveOnly
+        searching
+            ? 'Check the spelling or try part of a name.'
+            : !liveOnly
             ? roundsScheduled
                 ? 'Games will appear here once the organizer publishes the pairings.'
-                : 'Tournament rounds will appear here once they\'re scheduled.'
-            : PhoneTournamentCards.of(context)
-            ? 'Open the event menu and choose Show all games.'
+                : "Tournament rounds will appear here once they're scheduled."
             : 'Turn off Live to see all games.';
-
+    final reset =
+        searching
+            ? onClearSearch
+            : liveOnly
+            ? onShowAll
+            : null;
     return _gamesNotice(
       context,
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 32, color: context.chessColors.metadata),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: TextStyle(
-                color: context.chessColors.foreground,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DesktopFeedbackTransition(
+                change: icon,
+                onMount: true,
+                child: Icon(
+                  icon,
+                  size: 28,
+                  color: context.chessColors.secondary,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              style: TextStyle(
-                color: context.chessColors.metadata,
-                fontSize: 12,
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  title,
+                  maxLines: searching ? 2 : null,
+                  overflow: searching ? TextOverflow.ellipsis : null,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
               ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                message,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 14,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (reset != null) ...[
+                const SizedBox(height: 16),
+                DesktopHeaderActionButton(
+                  label: searching ? 'Clear search' : 'Show all games',
+                  icon: searching ? FIcons.x : FIcons.list,
+                  onPress: reset,
+                  accented: true,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

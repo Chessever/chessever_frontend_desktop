@@ -38,6 +38,7 @@ import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
@@ -45,14 +46,16 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
-import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/events/event_copy_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/providers/event_favorite_players_provider.dart';
@@ -79,6 +82,18 @@ FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle(
   double radius = 4,
 }) => FButtonStyle.ghost(
   (style) => style.copyWith(
+    tappableStyle:
+        (tappable) => tappable.copyWith(
+          motion:
+              (_) =>
+                  MediaQuery.disableAnimationsOf(context)
+                      ? FTappableMotion.none
+                      : const FTappableMotion(
+                        bounceDownDuration: DesktopMotion.pressDuration,
+                        bounceUpDuration: DesktopMotion.feedbackDuration,
+                        bounceUpCurve: DesktopMotion.smoothOut,
+                      ),
+        ),
     decoration: FWidgetStateMap({
       WidgetState.hovered | WidgetState.focused: BoxDecoration(
         color:
@@ -122,16 +137,26 @@ class DesktopEventTab extends StatelessWidget {
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color:
-                  selected
-                      ? context.chessColors.active
-                      : context.chessColors.secondary,
+          // Font metrics stay fixed across selection so neighbours never
+          // shift under the pointer. Only the label opacity changes.
+          child: AnimatedOpacity(
+            opacity: selected ? 1 : .75,
+            duration:
+                MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : DesktopMotion.feedbackDuration,
+            curve: DesktopMotion.smoothOut,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color:
+                    selected
+                        ? context.chessColors.active
+                        : context.chessColors.foreground,
+              ),
             ),
           ),
         ),
@@ -578,6 +603,9 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     }
 
     return detail.when(
+      // Keep an already loaded broadcast in place during a refresh. On a
+      // cold retry, replace the error immediately so it cannot be retried twice.
+      skipLoadingOnRefresh: detail.hasValue,
       skipError: true,
       loading:
           () => pending(
@@ -1115,20 +1143,12 @@ class _EventPage extends HookConsumerWidget {
                           .open(TabKind.events),
                 ),
                 if (opening == null)
-                  DesktopDialogIconButton(
-                    icon: Icons.link,
-                    tooltip: 'Copy event link',
-                    onPress: () async {
-                      final link = Uri.https(
+                  Flexible(
+                    child: EventCopyAction(
+                      link: Uri.https(
                         'chessever.com',
-                      ).resolveUri(eventLocationUri(normalized));
-                      await Clipboard.setData(
-                        ClipboardData(text: link.toString()),
-                      );
-                      if (context.mounted) {
-                        showDesktopToast(context, 'Event link copied.');
-                      }
-                    },
+                      ).resolveUri(eventLocationUri(normalized)),
+                    ),
                   ),
               ],
             ),
@@ -1147,6 +1167,14 @@ class _EventPage extends HookConsumerWidget {
                   tourImage: broadcast?.image,
                   isSeries: details.isSeries,
                   ticketUrl: details.ticketUrl,
+                  gameSelectorCount:
+                      visibleSections.contains(EventSection.games)
+                          ? (details.editions.isEmpty ? 0 : 1) +
+                              (details.tours.length > 1 || canSelectCombined
+                                  ? 1
+                                  : 0) +
+                              (details.rounds.isEmpty ? 0 : 1)
+                          : null,
                   search: search,
                   roundActions: roundActions,
                   gamesControls: gamesControls,
@@ -1338,6 +1366,7 @@ class _EventHero extends StatelessWidget {
     this.tourImage,
     this.isSeries = false,
     this.ticketUrl,
+    this.gameSelectorCount,
     this.selectors = const [],
     this.search,
     this.roundActions,
@@ -1352,6 +1381,7 @@ class _EventHero extends StatelessWidget {
   final String? tourImage;
   final bool isSeries;
   final String? ticketUrl;
+  final int? gameSelectorCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1364,6 +1394,7 @@ class _EventHero extends StatelessWidget {
     ].join(' – ');
     return DesktopEventHero(
       title: card.title,
+      gameSelectorCount: gameSelectorCount,
       artwork:
           (width) => EventHeroArtwork(
             image: card.image,
@@ -1421,6 +1452,7 @@ class DesktopEventHero extends StatelessWidget {
     this.roundActions,
     this.gamesControls,
     this.titleMaxLines,
+    this.gameSelectorCount,
     this.artworkMaxWidth,
   });
 
@@ -1435,6 +1467,10 @@ class DesktopEventHero extends StatelessWidget {
   final Widget? roundActions;
   final Widget? gamesControls;
   final int? titleMaxLines;
+
+  /// On desktop the event title keeps the same measure across sections.
+  /// Repertoire and compact event headers have their own layout.
+  final int? gameSelectorCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1452,11 +1488,18 @@ class DesktopEventHero extends StatelessWidget {
         // can wrap into two rows inside the existing artwork height.
         final controlsWidth = inline ? width - 495 : width;
         const spacing = 12.0;
-        final fullSearch =
-            controlsWidth >=
-            460 + selectors.length * (_EventOption.width + spacing);
+        double toolbarWidth(int count) =>
+            460 + count * (_EventOption.width + spacing);
+        final fullSearch = controlsWidth >= toolbarWidth(selectors.length);
+        final reserved =
+            inline && gameSelectorCount != null
+                ? math.min(controlsWidth, toolbarWidth(gameSelectorCount!))
+                : 0.0;
         final controls = ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: controlsWidth),
+          constraints: BoxConstraints(
+            minWidth: reserved,
+            maxWidth: controlsWidth,
+          ),
           child: Wrap(
             alignment: inline ? WrapAlignment.end : WrapAlignment.start,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1623,43 +1666,48 @@ class _EventOption extends StatelessWidget {
     }
     final menuWidth =
         (MediaQuery.sizeOf(context).width - 16).clamp(0.0, 360.0).toDouble();
-    final select = _EventOptionField(
-      key: ValueKey((label, selection)),
-      options: options,
-      selection: selection,
-      onChange: onChange,
-      fieldWidth: width,
-      menuWidth: menuWidth,
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // Forui binds motion when creating the controllers. Recreate them only
+    // if the system preference changes, keeping the field's stable key.
+    final select = KeyedSubtree(
+      key: ValueKey(reduce),
+      child: _EventOptionField(
+        key: ValueKey((label, selection)),
+        reduceMotion: reduce,
+        label: label,
+        options: options,
+        selection: selection,
+        onChange: onChange,
+        fieldWidth: width,
+        menuWidth: menuWidth,
+      ),
     );
-    return Semantics(
-      label: label,
-      child: Stack(
-        children: [
-          Padding(padding: const EdgeInsets.only(top: 7), child: select),
-          PositionedDirectional(
-            top: 0,
-            start: 12,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: ColoredBox(
-                  color: context.chessColors.panel,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        color: context.chessColors.secondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
+    return Stack(
+      children: [
+        Padding(padding: const EdgeInsets.only(top: 7), child: select),
+        PositionedDirectional(
+          top: 0,
+          start: 12,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: ColoredBox(
+                color: context.chessColors.panel,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1667,6 +1715,8 @@ class _EventOption extends StatelessWidget {
 class _EventOptionField extends StatefulWidget {
   const _EventOptionField({
     required super.key,
+    required this.reduceMotion,
+    required this.label,
     required this.options,
     required this.selection,
     required this.onChange,
@@ -1674,11 +1724,13 @@ class _EventOptionField extends StatefulWidget {
     required this.menuWidth,
   });
 
+  final String label;
   final Map<String, String> options;
   final String? selection;
   final ValueChanged<String> onChange;
   final double fieldWidth;
   final double menuWidth;
+  final bool reduceMotion;
 
   @override
   State<_EventOptionField> createState() => _EventOptionFieldState();
@@ -1689,8 +1741,34 @@ class _EventOptionFieldState extends State<_EventOptionField>
   late final _select = FSelectController<String>(
     vsync: this,
     value: widget.selection,
+    popoverMotion:
+        widget.reduceMotion
+            ? FPopoverMotion.none.copyWith(
+              entranceDuration: Duration.zero,
+              exitDuration: Duration.zero,
+            )
+            : const FPopoverMotion(
+              entranceDuration: DesktopMotion.revealDuration,
+              exitDuration: DesktopMotion.feedbackDuration,
+              expandCurve: DesktopMotion.smoothOut,
+              collapseCurve: DesktopMotion.smoothOut,
+              scaleTween: FImmutableTween(begin: .97, end: 1),
+            ),
   );
-  late final _tooltip = FTooltipController(vsync: this);
+  late final _tooltip = FTooltipController(
+    vsync: this,
+    motion:
+        widget.reduceMotion
+            ? FTooltipMotion.none.copyWith(
+              entranceDuration: Duration.zero,
+              exitDuration: Duration.zero,
+            )
+            : const FTooltipMotion(
+              entranceDuration: DesktopMotion.feedbackDuration,
+              exitDuration: Duration(milliseconds: 50),
+              scaleTween: FImmutableTween(begin: .98, end: 1),
+            ),
+  );
   Timer? _hoverDelay;
 
   @override
@@ -1741,6 +1819,13 @@ class _EventOptionFieldState extends State<_EventOptionField>
             width: widget.fieldWidth,
             child: FSelect<String>.rich(
               controller: _select,
+              // Keep the floating border label inside Forui’s field semantics.
+              builder:
+                  (context, _, _, field) => Semantics(
+                    label: widget.label,
+                    onTap: _select.popover.toggle,
+                    child: field,
+                  ),
               format: (value) => titles[value] ?? '',
               popoverConstraints: FPortalConstraints(
                 minWidth: math.min(widget.fieldWidth, widget.menuWidth),
@@ -2564,7 +2649,8 @@ class _EventDetailLoading extends HookWidget {
             const SizedBox(height: 20),
             SizedBox.square(
               dimension: 22,
-              child: CircularProgressIndicator(
+              child: DesktopSpinner(
+                fixedArc: true,
                 semanticsLabel: 'Loading event details',
                 color: context.chessColors.accent,
                 strokeWidth: 2.5,
@@ -2675,10 +2761,13 @@ class EventLoadFailure extends StatelessWidget {
                       color: context.chessColors.accent.withValues(alpha: 0.35),
                     ),
                   ),
-                  child: Icon(
-                    FIcons.hourglass,
-                    size: 22,
-                    color: context.chessColors.accent,
+                  child: DesktopFeedbackTransition(
+                    onMount: true,
+                    child: Icon(
+                      FIcons.hourglass,
+                      size: 22,
+                      color: context.chessColors.accent,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -2693,8 +2782,8 @@ class EventLoadFailure extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'The event details are busy right now. They usually '
-                  'come back within a few seconds, so give it another try.',
+                  'We couldn’t load the event details. Try again or open '
+                  'the games to keep watching.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: context.chessColors.secondary,
@@ -2792,14 +2881,24 @@ class _EventRefreshNotice extends StatelessWidget {
 class _EventsLoading extends StatelessWidget {
   const _EventsLoading();
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator());
+  Widget build(BuildContext context) => Center(
+    child: SizedBox.square(
+      dimension: 22,
+      child: DesktopSpinner(
+        fixedArc: true,
+        semanticsLabel: 'Loading events',
+        color: context.chessColors.accent,
+        strokeWidth: 2.5,
+      ),
+    ),
+  );
 }
 
 class _EventsMessage extends StatelessWidget {
-  const _EventsMessage(this.text, {this.onRetry});
+  const _EventsMessage(this.text, {this.onRetry, this.action});
   final String text;
   final VoidCallback? onRetry;
+  final Widget? action;
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
@@ -2807,10 +2906,33 @@ class _EventsMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text, textAlign: TextAlign.center),
-          if (onRetry != null) ...[
-            const SizedBox(height: 14),
-            _EventRetryButton(onRetry: onRetry!),
+          Semantics(
+            liveRegion: true,
+            child: DesktopFeedbackTransition(
+              onMount: true,
+              change: text,
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          if (onRetry != null || action != null) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRetry != null) _EventRetryButton(onRetry: onRetry!),
+                if (action != null) action!,
+              ],
+            ),
           ],
         ],
       ),

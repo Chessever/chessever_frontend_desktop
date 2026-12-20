@@ -572,7 +572,10 @@ class _RatingIcon extends StatelessWidget {
       border: Border.all(color: context.chessColors.divider),
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Center(child: TempoIcon(category: list.name, size: 22)),
+    // The adjacent heading already names the time control.
+    child: ExcludeSemantics(
+      child: Center(child: TempoIcon(category: list.name, size: 22)),
+    ),
   );
 }
 
@@ -719,7 +722,9 @@ class _RatingListOptions extends StatelessWidget {
         DesktopSegmentedTab(
           value: option,
           label: option.label,
-          mark: TempoIcon(category: option.name, size: 16),
+          mark: ExcludeSemantics(
+            child: TempoIcon(category: option.name, size: 16),
+          ),
         ),
     ],
     selected: list,

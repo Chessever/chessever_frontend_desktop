@@ -273,6 +273,14 @@ PlayerHoverPreviewIdentity _previewPlayer(
     .singleWhere((player) => player.name == playerName);
 
 void main() {
+  test('tablet rail keeps analysis below a usable board', () {
+    expect(shouldStackAnalysisBesideGames(const Size(684, 942)), isTrue);
+    expect(shouldStackAnalysisBesideGames(const Size(610, 686)), isTrue);
+    expect(shouldStackAnalysisBesideGames(const Size(940, 686)), isFalse);
+    expect(shouldStackAnalysisBesideGames(const Size(684, 510)), isFalse);
+    expect(shouldStackAnalysisBesideGames(const Size(390, 844)), isFalse);
+  });
+
   testWidgets('compact player row fits a long clock and a phone result mark', (
     tester,
   ) async {

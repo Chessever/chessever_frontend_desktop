@@ -1057,7 +1057,10 @@ class _BoardPaneSplitView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stack = shouldStackBoardPane(constraints.maxWidth);
+        final besideGames =
+            children.first.label == 'Games' &&
+            shouldStackAnalysisBesideGames(constraints.biggest);
+        final stack = besideGames || shouldStackBoardPane(constraints.maxWidth);
         Widget dock(Widget content) => BroadcastVideoDock(
           inGamesRail:
               canDockBroadcastVideo &&
@@ -1069,7 +1072,7 @@ class _BoardPaneSplitView extends StatelessWidget {
           config: broadcastVideoConfig,
           child: content,
         );
-        if (inRoundWall) {
+        if (inRoundWall || besideGames) {
           stackedFlag?.value = true;
           final main = [
             for (final child in children)
@@ -1080,22 +1083,35 @@ class _BoardPaneSplitView extends StatelessWidget {
                   ? main.single.child
                   : Column(
                     children: [
-                      Expanded(flex: 71, child: main.first.child),
+                      Expanded(
+                        flex: inRoundWall ? 71 : 60,
+                        child: main.first.child,
+                      ),
                       const SizedBox(height: 8),
-                      Expanded(flex: 29, child: main.last.child),
+                      Expanded(
+                        flex: inRoundWall ? 29 : 40,
+                        child: main.last.child,
+                      ),
                     ],
                   );
           if (children.first.label != 'Games') return dock(stage);
           return dock(
             ResizableSplitView(
-              key: const ValueKey('round-wall-main'),
+              key: ValueKey(
+                inRoundWall ? 'round-wall-main' : 'board-beside-games',
+              ),
               axis: Axis.horizontal,
               controller: controller,
-              storageKey: storageKey == null ? null : '$storageKey.round-wall',
+              storageKey:
+                  storageKey == null
+                      ? null
+                      : inRoundWall
+                      ? '$storageKey.round-wall'
+                      : '$storageKey.beside-games',
               children: [
                 children.first,
                 SplitChild(
-                  minSize: 180,
+                  minSize: inRoundWall ? 180 : 380,
                   initialWeight: .76,
                   label: 'Board',
                   dismissible: false,
@@ -1177,6 +1193,13 @@ class _StackedFlag {
 /// Whether a standalone board is too narrow for side-by-side notation.
 @visibleForTesting
 bool shouldStackBoardPane(double width) => width < _kBoardPaneStackedWidth;
+
+/// On a tall tablet there is room for a games rail and the board, but not
+/// the three side-by-side minima (220 + 380 + 280) and their dividers.
+/// Phone layouts return before the desktop split is measured.
+@visibleForTesting
+bool shouldStackAnalysisBesideGames(Size size) =>
+    size.width >= 600 && size.width < 900 && size.height >= 620;
 
 class _BoardPaneContent extends HookConsumerWidget {
   const _BoardPaneContent({this.tabId});
@@ -11252,7 +11275,7 @@ class _RailIconAction extends StatelessWidget {
               ),
             ),
             onPress: onPress,
-            child: Icon(icon, size: 21, color: color),
+            child: Icon(icon, size: 21, color: color, semanticLabel: tooltip),
           ),
         ),
       ),

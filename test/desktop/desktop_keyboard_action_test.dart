@@ -42,6 +42,7 @@ void main() {
               child: Center(
                 child: DesktopKeyboardAction(
                   label: 'Games',
+                  selected: true,
                   onPress: press,
                   child: DesktopToolbarPillButton(
                     label: 'Games',
@@ -56,6 +57,15 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Games')),
+      isSemantics(
+        label: 'Games',
+        isSelected: true,
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

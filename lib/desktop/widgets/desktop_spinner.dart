@@ -30,6 +30,7 @@ class DesktopSpinner extends StatelessWidget {
     this.valueColor,
     this.strokeWidth = 4.0,
     this.semanticsLabel,
+    this.fixedArc = false,
   });
 
   final double? value;
@@ -38,6 +39,10 @@ class DesktopSpinner extends StatelessWidget {
   final Animation<Color?>? valueColor;
   final double strokeWidth;
   final String? semanticsLabel;
+
+  /// Rotate a constant arc in place. With reduced motion this is a static
+  /// loading glyph, with no ticker or false percentage announcement.
+  final bool fixedArc;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +65,12 @@ class DesktopSpinner extends StatelessWidget {
     return Semantics(
       label: semanticsLabel,
       child: _PaintDrivenSpinner(
+        rotationPeriod:
+            !fixedArc
+                ? null
+                : MediaQuery.maybeDisableAnimationsOf(context) == true
+                ? Duration.zero
+                : const Duration(milliseconds: 750),
         color: resolvedColor,
         trackColor: backgroundColor ?? indicatorTheme.circularTrackColor,
         strokeWidth: strokeWidth,
@@ -70,11 +81,13 @@ class DesktopSpinner extends StatelessWidget {
 
 class _PaintDrivenSpinner extends LeafRenderObjectWidget {
   const _PaintDrivenSpinner({
+    required this.rotationPeriod,
     required this.color,
     required this.trackColor,
     required this.strokeWidth,
   });
 
+  final Duration? rotationPeriod;
   final Color color;
   final Color? trackColor;
   final double strokeWidth;
@@ -82,6 +95,7 @@ class _PaintDrivenSpinner extends LeafRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) =>
       RenderPaintDrivenSpinner(
+        rotationPeriod: rotationPeriod,
         color: color,
         trackColor: trackColor,
         strokeWidth: strokeWidth,
@@ -93,6 +107,7 @@ class _PaintDrivenSpinner extends LeafRenderObjectWidget {
     RenderPaintDrivenSpinner renderObject,
   ) {
     renderObject
+      ..rotationPeriod = rotationPeriod
       ..color = color
       ..trackColor = trackColor
       ..strokeWidth = strokeWidth;
@@ -104,10 +119,12 @@ class _PaintDrivenSpinner extends LeafRenderObjectWidget {
 @visibleForTesting
 class RenderPaintDrivenSpinner extends RenderBox {
   RenderPaintDrivenSpinner({
+    Duration? rotationPeriod,
     required Color color,
     required Color? trackColor,
     required double strokeWidth,
-  }) : _color = color,
+  }) : _rotationPeriod = rotationPeriod,
+       _color = color,
        _trackColor = trackColor,
        _strokeWidth = strokeWidth;
 
@@ -143,6 +160,15 @@ class RenderPaintDrivenSpinner extends RenderBox {
   set strokeWidth(double value) {
     if (value == _strokeWidth) return;
     _strokeWidth = value;
+    markNeedsPaint();
+  }
+
+  Duration? _rotationPeriod;
+  set rotationPeriod(Duration? value) {
+    if (value == _rotationPeriod) return;
+    _rotationPeriod = value;
+    if (value == Duration.zero) _cancelFrame();
+    _start = null;
     markNeedsPaint();
   }
 
@@ -206,12 +232,6 @@ class RenderPaintDrivenSpinner extends RenderBox {
     final now = inFrame ? scheduler.currentFrameTimeStamp : _lastFrameTime;
     _lastFrameTime = now;
     final start = _start ??= now;
-    final t = ((now - start).inMicroseconds / 1000 % _periodMs) / _periodMs;
-    final stroke = (t * _pathCount) % 1.0;
-    final head = _head.transform(stroke);
-    final tail = _tail.transform(stroke);
-    final rotation = (t * _rotationCount) % 1.0;
-
     final canvas = context.canvas;
     final arcRect = offset & size;
     if (_trackColor case final track?) {
@@ -227,15 +247,34 @@ class RenderPaintDrivenSpinner extends RenderBox {
           ..style = PaintingStyle.stroke,
       );
     }
-    final arcStart =
-        _startAngle +
-        tail * 3 / 2 * math.pi +
-        rotation * math.pi * 2.0 +
-        stroke * 0.5 * math.pi;
-    final arcSweep = math.max(
-      head * 3 / 2 * math.pi - tail * 3 / 2 * math.pi,
-      _epsilon,
-    );
+    final double arcStart;
+    final double arcSweep;
+    final period = _rotationPeriod;
+    if (period != null) {
+      final turn =
+          period == Duration.zero
+              ? 0.0
+              : ((now - start).inMicroseconds % period.inMicroseconds) /
+                  period.inMicroseconds;
+      arcStart = _startAngle + turn * math.pi * 2.0;
+      arcSweep = math.pi * 1.5;
+    } else {
+      final t = ((now - start).inMicroseconds / 1000 % _periodMs) / _periodMs;
+      final stroke = (t * _pathCount) % 1.0;
+      final head = _head.transform(stroke);
+      final tail = _tail.transform(stroke);
+      final rotation = (t * _rotationCount) % 1.0;
+
+      arcStart =
+          _startAngle +
+          tail * 3 / 2 * math.pi +
+          rotation * math.pi * 2.0 +
+          stroke * 0.5 * math.pi;
+      arcSweep = math.max(
+        head * 3 / 2 * math.pi - tail * 3 / 2 * math.pi,
+        _epsilon,
+      );
+    }
     canvas.drawArc(
       arcRect,
       arcStart,
@@ -248,6 +287,8 @@ class RenderPaintDrivenSpinner extends RenderBox {
         ..style = PaintingStyle.stroke,
     );
 
-    if (inFrame) _frameCallbackId ??= scheduler.scheduleFrameCallback(_onFrame);
+    if (inFrame && period != Duration.zero) {
+      _frameCallbackId ??= scheduler.scheduleFrameCallback(_onFrame);
+    }
   }
 }

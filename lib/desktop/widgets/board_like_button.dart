@@ -128,12 +128,15 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
     return FTheme(
       data: context.chessColors.forui,
       child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: 'Like this game',
         toggled: liked,
+        enabled: !_busy,
+        onTap: _busy ? null : _toggle,
         value: showCount ? (likes == 1 ? '1 like' : '$likes likes') : null,
         child: ClickCursor(
           child: FTappable.static(
-            semanticsLabel: liked ? 'Liked' : 'Like',
-            excludeSemantics: true,
             behavior: HitTestBehavior.opaque,
             onHoverChange:
                 (hovered) =>

@@ -4,6 +4,7 @@ import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:forui/forui.dart';
 import 'package:http/http.dart' as http;
 
@@ -321,17 +322,12 @@ class PhoneAppOfferSlot extends StatelessWidget {
   final bool home;
 
   @override
-  Widget build(BuildContext context) => AnimatedSize(
-    duration:
-        MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 210),
-    alignment: Alignment.topCenter,
-    curve: Curves.easeOutCubic,
-    child:
-        PhoneAppOfferHost.bannerOf(context, home: home) ??
-        const SizedBox(width: double.infinity, height: 0),
-  );
+  Widget build(BuildContext context) {
+    final offer = PhoneAppOfferHost.bannerOf(context, home: home);
+    if (offer == null) return const SizedBox(width: double.infinity, height: 0);
+    // Reserve the bottom inset once. Only the offer paints into place.
+    return DesktopFeedbackTransition(onMount: true, child: offer);
+  }
 }
 
 /// Compact, in-flow companion to the phone dock. The two ratings are

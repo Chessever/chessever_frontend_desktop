@@ -304,6 +304,9 @@ void main() {
         await tester.tap(find.text('Try again'));
         await tester.pump();
         expect(requests, hasLength(5));
+        expect(find.text('Try again'), findsNothing);
+        expect(find.text('This event is taking a moment'), findsNothing);
+        expect(find.bySemanticsLabel('Loading event details'), findsWidgets);
         requests.last.complete(page());
         await tester.pumpAndSettle();
         expect(find.text('Event overview'), findsOneWidget);
@@ -1311,6 +1314,43 @@ void main() {
       container.read(desktopWebLocationProvider),
       '/events/new-open/games?edition=2026&tour=TourId&round=R1&tab=standings',
     );
+  });
+
+  testWidgets('a failed Major Events query can continue in All Events', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = MockClient((request) async {
+      final params = request.url.queryParameters;
+      if (params['filter'] == 'fide') {
+        expect(params['q'], 'Winter');
+        expect(params['status'], 'current');
+        return directoryResponse('Winter open');
+      }
+      return http.Response('', 503);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Winter');
+    await tester.pump(const Duration(milliseconds: 310));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    await tester.tap(find.text('Browse All Events'));
+    await tester.pumpAndSettle();
+    expect(find.text('Winter open'), findsOneWidget);
+    expect(find.text('Browse All Events'), findsNothing);
   });
 
   testWidgets('a slower older search never overwrites the directory', (
@@ -2650,6 +2690,39 @@ void main() {
     (tester) => verifyEarlyBoards(tester, phone: true),
   );
 
+  testWidgets('changing sections keeps the desktop tournament heading height', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Future<double> height({required bool games}) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 1318,
+              child: DesktopEventHero(
+                title: '2026 North American Junior Championship',
+                gameSelectorCount: 1,
+                artwork: (width) => SizedBox(width: width, height: 99),
+                details: const [SizedBox(height: 73)],
+                selectors: [if (games) const SizedBox(width: 195, height: 44)],
+                gamesControls:
+                    games ? const SizedBox(width: 440, height: 38) : null,
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.getSize(find.byType(DesktopEventHero)).height;
+    }
+
+    final onGames = await height(games: true);
+    expect(await height(games: false), onGames);
+  });
+
   testWidgets('event selectors share the hero and tabs stay on one line', (
     tester,
   ) async {
@@ -2753,6 +2826,13 @@ void main() {
         ('Section', sectionPicker),
         ('Round', roundPicker),
       ]) {
+        final input = find.descendant(
+          of: picker,
+          matching: find.byType(EditableText),
+        );
+        final field = tester.getSemantics(input).getSemanticsData();
+        expect(field.label, contains(label));
+        if (label == 'Round') expect(field.value, 'All rounds');
         final labelBounds = tester.getRect(find.text(label));
         final pickerBounds = tester.getRect(picker);
         expect(labelBounds.center.dy, closeTo(pickerBounds.top, 2));
@@ -2802,6 +2882,14 @@ void main() {
     expectFullOption(editionName);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    final features = tester.binding.platformDispatcher;
+    features.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(features.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expectBorderLabels();
+    expect(tester.getCenter(roundPicker), narrowRound);
     await tester.tap(roundPicker);
     await tester.pumpAndSettle();
     expectFullOption(roundName);

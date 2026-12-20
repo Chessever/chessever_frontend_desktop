@@ -103,6 +103,8 @@ class _DesktopSidebarDownloadButtonState
                   offset: Offset(0, 1.5 * t),
                   child: Icon(
                     widget.iconData,
+                    semanticLabel:
+                        expanded ? null : DesktopSidebarDownloadButton.label,
                     size: SidebarRailMetrics.iconSize,
                     color: context.chessColors.background,
                   ),
@@ -146,7 +148,6 @@ class _DesktopSidebarDownloadButtonState
               expanded ? '' : DesktopSidebarDownloadButton.collapsedTooltip,
           child: Semantics(
             link: true,
-            label: expanded ? null : DesktopSidebarDownloadButton.label,
             child: PressableScale(
               hoveredScale: 1.0,
               pressedScale: 0.97,

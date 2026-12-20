@@ -77,9 +77,17 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
               ),
             );
           },
-          child: _FavoriteIconWithPlayerCount(
-            selected: selected,
-            favoritePlayerCount: favoritePlayerCount,
+          child: Semantics(
+            label: [
+              '${selected ? 'Unstar' : 'Star'} ${event.title}',
+              if (favoritePlayerCount > 0)
+                '$favoritePlayerCount favorite player${favoritePlayerCount == 1 ? '' : 's'}',
+            ].join(', '),
+            excludeSemantics: true,
+            child: _FavoriteIconWithPlayerCount(
+              selected: selected,
+              favoritePlayerCount: favoritePlayerCount,
+            ),
           ),
         ),
       ),
@@ -149,7 +157,7 @@ FBaseButtonStyle Function(FButtonStyle style) _eventFavoriteIconStyle(
       decoration: _eventFavoriteDecoration(context, selected: selected),
       iconContentStyle:
           (content) => content.copyWith(
-            padding: EdgeInsets.all(compact ? 5 : 7),
+            padding: EdgeInsets.all(compact ? 5 : 13.5),
             iconStyle: _eventFavoriteIconTheme(context, selected: selected),
           ),
     ),

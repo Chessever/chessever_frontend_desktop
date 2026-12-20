@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/shell/command_palette.dart';
+import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -19,6 +20,54 @@ void main() {
     WebEvent.debugSink = (event, _) => events.add(event);
   });
   tearDown(() => WebEvent.debugSink = null);
+
+  for (final reduce in [false, true]) {
+    testWidgets(
+      'palette uses short enter and exit or instant reduced motion ($reduce)',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: MediaQuery(
+                data: MediaQueryData(disableAnimations: reduce),
+                child: Builder(
+                  builder:
+                      (context) => TextButton(
+                        onPressed:
+                            () => CommandPalette.show(
+                              context,
+                              onSelectPane: (_) {},
+                              onAction: (_) {},
+                            ),
+                        child: const Text('Search'),
+                      ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Search'));
+        await tester.pump();
+        final route =
+            ModalRoute.of(tester.element(find.byType(CommandPalette)))!;
+        expect(route, isA<DesktopDialogRoute<void>>());
+        expect(
+          route.transitionDuration,
+          Duration(milliseconds: reduce ? 0 : 250),
+        );
+        expect(
+          route.reverseTransitionDuration,
+          Duration(milliseconds: reduce ? 0 : 150),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expect(find.byType(CommandPalette), findsNothing);
+      },
+    );
+  }
 
   testWidgets('Rankings activates from the command palette', (tester) async {
     DesktopPane? opened;
@@ -152,6 +201,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Rapid Championship').first, findsOneWidget);
+      expect(find.text('Live · Dec 3 · Rapid'), findsWidgets);
       final list = find.byType(ListView);
       expect(list, findsOneWidget);
       expect(tester.getRect(list).bottom, lessThanOrEqualTo(568 - 280));

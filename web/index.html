@@ -433,6 +433,10 @@
       animation: boot-spin 0.75s linear infinite;
     }
     @keyframes boot-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .boot-spinner { animation: none; }
+      #boot:not(.message)::after { content: "Loading ChessEver…"; margin-left: 12px; }
+    }
     /* flutter_bootstrap.js: unsupported browser or failed load. */
     #boot.message { pointer-events: auto; z-index: 11; align-items: flex-start; overflow-y: auto; }
     #boot.message > div { max-width: 420px; margin-block: auto; padding: 20px 24px; }
@@ -913,7 +917,7 @@
     <button type="button" class="site-season__close" aria-label="Dismiss holiday offer">×</button>
   </template>
   <template id="holiday-sale">
-    <div class="site-season site-season--sale">
+    <div class="site-season site-season--sale" role="region" aria-label="Holiday offers">
       <span class="site-season__line">
         <strong class="site-season__greeting">Happy Holidays</strong>
         <a class="site-season__deal" href="https://chessever.com/premium">27% off<span class="site-season__deal-what"> Premium and gifts</span> with <b>HOLIDAYS27</b></a>

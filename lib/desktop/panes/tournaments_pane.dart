@@ -1770,6 +1770,10 @@ class _DesktopEventVisual extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    return ExcludeSemantics(child: _artwork(context, ref));
+  }
+
+  Widget _artwork(BuildContext context, WidgetRef ref) {
     return ClipRRect(
       borderRadius: borderRadius,
       child: ColoredBox(
@@ -2520,6 +2524,7 @@ class _DesktopFilterChip extends StatelessWidget {
                 color: context.chessColors.tempoAssetTint(asset!),
                 width: 18,
                 height: 18,
+                excludeFromSemantics: true,
               ),
       onPress: onPressed,
       child: compact ? Flexible(child: text) : text,
@@ -2938,20 +2943,20 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
       return DesktopEventContextMenu(
         event: t,
         onOpen: widget.onTap,
-        child: Semantics(
-          button: true,
-          child: ClickCursor(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              child: _CompactEventCardBody(
-                event: t,
-                showStatus: widget.showStatusBadge,
-                pressed: _pressed,
-              ),
+        child: ClickCursor(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // The title and star are sibling actions for assistive technology.
+            excludeFromSemantics: true,
+            onTap: widget.onTap,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            child: _CompactEventCardBody(
+              event: t,
+              showStatus: widget.showStatusBadge,
+              pressed: _pressed,
+              onOpen: widget.onTap,
             ),
           ),
         ),
@@ -3101,8 +3106,10 @@ class _CompactEventCardBody extends StatelessWidget {
     required this.event,
     required this.showStatus,
     required this.pressed,
+    required this.onOpen,
   });
 
+  final VoidCallback onOpen;
   final GroupEventCardModel event;
   final bool showStatus;
   final bool pressed;
@@ -3146,44 +3153,49 @@ class _CompactEventCardBody extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (status != null)
+              child: Semantics(
+                container: true,
+                button: true,
+                onTap: onOpen,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (status != null)
+                      Text(
+                        status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _categoryInk(context, event.tourEventCategory),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     Text(
-                      status,
-                      maxLines: 1,
+                      event.title,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: _categoryInk(context, event.tourEventCategory),
-                        fontSize: 11,
+                        color: context.chessColors.foreground,
+                        fontSize: 15,
+                        height: 1.17,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  Text(
-                    event.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 15,
-                      height: 1.17,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (metadata.isNotEmpty)
-                    Text(
-                      metadata,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.chessColors.secondary,
-                        fontSize: 11,
+                    if (metadata.isNotEmpty)
+                      Text(
+                        metadata,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                  DesktopEventCountdownLine(event: event, topGap: 2),
-                ],
+                    DesktopEventCountdownLine(event: event, topGap: 2),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 4),
@@ -3283,9 +3295,9 @@ Color _categoryInk(BuildContext context, TourEventCategory category) =>
 Color _categoryColor(TourEventCategory category) {
   return switch (category) {
     TourEventCategory.live => kPrimaryColor,
-    TourEventCategory.ongoing => kLightGreyColor,
+    TourEventCategory.ongoing => kWhiteColor70,
     TourEventCategory.upcoming => kPrimaryColor,
-    TourEventCategory.completed => kLightGreyColor,
+    TourEventCategory.completed => kWhiteColor70,
   };
 }
 
@@ -3317,7 +3329,7 @@ String _eventMetaLine(GroupEventCardModel tournament) {
     if ((tournament.location ?? '').trim().isNotEmpty)
       tournament.location!.trim(),
   ];
-  return parts.isEmpty ? 'No schedule metadata' : parts.join(' · ');
+  return parts.isEmpty ? 'Dates to be announced' : parts.join(' · ');
 }
 
 String _eventTimeControlAsset(String timeControl) {
@@ -3346,7 +3358,7 @@ class _StatusBadge extends StatelessWidget {
       TourEventCategory.upcoming => ('Upcoming', context.chessColors.accent),
       TourEventCategory.completed => (
         'Completed',
-        context.chessColors.metadata,
+        context.chessColors.secondary,
       ),
     };
     if (status == null) return const SizedBox.shrink();
@@ -4912,7 +4924,7 @@ class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard> {
                       }
                       final mediaHeight =
                           (constraints.maxHeight * 0.42)
-                              .clamp(104.0, 150.0)
+                              .clamp(80.0, 150.0)
                               .toDouble();
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4966,9 +4978,9 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: context.chessColors.foreground,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      height: 1.15,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
                     ),
                   ),
                 ),
@@ -4976,6 +4988,8 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                 DesktopEventFavoriteIconButton(event: event, compact: true),
               ],
             ),
+            const SizedBox(height: 5),
+            _EventCardStatus(event: event, showCompleted: true),
             const Spacer(),
             Row(
               children: [
@@ -4984,6 +4998,9 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                   color: context.chessColors.tempoAssetTint(
                     _eventTimeControlAsset(event.timeControl),
                   ),
+                  excludeFromSemantics: event.timeControl.isEmpty,
+                  semanticLabel:
+                      event.timeControl.isEmpty ? null : event.timeControl,
                   width: 17,
                   height: 17,
                   fit: BoxFit.contain,
@@ -4998,7 +5015,7 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     'Avg ${event.maxAvgElo}',
                     style: TextStyle(
                       color: context.chessColors.secondary,
-                      fontSize: 10.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -5017,16 +5034,14 @@ class _ForYouEventInfoPanel extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.chessColors.metadata,
-                      fontSize: 10.5,
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
                       height: 1.2,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            DesktopEventCountdownLine(event: event),
           ],
         ),
       ),

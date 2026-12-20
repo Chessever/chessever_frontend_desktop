@@ -31,7 +31,8 @@ import 'package:chessever/utils/awarded_points.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -61,6 +62,7 @@ import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
@@ -88,6 +90,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -9103,6 +9106,31 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
   bool _pressed = false;
   bool _toggleAllFocused = false;
 
+  void _toggleRound() {
+    final opening = !widget.expanded && !isCompactWebLayout(context);
+    widget.onToggle?.call();
+    if (!opening) return;
+
+    // Only a deliberate expansion near the bottom should move the list.
+    // Use this rail's position so the main board and outer scrollables stay put.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.expanded) return;
+      final position =
+          Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+      final header = context.findRenderObject();
+      if (position == null || header is! RenderBox || !header.hasSize) return;
+      final viewport = RenderAbstractViewport.maybeOf(header);
+      if (viewport == null) return;
+      final top =
+          viewport.getOffsetToReveal(header, 0).offset - position.pixels;
+      final space = position.viewportDimension - top - header.size.height;
+      // Leave at least three typical rows below the newly opened heading.
+      if (space < math.min(position.viewportDimension * .5, 3 * 57.0)) {
+        unawaited(position.ensureVisible(header, alignment: .1));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
@@ -9111,7 +9139,9 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
             ? ''
             : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
 
-    return ClickCursor(
+    final compact = isCompactWebLayout(context);
+    final reduce = !compact && MediaQuery.disableAnimationsOf(context);
+    final header = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
           if (!scrollHoverSuppressed && !_hovered) {
@@ -9133,12 +9163,18 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onToggle,
+          onTap: widget.onToggle == null ? null : _toggleRound,
           onTapDown: (_) => setState(() => _pressed = true),
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           child: SingleMotionBuilder(
-            value: _pressed ? 0.985 : (_hovered ? 1.003 : 1.0),
+            active: !reduce,
+            value:
+                reduce
+                    ? 1.0
+                    : _pressed
+                    ? 0.985
+                    : (_hovered ? 1.003 : 1.0),
             motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
             builder:
                 (context, scale, child) => Transform.scale(
@@ -9152,10 +9188,16 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                 ),
             // A neutral hover keeps cyan reserved for the selected game.
             child: SingleMotionBuilder(
+              active: compact,
               value: _hovered ? 1.0 : 0.0,
               motion: DesktopMotion.hover,
               builder: (context, h, child) {
-                final t = h.clamp(0.0, 1.0);
+                final t =
+                    compact
+                        ? h.clamp(0.0, 1.0)
+                        : _hovered
+                        ? 1.0
+                        : 0.0;
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -9338,27 +9380,42 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                   ],
                   if (widget.reserveMatchupSlot) const SizedBox(width: 6 + 28),
                   const SizedBox(width: 6),
-                  SingleMotionBuilder(
-                    value: widget.expanded ? 1.0 : 0.0,
-                    motion: DesktopMotion.layout,
-                    builder:
-                        (context, t, child) => Transform.rotate(
-                          angle: t * 3.14159,
-                          filterQuality: _chevronTurnQuality(t),
-                          child: child,
-                        ),
-                    child: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 17,
-                      color: context.chessColors.secondary,
+                  if (!compact)
+                    RoundDisclosureIcon(expanded: widget.expanded, size: 17)
+                  else
+                    SingleMotionBuilder(
+                      value: widget.expanded ? 1.0 : 0.0,
+                      motion: DesktopMotion.layout,
+                      builder:
+                          (context, t, child) => Transform.rotate(
+                            angle: t * 3.14159,
+                            filterQuality: _chevronTurnQuality(t),
+                            child: child,
+                          ),
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 17,
+                        color: context.chessColors.secondary,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+    // The matchup variant already contains its own focusable disclosure.
+    // Keep it independent of the keyboard action for an ordinary round.
+    if (widget.onToggle == null ||
+        widget.onToggleAllMatchups != null ||
+        compact) {
+      return header;
+    }
+    return DesktopGestureFocus(
+      expanded: widget.expanded,
+      onActivate: _toggleRound,
+      child: header,
     );
   }
 }
@@ -9814,33 +9871,24 @@ class _GameRailCloseButtonState extends State<_GameRailCloseButton> {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopTooltip(
-      message: 'Hide games',
-      child: ClickCursor(
+    return DesktopKeyboardAction(
+      label: 'Hide games',
+      onPress: widget.onClose,
+      focusRingRadius: 6,
+      child: DesktopTooltip(
+        message: 'Hide games',
         child: MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onClose,
-            child: SizedBox(
-              width: 22,
-              height: 22,
-              child: Center(
-                child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(
-                    end:
-                        _hover
-                            ? context.chessColors.foreground
-                            : context.chessColors.secondary,
-                  ),
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  builder:
-                      (context, color, _) =>
-                          Icon(FIcons.panelLeftClose, size: 15, color: color),
-                ),
-              ),
+          child: SizedBox.square(
+            dimension: 28,
+            child: Icon(
+              FIcons.panelLeftClose,
+              size: 16,
+              color:
+                  _hover
+                      ? context.chessColors.foreground
+                      : context.chessColors.secondary,
             ),
           ),
         ),

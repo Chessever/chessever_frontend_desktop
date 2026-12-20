@@ -20,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
@@ -774,7 +775,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       if (_isComfortablyVisible(ctx)) return;
       Scrollable.ensureVisible(
         ctx,
-        duration: const Duration(milliseconds: 180),
+        duration:
+            !widget.phoneLayout && MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         alignment: 0.5,
       );
@@ -808,6 +812,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       }
       final minExtent = _scroll.position.minScrollExtent;
       if ((_scroll.offset - minExtent).abs() < 0.5) return;
+      if (!widget.phoneLayout && MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(minExtent);
+        return;
+      }
       _scroll.animateTo(
         minExtent,
         duration: const Duration(milliseconds: 180),
@@ -4951,7 +4959,7 @@ class _LadderChipState extends State<_LadderChip>
               ],
             );
 
-    final chip = ClickCursor(
+    Widget chip = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
           if (!scrollHoverSuppressed && !_hovered) {
@@ -4998,6 +5006,16 @@ class _LadderChipState extends State<_LadderChip>
         ),
       ),
     );
+
+    // One Tab stop follows the selected move. Arrow keys can then continue
+    // from there without tabbing through every half-move in a long game.
+    if (!phone && widget.selected) {
+      chip = DesktopGestureFocus(
+        onActivate: widget.onTap,
+        selected: true,
+        child: chip,
+      );
+    }
 
     // Main notation hover must stay passive: do not preview or jump the
     // board until the user explicitly clicks a move. Engine PVs own their
