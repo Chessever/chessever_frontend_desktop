@@ -586,3 +586,45 @@ test('every country shell preserves the directory name, list and scope before th
     }
   }
 });
+
+test('a failed metadata read keeps the same country title for crawlers and browsers', async () => {
+  const { default: worker } = await import('../../web_worker/index.js');
+  const shell = html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes));
+  const path = '/chess-players/country/india';
+  const title = 'Top Chess Players in India – FIDE Classical Rankings';
+  const description = 'A & B share first place.';
+  for (const status of [503, 429, 404]) {
+    const calls = [];
+    const env = {
+      WEB_APEX_CUTOVER: '1',
+      ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+      RANKINGS_SITE: { fetch(req) {
+        calls.push(req.url);
+        if (new URL(req.url).pathname === path) return new Response('Unavailable', { status });
+        return Response.json({
+          players: [{ fideid: 1, name: 'A', rating: 2500, profilePath: '/player/a/1' },
+            { fideid: 2, name: 'B', rating: 2500, profilePath: null }],
+          rankingSummary: { title, description },
+        });
+      } },
+    };
+    const visit = async ua => worker.fetch(new Request('https://chessever.com' + path, {
+      headers: { 'User-Agent': ua },
+    }), env, { waitUntil() {} });
+    const bot = await visit('Googlebot');
+    const body = await bot.text();
+    assert.equal(calls.length, 2);
+    assert.match(body, /href="player\/a\/1"/);
+    if (status === 404) {
+      assert.equal(bot.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+      assert.doesNotMatch(body, /<title>Top Chess Players/);
+      continue;
+    }
+    for (const document of [body, await (await visit('Mozilla/5.0 Chrome/142.0')).text()]) {
+      assert.ok(document.includes('<title>' + title + ' | ChessEver</title>'));
+      assert.ok(document.includes('<link rel="canonical" href="https://chessever.com' + path + '">'));
+    }
+    assert.match(body, /<meta name="description" content="A &amp; B share first place\."/);
+    assert.match(body, /<p>A &amp; B share first place\.<\/p>/);
+  }
+});
