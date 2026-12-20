@@ -661,15 +661,16 @@ class RankingsReader {
     );
     // A response from an older server can carry the same rating revision.
     // Persist only rows with profile decisions and, where expected, a summary.
+    // Unversioned country pages stay in memory only for quick switches.
     if (firstPage &&
         result.canSave &&
-        result.revision != null &&
+        (result.revision != null || query.country != null) &&
         (title == null || page.summary != null) &&
         (query.country == null ||
             (rows as List).every(
               (row) => row is Map && row.containsKey('profilePath'),
             ))) {
-      previews._rememberPage(query, page, result.revision!);
+      previews._rememberPage(query, page, result.revision);
     }
     if (result.canSave &&
         limit == rankingPreviewSize &&

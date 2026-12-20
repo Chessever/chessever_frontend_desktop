@@ -1259,6 +1259,43 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
       _all.summary = saved.summary;
     }
     unawaited(_load(_all));
+    if (saved != null) _warmCountryLists(_all);
+  }
+
+  // Wait for the visible rows to paint. The regular reader shares pending
+  // requests with taps and checks saved pages against the FIDE publication.
+  void _warmCountryLists(_RankingRows rows) {
+    final query = widget.query;
+    if (query.country == null) return;
+    bool active() =>
+        mounted &&
+        rows == _all &&
+        _matches == null &&
+        TickerMode.getValuesNotifier(context).value.enabled;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!active()) return;
+      final reader = ref.read(rankingsReaderProvider);
+      Future<void> warm(RankingList list) async {
+        final other = (
+          category: null,
+          country: query.country,
+          list: list,
+          all: query.all,
+        );
+        try {
+          await reader.players(other);
+          if (active()) await reader.federationOverview(other);
+        } catch (_) {
+          // A background failure must leave the selected list usable.
+          // The reader drops failed requests so the next tap can retry.
+        }
+      }
+
+      for (final list in RankingList.values) {
+        if (list != query.list) unawaited(warm(list));
+      }
+    });
   }
 
   @override
@@ -1321,6 +1358,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
           .read(rankingsReaderProvider)
           .players(widget.query, cursor: cursor, search: rows.term);
       if (!mounted || (rows != _all && rows != _matches)) return;
+      final firstPage = rows == _all && cursor == null && rows.players.isEmpty;
       setState(() {
         if (cursor == null) {
           rows.summary = result.summary;
@@ -1336,6 +1374,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
         rows.nextCursor = rows.usedCursors.contains(next) ? null : next;
         rows.loading = false;
       });
+      if (firstPage) _warmCountryLists(rows);
     } catch (error) {
       if (!mounted || (rows != _all && rows != _matches)) return;
       setState(() {

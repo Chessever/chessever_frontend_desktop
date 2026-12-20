@@ -24,6 +24,9 @@ import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+// DesktopSearchField's TextField needs the matching Flutter MaterialLocalizations
+// until the shell migrates to material_ui.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,7 +150,7 @@ void main() {
         addTearDown(tester.view.reset);
         final shots = Platform.environment['PHONE_SHOTS_DIR'];
         if (shots != null) await tester.runAsync(loadPhoneFonts);
-        var playerLoads = 0;
+        final playerLoads = <Uri>[];
         final searchesInCountry = <Uri>[];
         var backs = 0;
         var searches = 0;
@@ -183,7 +186,7 @@ void main() {
               200,
             );
           }
-          if (endpoint == 'NOR') playerLoads++;
+          if (endpoint == 'NOR') playerLoads.add(request.url);
           return http.Response(
             jsonEncode(switch (endpoint) {
               'federations' => {
@@ -397,7 +400,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(field, findsNothing);
           expect(find.text('2830'), findsOneWidget);
-          expect(playerLoads, 1);
+          expect(playerLoads, hasLength(3));
           expect(searches, 1);
         }
         final top = tester.getCenter(bar);
@@ -448,7 +451,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(container.read(desktopWebLocationProvider), path);
         expect(tester.getCenter(player), before);
-        expect(playerLoads, 1);
+        expect(
+          playerLoads.map((uri) => uri.queryParameters),
+          unorderedEquals([
+            {'scope': 'all'},
+            {'list': 'rapid', 'scope': 'all'},
+            {'list': 'blitz', 'scope': 'all'},
+          ]),
+        );
         await tester.tap(find.byType(PhoneEventButton).first);
         await tester.pumpAndSettle();
         expect(backs, 1);
@@ -618,8 +628,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(tied).hitTestable(), findsOneWidget);
       expect(
-        calls.map((uri) => uri.pathSegments.last),
-        unorderedEquals(['federations', 'POL', 'overview']),
+        calls.map((uri) => (uri.pathSegments.last, uri.query)),
+        unorderedEquals([
+          ('federations', ''),
+          for (final query in ['', 'list=rapid', 'list=blitz']) ...[
+            ('POL', query),
+            ('overview', query),
+          ],
+        ]),
       );
       if (isCompactWebViewport(size)) {
         await tester.tap(find.byIcon(FIcons.info));
@@ -665,7 +681,7 @@ void main() {
         container.read(desktopPageTitleProvider),
         'Poland Chess Rankings – FIDE Rapid (All Players)',
       );
-      expect(calls, hasLength(6));
+      expect(calls, hasLength(14));
     });
   }
 
@@ -694,7 +710,9 @@ void main() {
         }
         if (endpoint == 'overview') return http.Response('{"events":[]}', 200);
         final cursor = request.url.queryParameters['cursor'];
-        cursors.add(cursor);
+        if (!request.url.queryParameters.containsKey('list')) {
+          cursors.add(cursor);
+        }
         final id = cursor == null ? 1 : 2;
         return http.Response(
           jsonEncode({
@@ -788,6 +806,133 @@ void main() {
   );
 
   testWidgets(
+    'country warms both alternate lists after paint and joins an early tap',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final first = Completer<void>();
+      final blitz = Completer<void>();
+      final loads = <String>[];
+      final stats = <String>[];
+      const allRapid = 'list=rapid&scope=all';
+      final client = MockClient((request) async {
+        final uri = request.url;
+        final endpoint = uri.pathSegments.last;
+        if (endpoint == 'federations') {
+          return http.Response(
+            '{"federations":[{"code":"POL","name":"Poland","slug":"poland"}]}',
+            200,
+          );
+        }
+        final list = uri.queryParameters['list'] ?? 'classical';
+        if (endpoint == 'overview') {
+          stats.add(list);
+          return http.Response(
+            jsonEncode({
+              'ratedPlayers': list == 'rapid' ? 123 : 456,
+              'grandmasters': 2,
+              'women': 3,
+              'juniors': 4,
+              'events': [],
+            }),
+            200,
+          );
+        }
+        loads.add(uri.query);
+        if (uri.query == allRapid &&
+            loads.where((q) => q == allRapid).length == 1) {
+          return http.Response('', 503);
+        }
+        if (list == 'classical') await first.future;
+        if (list == 'blitz') await blitz.future;
+        return http.Response(
+          jsonEncode({
+            'rankingSummary': {
+              'title': countryRankingTitle(
+                'POL',
+                RankingList.values.byName(list),
+                uri.queryParameters['scope'] == 'all',
+              ),
+              'description': 'Summary for Poland',
+            },
+            'players': [
+              {
+                'fideid': 1,
+                'profilePath': null,
+                'name': 'Leader $list',
+                'rating': 2810,
+                'rapid_rating': 2750,
+                'blitz_rating': 2880,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          rankingsReaderProvider.overrideWithValue(
+            RankingsReader(client, rankingsApiBase(inBrowser: false)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await openDesktopWebLocation(
+        Uri.parse('/chess-players/country/poland'),
+        container,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: RankingsPane(
+                tabId: container.read(desktopTabsProvider).active!.id,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(loads, ['']);
+      expect(stats, ['classical']);
+      first.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Leader classical'), findsOneWidget);
+      expect(loads, ['', 'list=rapid', 'list=blitz']);
+      expect(stats, ['classical', 'rapid']);
+      await tester.tap(find.text('Rapid').first);
+      await tester.pump();
+      expect(find.text('Leader rapid'), findsOneWidget);
+      expect(find.text('Leader classical'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Players (123)'), findsOneWidget);
+      await tester.tap(find.text('Blitz').first);
+      await tester.pump();
+      expect(find.text('Leader rapid'), findsNothing);
+      expect(loads, hasLength(3));
+      blitz.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Leader blitz'), findsOneWidget);
+      expect(loads, ['', 'list=rapid', 'list=blitz']);
+      expect(stats, ['classical', 'rapid', 'blitz']);
+
+      // A failed prefetch for a different scope leaves Blitz intact.
+      // Opening that Rapid list retries it instead of using Active rows.
+      await tester.tap(find.text('All players').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Leader blitz'), findsOneWidget);
+      expect(loads.where((q) => q == allRapid), hasLength(1));
+      await tester.tap(find.text('Rapid').first);
+      await tester.pumpAndSettle();
+      expect(loads.where((q) => q == allRapid), hasLength(2));
+      expect(find.text('Leader rapid'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Poland paints a saved page before checking the publication and replaces its cursor',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 1000));
@@ -810,7 +955,9 @@ void main() {
         }
         if (endpoint == 'overview') return http.Response('{"events":[]}', 200);
         final cursor = request.url.queryParameters['cursor'];
-        cursors.add(cursor);
+        if (!request.url.queryParameters.containsKey('list')) {
+          cursors.add(cursor);
+        }
         final name = published.startsWith('a') ? 'Old' : 'New';
         return http.Response.bytes(
           utf8.encode(
@@ -1384,6 +1531,18 @@ void main() {
         }
         return http.Response(
           jsonEncode(switch (request.url.pathSegments.last) {
+            'NOR' => {
+              'players': [
+                {
+                  'fideid': 1503014,
+                  'name': 'Carlsen, Magnus',
+                  'country': 'NOR',
+                  'rating': 2830,
+                  'rapid_rating': 2792,
+                  'blitz_rating': 2867,
+                },
+              ],
+            },
             'overview' => {
               'ratedPlayers': 1200,
               'grandmasters': 17,
@@ -1570,10 +1729,18 @@ void main() {
       final blitz = find.text('Blitz').first;
       await tester.ensureVisible(blitz);
       await tester.pumpAndSettle();
+      final beforeSwitch = calls.length;
+      expect(
+        calls.where((url) => url.query == 'list=blitz').map((url) => url.path),
+        unorderedEquals([
+          '/api/chess-players/country/NOR',
+          '/api/chess-players/country/NOR/overview',
+        ]),
+      );
       await tester.tap(blitz);
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
-      expect(calls.last.queryParameters, {'list': 'blitz'});
+      expect(calls, hasLength(beforeSwitch));
       expect(
         container.read(desktopWebLocationProvider),
         '/chess-players/country/norway?list=blitz',
