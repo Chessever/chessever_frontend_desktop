@@ -29,9 +29,15 @@ Uri rankingsApiBase({required bool inBrowser, Uri? page, String? mount}) {
   );
 }
 
-typedef RankingPlayers = ({List<RankedPlayer> players, String? nextCursor});
+typedef RankingPlayers =
+    ({List<RankedPlayer> players, String? nextCursor, String? summary});
 typedef RankingQuery =
     ({String? category, String? country, RankingList list, bool all});
+
+String? _summaryText(Object? value) =>
+    value is String && value.trim().isNotEmpty && value.length <= 400
+        ? value
+        : null;
 
 typedef RankingPeak = ({int? rating, DateTime? period});
 
@@ -640,12 +646,25 @@ class RankingsReader {
     final rows = result.data['players'];
     final players = _players(rows);
     final nextCursor = result.data['nextCursor'] as String?;
-    final page = (players: players, nextCursor: nextCursor);
+    final title =
+        firstPage
+            ? countryRankingTitle(query.country, query.list, query.all)
+            : null;
+    final summary = result.data['rankingSummary'];
+    final page = (
+      players: players,
+      nextCursor: nextCursor,
+      summary:
+          title != null && summary is Map && summary['title'] == title
+              ? _summaryText(summary['description'])
+              : null,
+    );
     // A response from an older server can carry the same rating revision.
-    // Only persist country rows that explicitly include the profile decision.
+    // Persist only rows with profile decisions and, where expected, a summary.
     if (firstPage &&
         result.canSave &&
         result.revision != null &&
+        (title == null || page.summary != null) &&
         (query.country == null ||
             (rows as List).every(
               (row) => row is Map && row.containsKey('profilePath'),

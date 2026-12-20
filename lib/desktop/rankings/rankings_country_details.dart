@@ -7,6 +7,7 @@ class _CountryRankingDetails extends StatelessWidget {
     required this.all,
     required this.overview,
     required this.leader,
+    required this.useSummary,
   });
 
   final String countryName;
@@ -14,14 +15,16 @@ class _CountryRankingDetails extends StatelessWidget {
   final bool all;
   final FederationOverview? overview;
   final RankedPlayer? leader;
+  final bool useSummary;
 
   @override
   Widget build(BuildContext context) {
     final topName = overview?.topPlayerName ?? leader?.name;
     final topRating = overview?.topRating ?? leader?.rating(list);
     final active = all ? '' : 'active ';
+    final current = useSummary ? '' : 'current ';
     final answers = <(String, String)>[
-      if (topName != null && topRating != null)
+      if (!useSummary && topName != null && topRating != null)
         (
           'Who is the highest-rated chess player representing $countryName?',
           '${_presentPlayerName(topName)} leads the ${list.name} list at $topRating.',
@@ -30,7 +33,7 @@ class _CountryRankingDetails extends StatelessWidget {
         (
           'How many ${active}rated chess players represent $countryName?',
           '${NumberFormat.decimalPattern('en').format(count)} ${active}players '
-              'representing $countryName have a current FIDE ${list.name} rating '
+              'representing $countryName have a ${current}FIDE ${list.name} rating '
               'in this ChessEver snapshot.',
         ),
       (

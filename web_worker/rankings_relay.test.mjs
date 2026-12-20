@@ -698,3 +698,25 @@ test('the ranking cache ignores private, malformed and failed replies and tolera
   });
   await Promise.all(ctx.pending);
 });
+
+test('pre-experiment pilot pages cannot hide new summaries for an unchanged ranking revision', async () => {
+  const cache = fakeCache();
+  const ctx = waiter();
+  const path = ranking + 'country/JPN?list=blitz';
+  const old = { players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }] };
+  const headers = { 'Cache-Control': rankingPolicy, [revision]: playerRevision };
+  const legacy = { fetch: () => Response.json(old, { headers }) };
+  await relay(path, legacy, ctx, cache, 1_000);
+  await Promise.all(ctx.pending);
+  assert.equal(cache.entries.size, 0);
+  cache.entries.set('https://chessever.com/_rankings/list-cache/v3/api/chess-players/country/JPN?list=blitz', {
+    body: JSON.stringify(old), headers: new Headers({ ...headers,
+      'X-Ranking-Cache-Control': rankingPolicy, 'X-Directory-Stored-At': '1000' }),
+  });
+  const rankingSummary = { title: 'Top Chess Players in Japan – FIDE Blitz Rankings', description: 'Blitz list for Japan.' };
+  const current = { fetch: () => Response.json({ ...old, rankingSummary }, { headers }) };
+  const result = await relay(path, current, ctx, cache, 2_000);
+  assert.deepEqual((await result.json()).rankingSummary, rankingSummary);
+  await Promise.all(ctx.pending);
+  assert.equal(cache.entries.size, 2);
+});

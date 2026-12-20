@@ -20,6 +20,7 @@ import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
@@ -37,6 +38,9 @@ class _ChatEnabled extends BotvinnikEnabledNotifier {
   @override
   Future<bool> build() async => true;
 }
+
+RankingsLocation _country(String path) =>
+    parseRankingsLocation(Uri.parse('/chess-players/country/$path'))!;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -496,6 +500,169 @@ void main() {
         expect(dock, findsNothing);
       },
     );
+  }
+
+  test('the tab title follows the selected pilot country and list', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    for (final (path, title) in [
+      ('india', 'Top Chess Players in India – FIDE Classical Rankings'),
+      (
+        'philippines?list=rapid',
+        'Top Chess Players in the Philippines – FIDE Rapid Rankings',
+      ),
+      (
+        'indonesia?list=blitz',
+        'Top Chess Players in Indonesia – FIDE Blitz Rankings',
+      ),
+      (
+        'japan?scope=all',
+        'Japan Chess Rankings – FIDE Classical (All Players)',
+      ),
+      ('philippines/news', 'Rankings'),
+      ('poland', 'Rankings'),
+    ]) {
+      openRankingsLocation(container, _country(path));
+      expect(container.read(desktopPageTitleProvider), title);
+    }
+  });
+
+  for (final size in [const Size(320, 568), const Size(1280, 900)]) {
+    testWidgets('one batch supplies the visible ranking summary at $size', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      const tied =
+          'Player One and Player Two share the highest active FIDE classical rating of 2450 for India (December 2026).';
+      const rapid =
+          'Player Three leads India’s FIDE rapid ranking at 2500, including inactive players.';
+      final calls = <Uri>[];
+      final client = MockClient((request) async {
+        final url = request.url;
+        calls.add(url);
+        final more = url.queryParameters.containsKey('cursor');
+        final all = url.queryParameters['scope'] == 'all';
+        final data = switch (url.pathSegments.last) {
+          'federations' => {
+            'federations': [
+              {'code': 'IND', 'slug': 'india', 'name': 'India'},
+            ],
+          },
+          'overview' => {
+            'events': [],
+            'topRatedPlayerName': 'Old leader',
+            'topRatedPlayerRating': 2600,
+            'topTenAverage': 2550,
+            'dataMonth': 'November 2026',
+          },
+          'IND' => {
+            if (!more)
+              'rankingSummary': {
+                'title':
+                    all
+                        ? 'India Chess Rankings – FIDE Rapid (All Players)'
+                        : 'Top Chess Players in India – FIDE Classical Rankings',
+                'description': all ? rapid : tied,
+              },
+            if (!more && !all) 'nextCursor': 'next',
+            'players': [
+              if (all)
+                {
+                  'fideid': 3,
+                  'name': 'Player Three',
+                  'rapid_rating': 2500,
+                  'flag': 'i',
+                }
+              else if (more)
+                {'fideid': 4, 'name': 'Player Four', 'rating': 2200}
+              else ...[
+                {'fideid': 1, 'name': 'Player One', 'rating': 2450},
+                {'fideid': 2, 'name': 'Player Two', 'rating': 2450},
+              ],
+            ],
+          },
+          _ => throw StateError('Unexpected request: $url'),
+        };
+        return http.Response.bytes(utf8.encode(jsonEncode(data)), 200);
+      });
+      final container = ProviderContainer(
+        overrides: [
+          rankingsReaderProvider.overrideWithValue(
+            RankingsReader(client, rankingsApiBase(inBrowser: false)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      openRankingsLocation(container, _country('india'));
+      final tabId = container.read(desktopTabsProvider).active!.id;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: CompactWebLayout(
+                enabled: true,
+                child: RankingsPane(tabId: tabId),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(tied).hitTestable(), findsOneWidget);
+      expect(
+        calls.map((uri) => uri.pathSegments.last),
+        unorderedEquals(['federations', 'IND', 'overview']),
+      );
+      if (isCompactWebViewport(size)) {
+        await tester.tap(find.byIcon(FIcons.info));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(tied), findsOneWidget);
+      expect(find.textContaining('November 2026'), findsNothing);
+      expect(find.textContaining('Old leader'), findsNothing);
+      expect(find.textContaining('TOP 10 AVERAGE'), findsNothing);
+      expect(find.text('2,450'), findsOneWidget);
+      if (isCompactWebViewport(size)) {
+        await tester.tap(find.byIcon(FIcons.chevronUp));
+        await tester.pumpAndSettle();
+      }
+      final loadMore = find.text('Load more');
+      await tester.ensureVisible(loadMore);
+      await tester.pumpAndSettle();
+      await tester.tap(loadMore.hitTestable());
+      await tester.pumpAndSettle();
+      expect(calls.last.query, 'cursor=next');
+      // ensureVisible can pin the button to the top on short screens.
+      // Return to the summary and the first three rows after pagination.
+      final list = tester.state<ScrollableState>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      list.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(find.text('Player Four'), findsOneWidget);
+      expect(find.text(tied).hitTestable(), findsOneWidget);
+      setRankingsLocation(
+        container,
+        tabId,
+        _country('india?list=rapid&scope=all'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(tied), findsNothing);
+      expect(find.text(rapid), findsOneWidget);
+      expect(
+        container.read(desktopPageTitleProvider),
+        'India Chess Rankings – FIDE Rapid (All Players)',
+      );
+      expect(calls, hasLength(6));
+    });
   }
 
   testWidgets(

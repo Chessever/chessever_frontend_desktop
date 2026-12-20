@@ -84,6 +84,7 @@ void main() {
     var unavailable = false;
     var verified = true;
     var legacy = false;
+    Object? summary;
     String? profile(int i) => i == 1 ? null : '/player/player-$i/$i';
     RankingsReader open({bool denied = false, String release = ''}) =>
         RankingsReader(
@@ -122,6 +123,7 @@ void main() {
                       ],
                     }
                     : {
+                      if (country) 'rankingSummary': summary,
                       'players': [
                         for (var i = 1; i <= count; i++)
                           {
@@ -144,6 +146,7 @@ void main() {
               ),
               200,
               headers: {
+                'content-type': 'application/json; charset=utf-8',
                 if (verified)
                   'X-Ranking-Revision': directory ? federationVersion : version,
                 'Cache-Control': policy,
@@ -174,6 +177,10 @@ void main() {
       unavailable = false;
       verified = true;
       legacy = false;
+      summary = {
+        'title': 'Top Chess Players in India – FIDE Classical Rankings',
+        'description': 'First-page ranking summary',
+      };
     });
 
     String seed({DateTime? saved, int rows = 5}) => jsonEncode({
@@ -329,6 +336,39 @@ void main() {
           'federations',
         ]);
         expect(open().previews.federations()!.first.average, 2701);
+      },
+    );
+
+    test(
+      'only complete country summaries persist with their original list',
+      () async {
+        final india = _country(code: 'IND', list: RankingList.rapid);
+        const title = 'Top Chess Players in India – FIDE Rapid Rankings';
+        for (final invalid in [
+          null,
+          1,
+          summary,
+          {'title': title, 'description': '  '},
+          {'title': title, 'description': 's' * 401},
+        ]) {
+          summary = invalid;
+          final page = await open().players(india);
+          expect(page.summary, isNull);
+          expect(page.players, hasLength(5));
+          expect(open().previews.page(india), isNull);
+        }
+        const text = 'Two players share the highest rapid rating.';
+        summary = {'title': title, 'description': text};
+        final reader = open();
+        expect((await reader.players(india)).summary, text);
+        expect((await reader.players(india, cursor: 'next')).summary, isNull);
+        expect((await reader.players(india, search: 'name')).summary, isNull);
+        expect((await reader.players(_country())).summary, isNull);
+        expect(open().previews.page(_country(code: 'IND')), isNull);
+        expect(open().previews.page(india)?.summary, text);
+        calls.clear();
+        expect((await open().players(india)).summary, text);
+        expect(calls.map((u) => u.pathSegments.last), ['publication']);
       },
     );
 

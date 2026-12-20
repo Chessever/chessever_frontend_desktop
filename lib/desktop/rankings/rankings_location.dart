@@ -1,6 +1,8 @@
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'federation_identities.dart';
+
 enum RankingsPage {
   hub,
   players,
@@ -120,6 +122,20 @@ RankingsLocation rankingsLocation(
 );
 
 final rankingsHome = rankingsLocation(RankingsPage.hub);
+
+/// Federations with a summary in the first, unfiltered ranking batch.
+const countryRankingSummaryCodes = {'IND', 'PHI', 'INA', 'JPN'};
+
+/// Match the Worker title before any ranking data arrives. Keep player
+/// names and dates in the batch, since they cannot be inferred from a route.
+String? countryRankingTitle(String? code, RankingList control, bool all) {
+  if (!countryRankingSummaryCodes.contains(code)) return null;
+  final name = federationIdentities.values.firstWhere((f) => f.$1 == code).$2;
+  final list = control.label;
+  if (all) return '$name Chess Rankings – FIDE $list (All Players)';
+  final place = code == 'PHI' ? 'the $name' : name;
+  return 'Top Chess Players in $place – FIDE $list Rankings';
+}
 
 RankingsLocation? parseRankingsLocation(Uri uri) {
   final path = [...uri.pathSegments];

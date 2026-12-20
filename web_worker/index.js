@@ -312,12 +312,12 @@ async function serveAppDocument(request, url, env, ctx) {
     shell = shell.replace('var streamedCountry = null;', () =>
       'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
   }
-  const document = country ? cachedPageHead('country', country.source,
+  const document = country ? cachedPageHead(country.description ? 'countrySummary' : 'country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : {
       head: `<title>${escape(country.title)} | ChessEver</title>` +
         `<link rel="canonical" href="${escape(country.source.href)}">` +
-        `<meta name="description" content="${escape(country.title)} with FIDE classical, rapid and blitz ratings.">`,
+        `<meta name="description" content="${escape(country.description || country.title + ' with FIDE classical, rapid and blitz ratings.')}">`,
     })
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
@@ -329,8 +329,18 @@ async function serveAppDocument(request, url, env, ctx) {
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
     const result = await document;
-    const { schema, canonical: target, robots } = result;
-    const card = result.head || (crawler && publicPage && !result.missing && !result.skipCard && fallbackHead(publicPage));
+    const { canonical: target, robots } = result;
+    // The pilot streams its CollectionPage with the visible rows. There is
+    // no FAQ in the app preview, so only retain the upstream breadcrumbs.
+    const schema = country?.description ? result.schema?.filter(node => node['@type'] === 'BreadcrumbList') : result.schema;
+    let card = result.head || (crawler && publicPage && !result.missing && !result.skipCard && fallbackHead(publicPage));
+    if (country?.description && crawler && card) {
+      // Crawlers already wait for the table. Use its description even if a
+      // new list arrived during the independently cached head's lifetime.
+      const { description } = await standings;
+      card = card.replace(/(<meta (?:name|property)="(?:og:|twitter:)?description" content=")[^"]*"/g,
+        (_, start) => start + escape(description) + '"');
+    }
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
     if (card || schema?.length) {
@@ -364,7 +374,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Home sends its heading and description with the loader; only the event
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
-  const markup = country ? standings : event ? eventMarkup
+  const markup = country ? standings.then(result => result.markup) : event ? eventMarkup
     : home ? loadHomeCards(site, page)
       : document.then(result => result.markup);
   const encoder = new TextEncoder();

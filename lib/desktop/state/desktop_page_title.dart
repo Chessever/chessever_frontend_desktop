@@ -1,6 +1,8 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/rankings/federation_identities.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 /// The active workspace's page title for Flutter's application switcher
@@ -9,6 +11,16 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((tabs) => tabs.active));
   if (tab == null || tab.id == desktopHomeTabId) return null;
   if (tab.kind == TabKind.events) return 'Chess Events';
+  if (tab.kind == TabKind.rankings) {
+    final location = ref.watch(
+      rankingsLocationByTabProvider.select((locations) => locations[tab.id]),
+    );
+    if (location == null || location.page != RankingsPage.country) {
+      return tab.title;
+    }
+    final code = federationIdentities[location.slug]?.$1;
+    return countryRankingTitle(code, location.list, location.all) ?? tab.title;
+  }
   if (tab.kind != TabKind.eventDetail) return tab.title;
 
   final location = ref.watch(

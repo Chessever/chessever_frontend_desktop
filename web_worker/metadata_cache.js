@@ -14,6 +14,7 @@ const KEY_PREFIXES = {
   event: `${KEY_BASE}/event-head/v1`,
   // Earlier ItemLists included a URL even when the profile is suppressed.
   country: `${KEY_BASE}/country-head/v2`,
+  countrySummary: `${KEY_BASE}/country-head/v3`,
   watch: `${KEY_BASE}/watch-head/v1`,
 };
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';
@@ -66,7 +67,7 @@ export function isWatchHeadPath(pathname) {
 
 export async function cachedPageHead(kind, source, load, ctx, cache = globalThis.caches?.default, fallback) {
   const key = `${KEY_PREFIXES[kind]}${source.pathname}${source.search}`;
-  const country = kind === 'country';
+  const country = kind === 'country' || kind === 'countrySummary';
   const lifetime = country ? COUNTRY_SECONDS : FRESH_SECONDS + STALE_SECONDS;
   if (!cache || key.length > 2048) return fallback ?? load();
   let stored = null;
