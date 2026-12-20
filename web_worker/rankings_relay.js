@@ -255,7 +255,6 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
 
 const PLAYER_CATEGORY = /^\/api\/chess-players\/category\/(classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)$/;
 const COUNTRY_LIST = /\/country\/[A-Z]{3}$/;
-export const SUMMARY_COUNTRY = /\/country\/(?:IND|PHI|INA|JPN)$/;
 export function validRankingSummary(summary) {
   return typeof summary?.title === 'string' && !!summary.title.trim() && summary.title.length <= 120 &&
     typeof summary.description === 'string' && !!summary.description.trim() && summary.description.length <= 400;
@@ -388,7 +387,7 @@ function completeRanking(path, data, hub) {
         Number.isSafeInteger(row[rating]) && row[rating] > 0);
   }
   const country = COUNTRY_LIST.test(path);
-  if (SUMMARY_COUNTRY.test(path) && !validRankingSummary(data.rankingSummary)) return false;
+  if (country && !validRankingSummary(data.rankingSummary)) return false;
   return data.players.every(row =>
     typeof row?.name === 'string' && Number.isInteger(row.fideid ?? row.fideId) &&
     (!country || row.profilePath === null || typeof row.profilePath === 'string'));
@@ -439,10 +438,8 @@ async function cachedRanking(destination, site, ctx, cache, host, now = Date.now
   const marker = destination.pathname === PUBLICATION_PATH;
   // A player's age group can change on January 1 even with the same list.
   const year = /-(?:junior|girls)-prospects$/.test(destination.pathname) ? new Date(now()).getUTCFullYear() : '';
-  // A FIDE revision can outlive a response schema change. Only the four
-  // pilot lists need to retire first pages without a ranking summary.
-  const version = SUMMARY_COUNTRY.test(destination.pathname) ? 'v4' :
-    COUNTRY_LIST.test(destination.pathname) ? 'v3' : 'v2' + year;
+  // Older country batches lacked summaries even at the same FIDE revision.
+  const version = COUNTRY_LIST.test(destination.pathname) ? 'v4' : 'v2' + year;
   const key = new Request(`https://${host}/_rankings/list-cache/${version}${destination.pathname}${destination.search}`);
   let cached, markerBody;
   try {

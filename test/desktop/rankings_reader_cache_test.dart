@@ -86,86 +86,99 @@ void main() {
     var legacy = false;
     Object? summary;
     String? profile(int i) => i == 1 ? null : '/player/player-$i/$i';
-    RankingsReader open({bool denied = false, String release = ''}) =>
-        RankingsReader(
-          MockClient((request) async {
-            calls.add(request.url);
-            final endpoint = request.url.pathSegments.last;
-            if (endpoint == 'publication') {
-              if (unavailable) return http.Response('', 503);
-              return http.Response(
-                jsonEncode({
-                  'players': version,
-                  'federations': federationVersion,
-                }),
-                200,
-              );
-            }
-            final directory = endpoint == 'federations';
-            final country = request.url.pathSegments.contains('country');
-            return http.Response(
-              jsonEncode(
-                directory
-                    ? {
-                      'federations': [
-                        for (final (i, code)
-                            in 'POL USA IND ARM FRA CHN ENG UKR GER UZB HUN'
-                                .split(' ')
-                                .indexed)
-                          {
-                            'code': code,
-                            'slug': code.toLowerCase(),
-                            'name': code,
-                            'rank': i + 1,
-                            'topTenAverage':
-                                federationVersion.startsWith('f') ? 2700 : 2701,
-                          },
-                      ],
-                    }
-                    : {
-                      if (country) 'rankingSummary': summary,
-                      'players': [
-                        for (var i = 1; i <= count; i++)
-                          {
-                            'fideid': i,
-                            'name': 'Player $i',
-                            if (!legacy && country) 'profilePath': profile(i),
-                            'rank': i,
-                            'rating': 2800 - i,
-                            'rapid_rating':
-                                version.startsWith('a') ? 2700 - i : 2710 - i,
-                            'blitz_rating': 2600 - i,
-                            'birthday': 1990,
-                            'flag': 'i',
-                            'peak_rating': 2801,
-                            'peak_rating_period': '2025-11-01',
-                          },
-                      ],
-                      'nextCursor': 'second-page',
-                    },
-              ),
-              200,
-              headers: {
-                'content-type': 'application/json; charset=utf-8',
-                if (verified)
-                  'X-Ranking-Revision': directory ? federationVersion : version,
-                'Cache-Control': policy,
-              },
-            );
-          }),
-          base,
-          now: () => now,
-          previews: RankingPreviews(
-            release: release,
-            now: () => now,
-            read: (key) => denied ? throw StateError('denied') : disk[key],
-            write: (key, value) {
-              if (denied) throw StateError('denied');
-              disk[key] = value;
-            },
-            remove: disk.remove,
+    RankingsReader open({
+      bool denied = false,
+      String release = '',
+    }) => RankingsReader(
+      MockClient((request) async {
+        calls.add(request.url);
+        final endpoint = request.url.pathSegments.last;
+        if (endpoint == 'publication') {
+          if (unavailable) return http.Response('', 503);
+          return http.Response(
+            jsonEncode({'players': version, 'federations': federationVersion}),
+            200,
+          );
+        }
+        final directory = endpoint == 'federations';
+        final country = request.url.pathSegments.contains('country');
+        return http.Response(
+          jsonEncode(
+            directory
+                ? {
+                  'federations': [
+                    for (final (i, code)
+                        in 'POL USA IND ARM FRA CHN ENG UKR GER UZB HUN'
+                            .split(' ')
+                            .indexed)
+                      {
+                        'code': code,
+                        'slug': code.toLowerCase(),
+                        'name': code,
+                        'rank': i + 1,
+                        'topTenAverage':
+                            federationVersion.startsWith('f') ? 2700 : 2701,
+                      },
+                  ],
+                }
+                : {
+                  if (country)
+                    'rankingSummary':
+                        endpoint == 'IND'
+                            ? summary
+                            : {
+                              'title': countryRankingTitle(
+                                endpoint,
+                                RankingList.values.byName(
+                                  request.url.queryParameters['list'] ??
+                                      'classical',
+                                ),
+                                request.url.queryParameters['scope'] == 'all',
+                              ),
+                              'description': 'Summary for $endpoint',
+                            },
+                  'players': [
+                    for (var i = 1; i <= count; i++)
+                      {
+                        'fideid': i,
+                        'name': 'Player $i',
+                        if (!legacy && country) 'profilePath': profile(i),
+                        'rank': i,
+                        'rating': 2800 - i,
+                        'rapid_rating':
+                            version.startsWith('a') ? 2700 - i : 2710 - i,
+                        'blitz_rating': 2600 - i,
+                        'birthday': 1990,
+                        'flag': 'i',
+                        'peak_rating': 2801,
+                        'peak_rating_period': '2025-11-01',
+                      },
+                  ],
+                  'nextCursor': 'second-page',
+                },
           ),
+          200,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            if (verified)
+              'X-Ranking-Revision': directory ? federationVersion : version,
+            'Cache-Control': policy,
+          },
         );
+      }),
+      base,
+      now: () => now,
+      previews: RankingPreviews(
+        release: release,
+        now: () => now,
+        read: (key) => denied ? throw StateError('denied') : disk[key],
+        write: (key, value) {
+          if (denied) throw StateError('denied');
+          disk[key] = value;
+        },
+        remove: disk.remove,
+      ),
+    );
     setUp(() {
       disk.clear();
       calls.clear();
@@ -363,7 +376,7 @@ void main() {
         expect((await reader.players(india)).summary, text);
         expect((await reader.players(india, cursor: 'next')).summary, isNull);
         expect((await reader.players(india, search: 'name')).summary, isNull);
-        expect((await reader.players(_country())).summary, isNull);
+        expect((await reader.players(_country())).summary, 'Summary for POL');
         expect(open().previews.page(_country(code: 'IND')), isNull);
         expect(open().previews.page(india)?.summary, text);
         calls.clear();

@@ -181,8 +181,8 @@ test('invalid, inaccessible and oversized stored values do not suppress preloads
 
 test('only exact stored list pages suppress reads, while country overview and news stay live', async () => {
   const start = Date.UTC(2027, 0, 1);
-  const keys = new Set(['federations', 'page.country-v2/POL?list=rapid&scope=all',
-    'page.category/rapid-rating-leaders?scope=all', 'page.country-v2/NOR',
+  const keys = new Set(['federations', 'page.country-v3/POL?list=rapid&scope=all',
+    'page.category/rapid-rating-leaders?scope=all', 'page.country-v3/NOR',
     'page.country-v2/IND', 'page.country-v3/JPN?list=blitz',
     'page.country/POL'].map(key => prefix + key)); // Old snapshot without profile paths.
   const localStorage = { getItem: key => keys.has(key) ? snapshot(start - 1) : null };
@@ -397,7 +397,10 @@ test('country SSR streams 50 safe rows and hands the full page to Flutter once',
   const client = boot(path, { streamed: resource });
   assert.equal(client.calls.length, 2);
   const pending = client.read(resource);
-  runInNewContext(tail.match(/<script>(.*?)<\/script>/s)[1], { window: client.window });
+  runInNewContext(tail.match(/<script>(.*?)<\/script>/s)[1], { window: client.window, document: {
+    getElementById: () => ({ textContent: tail.split('id="country-rows">')[1].split('</script>')[0] }),
+    querySelector: () => null,
+  } });
   const result = await pending;
   assert.equal(result.headers.get('X-Ranking-Revision'), revision);
   assert.deepEqual(await result.json(), data);
@@ -517,7 +520,7 @@ test('country summaries match the filtered URL and visible players without delay
         fetch(req) { calls.push(req.url); return Response.json(batch); },
       }, null, crawler);
       assert.deepEqual(calls, [origin + '/api/chess-players/country/' + codes[slug] + query]);
-      assert.ok(markup.includes('<h1>' + title + '</h1><p>A &amp; B share first place.'));
+      assert.ok(markup.includes('<h1>' + country.heading + '</h1><p>A &amp; B share first place.'));
       assert.doesNotMatch(markup, /<script>unsafe/);
       const schema = JSON.parse(markup.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
       assert.equal(schema.url, page.canonical);
@@ -561,4 +564,25 @@ test('country summaries ignore mismatched controls and retain a neutral fallback
   }, null, true);
   assert.match(markup, /<p>Explore FIDE blitz ratings/);
   assert.doesNotMatch(markup, /Wrong Leader|April|No\. 1|ItemList/);
+});
+
+test('every country shell preserves the directory name, list and scope before the API responds', () => {
+  const shell = html.replace('{/* ranking-federation-codes */}', JSON.stringify(codes));
+  const entries = [...identities.matchAll(/'([a-z0-9-]+)':\s*\(\s*'([A-Z]{3})',\s*'([^']+)'/g)];
+  assert.equal(entries.length, Object.keys(codes).length);
+  for (const [, slug, code, name] of entries) {
+    const path = '/chess-players/country/' + slug;
+    for (const label of ['Classical', 'Rapid', 'Blitz']) {
+      for (const all of [false, true]) {
+        const url = new URL(path, 'https://chessever.com');
+        if (label !== 'Classical') url.searchParams.set('list', label.toLowerCase());
+        if (all) url.searchParams.set('scope', 'all');
+        const page = countryPage({ path, canonical: url.href }, shell);
+        assert.equal(page.resource, 'country/' + code + url.search);
+        assert.ok(page.heading.includes(name), slug);
+        assert.equal(page.title, page.heading + ' – FIDE ' + label + (all ? ' (All Players)' : ' Rankings'));
+        assert.ok(page.description.includes(name), slug);
+      }
+    }
+  }
 });

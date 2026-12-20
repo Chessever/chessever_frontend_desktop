@@ -1039,13 +1039,12 @@ class _CountryPage extends ConsumerWidget {
           final overview = ref.watch(federationOverviewProvider(query));
           final details = overview.valueOrNull;
           final showingNews = location.page == RankingsPage.countryNews;
-          final useSummary =
-              !showingNews && countryRankingSummaryCodes.contains(country.code);
+          final useSummary = !showingNews;
           final description =
               useSummary
                   ? 'Explore FIDE ${location.list.name} ratings for '
                       '${location.all ? '' : 'active '}chess players representing '
-                      '${country.code == 'PHI' ? 'the Philippines' : country.name}.'
+                      '${rankingPlace(country.code, country.name)}.'
                   : 'Compare the highest-rated players representing ${country.name} '
                       'on FIDE’s ${location.list.name} rating list.';
           final newsQuery = (country: country.code, page: location.newsPage);

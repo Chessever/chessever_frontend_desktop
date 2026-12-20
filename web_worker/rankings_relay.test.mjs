@@ -243,7 +243,7 @@ function rankingsSite(policy = rankingPolicy) {
         path.endsWith('/memorial') ? { launchCount: 1, contributionUrl: '/memorial',
           players: [{ rank: 1, name: 'Player', title: 'GM', lastFederationCode: 'POL' }] } :
         request.url.endsWith('?limit=5') ? { players: previewPlayers } :
-        { players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }] };
+        { ...(path.includes('/country/') ? { rankingSummary: { title: 'Title', description: 'Text' } } : {}), players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }] };
       return Response.json({ ...data, revision: calls.length }, {
         headers: { 'Cache-Control': policy, 'X-Site': 'private' },
       });
@@ -694,22 +694,23 @@ test('the ranking cache ignores private, malformed and failed replies and tolera
   cache.match = cache.put = async () => { throw new Error('cache down'); };
   const response = await relay(path, rankingsSite(), ctx, cache, 1_000);
   assert.deepEqual(await response.json(), {
+    rankingSummary: { title: 'Title', description: 'Text' },
     players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }], revision: 1,
   });
   await Promise.all(ctx.pending);
 });
 
-test('pre-experiment pilot pages cannot hide new summaries for an unchanged ranking revision', async () => {
+test('old country pages cannot hide new summaries for an unchanged ranking revision', async () => {
   const cache = fakeCache();
   const ctx = waiter();
-  const path = ranking + 'country/JPN?list=blitz';
+  const path = ranking + 'country/POL?list=blitz';
   const old = { players: [{ fideid: 1, name: 'Player', profilePath: '/player/player/1' }] };
   const headers = { 'Cache-Control': rankingPolicy, [revision]: playerRevision };
   const legacy = { fetch: () => Response.json(old, { headers }) };
   await relay(path, legacy, ctx, cache, 1_000);
   await Promise.all(ctx.pending);
   assert.equal(cache.entries.size, 0);
-  cache.entries.set('https://chessever.com/_rankings/list-cache/v3/api/chess-players/country/JPN?list=blitz', {
+  cache.entries.set('https://chessever.com/_rankings/list-cache/v3/api/chess-players/country/POL?list=blitz', {
     body: JSON.stringify(old), headers: new Headers({ ...headers,
       'X-Ranking-Cache-Control': rankingPolicy, 'X-Directory-Stored-At': '1000' }),
   });

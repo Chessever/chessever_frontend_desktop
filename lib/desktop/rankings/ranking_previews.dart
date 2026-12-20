@@ -85,12 +85,10 @@ class RankingPreviews {
 
   static String pageKey(RankingQuery query) {
     // Match preloadRankings. Older snapshots lack the first-page summary.
-    final countryVersion =
-        countryRankingSummaryCodes.contains(query.country) ? 'v3' : 'v2';
     final path =
         query.country == null
             ? 'category/${query.category}'
-            : 'country-$countryVersion/${query.country}';
+            : 'country-v3/${query.country}';
     final params = [
       if (query.country != null && query.list != RankingList.classical)
         'list=${query.list.name}',
@@ -284,7 +282,7 @@ class RankingPreviews {
         (cursor != null && (cursor.isEmpty || cursor.length > 512))) {
       return null;
     }
-    final summarized = countryRankingSummaryCodes.contains(query.country);
+    final summarized = query.country != null;
     final summary = summarized ? _summaryText(json['summary']) : null;
     if (summarized && summary == null) return null;
     return (players: rows, nextCursor: cursor, summary: summary);

@@ -1,4 +1,4 @@
-import { relayRankings, SUMMARY_COUNTRY, validRankingSummary } from './rankings_relay.js';
+import { relayRankings, validRankingSummary } from './rankings_relay.js';
 import { appShell, boundedJson, escape } from './app_shell.js';
 
 export function rankingNav(path) {
@@ -73,6 +73,28 @@ function playerTable(players, country = false) {
     players.map((p, i) => [escape(p.rank ?? i + 1), playerName(p, country), ...[p.country, p.rating, p.rapid_rating, p.blitz_rating].map(escape)]));
 }
 
+// Only names that cannot be recovered by title-casing the release slug.
+// The directory parity test covers every entry without enlarging index.html.
+const displayNames = {
+  ANT: 'Antigua and Barbuda',
+  BIH: 'Bosnia and Herzegovina',
+  CIV: 'Cote d’Ivoire',
+  COD: 'Democratic Republic of the Congo',
+  HKG: 'Hong Kong, China',
+  IOM: 'Isle of Man',
+  MAC: 'Macau, China',
+  SKN: 'Saint Kitts and Nevis',
+  VIN: 'Saint Vincent and the Grenadines',
+  STP: 'Sao Tome and Principe',
+  TLS: 'Timor-Leste',
+  TTO: 'Trinidad and Tobago',
+  ISV: 'US Virgin Islands',
+  USA: 'United States of America',
+};
+const withArticle = new Set([
+  'BAH', 'CAF', 'CAY', 'COD', 'COM', 'CZE', 'DOM', 'FAI', 'GAM', 'IOM', 'ISV', 'IVB', 'MDV', 'NED', 'PHI', 'SEY', 'SOL', 'UAE', 'USA',
+]);
+
 // Read the same release map as preloadRankings. Unknown slugs still go
 // through the live federation directory in Flutter.
 export function countryPage(page, shell) {
@@ -84,19 +106,15 @@ export function countryPage(page, shell) {
   if (!/^[A-Z]{3}$/.test(code)) return;
   const source = new URL(page.canonical);
   const list = source.searchParams.get('list') ?? 'classical';
-  const country = slug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-  if (SUMMARY_COUNTRY.test('/country/' + code)) {
-    const label = list.charAt(0).toUpperCase() + list.slice(1);
-    const place = code === 'PHI' ? 'the Philippines' : country;
-    const all = source.searchParams.get('scope') === 'all';
-    const title = all ? `${country} Chess Rankings – FIDE ${label} (All Players)`
-      : `Top Chess Players in ${place} – FIDE ${label} Rankings`;
-    // The first browser chunk cannot wait for the player API.
-    const description = `Explore FIDE ${list} ratings for ${all ? '' : 'active '}chess players representing ${place}.`;
-    return { source, title, description, resource: 'country/' + code + source.search };
-  }
-  const title = country + ' · ' + list + ' rankings' + (source.searchParams.has('scope') ? ' (all players)' : '');
-  return { source, title, resource: 'country/' + code + source.search };
+  const country = displayNames[code] ?? slug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+  const label = list.charAt(0).toUpperCase() + list.slice(1);
+  const place = withArticle.has(code) ? 'the ' + country : country;
+  const all = source.searchParams.get('scope') === 'all';
+  const heading = all ? `${country} Chess Rankings` : `Top Chess Players in ${place}`;
+  const title = all ? `${heading} – FIDE ${label} (All Players)` : `${heading} – FIDE ${label} Rankings`;
+  // The first browser chunk cannot wait for the player API.
+  const description = `Explore FIDE ${list} ratings for ${all ? '' : 'active '}chess players representing ${place}.`;
+  return { source, title, heading, description, resource: 'country/' + code + source.search };
 }
 
 // The separately cached Next head can contain 100 players or older profile
@@ -138,7 +156,7 @@ export async function countryPreview(country, page, origin, site, ctx, crawler) 
       description = summary.description;
     }
     if (tableHtml || description) markup = appShell(page.path, country.title, rankingNav(page.path) +
-      '<section><h1>' + escape(country.title) + '</h1>' +
+      '<section><h1>' + escape(country.heading ?? country.title) + '</h1>' +
       (description ? '<p>' + escape(description) + '</p>' : '') + tableHtml + '</section>');
     if (description && rows.length) markup += countryCollection(country, description, rows);
     // Keep the complete API page and cursor for Flutter pagination.

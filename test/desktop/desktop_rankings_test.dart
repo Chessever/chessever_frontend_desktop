@@ -502,7 +502,7 @@ void main() {
     );
   }
 
-  test('the tab title follows the selected pilot country and list', () {
+  test('the tab title follows the selected country and list', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     for (final (path, title) in [
@@ -520,7 +520,11 @@ void main() {
         'Japan Chess Rankings – FIDE Classical (All Players)',
       ),
       ('philippines/news', 'Rankings'),
-      ('poland', 'Rankings'),
+      ('poland', 'Top Chess Players in Poland – FIDE Classical Rankings'),
+      (
+        'united-states',
+        'Top Chess Players in the United States of America – FIDE Classical Rankings',
+      ),
     ]) {
       openRankingsLocation(container, _country(path));
       expect(container.read(desktopPageTitleProvider), title);
@@ -535,9 +539,9 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
       const tied =
-          'Player One and Player Two share the highest active FIDE classical rating of 2450 for India (December 2026).';
+          'Player One and Player Two share the highest active FIDE classical rating of 2450 for Poland (December 2026).';
       const rapid =
-          'Player Three leads India’s FIDE rapid ranking at 2500, including inactive players.';
+          'Player Three leads Poland’s FIDE rapid ranking at 2500, including inactive players.';
       final calls = <Uri>[];
       final client = MockClient((request) async {
         final url = request.url;
@@ -547,7 +551,7 @@ void main() {
         final data = switch (url.pathSegments.last) {
           'federations' => {
             'federations': [
-              {'code': 'IND', 'slug': 'india', 'name': 'India'},
+              {'code': 'POL', 'slug': 'poland', 'name': 'Poland'},
             ],
           },
           'overview' => {
@@ -557,13 +561,13 @@ void main() {
             'topTenAverage': 2550,
             'dataMonth': 'November 2026',
           },
-          'IND' => {
+          'POL' => {
             if (!more)
               'rankingSummary': {
                 'title':
                     all
-                        ? 'India Chess Rankings – FIDE Rapid (All Players)'
-                        : 'Top Chess Players in India – FIDE Classical Rankings',
+                        ? 'Poland Chess Rankings – FIDE Rapid (All Players)'
+                        : 'Top Chess Players in Poland – FIDE Classical Rankings',
                 'description': all ? rapid : tied,
               },
             if (!more && !all) 'nextCursor': 'next',
@@ -595,7 +599,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      openRankingsLocation(container, _country('india'));
+      openRankingsLocation(container, _country('poland'));
       final tabId = container.read(desktopTabsProvider).active!.id;
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -615,7 +619,7 @@ void main() {
       expect(find.text(tied).hitTestable(), findsOneWidget);
       expect(
         calls.map((uri) => uri.pathSegments.last),
-        unorderedEquals(['federations', 'IND', 'overview']),
+        unorderedEquals(['federations', 'POL', 'overview']),
       );
       if (isCompactWebViewport(size)) {
         await tester.tap(find.byIcon(FIcons.info));
@@ -652,14 +656,14 @@ void main() {
       setRankingsLocation(
         container,
         tabId,
-        _country('india?list=rapid&scope=all'),
+        _country('poland?list=rapid&scope=all'),
       );
       await tester.pumpAndSettle();
       expect(find.text(tied), findsNothing);
       expect(find.text(rapid), findsOneWidget);
       expect(
         container.read(desktopPageTitleProvider),
-        'India Chess Rankings – FIDE Rapid (All Players)',
+        'Poland Chess Rankings – FIDE Rapid (All Players)',
       );
       expect(calls, hasLength(6));
     });
@@ -808,21 +812,32 @@ void main() {
         final cursor = request.url.queryParameters['cursor'];
         cursors.add(cursor);
         final name = published.startsWith('a') ? 'Old' : 'New';
-        return http.Response(
-          jsonEncode({
-            'players': [
-              {
-                'fideid': cursor == null ? 1 : 2,
-                'name': '$name Player',
-                'profilePath':
-                    '/player/${name.toLowerCase()}-player/${cursor == null ? 1 : 2}',
-                'rating': 2700,
-              },
-            ],
-            if (cursor == null) 'nextCursor': name,
-          }),
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              if (cursor == null)
+                'rankingSummary': {
+                  'title':
+                      'Top Chess Players in Poland – FIDE Classical Rankings',
+                  'description': 'Polish rankings.',
+                },
+              'players': [
+                {
+                  'fideid': cursor == null ? 1 : 2,
+                  'name': '$name Player',
+                  'profilePath':
+                      '/player/${name.toLowerCase()}-player/${cursor == null ? 1 : 2}',
+                  'rating': 2700,
+                },
+              ],
+              if (cursor == null) 'nextCursor': name,
+            }),
+          ),
           200,
-          headers: {'X-Ranking-Revision': published},
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Ranking-Revision': published,
+          },
         );
       });
       RankingsReader reader() => RankingsReader(
@@ -1525,7 +1540,7 @@ void main() {
       expect(find.text('Norway chess rankings'), findsOneWidget);
       expect(find.text('1,200'), findsOneWidget);
       expect(find.text('17'), findsOneWidget);
-      expect(find.text('FIDE TOP 10 AVERAGE'), findsOneWidget);
+      expect(find.text('FIDE TOP 10 AVERAGE'), findsNothing);
       expect(find.text('Follow players representing Norway'), findsNothing);
       // The country's filters are the category page's: the app's tabs.
       final playerStatus = find.byType(DesktopSegmentedTabs<bool>);

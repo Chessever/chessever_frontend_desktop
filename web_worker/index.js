@@ -312,7 +312,7 @@ async function serveAppDocument(request, url, env, ctx) {
     shell = shell.replace('var streamedCountry = null;', () =>
       'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
   }
-  const document = country ? cachedPageHead(country.description ? 'countrySummary' : 'country', country.source,
+  const document = country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : {
       head: `<title>${escape(country.title)} | ChessEver</title>` +
@@ -330,7 +330,7 @@ async function serveAppDocument(request, url, env, ctx) {
   if (publicPage || player) {
     const result = await document;
     const { canonical: target, robots } = result;
-    // The pilot streams its CollectionPage with the visible rows. There is
+    // The country preview streams its CollectionPage with the visible rows. There is
     // no FAQ in the app preview, so only retain the upstream breadcrumbs.
     const schema = country?.description ? result.schema?.filter(node => node['@type'] === 'BreadcrumbList') : result.schema;
     let card = result.head || (crawler && publicPage && !result.missing && !result.skipCard && fallbackHead(publicPage));

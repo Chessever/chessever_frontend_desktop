@@ -751,9 +751,8 @@
           if (!hasSnapshot("federations")) start("federations", priority);
         }
         function startPage(resource) {
-          // Match RankingPreviews.pageKey. Only summary pages need the new key.
-          var summary = /^country\/(?:IND|PHI|INA|JPN)(?:\?|$)/.test(resource);
-          var key = resource.replace(/^country\//, summary ? "country-v3/" : "country-v2/");
+          // Match RankingPreviews.pageKey. Older snapshots lack the summary.
+          var key = resource.replace(/^country\//, "country-v3/");
           if (!hasSnapshot("page." + key)) start(resource, "high");
         }
         async function startCard(list) {
