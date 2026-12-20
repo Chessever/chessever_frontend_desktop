@@ -312,13 +312,13 @@ async function serveAppDocument(request, url, env, ctx) {
     shell = shell.replace('var streamedCountry = null;', () =>
       'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
   }
+  // Keep the route title and canonical if the separate Next metadata read fails.
+  const countryHead = country && `<title>${escape(country.title)} | ChessEver</title>` +
+    `<link rel="canonical" href="${escape(country.source.href)}">` +
+    `<meta name="description" content="${escape(country.description)}">`;
   const document = country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
-    ctx, globalThis.caches?.default, crawler ? undefined : {
-      head: `<title>${escape(country.title)} | ChessEver</title>` +
-        `<link rel="canonical" href="${escape(country.source.href)}">` +
-        `<meta name="description" content="${escape(country.description || country.title + ' with FIDE classical, rapid and blitz ratings.')}">`,
-    })
+    ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
       // A browser's Watch page needs only the head; crawlers still read the
@@ -333,7 +333,8 @@ async function serveAppDocument(request, url, env, ctx) {
     // The country preview streams its CollectionPage with the visible rows. There is
     // no FAQ in the app preview, so only retain the upstream breadcrumbs.
     const schema = country?.description ? result.schema?.filter(node => node['@type'] === 'BreadcrumbList') : result.schema;
-    let card = result.head || (crawler && publicPage && !result.missing && !result.skipCard && fallbackHead(publicPage));
+    let card = result.head || (crawler && publicPage && !result.missing &&
+      (countryHead || (!result.skipCard && fallbackHead(publicPage))));
     if (country?.description && crawler && card) {
       // Crawlers already wait for the table. Use its description even if a
       // new list arrived during the independently cached head's lifetime.
