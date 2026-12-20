@@ -830,6 +830,11 @@ class PhoneGlassButton extends StatelessWidget {
     return DesktopTooltip(
       message: label,
       child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: label,
+        button: liveFirst == null,
+        onTap: onPress,
         toggled: liveFirst,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
