@@ -206,18 +206,15 @@ class _EventCover extends StatelessWidget {
         height: height,
         child:
             url != null
-                ? ColoredBox(
-                  color: kBlack3Color,
-                  child: Image(
-                    image: eventBannerImage(
-                      url,
-                      desktopEventBannerDecodeWidth(
-                        width * MediaQuery.devicePixelRatioOf(context),
-                      ),
+                ? Image(
+                  image: eventBannerImage(
+                    url,
+                    desktopEventBannerDecodeWidth(
+                      width * MediaQuery.devicePixelRatioOf(context),
                     ),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => _fallback(height),
                   ),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _fallback(height),
                 )
                 : _fallback(height),
       ),
