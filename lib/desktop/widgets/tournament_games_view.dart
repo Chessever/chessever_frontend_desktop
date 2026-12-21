@@ -2911,7 +2911,7 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
                         gameCount: h.games.length,
                       ),
                       if (widget.timeControlSegments.isNotEmpty) ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 3),
                         MatchSegmentStrip(
                           segments: widget.timeControlSegments,
                           decimalPoints: true,

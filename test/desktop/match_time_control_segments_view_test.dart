@@ -450,7 +450,8 @@ void main() {
           final after = await pump(segments);
           expect(find.byType(MatchSegmentStrip), findsOneWidget);
           expect(find.text('2.5–4.5'), findsOneWidget);
-          // Equal cells on one baseline, with real breathing room.
+          // Equal single-line cells on one baseline; the scorecard fits in
+          // the pre-redesign caption-line height.
           final cells = [
             for (final segment in segments)
               find.byKey(ValueKey('match-segment-cell-${segment.timeControl}')),
@@ -471,7 +472,15 @@ void main() {
                   .dy,
           };
           expect(scoreTops.length, 1);
-          expect(after - before, lessThanOrEqualTo(70));
+          // Same vertical size as the pre-redesign single-line strip:
+          // 74 px card (18 px added to the 56 px caption-only card),
+          // 106 px including the test's 16 px padding.
+          expect(
+            tester.getSize(find.byType(AnimatedContainer).first).height,
+            74.0,
+          );
+          expect(after - before, 18.0);
+          expect(after, 106.0);
           await _capture(tester, 'header-$label-after-$themeName');
         });
       }
