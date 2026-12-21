@@ -18,7 +18,16 @@ const page = {
 function boot(url = 'https://chessever.com/', options = {}) {
   const location = new URL(url);
   const scripts = [];
-  const window = { ...options.window };
+  const listeners = [];
+  const timers = [];
+  const window = {
+    addEventListener: (name, callback) => listeners.push([name, callback]),
+    setTimeout: (callback, ms) => timers.push([callback, ms]),
+    ...options.window,
+  };
+  // index.html's arrival-ready event (lib/web/web_boot.dart).
+  const arrive = () => listeners.filter(([name]) => name === 'chessever-arrival-ready')
+    .forEach(([, callback]) => callback());
   const navigator = { ...options.navigator };
   const document = {
     title: 'PRIVATE PLAYER NAME / Personal database',
@@ -30,7 +39,8 @@ function boot(url = 'https://chessever.com/', options = {}) {
   const context = vm.createContext({ window, location, navigator, document });
   vm.runInContext(source, context);
   const commands = () => JSON.parse(JSON.stringify((window.dataLayer || []).map(x => Array.from(x))));
-  return { location, scripts, window, navigator, document, commands, rerun: () => vm.runInContext(source, context) };
+  return { location, scripts, window, navigator, document, commands, arrive, timers,
+    rerun: () => vm.runInContext(source, context) };
 }
 
 test('a slow public detail read reports only numeric timings on direct arrivals', () => {
@@ -139,6 +149,11 @@ test('unsupported resource timing leaves the rest of analytics active', () => {
 
 test('one async loader, one explicit page view, exact new stream only', () => {
   const b = boot();
+  // gtag.js waits for the arrival page, or for its fallback timer.
+  assert.deepEqual(b.scripts, []);
+  assert.deepEqual(b.timers.map(([, ms]) => ms), [15000]);
+  b.arrive();
+  b.timers[0][0]();
   assert.deepEqual(b.scripts, [{ async: true, referrerPolicy: 'no-referrer',
     src: 'https://www.googletagmanager.com/gtag/js?id=' + id }]);
   const c = b.commands();
@@ -151,6 +166,8 @@ test('one async loader, one explicit page view, exact new stream only', () => {
     page_title: 'ChessEver | home', page_location: page.page_location + 'home',
   }]);
   b.rerun();
+  b.arrive();
+  b.arrive();
   assert.equal(b.scripts.length, 1);
   assert.equal(b.commands().length, 5);
 });
@@ -186,6 +203,7 @@ for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) 
       }
     }
     assert.deepEqual(b.commands().slice(5), expected);
+    b.arrive();
     assert.equal(b.scripts.length, 1);
   });
 
@@ -216,6 +234,7 @@ for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) 
       delete target[key];
     }
     assert.deepEqual(b.commands(), initial);
+    b.arrive();
     assert.equal(b.scripts.length, 1);
   });
 }
@@ -287,7 +306,8 @@ test('ads denied first and no fabricated consent or general analytics bridge', (
   // The sole listener drops background timings. No SPA/history observers,
   // account storage, global gtag bridge or native calls.
   assert.deepEqual(source.match(/.*addEventListener[^\n]*/g)?.map(s => s.trim()),
-    ["document.addEventListener('visibilitychange', function () {"]);
+    ["document.addEventListener('visibilitychange', function () {",
+      "window.addEventListener('chessever-arrival-ready', loadTag, { once: true });"]);
   assert.doesNotMatch(source, /pushState|replaceState|localStorage|sessionStorage|window\.gtag|AnalyticsService\./);
 });
 
@@ -302,6 +322,7 @@ test('stream prerequisites are documented, not simulated as a client setting', (
 
 test('the chessever.com/webapp mount reports as itself, scoped to its path', () => {
   const b = boot('https://chessever.com/webapp/broadcast/private-event');
+  b.arrive();
   assert.equal(b.scripts.length, 1);
   const c = b.commands();
   assert.equal(c[3][2].page_location, 'https://chessever.com/webapp/');
@@ -605,4 +626,45 @@ test('suppressed navigation can clear identity but cannot assign a new ID', () =
     boot(undefined,{navigator:{globalPrivacyControl:true}})]) {
     assert.equal(b.window.chesseverWebAccount, undefined);
   }
+});
+
+test('web_app_ready carries only fixed boot-timing buckets', () => {
+  const b = boot('https://chessever.com/', {
+    window: {
+      __chesseverFirstFrameAt: 2400.7,
+      __chesseverBootTimings: { fs: 120, sqlite: 640, supabase: 70000, extra: 5 },
+      performance: {
+        now: () => 3100,
+        getEntriesByType: type => type === 'navigation' ? [{ responseStart: 180 }]
+          : [{ name: 'https://chessever.com/main.dart.5daeaa89.wasm', transferSize: 0, decodedBodySize: 9 }],
+      },
+    },
+  });
+  b.window.chesseverWebEvent('web_app_ready', 'shell');
+  const [, name, fields] = b.commands().at(-1);
+  assert.equal(name, 'web_app_ready');
+  assert.equal(fields.boot_ttfb, 'under_250ms');
+  assert.equal(fields.boot_first_frame, '2_to_3s');
+  assert.equal(fields.boot_routed, '3_to_5s');
+  assert.equal(fields.boot_fs, 'under_250ms');
+  assert.equal(fields.boot_sqlite, '500ms_to_1s');
+  assert.equal(fields.boot_cache, 'warm');
+  // Out of range and unknown keys are dropped; nothing raw is sent.
+  assert.equal(Object.hasOwn(fields, 'boot_supabase'), false);
+  assert.equal(Object.hasOwn(fields, 'extra'), false);
+  const buckets = new Set(['under_250ms', '250_to_500ms', '500ms_to_1s', '1_to_2s', '2_to_3s', '3_to_5s',
+    '5_to_10s', '10_to_20s', '20_to_60s', 'warm', 'cold']);
+  for (const [key, value] of Object.entries(fields)) {
+    if (key.startsWith('boot_')) assert.ok(buckets.has(value), key + '=' + value);
+  }
+});
+
+test('a boot that started hidden reports no timings', () => {
+  const b = boot('https://chessever.com/', {
+    document: { hidden: true },
+    window: { performance: { now: () => 100, getEntriesByType: () => [] } },
+  });
+  b.window.chesseverWebEvent('web_app_ready', 'shell');
+  const fields = b.commands().at(-1)[2];
+  assert.deepEqual(Object.keys(fields).filter(key => key.startsWith('boot_')), []);
 });

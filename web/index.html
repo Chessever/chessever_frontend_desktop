@@ -91,7 +91,7 @@
     // gsi/client) to <head> from its plugin registrant, before main() runs.
     // Nothing on the first screen uses it (Google sign-in here is Supabase's
     // redirect, lib/desktop/services/auth/desktop_auth_service.dart), so it
-    // waits for the first frame instead of downloading beside the app.
+    // waits for the arrival page instead of downloading beside the app.
     (function () {
       var head = document.head;
       var held = [];
@@ -107,7 +107,9 @@
         delete head.appendChild;
         held.splice(0).forEach(function (node) { head.appendChild(node); });
       }
-      addEventListener("flutter-first-frame", release, { once: true });
+      // Not before the arrival page is shown (chessever-arrival-ready):
+      // the first page's own reads come first.
+      addEventListener("chessever-arrival-ready", release, { once: true });
       // A boot that never draws still gets the script, as it did before.
       setTimeout(release, 20000);
     })();
@@ -319,9 +321,47 @@
         if (event === 'web_app_ready') {
           if (ready) return;
           ready = true;
+          emit(event, Object.assign({placement: placement}, bootTimings()));
+          return;
         }
         emit(event, {placement: placement});
       };
+      // Boot timings for web_app_ready (WB-14): fixed buckets of the time
+      // from navigation start, never raw values, and only for a boot that
+      // stayed in the foreground. web_app_ready fires once the arrival is
+      // routed (lib/web/web_url_sync.dart), so that moment is boot_routed.
+      var bootHidden = document.hidden === true;
+      function bootBucket(ms) {
+        if (typeof ms !== 'number' || !(ms >= 0) || ms >= 60000) return undefined;
+        return ms < 250 ? 'under_250ms' : ms < 500 ? '250_to_500ms' : ms < 1000 ? '500ms_to_1s' :
+          ms < 2000 ? '1_to_2s' : ms < 3000 ? '2_to_3s' : ms < 5000 ? '3_to_5s' :
+          ms < 10000 ? '5_to_10s' : ms < 20000 ? '10_to_20s' : '20_to_60s';
+      }
+      function bootTimings() {
+        var fields = {};
+        try {
+          if (bootHidden || document.hidden || !window.performance) return fields;
+          var perf = window.performance;
+          var nav = perf.getEntriesByType && perf.getEntriesByType('navigation')[0];
+          var steps = window.__chesseverBootTimings || {};
+          var values = {
+            boot_ttfb: nav && nav.responseStart,
+            boot_first_frame: window.__chesseverFirstFrameAt,
+            boot_routed: perf.now(),
+            boot_fs: steps.fs, boot_sqlite: steps.sqlite, boot_supabase: steps.supabase
+          };
+          for (var key in values) {
+            var bucket = bootBucket(values[key]);
+            if (bucket) fields[key] = bucket;
+          }
+          // Warm: the app's Wasm came from the browser cache.
+          var wasm = perf.getEntriesByType && perf.getEntriesByType('resource').find(function (entry) {
+            return /\/main\.dart\.[0-9a-f]+\.wasm$/.test(entry.name);
+          });
+          if (wasm && wasm.decodedBodySize > 0) fields.boot_cache = wasm.transferSize === 0 ? 'warm' : 'cold';
+        } catch (_) { /* Timings are optional. */ }
+        return fields;
+      }
       // One monotonic timer for a foreground Events selection. Only the
       // completed duration is reported. Flutter cancels on navigation or hide.
       var boardStart = null, detailMs = null;
@@ -401,6 +441,7 @@
           detailTimings.observe({entryTypes: ['resource']});
           document.addEventListener('visibilitychange', function () {
             foregroundSince = window.performance.now();
+            if (document.hidden) bootHidden = true;
           });
         } catch (_) { /* Resource timing is optional. */ }
       }
@@ -416,12 +457,23 @@
           send_to: id, placement: 'phone_dock', variant_id: variant, platform: platform
         }, page));
       };
-      var script = document.createElement('script');
-      script.async = true;
-      // Prevent the script request's Referer header leaking an arrival path.
-      script.referrerPolicy = 'no-referrer';
-      script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
-      document.head.appendChild(script);
+      // gtag.js (about 150 KB) waits for the arrival page, so it never
+      // competes with the app's own downloads and first reads. Everything
+      // above queues in dataLayer and is sent once it runs. A boot that
+      // never announces its arrival still loads it after a while.
+      var loaded = false;
+      function loadTag() {
+        if (loaded) return;
+        loaded = true;
+        var script = document.createElement('script');
+        script.async = true;
+        // Prevent the script request's Referer header leaking an arrival path.
+        script.referrerPolicy = 'no-referrer';
+        script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+        document.head.appendChild(script);
+      }
+      window.addEventListener('chessever-arrival-ready', loadTag, { once: true });
+      window.setTimeout(loadTag, 15000);
     })();
   </script>
 
@@ -485,7 +537,7 @@
     #boot.message .boot-actions a:hover { color: var(--ink, #f2f2f2); }
     body:has(#public-page-preview main) #boot:not(.message),
     .flutter-ready #boot:not(.message),
-    .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
+    .arrival-ready #public-page-preview, #public-page-preview:empty { display: none; }
     /* The loader can reject the browser before the preview has arrived.
        Reserve the notice's final position from its first paint. */
     body[data-public-preview] #boot.message { position: relative; }
@@ -500,13 +552,15 @@
     }
     #holiday-preview > * { display: block; height: 100%; }
     .holiday-preview #public-page-preview { top: 36px; }
-    .holiday-preview:not(.flutter-ready) body:has(#boot.message) #public-page-preview {
+    .holiday-preview:not(.arrival-ready) body:has(#boot.message) #public-page-preview {
       margin-top: 36px;
     }
-    .flutter-ready #holiday-preview, #holiday-preview:empty { display: none; }
+    .arrival-ready #holiday-preview, #holiday-preview:empty { display: none; }
     #public-page-preview {
       /* The engine can mount its full-screen view before Flutter paints. Keep
-         public HTML above it until the first frame replaces the preview. */
+         public HTML above it until the arrival page replaces the preview
+         (chessever-arrival-ready, sent by lib/web/web_boot.dart once the
+         routed page has drawn), so no empty shell shows in between. */
       position: fixed;
       inset: 0;
       z-index: 10;
@@ -519,9 +573,26 @@
   </style>
   <script>
     window.addEventListener('flutter-first-frame', function () {
+      // Read by the analytics script's bucketed boot timings.
+      try { window.__chesseverFirstFrameAt = performance.now(); } catch (_) {}
       document.documentElement.classList.add('flutter-ready');
       document.getElementById('boot')?.remove();
+      // The app announces its arrival page (or its own fallback) within
+      // seconds; a boot that never does still loses the preview.
+      setTimeout(arrive, 12000);
     }, { once: true });
+    var arrived = false;
+    function arrive() {
+      if (arrived) return;
+      arrived = true;
+      // One animation frame later, so the routed page's frame is up.
+      requestAnimationFrame(function () {
+        document.documentElement.classList.add('arrival-ready');
+        var preview = document.getElementById('public-page-preview');
+        if (preview) preview.replaceChildren();
+      });
+    }
+    window.addEventListener('chessever-arrival-ready', arrive, { once: true });
   </script>
 
   <!--
@@ -999,7 +1070,7 @@
     (function () {
       var mounted = false;
       function mount() {
-        if (mounted || document.documentElement.classList.contains('flutter-ready')) return;
+        if (mounted || document.documentElement.classList.contains('arrival-ready')) return;
         mounted = true;
         // Decided in <head> (#chessever-holiday), which also reserved the
         // strip's height above the preview.
@@ -1019,10 +1090,10 @@
         });
       }
       var observer = null;
-      // Flutter's first frame draws its own strip: take the preview out of
-      // the page (not only out of sight), so its close button and links can
-      // never sit over the app or take its taps.
-      window.addEventListener('flutter-first-frame', function () {
+      // Flutter draws its own strip: take the preview out of the page (not
+      // only out of sight) with the page preview it sits above, so its close
+      // button and links can never sit over the app or take its taps.
+      window.addEventListener('chessever-arrival-ready', function () {
         mounted = true;
         if (observer) observer.disconnect();
         var host = document.getElementById('holiday-preview');

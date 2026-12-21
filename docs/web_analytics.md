@@ -85,9 +85,29 @@ these virtual paths as share links.
 | Visitor nudge | The soft "create a free account" card a signed-out visitor sees over the board after watching three distinct games (`lib/desktop/auth/visitor_nudge.dart`), at most once a day and never again after three closes. `visitor_nudge_view` is the card shown, `visitor_nudge_click` is its Create free account button, which opens the visitor sheet (then `visitor_gate_*` as above). `placement` is always `board`. Closes are not reported. |
 | Revenue | `premium_click` includes pricing handoffs, `paywall_view` is a paywall presentation, `plan_select` is a choice, `begin_checkout` is an app checkout attempt and `checkout_error` indicates checkout failure. Premium website checkout is outside this stream. No purchase or revenue is inferred. |
 | Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
-| Reliability | `web_app_ready` fires once after URL initialization. `feature_error` indicates a guarded web app error and carries no error text. |
+| Reliability | `web_app_ready` fires once after URL initialization and carries the bucketed boot timings below. `feature_error` indicates a guarded web app error and carries no error text. |
 | Event loading | `event_first_board` records the first painted game card following an Events selection. `event_board_failed` records an initial event detail failure or timeout. |
 | Event request timing | `event_detail_slow` records public detail fetches lasting at least three seconds. `event_detail_wait` flags shorter requests with a long wait outside the event service. |
+
+## Boot timings
+
+`web_app_ready` carries how long the boot took, as fixed buckets measured
+from navigation start, never as raw numbers. Each range includes its lower
+bound: `under_250ms`, `250_to_500ms`, `500ms_to_1s`, `1_to_2s`, `2_to_3s`,
+`3_to_5s`, `5_to_10s`, `10_to_20s`, `20_to_60s`. A value of a minute or more
+is left out.
+
+- `boot_ttfb`: the document's first byte.
+- `boot_first_frame`: Flutter's first frame.
+- `boot_routed`: the arrival address routed (the moment of `web_app_ready`).
+- `boot_fs`, `boot_sqlite`, `boot_supabase`: when the file store, the app
+  database and Supabase were ready, timed from the start of `lib/web/web_boot.dart`.
+- `boot_cache`: `warm` when the app's Wasm came from the browser cache,
+  otherwise `cold`.
+
+A boot that started in, or went to, a hidden tab sends none of them. Split
+by `device_layout` and `boot_cache` when comparing releases. Each needs a
+GA4 event-scoped custom dimension of the same name.
 
 ## Time to the first board
 

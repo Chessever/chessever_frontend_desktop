@@ -264,6 +264,15 @@ async function route(request, url, env, ctx) {
 // Fetch the existing stylesheet while the preview is still arriving. Keep
 // the ordinary link in appShell and reserve the notice's position on browsers
 // that cannot run Flutter before the first body chunk is ready.
+// A cold player document's head: the name the address spells, until the
+// profile's own head is at the edge.
+function playerFallbackHead(player) {
+  const source = new URL(player.canonical);
+  const name = source.pathname.split('/')[2].split('-').filter(Boolean)
+    .map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
+  return fallbackHead({ source, title: `${name} - Chess Player Profile`, canonical: player.canonical });
+}
+
 function preparePreview(shell) {
   return shell.replace('<body>', '<body data-public-preview>')
     .replace('<script id="chessever-appearance">', tag =>
@@ -340,20 +349,32 @@ async function serveAppDocument(request, url, env, ctx) {
   // Without an edge cache there is nothing to fill, so it reads as before.
   const browserHead = crawler || !publicPage || !globalThis.caches?.default ? undefined
     : { head: fallbackHead(appEvents ? { ...publicPage, title: 'Chess Events' } : publicPage) };
+  // A browser's player document takes the profile's head and its preview
+  // header from the edge too; a cold one gets the name from the address.
+  const playerHead = player && !crawler && globalThis.caches?.default
+    ? { head: playerFallbackHead(player), markup: '' } : undefined;
   const document = country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
-    : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
+    : player ? (crawler ? loadPlayerDocument(env.RANKINGS_SITE, player, false)
+      : cachedPageHead('player', new URL(player.canonical),
+        () => loadPlayerDocument(env.RANKINGS_SITE, player, true), ctx, globalThis.caches?.default, playerHead))
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
       globalThis.caches?.default, browserHead)
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)
-        ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
+        ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
+          globalThis.caches?.default, browserHead)
         : appEvents
           ? cachedPageHead('page', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
             globalThis.caches?.default, browserHead)
-          : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+          // Every other browser page (/app/*, openings, ...) reads only the
+          // head, keyed by its own address: the share URL is part of it.
+          : !crawler && publicPage?.metadataOnly
+            ? cachedPageHead('document', new URL(documentPath + url.search, url.origin),
+              () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
+            : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
     const result = await document;
@@ -405,9 +426,8 @@ async function serveAppDocument(request, url, env, ctx) {
       shell = shell.replace('<head>', () =>
         `<head>\n  <meta name="chessever-events-api" content="${escape(firstRead.href)}">`);
     }
-    const response = previewHeaders(new Response(shell, asset));
-    response.headers.delete('Content-Encoding');
-    return response;
+    // One whole document: let the edge compress it (about 85 KB to 20 KB).
+    return documentHeaders(new Response(shell, asset));
   }
   const slot = shell.indexOf(marker) + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
@@ -442,6 +462,18 @@ function previewHeaders(response) {
     response.headers.delete(header);
   }
   response.headers.set('Content-Encoding', 'identity');
+  return response;
+}
+
+// A document sent whole. Cloudflare compresses it for the browser, which a
+// streamed preview cannot allow (no-transform, identity) without the edge
+// holding its loader chunk back. Each one is built for its request, so the
+// browser revalidates rather than reusing it.
+function documentHeaders(response) {
+  response.headers.set('Cache-Control', 'private, no-cache');
+  for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
+    response.headers.delete(header);
+  }
   return response;
 }
 

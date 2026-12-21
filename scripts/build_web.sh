@@ -236,6 +236,32 @@ if len(checks) != 1 or 'WebAssembly.validate(' not in checks[0]:
     # The actual app still uses the SDK's own build selection below.
     print('No Dart feature check found. Skipping Flutter preloads.', file=sys.stderr)
     checks = ['false']
+# 6b. The renderer. flutter.js import()s <base>/skwasm.js (or skwasm_heavy.js)
+# and fetch()es its .wasm only once flutter_bootstrap.js runs at the end of
+# the body. The base is www.gstatic.com/flutter-canvaskit/<engineRevision>
+# (no canvasKitBaseUrl or useLocalCanvasKit here), and the variant follows
+# flutter.js's own rule: a Blink browser with ImageDecoder, v8BreakIterator
+# and Intl.Segmenter takes the light "skwasm", every other one "skwasm_heavy"
+# (enableWimp is not set). modulepreload (CORS, same-origin credentials) and
+# a fetch preload with crossorigin="anonymous" match import() and fetch()
+# exactly. A wrong guess only costs bytes; it is never used in place of the
+# real request.
+revision = re.search(r'"engineRevision"\s*:\s*"([0-9a-f]{40})"', bootstrap)
+skwasm_build = re.search(r'"renderer"\s*:\s*"skwasm"', bootstrap)
+if revision and skwasm_build and 'canvasKitBaseUrl' not in bootstrap and \
+        'useLocalCanvasKit' not in bootstrap and 'enableWimp' not in bootstrap:
+    skwasm_base = 'https://www.gstatic.com/flutter-canvaskit/' + revision.group(1)
+    skwasm_preload = f"""
+      var light = navigator.vendor === "Google Inc." || navigator.userAgent.indexOf("Edg/") !== -1;
+      light = light && typeof ImageDecoder !== "undefined" &&
+        typeof Intl.v8BreakIterator !== "undefined" && typeof Intl.Segmenter !== "undefined";
+      var renderer = "{skwasm_base}/" + (light ? "skwasm" : "skwasm_heavy");
+      link("modulepreload", renderer + ".js");
+      link("preload", renderer + ".wasm", true);"""
+else:
+    print('No skwasm engine revision in the build config. Skipping the '
+          'renderer preload.', file=sys.stderr)
+    skwasm_preload = ''
 entry_script = f"""<script>
     (function () {{
       try {{
@@ -260,7 +286,7 @@ entry_script = f"""<script>
       }}
       link("modulepreload", "{entry_mjs}");
       link("preload", "{entry_wasm}", true);
-      if (!("SharedWorker" in window)) link("preload", "{sqlite_asset.group(1)}", true);
+      if (!("SharedWorker" in window)) link("preload", "{sqlite_asset.group(1)}", true);{skwasm_preload}
     }})();
   </script>"""
 entry_marker = '<!-- flutter-entry-preloads -->'
