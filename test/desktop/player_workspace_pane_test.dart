@@ -37,8 +37,12 @@ import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:forui/forui.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadPremiumSerif);
+
   test('finds an existing player workspace by exact FIDE identity', () {
     const state = PlayerWorkspaceState(
       players: <PlayerWorkspacePlayer>[
@@ -1336,7 +1340,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DesktopPaywallView), findsOneWidget);
-      expect(find.text('Add a preparation target'), findsOneWidget);
+      expect(find.textContaining('Add a preparation target'), findsOneWidget);
       expect(find.text('Create manual player'), findsNothing);
       expectNoToast(tester);
       expect(tester.takeException(), isNull);
