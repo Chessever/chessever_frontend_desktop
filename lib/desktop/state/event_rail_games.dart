@@ -67,8 +67,7 @@ bool eventRailHasLiveActivity(
 /// keeps the live cadence, and so does a match-play round
 /// ([matchPlayRound]): the next game of a match appears only through this
 /// refresh, and focus-follow must open it within seconds of its first move
-/// even while every loaded game is decided (AGENTS.md "Match-play
-/// knockouts").
+/// even while every loaded game is decided (`docs/agents/knockouts.md`).
 @visibleForTesting
 Duration eventRailSafetyRefreshInterval(
   EventRailGamesState? state, {

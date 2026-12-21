@@ -5,8 +5,8 @@ import 'package:chessever/utils/fide_time_control_pool.dart';
 ///
 /// The rule in this file is the phone's
 /// (`chessever-frontend` `lib/screens/standings/utils/fide_rating_change.dart`,
-/// and "Rating changes: the section decides the list, never the event label
-/// alone" in its AGENTS.md). [ratingPoolForGame] and [isUnplayedGame] are
+/// and its `docs/agents/clocks-and-ratings.md`: the section decides the list,
+/// never the event label alone). [ratingPoolForGame] and [isUnplayedGame] are
 /// ported line for line: change one repo, change the other.
 const scorecardRatingPools = {
   'standard': 'Classical',

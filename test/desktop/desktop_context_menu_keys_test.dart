@@ -8,7 +8,7 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 
 /// The open context menu takes keyboard focus so Esc closes it instead of the
 /// tab underneath. Its overlay is outside the shell's Actions, so global
-/// search (AGENTS.md §7: always available) has to be forwarded.
+/// search (always available, `docs/agents/desktop-ui.md`) has to be forwarded.
 void main() {
   Future<void> openMenu(
     WidgetTester tester, {

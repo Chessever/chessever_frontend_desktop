@@ -66,7 +66,7 @@ class ShareGameCardOverlay extends StatefulWidget {
   isAtGameEnd; // Whether viewing the actual final position of the game
   final VoidCallback onClose;
   final String? shareUrl;
-  final String gameId; // CRITICAL: Include game ID for correct eval caching
+  final String gameId; // Include game ID for correct eval caching
   final String? startingFen; // null = standard initial position
 
   const ShareGameCardOverlay({
@@ -197,7 +197,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
     pieceAssets: widget.boardSettings.pieceAssets,
     borderRadius: widget.boardSettings.borderRadius,
     boxShadow: widget.boardSettings.boxShadow,
-    // CRITICAL: Disable animations for instant static frame capture
+    // Disable animations for instant static frame capture
     animationDuration: Duration.zero,
   );
 
@@ -1350,7 +1350,7 @@ class _ShareCard extends ConsumerWidget {
   final bool isAtGameEnd;
   final bool isPreview;
   final bool showEvalBar;
-  final String gameId; // CRITICAL: Include game ID for correct eval caching
+  final String gameId; // Include game ID for correct eval caching
 
   const _ShareCard({
     required this.boardSettings,

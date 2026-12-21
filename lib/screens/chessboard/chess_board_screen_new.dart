@@ -1365,7 +1365,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     });
     _keepBoardProviderAlive(newIndex);
 
-    // CRITICAL: Update the global provider to track which page is visible
+    // Update the global provider to track which page is visible
     // This prevents off-screen games from playing audio
     ref.read(currentlyVisiblePageIndexProvider.notifier).state = newIndex;
 
@@ -1740,7 +1740,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     }
 
     // Merge game data between gamesModel and the current board snapshot.
-    // CRITICAL: For "For You" view, widget.games has live updates from liveGameCardProvider,
+    // For "For You" view, widget.games has live updates from liveGameCardProvider,
     // while gamesModel (convertedForYouGamesProvider) is a static snapshot without live streaming.
     // So for "For You", we use widget.games directly to preserve live state.
     // For tour/countryman views, gamesModel can include newly added round games,
@@ -11417,7 +11417,7 @@ class _PrincipalVariationListState
 
     int targetIndex;
 
-    // CRITICAL FIX: Only jump pages when position changes or user explicitly selects a variant
+    // Only jump pages when position changes or user explicitly selects a variant
     // During silent updates (depth increases), preserve the user's current scroll position
     if (positionChanged) {
       // Position changed - keep the user's last viewed variant when possible
@@ -12077,7 +12077,7 @@ class _PrincipalVariationListState
     }
 
     return Column(
-      // CRITICAL: No key here! Adding a key that changes with eval causes Flutter
+      // No key here! Adding a key that changes with eval causes Flutter
       // to rebuild the entire widget tree, resetting PageController position.
       // State is already managed via _currentPage and _lastUserSelectedIndex.
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -12696,7 +12696,7 @@ class _ShareGameScreen extends ConsumerWidget {
 
     // Build board settings for the share overlay board (sized responsively inside the overlay)
     // We use the theme colors but hide all highlights for clean screenshots
-    // IMPORTANT: Disable animations for instant static frame capture in GIF generation
+    // Disable animations for instant static frame capture in GIF generation
     final chessboardSettings = ChessboardSettings(
       enableCoordinates: true,
       animationDuration: Duration.zero, // Disable animations for screenshot/GIF

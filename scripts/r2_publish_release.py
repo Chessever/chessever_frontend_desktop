@@ -342,7 +342,7 @@ def publish(args: argparse.Namespace) -> None:
 
     # Builds 264 and 265 of the Silicon app open this name as their manual
     # download. It must keep serving the current Silicon installer until those
-    # installs are gone (CLAUDE.md, section 2.10). Additive: nothing links to
+    # installs are gone (docs/agents/release.md). Additive: nothing links to
     # it and the frozen names above are untouched.
     if args.platform == "macos":
         publisher.put_verified(

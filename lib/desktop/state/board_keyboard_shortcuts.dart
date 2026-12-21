@@ -1060,7 +1060,7 @@ List<KeyChord> _chordsFor(List<KeyChord>? chords) {
 }
 
 /// Whether [chord] opens global search (Cmd/Ctrl+F, with or without
-/// Shift), which no binding may take (AGENTS.md section 7).
+/// Shift), which no binding may take (`docs/agents/desktop-ui.md`).
 bool isReservedSearchChord(KeyChord chord) => _isReservedSearchFindChord(chord);
 
 bool _isReservedSearchFindChord(KeyChord chord) {

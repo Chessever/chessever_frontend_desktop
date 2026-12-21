@@ -20,7 +20,7 @@ import 'package:chessever/desktop/state/desktop_window_role.dart';
 /// (`PlayProfileRepository`) runs them; this file holds the server gateway,
 /// the outbox state and the merge rules, all pure enough to unit test.
 ///
-/// Contract: `docs/play_supabase_schema.md` and
+/// Contract: the `user_play_*` tables and RLS policies in
 /// `supabase/migrations/20261127120000_play_cloud_sync.sql`.
 
 void playSyncLog(String message) => debugPrint('[PlaySync] $message');

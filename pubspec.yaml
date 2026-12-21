@@ -179,7 +179,7 @@ dependencies:
   receive_sharing_intent: ^1.8.1
 
   # ─────────────────────────────────────────────────────────────────────────
-  # DESKTOP (macOS + Windows). See CLAUDE.md §6 for the migration matrix.
+  # DESKTOP (macOS + Windows).
   # The packages above this block include several mobile-only deps that will
   # be removed as their call-sites migrate to the desktop equivalents below.
   # ─────────────────────────────────────────────────────────────────────────

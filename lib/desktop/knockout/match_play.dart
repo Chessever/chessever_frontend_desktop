@@ -6,8 +6,8 @@
 /// own day, until the round holds ~200 boards a month later. Read as a plain
 /// round that is a pile of unrelated rows whose players swap sides every game.
 ///
-/// The rule (identical on the phone, on chessever.com and here; AGENTS.md
-/// "Match-play knockouts"):
+/// The rule (identical on the phone, on chessever.com and here;
+/// `docs/agents/knockouts.md`):
 ///  - GATE. A round of a KNOCKOUT event is match-play when one unordered pair
 ///    of players has 2+ games inside one source round. Every other round keeps
 ///    its existing code path; callers only opt in for knockout events.

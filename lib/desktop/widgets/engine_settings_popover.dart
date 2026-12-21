@@ -13,7 +13,7 @@ import 'package:chessever/theme/app_theme.dart';
 /// so changes persist via Supabase + the local cache exactly like mobile.
 ///
 /// We keep the visuals using forui chrome (FPopover, FSwitch, FButton) per
-/// CLAUDE.md §3, but render text with our own theme tokens so the popover
+/// `docs/agents/desktop-ui.md`, but render text with our own theme tokens so the popover
 /// blends with the surrounding desktop pane.
 class EngineSettingsPopover extends ConsumerStatefulWidget {
   const EngineSettingsPopover({

@@ -12,7 +12,7 @@ import 'package:chessever/desktop/widgets/motion_translate.dart';
 /// more-actions). Every header icon button renders through this one
 /// widget so they sit side by side at exactly the same size, radius,
 /// icon weight and vertical centre, following the sidebar button
-/// vocabulary per AGENTS.md §3 instead of squeezing a forui button's
+/// vocabulary (`_SidebarItem` in `desktop_sidebar.dart`) instead of squeezing a forui button's
 /// intrinsic padding into a 28 px box.
 class DesktopHeaderIconButton extends StatefulWidget {
   const DesktopHeaderIconButton({

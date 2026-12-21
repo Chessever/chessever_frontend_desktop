@@ -256,7 +256,7 @@ class GamesTourScreenProvider
       final previousGames = previous?.valueOrNull ?? [];
       final nextGames = next.valueOrNull ?? [];
 
-      // ALWAYS recompute if we don't have any model data yet
+      // Always recompute if we don't have any model data yet
       // This ensures we don't miss the initial load
       final needsInitialData =
           current == null || current.gamesTourModels.isEmpty;

@@ -6,7 +6,7 @@ ORIG="${SSH_ORIGINAL_COMMAND:-}"
 # Retention: exactly one release per platform on the server. `desktop_updater`
 # only ever targets the highest shortVersion and rollback is defined as a new
 # forward build, so an older archive is dead weight the moment its successor is
-# ingested. Do not raise this to keep "a spare" — see CLAUDE.md §2.11.
+# ingested. Do not raise this to keep "a spare" — see docs/agents/release.md.
 KEEP_LAST_N=1
 
 case "$ORIG" in
