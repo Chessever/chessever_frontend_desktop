@@ -38,7 +38,8 @@ html[data-theme="light"] #public-page-preview {
     align-items: center; font-weight: 600; color: var(--muted); font-size: 13px;
   }
   & .brand { font-size: 18px; font-weight: 800; color: var(--ink, white); }
-  & .brand img { width: 28px; border-radius: 7px; }
+  /* Sized before the icon arrives, so the rail below it never moves. */
+  & .brand img { width: 28px; height: 28px; border-radius: 7px; }
   & aside nav { display: grid; gap: 4px; }
   & aside nav a { min-height: 42px; }
   & aside svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linejoin: round; stroke-linecap: round; }
