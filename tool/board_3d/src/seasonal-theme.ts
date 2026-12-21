@@ -1,10 +1,11 @@
 import * as T from 'three';
+import type { StudioTheme } from './studio-settings';
 import { loadSeasonalAssets, type SeasonalActor } from './seasonal-assets';
 import type { BoardColor, Role } from './cg-static';
 import { halloweenCapture as seasonalCapture } from './halloween-capture';
 
 export interface SeasonalConfig {
-  theme: 'halloween' | 'diwali';
+  theme: Exclude<StudioTheme, 'classic'>;
   group: T.Group;
   geometries: Set<T.BufferGeometry>;
   materials: Set<T.Material>;
@@ -18,6 +19,11 @@ export interface SeasonalConfig {
   ringColor?: number;
   smokeColor?: number;
   lighting: { key: number; rim: number };
+  effects?: {
+    start(move: NonNullable<ReturnType<typeof seasonalCapture>>, duration: number, victim: T.Object3D): void;
+    update(progress: number, elapsedMs: number): void;
+    clear(): void;
+  };
   animate?: (elapsed: number, reduced: boolean) => void;
 }
 const CAPTURE_MS = 900;
@@ -57,6 +63,7 @@ export async function createSeasonalTheme(config: SeasonalConfig, signal: AbortS
   };
   const clearEffects = () => {
     for (const object of captures.keys()) { const actor = actors.get(object); if (actor) { release(actor); actors.delete(object); } }
+    config.effects?.clear();
     captures.clear(); particles.visible = ring.visible = smoke.visible = false;
   };
   let elapsed = 0;
@@ -88,7 +95,7 @@ export async function createSeasonalTheme(config: SeasonalConfig, signal: AbortS
       action.blendMode = T.AdditiveAnimationBlendMode;
       action.reset().setLoop(T.LoopOnce, 1).setDuration(Math.max(.001, duration / 1000)).play();
     },
-    capture(root: T.Object3D, now: number) {
+    capture(root: T.Object3D, now: number, move: NonNullable<ReturnType<typeof seasonalCapture>>, duration: number) {
       clearEffects();
       const actor = actors.get(root);
       if (!actor) return;
@@ -96,7 +103,8 @@ export async function createSeasonalTheme(config: SeasonalConfig, signal: AbortS
       actor.actions.capture.reset().setLoop(T.LoopOnce, 1).setDuration(CAPTURE_MS / 1000).play();
       actor.materials.forEach(value => { if (value instanceof T.MeshStandardMaterial) { value.alphaHash = true; value.needsUpdate = true; } });
       captures.set(root, { start: now, at: root.position.clone() });
-      particles.visible = ring.visible = smoke.visible = true;
+      if (config.effects) config.effects.start(move, duration, root);
+      else particles.visible = ring.visible = smoke.visible = true;
     },
     clearEffects,
     faceCamera(camera: T.Camera) {
@@ -117,7 +125,8 @@ export async function createSeasonalTheme(config: SeasonalConfig, signal: AbortS
         if (!capture) continue;
         const t = Math.min(1, (now - capture.start) / CAPTURE_MS);
         actor.materials.forEach(value => { value.opacity = 1 - t; });
-        if (t === 1) { release(actor); actors.delete(root); captures.delete(root); particles.visible = ring.visible = smoke.visible = false; continue; }
+        if (t === 1) { release(actor); actors.delete(root); captures.delete(root); config.effects?.clear(); particles.visible = ring.visible = smoke.visible = false; continue; }
+        if (config.effects) { config.effects.update(t, now - capture.start); continue; }
         for (let i = 0; i < count; i++) {
           const angle = i * 2.39996 + t * 2.2;
           const radius = (.1 + (i % 9) / 18) * (1 + t * 1.8);

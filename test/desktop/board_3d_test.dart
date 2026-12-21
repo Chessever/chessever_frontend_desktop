@@ -301,6 +301,15 @@ void main() {
       'diwali',
     );
 
+    await tester.tap(find.text('Diwali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Christmas'));
+    await tester.pumpAndSettle();
+    expect(
+      jsonDecode(frame().stateMessage)['value']['studio']['theme'],
+      'christmas',
+    );
+
     await tester.tap(find.text('Depth View'));
     await tester.pumpAndSettle();
     expect(rendererCommands, isEmpty);

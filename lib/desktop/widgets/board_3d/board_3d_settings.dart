@@ -112,7 +112,7 @@ const board3DTrackingRanges = <Board3DRange>[
   ),
 ];
 
-const board3DThemes = ['classic', 'halloween', 'diwali'];
+const board3DThemes = ['classic', 'halloween', 'diwali', 'christmas'];
 const board3DProjections = ['gallery', 'window'];
 const board3DBackgrounds = ['studio', 'lines', 'cabinet'];
 

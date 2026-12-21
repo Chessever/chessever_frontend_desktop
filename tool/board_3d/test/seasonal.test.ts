@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-for (const theme of ['halloween', 'diwali']) {
+for (const theme of ['halloween', 'diwali', 'christmas']) {
   test(`${theme} ships all twelve original GLB files`, async () => {
     const root = new URL(`../../../assets/board_3d/board-assets/${theme}/`, import.meta.url);
     const manifest = JSON.parse(await readFile(new URL('manifest.json', root), 'utf8'));
