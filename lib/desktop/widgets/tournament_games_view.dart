@@ -2789,11 +2789,13 @@ class _TotalChessDayHeader extends StatelessWidget {
 Widget buildKnockoutMatchSectionHeaderForTesting(
   MatchHeaderModel header, {
   bool showSchedule = true,
+  bool showScore = true,
   List<MatchTimeControlSegment> timeControlSegments =
       const <MatchTimeControlSegment>[],
 }) => _MatchSectionHeader(
   header: header,
   showSchedule: showSchedule,
+  showScore: showScore,
   timeControlSegments: timeControlSegments,
   expanded: true,
   onToggle: () {},
@@ -2833,6 +2835,8 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
   Widget build(BuildContext context) {
     final h = widget.header;
     final startsAt = widget.showSchedule ? h.startsAt : null;
+    final segments = widget.timeControlSegments;
+    final captionInStrip = segments.isNotEmpty && startsAt == null;
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
@@ -2866,67 +2870,97 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
                         : context.chessColors.divider,
               ),
             ),
-            child: Row(
+            // The chevron sits on the card's vertical center; the pairing and
+            // caption keep an empty chevron-sized slot on each side so they
+            // stay on the true center axis. The segment line spends the
+            // card's full inner width (it never reaches the chevron's
+            // height band), so it can stay one line on a phone.
+            child: Stack(
               children: [
-                // An empty slot the size of the chevron keeps the pairing on
-                // the header's true center axis.
-                const SizedBox(width: _chevronSize + _chevronGap),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // chessever.com's `1fr auto 1fr` match head: the score
-                      // owns the center, the left player ends against it and
-                      // the right player starts from it.
-                      Row(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _chevronSize + _chevronGap,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: _MatchPlayerIdentity(
-                                player: h.player1Card,
+                          // chessever.com's `1fr auto 1fr` match head: the
+                          // score owns the center, the left player ends
+                          // against it and the right player starts from it.
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: _MatchPlayerIdentity(
+                                    player: h.player1Card,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: _MatchScoreSlot(
-                              header: h,
-                              showScore: widget.showScore,
-                            ),
-                          ),
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: _MatchPlayerIdentity(
-                                player: h.player2Card,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                child: _MatchScoreSlot(
+                                  header: h,
+                                  showScore: widget.showScore,
+                                ),
                               ),
-                            ),
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: _MatchPlayerIdentity(
+                                    player: h.player2Card,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
+                          if (!captionInStrip) ...[
+                            const SizedBox(height: 3),
+                            _MatchHeaderCaption(
+                              startsAt: startsAt,
+                              gameCount: h.games.length,
+                            ),
+                          ],
                         ],
                       ),
+                    ),
+                    if (segments.isNotEmpty) ...[
                       const SizedBox(height: 3),
-                      _MatchHeaderCaption(
-                        startsAt: startsAt,
-                        gameCount: h.games.length,
+                      MatchSegmentStrip(
+                        segments: segments,
+                        decimalPoints: true,
+                        showScores: widget.showScore,
+                        // Without a schedule the caption is the game count
+                        // alone, the segment label's style: the strip draws
+                        // it, so a phone can fold it into the segment flow.
+                        caption:
+                            captionInStrip
+                                ? _MatchHeaderCaption.gameCountLabel(
+                                  h.games.length,
+                                )
+                                : null,
                       ),
-                      if (widget.timeControlSegments.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        MatchSegmentStrip(
-                          segments: widget.timeControlSegments,
-                          decimalPoints: true,
-                        ),
-                      ],
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(width: _chevronGap),
-                Icon(
-                  widget.expanded
-                      ? Icons.keyboard_arrow_down_rounded
-                      : Icons.keyboard_arrow_right_rounded,
-                  size: _chevronSize,
-                  color: context.chessColors.secondary,
+                PositionedDirectional(
+                  top: 0,
+                  bottom: 0,
+                  end: 0,
+                  child: Center(
+                    child: Icon(
+                      widget.expanded
+                          ? Icons.keyboard_arrow_down_rounded
+                          : Icons.keyboard_arrow_right_rounded,
+                      size: _chevronSize,
+                      color: context.chessColors.secondary,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -3032,9 +3066,7 @@ class _MatchScoreSlot extends StatelessWidget {
                         child: Text(
                           '–',
                           style: _dashStyle.copyWith(
-                            color: context.chessColors.subduedText(
-                              darkAlpha: 0.42,
-                            ),
+                            color: matchScoreDashColor(context.chessColors),
                           ),
                         ),
                       ),
@@ -3068,6 +3100,9 @@ class _MatchHeaderCaption extends StatelessWidget {
   final DateTime? startsAt;
   final int gameCount;
 
+  static String gameCountLabel(int gameCount) =>
+      '$gameCount game${gameCount == 1 ? '' : 's'}';
+
   @override
   Widget build(BuildContext context) {
     final startsAt = this.startsAt;
@@ -3098,10 +3133,10 @@ class _MatchHeaderCaption extends StatelessWidget {
           const SizedBox(width: 12),
         ],
         Text(
-          '$gameCount game${gameCount == 1 ? '' : 's'}',
+          gameCountLabel(gameCount),
           maxLines: 1,
           softWrap: false,
-          style: TextStyle(color: context.chessColors.metadata, fontSize: 11),
+          style: MatchSegmentStrip.captionStyle(context.chessColors),
         ),
       ],
     );
@@ -3189,17 +3224,17 @@ class _MatchScoreText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (tone) {
-      MatchPlayerResultTone.leading => context.chessColors.accent,
-      MatchPlayerResultTone.trailing => context.chessColors.error,
-      MatchPlayerResultTone.neutral => context.chessColors.foreground,
-    };
+    final color = matchScoreToneColor(context.chessColors, tone);
     return Text(label, style: textStyle.copyWith(color: color));
   }
 
+  // The phone's main score (14 px w700, tabular); the segment scores are
+  // this style one step down (12 px, same weight). The names' 1.15 leading
+  // keeps the score line inside the header's pre-redesign height.
   static const TextStyle textStyle = TextStyle(
-    fontSize: 13.5,
-    fontWeight: FontWeight.w800,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    height: 1.15,
     fontFeatures: [FontFeature.tabularFigures()],
   );
 }

@@ -25,6 +25,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/utils/match_time_control_segments.dart';
@@ -277,6 +278,144 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
+/// A run of [a] side-A wins, [b] side-B wins, [d] draws and [live] games in
+/// progress at [timeControl].
+List<MatchSegmentGame> _run(
+  String timeControl,
+  String prefix, {
+  int a = 0,
+  int b = 0,
+  int d = 0,
+  int live = 0,
+}) {
+  var n = 0;
+  MatchSegmentGame game(double? ap, double? bp) => MatchSegmentGame(
+    id: '$prefix${n++}',
+    timeControl: timeControl,
+    played: true,
+    aPoints: ap,
+    bPoints: bp,
+  );
+  return [
+    for (var i = 0; i < a; i++) game(1, 0),
+    for (var i = 0; i < b; i++) game(0, 1),
+    for (var i = 0; i < d; i++) game(0.5, 0.5),
+    for (var i = 0; i < live; i++) game(null, null),
+  ];
+}
+
+List<MatchTimeControlSegment> _fixtureSegments() {
+  final section = desktopKnockoutMatchSections(_tourRows()).single;
+  return matchPlayTimeControlSegments(
+    chronology: section.matchPlayChronology!,
+    anchorIsWhiteById: section.anchorIsWhiteById!,
+    timeControlOf: (id) => _timeControlById[id],
+  );
+}
+
+/// The real Caruana–Sindarov header, its totals and game count made to
+/// match [segments] (the fixture's own when empty).
+MatchHeaderModel _headerFor(List<MatchTimeControlSegment> segments) {
+  final real = desktopKnockoutMatchSections(_tourRows()).single.header;
+  if (segments.isEmpty) return real;
+  final count = segments.fold(0, (sum, s) => sum + s.gameCount);
+  return MatchHeaderModel(
+    matchKey: real.matchKey,
+    player1Card: real.player1Card,
+    player2Card: real.player2Card,
+    player1Score: segments.fold(0.0, (sum, s) => sum + s.aPoints),
+    player2Score: segments.fold(0.0, (sum, s) => sum + s.bPoints),
+    games: [for (var i = 0; i < count; i++) real.games[i % real.games.length]],
+    roundName: real.roundName,
+    isComplete: real.isComplete,
+  );
+}
+
+List<TextSpan> _spans(WidgetTester tester, Finder finder) {
+  final spans = <TextSpan>[];
+  for (final element
+      in find
+          .descendant(of: finder, matching: find.byType(RichText))
+          .evaluate()) {
+    (element.widget as RichText).text.visitChildren((span) {
+      if (span is TextSpan && span.text != null) spans.add(span);
+      return true;
+    });
+  }
+  return spans;
+}
+
+/// The text a finder holds, without the tempo glyph.
+String _plain(WidgetTester tester, Finder finder) =>
+    [
+      for (final span in _spans(tester, finder))
+        if (!_isIcon(span)) span.text!,
+    ].join();
+
+bool _isIcon(TextSpan span) => span.style?.fontFamily == 'MaterialIcons';
+
+/// The score figures (not the dash), side A first.
+List<TextSpan> _scoreSpans(WidgetTester tester, Finder finder) => [
+  for (final span in _spans(tester, finder))
+    if (!_isIcon(span) &&
+        span.style?.fontSize == MatchSegmentType.scoreSize &&
+        span.text != '–')
+      span,
+];
+
+/// The segment type scale: an 11 px w500 `secondary` label with its
+/// cap-height glyph, 12 px w700 tabular scores in the given side colours,
+/// and the main score's dash colour.
+void _expectSegmentType(
+  WidgetTester tester,
+  Finder labelFinder,
+  Finder scoreFinder,
+  ({Color a, Color b})? scoreColors,
+  ChessColors colors,
+) {
+  final labelSpans = [
+    for (final span in _spans(tester, labelFinder))
+      if (span.style?.fontSize == MatchSegmentType.labelSize && !_isIcon(span))
+        span,
+  ];
+  // The tempo glyph, when shown, is the label's size and colour.
+  for (final icon in tester.widgetList<Icon>(
+    find.descendant(of: labelFinder, matching: find.byType(Icon)),
+  )) {
+    expect(icon.size, MatchSegmentType.iconSize);
+    expect(icon.color, colors.secondary);
+  }
+  expect(labelSpans, isNotEmpty);
+  for (final span in labelSpans) {
+    expect(span.style!.color, colors.secondary);
+    expect(span.style!.fontWeight, MatchSegmentType.labelWeight);
+  }
+  final sizes = {
+    for (final span in [
+      ..._spans(tester, labelFinder),
+      ..._spans(tester, scoreFinder),
+    ])
+      if (span.text!.trim().isNotEmpty) span.style!.fontSize,
+  };
+  // At most two text sizes in a segment.
+  expect(
+    sizes.difference({MatchSegmentType.labelSize, MatchSegmentType.scoreSize}),
+    isEmpty,
+  );
+  if (scoreColors == null) return;
+  final scores = _scoreSpans(tester, scoreFinder);
+  expect(scores, hasLength(2));
+  for (final span in scores) {
+    expect(span.style!.fontWeight, MatchSegmentType.scoreWeight);
+    expect(span.style!.fontFeatures, const [FontFeature.tabularFigures()]);
+  }
+  expect(scores.first.style!.color, scoreColors.a);
+  expect(scores.last.style!.color, scoreColors.b);
+  final dash = _spans(tester, scoreFinder).firstWhere((s) => s.text == '–');
+  expect(dash.style!.color, matchScoreDashColor(colors));
+  expect(dash.style!.color, colors.secondary);
+}
+
 void main() {
   setUpAll(_loadFonts);
   setUp(resetMatchTimeControlCacheForTesting);
@@ -356,26 +495,40 @@ void main() {
       await tester.pump();
 
       expect(find.byType(MatchSegmentDivider), findsNWidgets(3));
-      expect(find.text('1+1'), findsOneWidget);
-      expect(find.text('3+1'), findsOneWidget);
-      expect(find.text('5+1'), findsOneWidget);
-      expect(find.text('2½–4½'), findsOneWidget);
-      expect(find.text('3–5'), findsOneWidget);
-      expect(find.text('3–4'), findsOneWidget);
+      Finder label(String tc) =>
+          find.byKey(ValueKey('match-segment-label-$tc'));
+      Finder score(String tc) =>
+          find.byKey(ValueKey('match-segment-score-$tc'));
+      expect(_plain(tester, label('60+1')), '1+1');
+      expect(_plain(tester, label('180+1')), '3+1');
+      expect(_plain(tester, label('300+1')), '5+1');
+      expect(_plain(tester, score('60+1')), '2½–4½');
+      expect(_plain(tester, score('180+1')), '3–5');
+      expect(_plain(tester, score('300+1')), '3–4');
       // Newest segment first, like the rows under it.
       expect(
-        tester.getTopLeft(find.text('1+1')).dy,
-        lessThan(tester.getTopLeft(find.text('3+1')).dy),
+        tester.getTopLeft(label('60+1')).dy,
+        lessThan(tester.getTopLeft(label('180+1')).dy),
       );
       expect(
-        tester.getTopLeft(find.text('3+1')).dy,
-        lessThan(tester.getTopLeft(find.text('5+1')).dy),
+        tester.getTopLeft(label('180+1')).dy,
+        lessThan(tester.getTopLeft(label('300+1')).dy),
       );
-      final labelStyle = tester.widget<Text>(find.text('1+1')).style!;
-      final scoreStyle = tester.widget<Text>(find.text('2½–4½')).style!;
-      expect(labelStyle.fontSize, greaterThanOrEqualTo(12));
-      expect(scoreStyle.fontSize, greaterThanOrEqualTo(13));
-      expect(scoreStyle.color, ChessColors.dark.foreground);
+      // The header strip's type and colours: Sindarov (side B) leads every
+      // segment, so side A reads in error red and side B in accent.
+      _expectSegmentType(tester, label('60+1'), score('60+1'), (
+        a: ChessColors.dark.error,
+        b: ChessColors.dark.accent,
+      ), ChessColors.dark);
+      // Label and score share one baseline across the hairline.
+      expect(
+        tester.getSize(label('60+1')).height,
+        tester.getSize(score('60+1')).height,
+      );
+      expect(
+        tester.getTopLeft(label('60+1')).dy,
+        tester.getTopLeft(score('60+1')).dy,
+      );
       expect(tester.takeException(), isNull);
       await _capture(tester, 'rail-1280-after');
 
@@ -406,22 +559,77 @@ void main() {
   });
 
   group('Games tab match header', () {
+    // Every case at desktop width (the 1280 px window's Games tab) and at a
+    // 375 px phone (343 px card) and a 320 px phone (288 px card), dark and
+    // light. The card must keep the pre-redesign height: 56 px for a
+    // one-clock match and 74 px with the segment line (one 15 px line + 3 px
+    // gap), 2208a411 / 8328be0a.
+    final cases =
+        <String, ({List<MatchTimeControlSegment> segments, bool showScore})>{
+          'three': (segments: _fixtureSegments(), showScore: true),
+          'two': (
+            segments: matchTimeControlSegments([
+              ..._run('300+1', 'a', a: 4, b: 3, d: 1),
+              ..._run('180+1', 'b', a: 1, b: 1, d: 2),
+            ]),
+            showScore: true,
+          ),
+          'long': (
+            segments: matchTimeControlSegments([
+              ..._run('300+1', 'a', a: 10, b: 9, d: 5),
+              ..._run('180+1', 'b', a: 8, b: 12, d: 4),
+              ..._run('60+1', 'c', a: 9, b: 10, d: 5),
+            ]),
+            showScore: true,
+          ),
+          'live': (
+            segments: matchTimeControlSegments([
+              ..._run('300+1', 'a', a: 3, b: 2),
+              ..._run('180+1', 'b', a: 1, b: 2, d: 1),
+              ..._run('60+1', 'c', a: 1, live: 1),
+            ]),
+            showScore: true,
+          ),
+          'hidden-scores': (segments: _fixtureSegments(), showScore: false),
+          'one-clock': (
+            segments: const <MatchTimeControlSegment>[],
+            showScore: true,
+          ),
+        };
+
+    test('the cases hold what they name', () {
+      expect(
+        [
+          for (final s in cases['long']!.segments)
+            matchSegmentScoreLabel(s, decimal: true),
+        ],
+        ['12.5–11.5', '10–14', '11.5–12.5'],
+      );
+      expect(
+        [
+          for (final s in cases['two']!.segments)
+            matchSegmentScoreLabel(s, decimal: true),
+        ],
+        ['4.5–3.5', '2–2'],
+      );
+      final live = cases['live']!.segments.last;
+      expect(live.finishedGames, lessThan(live.gameCount));
+    });
+
     for (final MapEntry(key: themeName, value: light)
         in const {'dark': false, 'light': true}.entries) {
-      for (final MapEntry(key: label, value: width)
-          in const {'1280': 1000.0, '375': 343.0}.entries) {
-        testWidgets('segment strip at $label px ($themeName)', (tester) async {
-          tester.view.physicalSize = Size(width + 32, 220);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final section = desktopKnockoutMatchSections(_tourRows()).single;
-          final segments = matchPlayTimeControlSegments(
-            chronology: section.matchPlayChronology!,
-            anchorIsWhiteById: section.anchorIsWhiteById!,
-            timeControlOf: (id) => _timeControlById[id],
-          );
-
-          Future<double> pump(List<MatchTimeControlSegment> segments) async {
+      for (final MapEntry(key: widthName, value: width)
+          in const {'1280': 1000.0, '375': 343.0, '320': 288.0}.entries) {
+        for (final MapEntry(key: caseName, value: spec) in cases.entries) {
+          testWidgets('$caseName at $widthName px ($themeName)', (
+            tester,
+          ) async {
+            tester.view.physicalSize = Size(width + 32, 140);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final colors = light ? ChessColors.light : ChessColors.dark;
+            final segments = spec.segments;
+            final header = _headerFor(segments);
             await tester.pumpWidget(
               _app(
                 Padding(
@@ -429,8 +637,9 @@ void main() {
                   child: SizedBox(
                     width: width,
                     child: buildKnockoutMatchSectionHeaderForTesting(
-                      section.header,
+                      header,
                       showSchedule: false,
+                      showScore: spec.showScore,
                       timeControlSegments: segments,
                     ),
                   ),
@@ -440,150 +649,155 @@ void main() {
             );
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            return tester.getSize(find.byKey(_shot)).height;
-          }
 
-          final before = await pump(const []);
-          expect(find.byType(MatchSegmentStrip), findsNothing);
-          await _capture(tester, 'header-$label-before-$themeName');
+            // The hard rule: the pre-redesign header height.
+            expect(
+              tester.getSize(find.byType(AnimatedContainer).first).height,
+              segments.isEmpty ? 56.0 : 74.0,
+            );
+            await _capture(tester, 'header-$caseName-$widthName-$themeName');
+            if (segments.isEmpty) {
+              expect(find.byType(MatchSegmentStrip), findsNothing);
+              return;
+            }
 
-          final after = await pump(segments);
-          expect(find.byType(MatchSegmentStrip), findsOneWidget);
-          expect(find.text('2.5–4.5'), findsOneWidget);
-          // Equal single-line cells on one baseline; the scorecard fits in
-          // the pre-redesign caption-line height.
-          final cells = [
-            for (final segment in segments)
-              find.byKey(ValueKey('match-segment-cell-${segment.timeControl}')),
-          ];
-          final widths = {for (final cell in cells) tester.getSize(cell).width};
-          expect(widths.length, 1);
-          final labelTops = {
-            for (final segment in segments)
-              tester.getTopLeft(find.text(segment.label)).dy,
-          };
-          expect(labelTops.length, 1);
-          final scoreTops = {
-            for (final segment in segments)
-              tester
-                  .getTopLeft(
-                    find.text(matchSegmentScoreLabel(segment, decimal: true)),
-                  )
-                  .dy,
-          };
-          expect(scoreTops.length, 1);
-          // Same vertical size as the pre-redesign single-line strip:
-          // 74 px card (18 px added to the 56 px caption-only card),
-          // 106 px including the test's 16 px padding.
-          expect(
-            tester.getSize(find.byType(AnimatedContainer).first).height,
-            74.0,
-          );
-          expect(after - before, 18.0);
-          expect(after, 106.0);
-          await _capture(tester, 'header-$label-after-$themeName');
-        });
+            final cells = [
+              for (final segment in segments)
+                find.byKey(
+                  ValueKey('match-segment-cell-${segment.timeControl}'),
+                ),
+            ];
+            // One line box for every cell. Desktop and phones hold the
+            // segments on one line under the caption (a phone may drop the
+            // tempo glyphs), except three long scores on a 320 px phone: the
+            // caption then joins the segments in two even rows inside the
+            // same height.
+            final caption = find.byKey(const ValueKey('match-segment-caption'));
+            expect(caption, findsOneWidget);
+            expect(_plain(tester, caption), '${header.games.length} games');
+            expect(
+              {for (final c in cells) tester.getSize(c).height},
+              {MatchSegmentStrip.rowHeight},
+            );
+            final tops = {for (final c in cells) tester.getTopLeft(c).dy};
+            if (widthName == '1280') {
+              for (final cell in cells) {
+                expect(
+                  find.descendant(of: cell, matching: find.byType(Icon)),
+                  findsOneWidget,
+                );
+              }
+            }
+            if (caseName == 'long' && widthName == '320') {
+              expect(tops.length, 2);
+              expect(
+                tester.getTopLeft(caption).dy,
+                tester.getTopLeft(cells.first).dy,
+              );
+            } else {
+              expect(tops.length, 1);
+              expect(
+                tester.getBottomLeft(caption).dy,
+                lessThanOrEqualTo(tester.getTopLeft(cells.first).dy),
+              );
+            }
+            // Never squeezed: every cell gets its natural width.
+            for (final cell in cells) {
+              final paragraph = tester.renderObject<RenderParagraph>(
+                find
+                    .descendant(of: cell, matching: find.byType(RichText))
+                    .first,
+              );
+              expect(paragraph.didExceedMaxLines, isFalse);
+              expect(
+                tester.getSize(cell).width - paragraph.size.width,
+                greaterThanOrEqualTo(2 * MatchSegmentStrip.cellPaddingX - 1),
+              );
+            }
+
+            // The main score's colours, side by side.
+            final mainA =
+                spec.showScore
+                    ? tester
+                        .widget<Text>(find.text(header.player1ScoreLabel).first)
+                        .style!
+                        .color
+                    : null;
+            for (var i = 0; i < segments.length; i++) {
+              final segment = segments[i];
+              _expectSegmentType(
+                tester,
+                cells[i],
+                cells[i],
+                spec.showScore && segment.finishedGames > 0
+                    ? (
+                      a: matchScoreToneColor(
+                        colors,
+                        matchSegmentTone(segment, sideA: true),
+                      ),
+                      b: matchScoreToneColor(
+                        colors,
+                        matchSegmentTone(segment, sideA: false),
+                      ),
+                    )
+                    : null,
+                colors,
+              );
+            }
+            if (caseName == 'three') {
+              // Sindarov leads the match and every segment: the segment
+              // colours are literally the main score's.
+              final spans = _scoreSpans(tester, cells.first);
+              expect(spans.first.style!.color, mainA);
+              expect(spans.first.style!.color, colors.error);
+              expect(spans.last.style!.color, colors.accent);
+            }
+            // The live segment's subtle tonal fill; finished ones are bare.
+            final currentIndex = segments.indexWhere(
+              (s) => s.finishedGames < s.gameCount,
+            );
+            for (var i = 0; i < segments.length; i++) {
+              final decoration = tester.widget<Container>(cells[i]).decoration;
+              if (i == currentIndex) {
+                expect(
+                  (decoration as BoxDecoration).color,
+                  colors.foreground.withValues(
+                    alpha: MatchSegmentStrip.highlightAlpha(colors),
+                  ),
+                );
+              } else {
+                expect(decoration, isNull);
+              }
+            }
+            if (!spec.showScore) {
+              expect(_scoreSpans(tester, cells.first), isEmpty);
+            }
+          });
+        }
       }
     }
 
-    testWidgets('the live segment reads tonally brighter', (tester) async {
-      final segments = matchTimeControlSegments(const [
-        MatchSegmentGame(
-          id: 'a',
-          timeControl: '300+1',
-          played: true,
-          aPoints: 1,
-          bPoints: 0,
-        ),
-        MatchSegmentGame(
-          id: 'b',
-          timeControl: '180+1',
-          played: true,
-          aPoints: 0,
-          bPoints: 1,
-        ),
-        MatchSegmentGame(id: 'c', timeControl: '60+1', played: true),
+    testWidgets('very narrow widths drop the glyphs, then wrap evenly', (
+      tester,
+    ) async {
+      final segments = matchTimeControlSegments([
+        ..._run('300+1', 'a', a: 10, b: 9, d: 5),
+        ..._run('180+1', 'b', a: 8, b: 12, d: 4),
+        ..._run('60+1', 'c', a: 9, b: 10, d: 5),
       ]);
-      expect(segments.last.finishedGames, 0);
-      for (final light in [false, true]) {
-        final colors = (light ? ChessColors.light : ChessColors.dark);
-        await tester.pumpWidget(
-          _app(
-            SizedBox(
-              width: 640,
-              height: 150,
-              child: ColoredBox(
-                color: colors.background,
-                child: Center(
-                  child: MatchSegmentStrip(
-                    segments: segments,
-                    decimalPoints: true,
-                  ),
-                ),
-              ),
-            ),
-            light: light,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<Text>(find.text('5+1')).style!.color,
-          colors.secondary,
-        );
-        expect(
-          tester.widget<Text>(find.text('1+1')).style!.color,
-          colors.foreground,
-        );
-        final liveCell = tester.widget<Container>(
-          find.byKey(const ValueKey('match-segment-cell-60+1')),
-        );
-        expect(liveCell.decoration, isA<BoxDecoration>());
-        final finishedCell = tester.widget<Container>(
-          find.byKey(const ValueKey('match-segment-cell-300+1')),
-        );
-        expect(finishedCell.decoration, isNull);
-        expect(tester.takeException(), isNull);
-        await _capture(tester, 'header-1280-live-${light ? 'light' : 'dark'}');
-      }
-    });
-
-    testWidgets('narrow widths wrap into equal centered cells', (tester) async {
-      final segments = matchTimeControlSegments(const [
-        MatchSegmentGame(
-          id: 'a',
-          timeControl: '300+1',
-          played: true,
-          aPoints: 1,
-          bPoints: 0,
-        ),
-        MatchSegmentGame(
-          id: 'b',
-          timeControl: '180+1',
-          played: true,
-          aPoints: 1,
-          bPoints: 0,
-        ),
-        MatchSegmentGame(
-          id: 'c',
-          timeControl: '60+1',
-          played: true,
-          aPoints: 0,
-          bPoints: 1,
-        ),
-      ]);
-      tester.view.physicalSize = const Size(200, 240);
+      tester.view.physicalSize = const Size(300, 120);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         _app(
           SizedBox(
-            width: 200,
-            height: 220,
+            width: 300,
+            height: 100,
             child: ColoredBox(
-              color: ChessColors.dark.background,
+              color: ChessColors.dark.panel,
               child: Center(
                 child: SizedBox(
-                  width: 160,
+                  width: 260,
                   child: MatchSegmentStrip(
                     segments: segments,
                     decimalPoints: true,
@@ -600,14 +814,17 @@ void main() {
         for (final segment in segments)
           find.byKey(ValueKey('match-segment-cell-${segment.timeControl}')),
       ];
-      final widths = {for (final cell in cells) tester.getSize(cell).width};
-      expect(widths.length, 1);
+      // No tempo glyph once the clocks must carry the line alone.
+      expect(
+        find.descendant(of: cells.first, matching: find.byType(Icon)),
+        findsNothing,
+      );
       final firstRowTop = tester.getTopLeft(cells[0]).dy;
       expect(tester.getTopLeft(cells[1]).dy, firstRowTop);
       expect(tester.getTopLeft(cells[2]).dy, greaterThan(firstRowTop));
       final stripCenter = tester.getCenter(find.byType(MatchSegmentStrip)).dx;
       expect(tester.getCenter(cells[2]).dx, closeTo(stripCenter, 1));
-      await _capture(tester, 'header-160-wrap');
+      await _capture(tester, 'strip-260-wrap');
     });
 
     testWidgets('segment semantics name the clock, score and live state', (
