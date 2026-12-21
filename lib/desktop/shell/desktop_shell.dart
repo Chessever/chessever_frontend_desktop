@@ -1,6 +1,7 @@
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
@@ -211,6 +212,8 @@ class DesktopShell extends HookConsumerWidget {
       // Play games, ratings, profile and rewards uploaded and merged per account.
       ref.watch(playCloudSyncProvider);
     }
+    // Raw PGN mode in step with the account, as on the phone and the site.
+    ref.watch(rawPgnModeSyncProvider);
     // Mac App Store edition only: a collection purchase the server has not
     // credited yet is claimed once per account, a few seconds after start.
     ref.watch(storeCollectionPurchaseRecoveryProvider);

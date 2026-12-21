@@ -43,6 +43,7 @@ enum BoardActionKey {
   enterNullMove,
   deleteVariation,
   switchNotationView,
+  toggleRawPgn,
   rightRailPreviousTab,
   rightRailNextTab,
   rightRailPreviousTable,
@@ -171,6 +172,8 @@ extension BoardActionKeyMeta on BoardActionKey {
         return 'Delete variation';
       case BoardActionKey.switchNotationView:
         return 'Switch notation view';
+      case BoardActionKey.toggleRawPgn:
+        return 'Toggle raw PGN mode';
       case BoardActionKey.rightRailPreviousTab:
         return 'Right pane previous tab';
       case BoardActionKey.rightRailNextTab:
@@ -333,6 +336,9 @@ extension BoardActionKeyMeta on BoardActionKey {
         return 'Delete the active variation and return to its parent line.';
       case BoardActionKey.switchNotationView:
         return 'Cycle the right rail between notation/reference views.';
+      case BoardActionKey.toggleRawPgn:
+        return 'Show mainline moves only, hiding variations, comments and '
+            'annotations, or bring them back. Applies on every device.';
       case BoardActionKey.rightRailPreviousTab:
         return 'Move the in-game right pane to the previous top-level tab.';
       case BoardActionKey.rightRailNextTab:
@@ -485,6 +491,8 @@ extension BoardActionKeyMeta on BoardActionKey {
         return 'delete_variation';
       case BoardActionKey.switchNotationView:
         return 'switch_notation_view';
+      case BoardActionKey.toggleRawPgn:
+        return 'toggle_raw_pgn';
       case BoardActionKey.rightRailPreviousTab:
         return 'right_rail_previous_tab';
       case BoardActionKey.rightRailNextTab:
@@ -927,6 +935,7 @@ Map<BoardActionKey, List<KeyChord>> defaultBoardShortcuts() {
     BoardActionKey.enterNullMove: [_ctrlAlt(LogicalKeyboardKey.digit0)],
     BoardActionKey.deleteVariation: [_ctrl(LogicalKeyboardKey.keyY)],
     BoardActionKey.switchNotationView: [_key(LogicalKeyboardKey.tab)],
+    BoardActionKey.toggleRawPgn: [_key(LogicalKeyboardKey.keyR)],
     BoardActionKey.rightRailPreviousTab: [
       _primary(LogicalKeyboardKey.comma, shift: true),
       _alt(LogicalKeyboardKey.arrowLeft),

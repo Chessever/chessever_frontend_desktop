@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart'
+    show kRawPgnModeDescription;
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -434,10 +436,8 @@ class SettingsNotationSection extends ConsumerWidget {
               ),
             ),
             SettingsRow(
-              label: 'Mainline only',
-              description:
-                  'Hide side lines, comments and annotations until you turn '
-                  'this off.',
+              label: 'Raw PGN mode',
+              description: kRawPgnModeDescription,
               onToggle: () => unawaited(n.toggleRawPgnMode(!board.rawPgnMode)),
               toggled: board.rawPgnMode,
               trailing: SettingsSwitch(

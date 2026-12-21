@@ -4,6 +4,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 
+/// The board menu's raw PGN row: what choosing it does.
+String rawPgnModeMenuLabel(bool rawPgnMode) =>
+    rawPgnMode ? 'Show annotations (Raw PGN off)' : 'Raw PGN: mainline only';
+
 enum _BoardContextAction {
   share,
   attachVideo,
@@ -16,6 +20,7 @@ enum _BoardContextAction {
   saveGameToLibrary,
   savePgn,
   clearAnalysis,
+  rawPgn,
   playFromHere,
   positionSetup,
   boardSettings,
@@ -52,6 +57,10 @@ Future<void> showBoardContextMenu(
   // Saves the position on the board to Repertoire (the phone's Add
   // Position). Null hides the row.
   VoidCallback? onSaveToRepertoire,
+  // Raw PGN mode: the row shows its state and flips the reader's setting.
+  // Null hides the row.
+  bool rawPgnMode = false,
+  VoidCallback? onToggleRawPgnMode,
 }) async {
   final shortcuts =
       ref.read(keyboardShortcutsProvider).valueOrNull ??
@@ -155,6 +164,15 @@ Future<void> showBoardContextMenu(
             shortcut: hintFor(BoardActionKey.clearAnalysis),
           ),
       ],
+      if (onToggleRawPgnMode != null) ...[
+        const DesktopContextMenuDivider(),
+        DesktopContextMenuItem(
+          value: _BoardContextAction.rawPgn,
+          icon: Icons.data_object_rounded,
+          label: rawPgnModeMenuLabel(rawPgnMode),
+          shortcut: hintFor(BoardActionKey.toggleRawPgn),
+        ),
+      ],
       const DesktopContextMenuDivider(),
       DesktopContextMenuItem(
         value: _BoardContextAction.playFromHere,
@@ -202,6 +220,8 @@ Future<void> showBoardContextMenu(
       onSavePgn();
     case _BoardContextAction.clearAnalysis:
       onClearAnalysis?.call();
+    case _BoardContextAction.rawPgn:
+      onToggleRawPgnMode?.call();
     case _BoardContextAction.playFromHere:
       onPlayFromHere?.call();
     case _BoardContextAction.positionSetup:
