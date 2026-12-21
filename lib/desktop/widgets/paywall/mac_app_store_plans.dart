@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
@@ -127,7 +128,11 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
         style: TextStyle(color: context.chessColors.secondary, height: 1.5),
       );
     }
-    final subscribed = ref.watch(subscriptionProvider).isSubscribed;
+    final subscription = ref.watch(subscriptionProvider);
+    final subscribed = subscription.isSubscribed;
+    // An unknown membership is never a sale: no Subscribe until it is read.
+    final checking =
+        !subscribed && (subscription.isLoading || subscription.error != null);
     return FutureBuilder<List<Package>>(
       future: _packages,
       builder: (context, snapshot) {
@@ -138,8 +143,13 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (subscribed)
+              ..._memberPlans(subscription, packages)
+            else if (checking)
               Text(
-                'Your ChessEver Premium membership is active.',
+                subscription.isLoading
+                    ? kPremiumCheckingPlanLabel
+                    : 'Your membership could not be checked. Try again in '
+                        'a moment.',
                 style: TextStyle(color: context.chessColors.secondary),
               )
             else if (snapshot.hasError) ...[
@@ -205,7 +215,7 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 ),
               ],
             ],
-            if (!subscribed) ...[
+            if (!subscribed && !checking) ...[
               const SizedBox(height: 12),
               DesktopDialogButton(
                 label:
@@ -246,7 +256,7 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                   onPress: _busy ? null : () => _run(),
                 ),
                 DesktopDialogButton(
-                  label: 'Manage subscriptions',
+                  label: kPremiumManageSubscriptionLabel,
                   tone: DesktopDialogButtonTone.ghost,
                   onPress:
                       () =>
@@ -281,6 +291,87 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
   }
 }
 
+extension on _MacAppStorePlansState {
+  /// A member's view of the App Store plans: their own plan marked and off,
+  /// the other one a switch Apple makes inside the subscription group. A
+  /// member this Mac's products do not bill (the website, the phone, a
+  /// Lifetime purchase) is told where they subscribed and buys nothing here.
+  List<Widget> _memberPlans(
+    SubscriptionState subscription,
+    List<Package>? packages,
+  ) {
+    final productId = subscription.productId ?? '';
+    Package? own;
+    for (final package in packages ?? const <Package>[]) {
+      if (package.storeProduct.identifier == productId) own = package;
+    }
+    final member = PremiumMembership.of(
+      subscription,
+      period: own == null ? null : _MacAppStorePlan.periodOf(own),
+    );
+    final note = TextStyle(
+      color: context.chessColors.secondary,
+      fontSize: 12,
+      height: 1.5,
+    );
+    if (member == null || packages == null || packages.isEmpty) {
+      return [
+        Text(
+          'Your ChessEver Premium membership is active.',
+          style: TextStyle(color: context.chessColors.secondary),
+        ),
+      ];
+    }
+    final now = DateTime.now();
+    final rows = <Widget>[];
+    String? shownNote;
+    for (final package in packages) {
+      final plan = _MacAppStorePlan.of(package);
+      final offer = premiumPlanOffer(
+        subscription: subscription,
+        membership: member,
+        plan: _MacAppStorePlan.periodOf(package),
+        sellingStore: PremiumStore.appStore,
+        // Only a product of this offering can be changed by Apple here.
+        sameStore: own != null,
+        buyLabel: plan.subscribeLabel,
+        now: now,
+        storeEdition: true,
+      );
+      final switching = offer.status == PremiumPlanStatus.switchTo;
+      rows
+        ..add(
+          DesktopDialogButton(
+            label:
+                offer.isCurrent
+                    ? '${plan.choiceLabel} · $kPremiumCurrentPlanLabel'
+                    : switching
+                    ? (_busy ? 'Waiting for App Store…' : offer.label)
+                    : '${plan.choiceLabel} · ${offer.label}',
+            tone:
+                switching
+                    ? DesktopDialogButtonTone.primary
+                    : DesktopDialogButtonTone.ghost,
+            fillWidth: true,
+            icon: offer.isCurrent ? Icons.check_rounded : null,
+            onPress: switching && !_busy ? () => _run(package: package) : null,
+          ),
+        )
+        ..add(const SizedBox(height: 4));
+      if (offer.isCurrent && offer.renewal != null) {
+        rows.add(Text(offer.renewal!, style: note));
+      }
+      // App Review 3.1.2(c): a switch says what it buys before the button.
+      if (switching) rows.add(Text(plan.summary, style: note));
+      rows.add(const SizedBox(height: 8));
+      shownNote ??= offer.note;
+    }
+    // Where the member subscribed is said once, under the plans.
+    if (shownNote != null) rows.add(Text(shownNote, style: note));
+    return rows;
+  }
+}
+
 /// Names one App Store package in plain terms: the subscription, its length
 /// and the localized price Apple bills, plus any introductory offer.
 class _MacAppStorePlan {
@@ -310,6 +401,11 @@ class _MacAppStorePlan {
                   '${_period(intro.periodNumberOfUnits * intro.cycles, intro.periodUnit)}',
     );
   }
+
+  static PremiumPlanPeriod periodOf(Package package) =>
+      package.packageType == PackageType.annual
+          ? PremiumPlanPeriod.annual
+          : PremiumPlanPeriod.monthly;
 
   final String name;
   final String length;

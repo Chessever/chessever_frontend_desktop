@@ -23,6 +23,7 @@ import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 class SiteGiftPage extends StatelessWidget {
@@ -211,12 +212,17 @@ List<String> _texts(GiftDraft draft) => [
   draft.time,
 ];
 
-class _GiftComposer extends HookWidget {
+class _GiftComposer extends HookConsumerWidget {
   const _GiftComposer({required this.wide});
   final bool wide;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A member may give Premium too. Say plainly that this buys a gift for
+    // someone else and leaves their own plan alone.
+    final member = ref.watch(
+      subscriptionProvider.select((state) => state.isSubscribed),
+    );
     final recipient = useTextEditingController();
     final email = useTextEditingController();
     final message = useTextEditingController();
@@ -482,11 +488,18 @@ class _GiftComposer extends HookWidget {
               label:
                   submitting.value
                       ? 'Opening checkout…'
+                      : member
+                      ? 'Buy as a gift'
                       : 'Continue to checkout',
               tone: DesktopDialogButtonTone.primary,
               icon: FIcons.gift,
               onPress: submitting.value ? null : checkout,
             ),
+            if (member)
+              Text(
+                'This is a gift for someone else. Your own plan doesn’t change.',
+                style: _description(context),
+              ),
             Text(
               'Secure checkout by Stripe. You get a receipt, a link and a code to give by hand.',
               style: _description(context),

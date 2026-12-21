@@ -405,6 +405,14 @@ class SubscriptionState {
   /// update their card before access ends.
   final bool inBillingGracePeriod;
 
+  /// The active plan's product id (store product, or the Stripe product on
+  /// desktop and the web). Null when unknown.
+  final String? productId;
+
+  /// The web plan's billing interval on desktop and the web (`month`,
+  /// `year`, `lifetime`). Null for store purchases and on mobile.
+  final String? billingInterval;
+
   SubscriptionState({
     this.isSubscribed = false,
     this.isLoading = false,
@@ -415,6 +423,8 @@ class SubscriptionState {
     this.willRenew = true,
     this.provider,
     this.inBillingGracePeriod = false,
+    this.productId,
+    this.billingInterval,
   });
 
   SubscriptionState copyWith({
@@ -427,6 +437,8 @@ class SubscriptionState {
     bool? willRenew,
     String? provider,
     bool? inBillingGracePeriod,
+    String? productId,
+    String? billingInterval,
   }) {
     return SubscriptionState(
       isSubscribed: isSubscribed ?? this.isSubscribed,
@@ -437,8 +449,9 @@ class SubscriptionState {
       managementUrl: managementUrl ?? this.managementUrl,
       willRenew: willRenew ?? this.willRenew,
       provider: provider ?? this.provider,
-      inBillingGracePeriod:
-          inBillingGracePeriod ?? this.inBillingGracePeriod,
+      inBillingGracePeriod: inBillingGracePeriod ?? this.inBillingGracePeriod,
+      productId: productId ?? this.productId,
+      billingInterval: billingInterval ?? this.billingInterval,
     );
   }
 }

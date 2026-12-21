@@ -1,7 +1,11 @@
 import 'dart:async';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
+import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
@@ -11,11 +15,13 @@ import 'package:chessever/desktop/site_pages/widgets/site_premium_scene.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -36,12 +42,13 @@ Duration sitePremiumPriceBackoff(int failures) =>
     Duration(seconds: (10 << failures.clamp(0, 4)).clamp(10, 120));
 
 enum _Plan {
-  monthly('Monthly', 'month'),
-  annual('Annual', 'year'),
-  lifetime('Lifetime', 'lifetime');
+  monthly('Monthly', 'month', PremiumPlanPeriod.monthly),
+  annual('Annual', 'year', PremiumPlanPeriod.annual),
+  lifetime('Lifetime', 'lifetime', PremiumPlanPeriod.lifetime);
 
-  const _Plan(this.title, this.interval);
+  const _Plan(this.title, this.interval, this.period);
   final String title, interval;
+  final PremiumPlanPeriod period;
 }
 
 // Keep the campaign switch independent of whether the visitor closed the
@@ -67,6 +74,10 @@ class SitePremiumPlans extends ConsumerStatefulWidget {
 
 class _PlansState extends ConsumerState<SitePremiumPlans> {
   _Plan _plan = _Plan.annual;
+
+  /// The reader (or the link that opened the page) chose a plan. Until then
+  /// a member's own plan is the one shown.
+  bool _picked = false;
   bool _busy = false;
   bool _signingIn = false;
   String? _problem;
@@ -83,7 +94,10 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     super.initState();
     final pending = takePendingPremiumPlan();
     for (final plan in _Plan.values) {
-      if (plan.interval == (widget.initialInterval ?? pending)) _plan = plan;
+      if (plan.interval == (widget.initialInterval ?? pending)) {
+        _plan = plan;
+        _picked = true;
+      }
     }
     _lifecycle = AppLifecycleListener(
       onResume: () {
@@ -179,8 +193,37 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       TickerMode.valuesOf(context).enabled &&
       (ModalRoute.of(context)?.isCurrent ?? true);
 
+  /// What the [plan] card offers this reader. This page sells through the
+  /// website's Stripe checkout, in the browser and on desktop alike.
+  PremiumPlanOffer _offer(SubscriptionState subscription, _Plan plan) =>
+      premiumPlanOffer(
+        subscription: subscription,
+        plan: plan.period,
+        sellingStore: PremiumStore.web,
+        buyLabel: 'Upgrade to Premium',
+        now: ref.read(sitePremiumClockProvider)(),
+        storeEdition: !kIsWeb && isMacAppStore,
+      );
+
+  Future<void> _openManage(Uri uri) async {
+    setState(() => _problem = null);
+    var opened = false;
+    try {
+      opened = await launchDesktopWebUrl(uri);
+    } catch (_) {}
+    if (!opened && mounted) {
+      setState(() => _problem = 'Could not open ${uri.host}. Try again.');
+    }
+  }
+
   Future<void> _upgrade() async {
     if (_busy) return;
+    // Never a sale to a member's own plan, a plan their store bills, or
+    // while the membership is still unknown.
+    if (_offer(ref.read(subscriptionProvider), _plan).status !=
+        PremiumPlanStatus.purchasable) {
+      return;
+    }
     final checkout = ref.read(sitePremiumCheckoutProvider);
     final interval = _plan.interval;
     if (checkout == null) {
@@ -284,6 +327,13 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   Widget build(BuildContext context) {
     final prices = ref.watch(sitePremiumPricesProvider);
     final seats = ref.watch(lifetimeSeatsProvider);
+    final subscription = ref.watch(subscriptionProvider);
+    final ownPlan = PremiumMembership.of(subscription)?.period;
+    if (!_picked && !_busy) {
+      for (final plan in _Plan.values) {
+        if (plan.period == ownPlan) _plan = plan;
+      }
+    }
     final now = ref.watch(sitePremiumClockProvider)();
     final phase = HolidayPhase.at(now);
     final sale = phase == HolidayPhase.sale && !_attribution.hasPromo;
@@ -311,6 +361,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
               prices: prices,
               sale: sale,
               seats: seats,
+              offer: _offer(subscription, _plan),
             );
             final inset = PageGrid.inset(width);
             final titleSize = width >= 768 ? 44.0 : 32.0;
@@ -368,7 +419,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                     _Coupon(onLink: widget.onLink),
                   ],
                   const SizedBox(height: 36),
-                  _selector(seats),
+                  _selector(seats, ownPlan),
                   const SizedBox(height: 24),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: stacked ? 490 : 896),
@@ -408,8 +459,8 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     );
   }
 
-  Widget _selector(AsyncValue<int> seats) {
-    final badge = switch (seats.valueOrNull) {
+  Widget _selector(AsyncValue<int> seats, PremiumPlanPeriod? ownPlan) {
+    final seatBadge = switch (seats.valueOrNull) {
       0 => 'Sold out',
       final int n => '$n left',
       null => seats.isLoading ? 'Checking…' : 'Unavailable',
@@ -440,6 +491,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                           ? null
                           : () => setState(() {
                             _plan = plan;
+                            _picked = true;
                             _problem = null;
                           }),
                   child: DecoratedBox(
@@ -487,7 +539,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                                       : context.chessColors.secondary,
                             ),
                           ),
-                          if (plan != _Plan.monthly)
+                          if (plan.period == ownPlan || plan != _Plan.monthly)
                             Container(
                               decoration: BoxDecoration(
                                 color: context.chessColors.accent.withValues(
@@ -500,7 +552,11 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                                 vertical: 2,
                               ),
                               child: Text(
-                                plan == _Plan.annual ? 'BEST VALUE' : badge,
+                                plan.period == ownPlan
+                                    ? kPremiumCurrentPlanLabel
+                                    : plan == _Plan.annual
+                                    ? 'BEST VALUE'
+                                    : seatBadge,
                                 style: TextStyle(
                                   fontSize: 9,
                                   fontWeight: FontWeight.w700,
@@ -525,6 +581,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     required bool paid,
     required AsyncValue<SitePremiumPrices> prices,
     required bool sale,
+    PremiumPlanOffer? offer,
   }) {
     final lifetime = _plan == _Plan.lifetime;
     final yearly = _plan == _Plan.annual;
@@ -673,25 +730,16 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                   ),
                 ),
               const SizedBox(height: 22),
-              _button(
-                context,
-                paid
-                    ? (_busy && !_signingIn
-                        ? 'Opening checkout…'
-                        : soldOut
-                        ? 'Lifetime sold out'
-                        : lifetime
-                        ? 'Check Lifetime availability'
-                        : 'Upgrade to Premium')
-                    : 'Get the app',
-                paid && !soldOut
-                    ? context.chessColors.accent
-                    : context.chessColors.hover,
-                paid
-                    ? (_busy || soldOut ? null : _upgrade)
-                    : () => widget.onLink('/apps#download'),
-                darkText: paid && !soldOut,
-              ),
+              if (paid && offer != null)
+                ..._planAction(offer, lifetime: lifetime, soldOut: soldOut)
+              else
+                _button(
+                  context,
+                  'Get the app',
+                  context.chessColors.hover,
+                  () => widget.onLink('/apps#download'),
+                  darkText: false,
+                ),
               if (paid && _problem != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -705,7 +753,7 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                     ),
                   ),
                 ),
-              if (paid) ...[
+              if (paid && offer?.status == PremiumPlanStatus.purchasable) ...[
                 const SizedBox(height: 10),
                 Text(
                   lifetime
@@ -718,7 +766,46 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
             ],
           ),
         ),
-        if (paid && yearly)
+        if (paid && offer?.isCurrent == true)
+          Positioned(
+            top: -11,
+            right: 20,
+            child: Semantics(
+              container: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: context.chessColors.panel,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.28,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 5,
+                  children: [
+                    Icon(
+                      FIcons.check,
+                      size: 11,
+                      color: context.chessColors.foreground,
+                    ),
+                    Text(
+                      kPremiumCurrentPlanLabel,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else if (paid && yearly)
           Positioned(
             top: -11,
             right: 20,
@@ -740,6 +827,103 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
           ),
       ],
     );
+  }
+
+  /// The paid card's button and, for a member, what it says about their
+  /// plan: renewal date, why the button is off, and Manage subscription.
+  List<Widget> _planAction(
+    PremiumPlanOffer offer, {
+    required bool lifetime,
+    required bool soldOut,
+  }) {
+    final busy = _busy && !_signingIn;
+    final String label;
+    final VoidCallback? press;
+    switch (offer.status) {
+      case PremiumPlanStatus.purchasable:
+        label =
+            busy
+                ? 'Opening checkout…'
+                : soldOut
+                ? 'Lifetime sold out'
+                : offer.label != 'Upgrade to Premium'
+                ? offer.label
+                : lifetime
+                ? 'Check Lifetime availability'
+                : offer.label;
+        press = _busy || soldOut ? null : _upgrade;
+      case PremiumPlanStatus.switchTo:
+        label = offer.label;
+        final manage = offer.manage;
+        press = manage == null ? null : () => unawaited(_openManage(manage));
+      case PremiumPlanStatus.unverified:
+        label = offer.label;
+        press =
+            () => unawaited(
+              DesktopSubscriptionNotifier.current?.refreshFromBackend(
+                forceSessionRefresh: true,
+              ),
+            );
+      default:
+        label = offer.label;
+        press = null;
+    }
+    final strong =
+        press != null &&
+        (offer.status == PremiumPlanStatus.purchasable ||
+            offer.status == PremiumPlanStatus.switchTo);
+    final manage =
+        offer.status == PremiumPlanStatus.switchTo ? null : offer.manage;
+    return [
+      _button(
+        context,
+        label,
+        strong ? context.chessColors.accent : context.chessColors.hover,
+        press,
+        darkText: strong,
+        textColor: press == null ? context.chessColors.secondary : null,
+      ),
+      if (offer.renewal != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(
+            offer.renewal!,
+            textAlign: TextAlign.center,
+            style: _note(context),
+          ),
+        ),
+      if (offer.note != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            offer.note!,
+            textAlign: TextAlign.center,
+            style: _note(context),
+          ),
+        ),
+      if (manage != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Center(
+            child: DesktopKeyboardAction(
+              label: kPremiumManageSubscriptionLabel,
+              focusRingRadius: 4,
+              onPress: () => unawaited(_openManage(manage)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  kPremiumManageSubscriptionLabel,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 
   static const _amount = TextStyle(
@@ -864,6 +1048,7 @@ Widget _button(
   Color background,
   VoidCallback? onPress, {
   bool darkText = true,
+  Color? textColor,
 }) => DesktopKeyboardAction(
   label: text,
   onPress: onPress,
@@ -889,9 +1074,10 @@ Widget _button(
         fontSize: 14,
         fontWeight: FontWeight.w700,
         color:
-            darkText
+            textColor ??
+            (darkText
                 ? context.chessColors.background
-                : context.chessColors.foreground,
+                : context.chessColors.foreground),
       ),
     ),
   ),

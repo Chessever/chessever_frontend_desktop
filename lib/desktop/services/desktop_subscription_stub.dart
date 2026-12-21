@@ -414,6 +414,8 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
       willRenew: ent.willRenew,
       provider: ent.provider,
       inBillingGracePeriod: ent.inBillingGracePeriod,
+      productId: ent.productId.isEmpty ? null : ent.productId,
+      billingInterval: ent.interval,
     );
     _armExpiry(
       generation,

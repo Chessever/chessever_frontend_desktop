@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:flutter/foundation.dart';
@@ -36,11 +37,12 @@ class SitePremiumCheckout {
           ? Supabase.instance.client.auth.currentUser?.id
           : null;
 
-  Future<bool> alreadyPremium() async {
+  /// The account's membership, read from the server just before checkout.
+  Future<EntitlementSnapshot> membership() async {
     final membership =
         await DesktopBillingService.instance.currentEntitlement();
     if (membership == null) throw PremiumCheckoutProblem.signedOut;
-    return membership.isActive;
+    return membership;
   }
 
   Future<String> accessToken(String account) async {
@@ -82,9 +84,10 @@ class SitePremiumCheckout {
     }
 
     checkAccount();
-    final active = await alreadyPremium();
+    final current = await membership();
     checkAccount();
-    if (active) {
+    // A member only ever adds Lifetime, and only once nothing renews.
+    if (premiumCheckoutBlocked(current, interval)) {
       throw const PremiumCheckoutProblem(
         'You already have Premium on this account.',
       );
