@@ -8,6 +8,7 @@ import 'package:chessever/screens/chessboard/widgets/evaluation_bar_widget.dart'
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,7 +104,8 @@ void main() {
       _textCentreX(tester, 'draw', '½–½'),
       _textCentreX(tester, 'decisive', '1–0'),
       _textCentreX(tester, 'long-name', '0–1'),
-      _textCentreX(tester, 'live', 'Live'),
+      // The shared Live indicator (dot + word), centred as a whole.
+      tester.getRect(_inRow('live', find.byType(LiveIndicator))).center.dx,
       _textCentreX(tester, 'not-started', 'vs'),
     ];
     for (final centre in centres) {

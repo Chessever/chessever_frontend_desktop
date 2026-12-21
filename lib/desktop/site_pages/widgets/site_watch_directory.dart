@@ -21,6 +21,7 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 export 'package:chessever/desktop/site_pages/widgets/site_watch_library.dart'
     show watchGroupIdsProvider;
@@ -358,7 +359,7 @@ class _WatchCard extends StatelessWidget {
                           ),
                         ),
                         if (event.live)
-                          const _LiveLine()
+                          const LiveIndicator.label()
                         else if (event.sessionContext.isNotEmpty)
                           Text(
                             event.sessionContext,
@@ -410,23 +411,6 @@ class _WatchCard extends StatelessWidget {
               : header,
     );
   }
-}
-
-/// The Events card's live line: accent, bold, capitals.
-class _LiveLine extends StatelessWidget {
-  const _LiveLine();
-
-  @override
-  Widget build(BuildContext context) => Text(
-    'LIVE NOW',
-    style: TextStyle(
-      color: context.chessColors.accent,
-      fontSize: 12,
-      fontWeight: FontWeight.w700,
-      letterSpacing: .35,
-      height: 1.4,
-    ),
-  );
 }
 
 class _WatchDetails extends HookWidget {
@@ -659,29 +643,7 @@ class _VideoPoster extends StatelessWidget {
           Positioned.fill(child: _Thumbnail(uri, const SizedBox.shrink())),
         const Icon(FIcons.circlePlay, size: 58, color: kWhiteColor),
         if (live)
-          Positioned(
-            left: 10,
-            top: 10,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: context.chessColors.accent,
-                borderRadius: BorderRadius.all(Radius.circular(4)),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Text(
-                  'LIVE',
-                  style: TextStyle(
-                    color: context.chessColors.background,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: .35,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const Positioned(left: 10, top: 10, child: LiveIndicator.solid()),
       ],
     ),
   );

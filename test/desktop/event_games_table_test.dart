@@ -15,7 +15,6 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_dock.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
-import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -1469,13 +1468,17 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('LIVE'), findsOneWidget);
-    expect(find.byType(LiveFirstMark), findsOneWidget);
-    final marker = tester.getCenter(find.byType(LiveFirstMark));
+    // The shared Live indicator, right of the round name.
+    final roundLive = find.byKey(kEventRoundLiveIndicatorKey);
+    expect(roundLive, findsOneWidget);
+    expect(
+      find.descendant(of: roundLive, matching: find.text('Live')),
+      findsOneWidget,
+    );
+    final marker = tester.getRect(roundLive);
     final label = tester.getRect(find.text('Round 5'));
-    expect(marker.dy, closeTo(label.center.dy, 1));
-    expect(marker.dx, greaterThan(label.right));
-    expect(marker.dx, lessThan(tester.getRect(find.text('LIVE')).left));
+    expect(marker.center.dy, closeTo(label.center.dy, 1));
+    expect(marker.left, greaterThan(label.right));
     expect(find.text('06:57'), findsOneWidget);
     final clocks =
         tester
@@ -1554,7 +1557,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byType(LiveFirstMark), findsNothing);
+      expect(find.byKey(kEventRoundLiveIndicatorKey), findsNothing);
       expect(find.text('09:51'), findsOneWidget);
       expect(find.text('22:33'), findsOneWidget);
       final clocks =
@@ -1601,7 +1604,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byType(LiveFirstMark), findsNothing);
+      expect(find.byKey(kEventRoundLiveIndicatorKey), findsNothing);
       expect(find.text('09:51'), findsOneWidget);
       expect(find.text('22:33'), findsOneWidget);
       final clocks = tester.widgetList<AtomicCountdownText>(
@@ -2967,7 +2970,7 @@ void main() {
 
     expect(find.text('25 May 11:00'), findsOneWidget);
     expect(find.text('22 May 00:00'), findsNothing);
-    expect(find.byType(LiveFirstMark), findsNothing);
+    expect(find.byKey(kEventRoundLiveIndicatorKey), findsNothing);
   });
 
   testWidgets('opening the last rail round brings its boards into view', (
@@ -3157,9 +3160,9 @@ void main() {
       tester.getCenter(sorter).dy,
       lessThan(tester.getCenter(find.text('Round 4')).dy),
     );
-    expect(find.byType(LiveFirstMark), findsOneWidget);
+    expect(find.byKey(kEventRoundLiveIndicatorKey), findsOneWidget);
     expect(
-      tester.getCenter(find.byType(LiveFirstMark)).dy,
+      tester.getCenter(find.byKey(kEventRoundLiveIndicatorKey)).dy,
       closeTo(tester.getCenter(find.text('Round 2')).dy, 1),
     );
     expect(
@@ -3180,7 +3183,7 @@ void main() {
 
     expect(find.text('Live White'), findsNothing);
     expect(find.text('Future White'), findsOneWidget);
-    expect(find.byType(LiveFirstMark), findsOneWidget);
+    expect(find.byKey(kEventRoundLiveIndicatorKey), findsOneWidget);
   });
 
   testWidgets('published pairings open on first move and respect collapse', (
@@ -3221,7 +3224,7 @@ void main() {
     await tester.pump();
     expect(find.text('Round 2'), findsOneWidget);
     expect(find.text('Next White'), findsNothing);
-    expect(find.byType(LiveFirstMark), findsNothing);
+    expect(find.byKey(kEventRoundLiveIndicatorKey), findsNothing);
 
     final container = ProviderScope.containerOf(
       tester.element(find.byType(EventGamesTable)),
@@ -3238,12 +3241,12 @@ void main() {
 
     await refresh();
     expect(find.text('Next White'), findsOneWidget);
-    expect(find.byType(LiveFirstMark), findsOneWidget);
+    expect(find.byKey(kEventRoundLiveIndicatorKey), findsOneWidget);
     await tester.tap(find.text('Round 2'));
     await tester.pump();
     await refresh();
     expect(find.text('Next White'), findsNothing);
-    expect(find.byType(LiveFirstMark), findsOneWidget);
+    expect(find.byKey(kEventRoundLiveIndicatorKey), findsOneWidget);
   });
 
   testWidgets('an upcoming round is listed and reveals pairings on expand', (

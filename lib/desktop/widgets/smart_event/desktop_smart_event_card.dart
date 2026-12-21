@@ -13,6 +13,7 @@ import 'package:chessever/desktop/widgets/smart_event/smart_event_card_face.dart
 import 'package:chessever/desktop/widgets/smart_event/smart_event_plate.dart';
 import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// A smart event card's size: one plate tall, and wide enough that a name
 /// such as "Classical Games" keeps to one line beside its star.
@@ -223,7 +224,7 @@ class DesktopSmartEventCard extends ConsumerWidget {
                     ExcludeSemantics(
                       child:
                           face.live
-                              ? const _LiveLine()
+                              ? const LiveIndicator.label()
                               : Text(
                                 third,
                                 maxLines: 1,
@@ -377,36 +378,6 @@ class SmartEventFilterPreview extends StatelessWidget {
 }
 
 /// The event card's Live mark: a dot and the word, in the status green.
-class _LiveLine extends StatelessWidget {
-  const _LiveLine();
-
-  @override
-  Widget build(BuildContext context) {
-    final green = context.chessColors.success;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox.square(
-          dimension: 6,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: green, shape: BoxShape.circle),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          'Live',
-          style: TextStyle(
-            color: green,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            height: 1.25,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// The card's frame, hover, focus ring, tap and menu: the For You event
 /// card's own (panel fill easing to the hover fill, a hairline that
 /// brightens, the shell's contact shadow).

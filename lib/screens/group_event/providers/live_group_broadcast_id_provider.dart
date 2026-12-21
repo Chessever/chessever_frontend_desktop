@@ -9,6 +9,7 @@ import 'package:chessever/repository/supabase/settings/settings.dart';
 import 'package:chessever/repository/supabase/settings/settings_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever/utils/event_liveness.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -212,16 +213,62 @@ class _StrictLiveGroupBroadcastResolver {
   final RoundRepository roundRepository;
   final GameRepository gameRepository;
 
+  /// The live event ids: the settings ledger (re-checked by the RPC), the
+  /// RPC's between-games events, and events whose boards are moving now.
+  ///
+  /// The ledger is written by the data hub from Lichess and misses events
+  /// our own broadcasting service streams (Speed Chess Championship drops out
+  /// of it between games), so board evidence is added for every event,
+  /// whatever its source. See `lib/utils/event_liveness.dart`.
   Future<List<String>> resolve({
+    required List<String> configuredLiveEntries,
+    required List<String> liveRoundIds,
+    DateTime? now,
+  }) async {
+    final ledger = await _resolveLedger(
+      configuredLiveEntries: configuredLiveEntries,
+      liveRoundIds: liveRoundIds,
+    );
+    final fromBoards = await _liveEventIdsFromBoards(now ?? DateTime.now());
+    return List<String>.unmodifiable(
+      mergeLiveEventIds(ledger: ledger, fromBoards: fromBoards),
+    );
+  }
+
+  Future<List<String>> _liveEventIdsFromBoards(DateTime now) async {
+    try {
+      final activity = await gameRepository.getLiveGameActivityByEvent(
+        within: kLiveGameActivityLookback,
+      );
+      return liveEventIdsFromGameActivity(activity, now: now);
+    } catch (error) {
+      debugPrint('[StrictLiveEvents] board activity query failed: $error');
+      return const <String>[];
+    }
+  }
+
+  Future<List<String>> _resolveLedger({
     required List<String> configuredLiveEntries,
     required List<String> liveRoundIds,
   }) async {
     if (liveRoundIds.isEmpty) {
+      // Still ask the RPC: its between-games branch does not read the
+      // settings row.
+      List<String> betweenGames = const <String>[];
+      try {
+        betweenGames = await gameRepository.getStrictLiveGroupBroadcastIds(
+          liveRoundIds: const <String>[],
+          staleAfterSeconds: liveIndicatorStaleAfter.inSeconds,
+        );
+      } catch (error) {
+        debugPrint('[StrictLiveEvents] between-games RPC failed: $error');
+      }
       // The For You Live filter uses settings.live_group_broadcast_ids
       // directly. Keep that list when live_round_ids is empty so Live first
       // and the Current-tab Live filter see the same events.
-      return List<String>.unmodifiable(
-        fallbackConfiguredLiveGroupBroadcastIds(configuredLiveEntries),
+      return mergeLiveEventIds(
+        ledger: fallbackConfiguredLiveGroupBroadcastIds(configuredLiveEntries),
+        fromBoards: betweenGames,
       );
     }
 
@@ -285,6 +332,22 @@ class _StrictLiveGroupBroadcastResolver {
       latestMoveTimesByRoundId: latestMoveTimesByRoundId,
     );
   }
+}
+
+/// [ledger] first, in its order, then ids only [fromBoards] holds. Blank
+/// ids and duplicates are dropped.
+@visibleForTesting
+List<String> mergeLiveEventIds({
+  required Iterable<String> ledger,
+  required Iterable<String> fromBoards,
+}) {
+  final ids = <String>{
+    for (final id in ledger)
+      if (id.trim().isNotEmpty) id.trim(),
+    for (final id in fromBoards)
+      if (id.trim().isNotEmpty) id.trim(),
+  };
+  return List<String>.unmodifiable(ids);
 }
 
 @visibleForTesting

@@ -16,6 +16,7 @@ import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.
 import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 final _bracketCameraProvider = StateProvider.family<Matrix4?, String>(
   (ref, key) => null,
@@ -727,18 +728,21 @@ class _DesktopBracketLegRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              result.isEmpty ? (game.status?.trim() ?? 'LIVE') : result,
-              style: TextStyle(
-                color:
-                    result.isEmpty
-                        ? context.chessColors.accent
-                        : context.chessColors.foreground,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            if (result.isEmpty && (game.lastMove?.trim() ?? '').isNotEmpty)
+              const LiveIndicator.label()
+            else
+              Text(
+                result.isEmpty ? (game.status?.trim() ?? '') : result,
+                style: TextStyle(
+                  color:
+                      result.isEmpty
+                          ? context.chessColors.secondary
+                          : context.chessColors.foreground,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
             const SizedBox(width: 5),
             Icon(
               Icons.chevron_right_rounded,

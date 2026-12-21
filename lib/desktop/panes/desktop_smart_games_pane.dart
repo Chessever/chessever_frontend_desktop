@@ -50,6 +50,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_vi
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 class DesktopSmartGamesPane extends ConsumerStatefulWidget {
   const DesktopSmartGamesPane({super.key, required this.tabId});
@@ -1160,12 +1161,8 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
   @override
   Widget build(BuildContext context) {
     final game = widget.game;
-    final statusText =
-        game.effectiveGameStatus == GameStatus.ongoing ? 'LIVE' : 'DONE';
-    final statusColor =
-        game.effectiveGameStatus == GameStatus.ongoing
-            ? context.chessColors.accent
-            : context.chessColors.secondary;
+    final live = game.effectiveGameStatus == GameStatus.ongoing;
+    final statusColor = context.chessColors.secondary;
     return MouseRegion(
       onEnter: (_) {
         if (!scrollHoverSuppressed && !_hovered) {
@@ -1221,6 +1218,11 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
                             reason: kMiniatureLockedReason,
                           ),
                         )
+                        : live
+                        ? const Align(
+                          alignment: Alignment.centerLeft,
+                          child: LiveIndicator.label(fontSize: 10),
+                        )
                         : Row(
                           children: [
                             Container(
@@ -1233,7 +1235,7 @@ class _SmartGamesTableRowState extends State<_SmartGamesTableRow> {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              statusText,
+                              'DONE',
                               style: TextStyle(
                                 color: statusColor,
                                 fontSize: 10,

@@ -33,6 +33,7 @@ import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever/widgets/search/search_result_model.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// reference-style global command palette. Opens with Cmd/Ctrl+K from
 /// anywhere in the desktop shell.
@@ -1147,8 +1148,14 @@ class _StatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Live is the shared indicator; the subtitle already says the status.
+    if (category == TourEventCategory.live) {
+      return const LiveIndicator.dot(size: 8, semanticLabel: null);
+    }
+    // Upcoming is a ring so it never reads as the (primary) Live dot.
+    final upcoming = category == TourEventCategory.upcoming;
     final color = switch (category) {
-      TourEventCategory.live => context.chessColors.error,
+      TourEventCategory.live => liveIndicatorColor(context),
       TourEventCategory.ongoing => context.chessColors.statusGreen,
       TourEventCategory.upcoming => context.chessColors.accent,
       TourEventCategory.completed => context.chessColors.metadata,
@@ -1157,14 +1164,9 @@ class _StatusDot extends StatelessWidget {
       width: 8,
       height: 8,
       decoration: BoxDecoration(
-        color: color,
+        color: upcoming ? null : color,
         shape: BoxShape.circle,
-        boxShadow:
-            category == TourEventCategory.live
-                ? [
-                  BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 6),
-                ]
-                : null,
+        border: upcoming ? Border.all(color: color, width: 1.5) : null,
       ),
     );
   }

@@ -7,6 +7,7 @@ import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layo
 import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_connector_painter.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// Desktop rendering of a normalized knockout bracket.
 ///
@@ -146,31 +147,7 @@ class _DesktopBracketStageHeader extends StatelessWidget {
           ),
           if (stage.isLive) ...[
             const SizedBox(width: 7),
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: context.chessColors.accent,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: context.chessColors.accent.withValues(alpha: 0.4),
-                    blurRadius: 5,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              'LIVE',
-              style: TextStyle(
-                color: context.chessColors.accent,
-                fontSize: 9.5,
-                height: 1,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.35,
-              ),
-            ),
+            const LiveIndicator.label(fontSize: 10),
           ],
         ],
       ),

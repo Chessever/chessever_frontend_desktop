@@ -13,6 +13,7 @@ import 'package:chessever/desktop/widgets/play_forui_styles.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 class PlayEventsPane extends ConsumerWidget {
   const PlayEventsPane({super.key, this.web = kIsWeb});
@@ -241,6 +242,7 @@ class _EventCard extends StatelessWidget {
                       _StatusPill(
                         label: event.status.label,
                         color: statusColor,
+                        live: event.status == PlayedTournamentStatus.running,
                       ),
                     ],
                   ),
@@ -297,7 +299,11 @@ Future<void> _showEventDetails(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _StatusPill(label: event.status.label, color: statusColor),
+              _StatusPill(
+                label: event.status.label,
+                color: statusColor,
+                live: event.status == PlayedTournamentStatus.running,
+              ),
               const SizedBox(height: 14),
               _EventDetailRow('Format', event.format.displayName),
               _EventDetailRow('Players', '${event.participantCount}'),
@@ -363,13 +369,21 @@ class _EventDetailRow extends StatelessWidget {
 }
 
 class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, required this.color});
+  const _StatusPill({
+    required this.label,
+    required this.color,
+    this.live = false,
+  });
 
   final String label;
   final Color color;
 
+  /// A running event wears the shared Live indicator.
+  final bool live;
+
   @override
   Widget build(BuildContext context) {
+    if (live) return const LiveIndicator.chip();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(

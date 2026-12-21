@@ -347,11 +347,13 @@ class _PhonePairing extends StatelessWidget {
         ),
       );
     }
+    if (!data.status.isFinished && data.hasStarted) {
+      // Solid: a tinted chip would vanish on the light score plate.
+      return const LiveIndicator.solid(fontSize: 12);
+    }
     return Text(
       data.status.isFinished
           ? '${_resultFor(data, isWhite: left)}–${_resultFor(data, isWhite: !left)}'
-          : data.hasStarted
-          ? 'Live'
           : 'VS',
       style: TextStyle(
         color:
@@ -377,8 +379,13 @@ class _PhonePairing extends StatelessWidget {
             : data.status.isFinished
             ? 'Finished'
             : data.hasStarted
-            ? 'Live'
+            ? LiveIndicator.text
             : 'Upcoming';
+    final footerIsLive =
+        move.isEmpty &&
+        opening.isEmpty &&
+        !data.status.isFinished &&
+        data.hasStarted;
     final archiveFooter =
         data.status.isFinished && lockedReason == null
             ? context
@@ -455,17 +462,22 @@ class _PhonePairing extends StatelessWidget {
                         clock(left),
                         Expanded(
                           flex: 2,
-                          child: Text(
-                            footer,
-                            textAlign: TextAlign.center,
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: context.chessColors.foreground,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
+                          child:
+                              footerIsLive
+                                  ? const Center(
+                                    child: LiveIndicator.label(fontSize: 11),
+                                  )
+                                  : Text(
+                                    footer,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      color: context.chessColors.foreground,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                         ),
                         clock(!left),
                       ],

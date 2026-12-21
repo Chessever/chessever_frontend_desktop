@@ -44,6 +44,7 @@ import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_positio
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 export 'package:chessever/desktop/widgets/phone_board_settings.dart';
 
@@ -777,7 +778,7 @@ class _ListEloCell extends StatelessWidget {
 }
 
 /// The middle column: "1–0" / "½–½" / "0–1" (left side first) on a small
-/// tonal plate once decided, a green "Live" while it is played, a quiet
+/// tonal plate once decided, [LiveIndicator] while it is played, a quiet
 /// "vs" before it starts. The plate is a fixed 48×22, centred in the row,
 /// never stretched to the row's height.
 class _ListResult extends StatelessWidget {
@@ -814,18 +815,21 @@ class _ListResult extends StatelessWidget {
         ),
       );
     }
-    final live = data.hasStarted;
+    if (data.hasStarted) {
+      // The 48-wide result column: scale down rather than overflow.
+      return const FittedBox(
+        fit: BoxFit.scaleDown,
+        child: LiveIndicator.label(),
+      );
+    }
     return Text(
-      live ? 'Live' : 'vs',
+      'vs',
       maxLines: 1,
       softWrap: false,
       textAlign: TextAlign.center,
       style: _kListText.copyWith(
-        color:
-            live
-                ? context.chessColors.success
-                : context.chessColors.subduedText(darkAlpha: 0.4),
-        fontWeight: live ? FontWeight.w700 : FontWeight.w600,
+        color: context.chessColors.subduedText(darkAlpha: 0.4),
+        fontWeight: FontWeight.w600,
       ),
     );
   }
@@ -1355,15 +1359,7 @@ class _CompactLayoutState extends State<_CompactLayout>
                                 if (!data.status.isFinished &&
                                     data.hasStarted) ...[
                                   const SizedBox(width: 8),
-                                  Text(
-                                    'Live',
-                                    style: TextStyle(
-                                      color: context.chessColors.success,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      height: 1.2,
-                                    ),
-                                  ),
+                                  const LiveIndicator.label(fontSize: 11),
                                 ],
                               ],
                             ),

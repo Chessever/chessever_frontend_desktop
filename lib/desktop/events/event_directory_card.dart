@@ -10,6 +10,7 @@ import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart'
     show extractCountryFromLocation;
 import 'package:chessever/widgets/raster_country_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// The phone Events card uses a 5:4 cover beside the title and two compact
 /// detail lines. All cards share the directory clock and its one data fetch.
@@ -20,9 +21,14 @@ class EventDirectoryCard extends StatelessWidget {
     required this.onOpen,
     required this.compact,
     required this.now,
+    this.live,
   });
 
   final EventCardData card;
+
+  /// The shared Live rule's answer ([EventCardData.isLiveAmong]); null reads
+  /// the server's state alone.
+  final bool? live;
   final VoidCallback onOpen;
   final bool compact;
   final DateTime now;
@@ -34,7 +40,8 @@ class EventDirectoryCard extends StatelessWidget {
       if (_dateRange(card) case final dates?) dates,
       if (location.isNotEmpty) location,
     ].join(' · ');
-    final status = _roundLine(card, now);
+    final isLive = live ?? card.state == 'live';
+    final status = isLive ? null : _roundLine(card, now);
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final titleSize = compact ? 14.0 : 16.0;
     // Home's event card chrome: the card surface, a quiet resting edge and
@@ -104,22 +111,23 @@ class EventDirectoryCard extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (status != null) ...[
+                  if (isLive) ...[
+                    const SizedBox(height: 4),
+                    LiveIndicator.label(
+                      fontSize: compact ? 11 : 12,
+                      detail: card.round,
+                      ellipsize: true,
+                    ),
+                  ] else if (status != null) ...[
                     const SizedBox(height: 3),
                     Text(
                       status,
                       maxLines: enlarged ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color:
-                            card.state == 'live'
-                                ? context.chessColors.accent
-                                : context.chessColors.active,
+                        color: context.chessColors.active,
                         fontSize: compact ? 11 : 12,
-                        fontWeight:
-                            card.state == 'live'
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                        fontWeight: FontWeight.w500,
                         height: 1.4,
                       ),
                     ),
@@ -164,7 +172,6 @@ String? _dateRange(EventCardData card) {
 String? _roundLine(EventCardData card, DateTime now) {
   if (card.state == 'past') return null;
   final round = card.round?.trim() ?? '';
-  if (card.state == 'live') return round.isEmpty ? 'LIVE' : 'LIVE · $round';
   final time =
       card.nextRoundAt ?? (card.state == 'upcoming' ? card.startsAt : null);
   if (time == null) return null;
