@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -7,7 +9,9 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart'
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show reportBoardMovesBeforeMoment;
+    show ReportsFeedKey;
+import 'package:chessever/desktop/state/active_board_game.dart'
+    show BoardTabGamesContinuation;
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart'
@@ -31,6 +35,41 @@ const DesktopAccessContext kReportsViewAccessContext = DesktopAccessContext(
 String reportsRouteTitle(ReportGameType? type) =>
     type == null ? 'Reports' : 'Reports · ${type.label}';
 
+/// As on the phone, Missed Chance and Brilliant open one half-move before the
+/// moment the report is about.
+bool reportTypeOpensAtStoryMoment(ReportGameType? type) =>
+    type == ReportGameType.missedChance || type == ReportGameType.brilliant;
+
+/// Resolves the board landing FEN for [gameId] in a Reports rail. Returns null
+/// when [type] does not jump to a story moment or the game has no story ply.
+String? reportInitialFenForGame({
+  required ReportGameType? type,
+  required String? gameId,
+  required String? pgn,
+  required Map<String, int> storyPlies,
+}) {
+  if (!reportTypeOpensAtStoryMoment(type)) return null;
+  return reportInitialFenForStoryPly(
+    gameId: gameId,
+    pgn: pgn,
+    storyPlies: storyPlies,
+  );
+}
+
+/// Resolves the board landing FEN directly from [storyPlies] when a Reports
+/// rail is already known to be on a story type (for example a player-filtered
+/// Reports tab carrying retained story plies without a live continuation).
+String? reportInitialFenForStoryPly({
+  required String? gameId,
+  required String? pgn,
+  required Map<String, int> storyPlies,
+}) {
+  if (gameId == null) return null;
+  final ply = storyPlies[gameId];
+  if (ply == null) return null;
+  return reportStoryFen(pgn, math.max(-1, ply - 2));
+}
+
 /// Opens [game] on a Board tab after the report gate, keeping [routeGames]
 /// (the list exactly as shown) as the board's previous/next rail, as the
 /// phone's `openDiscoveryGame` keeps its list. The board reads the stamped
@@ -43,7 +82,9 @@ Future<void> openReportGame(
   GamesTourModel game, {
   required List<GamesTourModel> routeGames,
   required ReportGameType? type,
+  DateTime? day,
   Map<String, int> storyPlies = const {},
+  bool withContinuation = true,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final admitted = await requireDesktopAction(
@@ -53,23 +94,32 @@ Future<void> openReportGame(
   );
   if (!admitted || !context.mounted) return;
   final routeTitle = reportsRouteTitle(type);
+  final retainedStoryPlies =
+      reportTypeOpensAtStoryMoment(type)
+          ? Map<String, int>.unmodifiable(storyPlies)
+          : const <String, int>{};
+  final continuation =
+      withContinuation
+          ? BoardTabGamesContinuation.reports(
+            ReportsFeedKey.normalized(gameType: type, day: day),
+          )
+          : null;
   await openTournamentGameTab(
     ref,
     game,
     game.eventName ?? game.tourName ?? routeTitle,
     routeTitle: routeTitle,
     routeGames: routeGames.isEmpty ? <GamesTourModel>[game] : routeGames,
+    routeGamesContinuation: continuation,
     viewSource: ChessboardView.forYou,
     revealReportOnOpen: true,
-    // As the phone does, Missed Chance and Brilliant open one half-move
-    // before the moment the report is about.
-    initialFen:
-        type == ReportGameType.missedChance || type == ReportGameType.brilliant
-            ? reportStoryFen(
-              game.pgn,
-              reportBoardMovesBeforeMoment(storyPlies)[game.gameId],
-            )
-            : null,
+    reportStoryPlies: retainedStoryPlies,
+    initialFen: reportInitialFenForGame(
+      type: type,
+      gameId: game.gameId,
+      pgn: game.pgn,
+      storyPlies: retainedStoryPlies,
+    ),
   );
 }
 

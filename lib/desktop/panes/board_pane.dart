@@ -1526,22 +1526,36 @@ class _BoardPaneContent extends HookConsumerWidget {
         activeReportReveal.isVisibleFor(currentReportRevealKey);
     // Opened from Discovery › Reports: the reader chose a report, so it shows
     // once the game's moves have loaded, as pressing Report would. The open
-    // path already passed the report gate. Once per game activation.
+    // path already passed the report gate. Once per game activation, and only
+    // after this game's own PGN has replaced any previous game in the tab.
     final revealOnOpen = boardArgs?.revealReportOnOpen == true;
     final revealedOnOpenFor = useRef<Object?>(null);
     final gameLoaded = chessGame.value.mainline.isNotEmpty;
+    final activeGameLoadedForReportReveal =
+        gameLoaded &&
+        (boardArgs?.gameId == null ||
+            (lastAppliedGameId.value == boardArgs!.gameId &&
+                lastAppliedPgn.value != null));
     useEffect(
       () {
-        if (!revealOnOpen || !gameLoaded) return null;
+        if (!revealOnOpen || !activeGameLoadedForReportReveal) return null;
         if (!allowGameAnalysis || !reportAccessAllowed) return null;
         final activation = reportActivation.value;
+        final expectedGameId = boardArgs?.gameId;
         if (identical(revealedOnOpenFor.value, activation)) return null;
-        revealedOnOpenFor.value = activation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!context.mounted ||
-              !identical(reportActivation.value, activation)) {
+              !identical(reportActivation.value, activation) ||
+              identical(revealedOnOpenFor.value, activation)) {
             return;
           }
+          if (chessGame.value.mainline.isEmpty ||
+              (expectedGameId != null &&
+                  (lastAppliedGameId.value != expectedGameId ||
+                      lastAppliedPgn.value == null))) {
+            return;
+          }
+          revealedOnOpenFor.value = activation;
           final next = reportRevealState.value.activate((
             activation,
             gameReportFingerprint(chessGame.value),
@@ -1553,10 +1567,13 @@ class _BoardPaneContent extends HookConsumerWidget {
       },
       [
         revealOnOpen,
-        gameLoaded,
+        activeGameLoadedForReportReveal,
         allowGameAnalysis,
         reportAccessAllowed,
         reportActivation.value,
+        boardArgs?.gameId,
+        lastAppliedGameId.value,
+        lastAppliedPgn.value,
       ],
     );
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(

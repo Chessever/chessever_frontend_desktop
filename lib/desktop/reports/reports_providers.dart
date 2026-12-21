@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 /// The active report type: null browses every saved report. Top level (not
@@ -14,6 +16,82 @@ final reportsGameTypeProvider = StateProvider<ReportGameType?>((ref) => null);
 
 /// UTC calendar day (from a shared date link); null browses every day.
 final reportsDateProvider = StateProvider<DateTime?>((ref) => null);
+
+/// Stable identity for one Reports feed stream (type + optional UTC day),
+/// shared between the Reports pane and any Board tab opened from it.
+@immutable
+class ReportsFeedKey {
+  const ReportsFeedKey({this.gameType, DateTime? day}) : _dayUtc = day;
+
+  factory ReportsFeedKey.normalized({ReportGameType? gameType, DateTime? day}) {
+    final utc = day?.toUtc();
+    return ReportsFeedKey(
+      gameType: gameType,
+      day: utc == null ? null : DateTime.utc(utc.year, utc.month, utc.day),
+    );
+  }
+
+  final ReportGameType? gameType;
+  final DateTime? _dayUtc;
+
+  DateTime? get day => _dayUtc;
+
+  String? get dayIso =>
+      _dayUtc == null
+          ? null
+          : '${_dayUtc.year.toString().padLeft(4, '0')}-'
+              '${_dayUtc.month.toString().padLeft(2, '0')}-'
+              '${_dayUtc.day.toString().padLeft(2, '0')}';
+
+  String get signature => '${gameType?.key ?? 'all'}:${dayIso ?? 'any'}';
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (gameType != null) 'gameType': gameType!.key,
+    if (dayIso != null) 'day': dayIso,
+  };
+
+  static ReportsFeedKey fromJson(Map<String, Object?> json) {
+    final rawType = json['gameType']?.toString();
+    final rawDay = json['day']?.toString().trim();
+    DateTime? parsedDay;
+    if (rawDay != null && rawDay.isNotEmpty) {
+      final dateOnly = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(rawDay);
+      if (dateOnly != null) {
+        parsedDay = DateTime.utc(
+          int.parse(dateOnly.group(1)!),
+          int.parse(dateOnly.group(2)!),
+          int.parse(dateOnly.group(3)!),
+        );
+      } else {
+        parsedDay = DateTime.tryParse(rawDay);
+      }
+    }
+    return ReportsFeedKey.normalized(
+      gameType: ReportGameType.fromKey(rawType),
+      day: parsedDay,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReportsFeedKey &&
+          other.gameType == gameType &&
+          other._dayUtc == _dayUtc;
+
+  @override
+  int get hashCode => Object.hash(gameType, _dayUtc);
+
+  @override
+  String toString() => signature;
+}
+
+final reportsFeedKeyProvider = Provider<ReportsFeedKey>((ref) {
+  return ReportsFeedKey.normalized(
+    gameType: ref.watch(reportsGameTypeProvider),
+    day: ref.watch(reportsDateProvider),
+  );
+});
 
 const kReportsFirstPageMaxAge = Duration(minutes: 2);
 
@@ -59,17 +137,46 @@ class ReportsPaginationState {
   final bool typesUnavailable;
 }
 
-final reportsPaginationProvider = StateNotifierProvider.autoDispose<
+/// Per-filter Reports pagination stream shared by [DesktopReportsPane] and any
+/// Board tab opened from it. Stays alive while an open Board tab references
+/// this key (even if the sidebar is collapsed or the Reports tab was replaced)
+/// and disposes once both the Reports pane and those Board tabs are gone.
+final reportsFeedProvider = StateNotifierProvider.autoDispose.family<
   ReportsPaginationNotifier,
-  ReportsPaginationState
->((ref) {
-  final gameType = ref.watch(reportsGameTypeProvider);
-  final day = ref.watch(reportsDateProvider);
-  final useFirstPageCache = gameType == null && day == null;
+  ReportsPaginationState,
+  ReportsFeedKey
+>((ref, key) {
+  KeepAliveLink? boardHold;
+  void syncBoardHold(Map<String, BoardTabGameArgs> tabs) {
+    final heldByBoard = tabs.values.any(
+      (args) =>
+          args.routeGamesContinuation?.kind ==
+              BoardTabGamesContinuationKind.reports &&
+          args.routeGamesContinuation?.argument == key,
+    );
+    if (heldByBoard) {
+      boardHold ??= ref.keepAlive();
+    } else {
+      boardHold?.close();
+      boardHold = null;
+    }
+  }
+
+  syncBoardHold(ref.read(boardTabGameArgsByTabIdProvider));
+  ref.listen<Map<String, BoardTabGameArgs>>(
+    boardTabGameArgsByTabIdProvider,
+    (_, next) => syncBoardHold(next),
+  );
+  ref.onDispose(() {
+    boardHold?.close();
+    boardHold = null;
+  });
+
+  final useFirstPageCache = key.gameType == null && key.day == null;
   return ReportsPaginationNotifier(
     ref.watch(reportsRepositoryProvider),
-    gameType: gameType,
-    day: day,
+    gameType: key.gameType,
+    day: key.day,
     firstPage:
         useFirstPageCache ? ref.read(reportsFirstPageProvider.future) : null,
     reloadFirstPage:
@@ -77,6 +184,13 @@ final reportsPaginationProvider = StateNotifierProvider.autoDispose<
             ? () => ref.refresh(reportsFirstPageProvider.future)
             : null,
   );
+});
+
+final reportsPaginationProvider = Provider.autoDispose<ReportsPaginationState>((
+  ref,
+) {
+  final key = ref.watch(reportsFeedKeyProvider);
+  return ref.watch(reportsFeedProvider(key));
 });
 
 /// Newest day first, then the highest average rating within the day, as on
@@ -161,11 +275,25 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
   final Set<String> _seenIds = {};
   int _request = 0;
   bool _retryRefresh = true;
+  Future<void>? _inFlightFetch;
 
   Future<void> refresh() => _fetch(reset: true);
 
+  /// Waits for an already running fetch so a caller (such as Next Game at the
+  /// end of the loaded list) observes the incoming page instead of dropping.
+  Future<void> waitForInFlight() async {
+    final inFlight = _inFlightFetch;
+    if (inFlight != null) await inFlight;
+  }
+
   Future<void> loadNextPage() async {
-    if (!mounted || state.isLoading || !state.hasMore || state.error != null) {
+    if (!mounted) return;
+    final inFlight = _inFlightFetch;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    if (state.isLoading || !state.hasMore || state.error != null) {
       return;
     }
     await _fetch(reset: false);
@@ -191,6 +319,26 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
       isRefreshing: reset && state.items.isNotEmpty,
       hasMore: state.hasMore,
     );
+    final run = _runFetch(
+      request: request,
+      reset: reset,
+      after: after,
+      firstPage: firstPage,
+    );
+    _inFlightFetch = run;
+    try {
+      await run;
+    } finally {
+      if (identical(_inFlightFetch, run)) _inFlightFetch = null;
+    }
+  }
+
+  Future<void> _runFetch({
+    required int request,
+    required bool reset,
+    required ReportsCursor? after,
+    Future<ReportsPage>? firstPage,
+  }) async {
     try {
       final selectedDay = day;
       final page =

@@ -2100,7 +2100,7 @@ class _PlayerRow extends StatelessWidget {
               if (rating > 0) ...[
                 const SizedBox(width: 4),
                 Text(
-                  '($rating)',
+                  '$rating',
                   style: TextStyle(
                     color: context.chessColors.secondary,
                     fontSize: compact ? 10.5 : 12,

@@ -4,11 +4,16 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/reports/reports_open.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_repository.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/game_like_count.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
@@ -145,6 +150,29 @@ const _finished =
     '1. e4 \$1 { [%eval 0.3] } e5 \$6 { [%eval 0.9] } '
     '2. Qh5 \$2 { [%eval 0.1] } Nc6 \$1 { [%eval 0.2] } 1-0';
 
+const _finishedSecond =
+    '[Event "WCC"]\n[White "Carlsen, M"]\n[Black "Nepomniachtchi, I"]\n'
+    '[Result "1-0"]\n[ChessEverReport "v1 cccc"]\n\n'
+    '1. d4 \$241 { [%eval 0.2] } d5 { [%eval 0.2] } '
+    '2. c4 { [%eval 0.3] } e6 { [%eval 0.25] } '
+    '3. Nc3 { [%eval 0.35] } Nf6 { [%eval 0.30] } 1-0';
+
+class _StubReportsRepository extends ReportsRepository {
+  _StubReportsRepository(this.page)
+    : super(client: () => throw UnimplementedError('no network in tests'));
+
+  final ReportsPage page;
+
+  @override
+  Future<ReportsPage> fetchPage({
+    int pageSize = kReportsPageSize,
+    ReportsCursor? after,
+    DateTime? since,
+    DateTime? until,
+    ReportGameType? gameType,
+  }) async => after == null ? page : const ReportsPage(items: []);
+}
+
 GamesTourModel _finishedGame() => GamesTourModel(
   gameId: 'wcc-final',
   source: GameSource.supabase,
@@ -251,6 +279,7 @@ void main() {
           engineSettingsProviderNew.overrideWith(_EngineSettings.new),
           keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
           gameStreamRepositoryProvider.overrideWithValue(_PollRepository(null)),
+          desktopGameLikeCountProvider.overrideWith((ref, id) async => null),
           dateTimeProvider.overrideWith(
             (ref) => Stream<DateTime>.value(DateTime.now()),
           ),
@@ -324,6 +353,7 @@ void main() {
           boardSettingsProviderNew.overrideWith(_BoardSettings.new),
           engineSettingsProviderNew.overrideWith(_EngineSettings.new),
           keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+          desktopGameLikeCountProvider.overrideWith((ref, id) async => null),
           desktopTabsProvider.overrideWith(
             (_) => DesktopTabsNotifier()..open(TabKind.board),
           ),
@@ -472,6 +502,173 @@ void main() {
         await reportShownAfterOpen(tester, revealReportOnOpen: false),
         isFalse,
       );
+    },
+  );
+
+  testWidgets(
+    'stepping to Next game from Reports keeps the report revealed and seeks to the next game story moment',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1600, 1000);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final previousOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('A RenderFlex overflowed')) {
+          return;
+        }
+        previousOnError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = previousOnError);
+
+      final day = DateTime.utc(2026, 12, 15, 20, 0);
+      final game1 = _finishedGame().copyWith(
+        gameId: 'report-1',
+        pgn: _finished,
+        lastMoveTime: day,
+        whitePlayer: _player('Gukesh, D').copyWith(rating: 2800),
+        blackPlayer: _player('Ding, Liren').copyWith(rating: 2790),
+      );
+      final game2 = _finishedGame().copyWith(
+        gameId: 'report-2',
+        pgn: _finishedSecond,
+        lastMoveTime: day,
+        whitePlayer: _player('Carlsen, M').copyWith(rating: 2700),
+        blackPlayer: _player('Nepomniachtchi, I').copyWith(rating: 2700),
+      );
+      const feedKey = ReportsFeedKey(gameType: ReportGameType.brilliant);
+      const storyPlies = <String, int>{'report-1': 3, 'report-2': 5};
+      final summaries = [
+        TournamentGameSummary.fromGamesTourModel(game1),
+        TournamentGameSummary.fromGamesTourModel(game2),
+      ];
+      final tabs = DesktopTabsNotifier();
+      final boardTabId = tabs.open(
+        TabKind.board,
+        title: 'Gukesh vs Ding',
+        reuseExisting: false,
+      );
+      final initialArgs = BoardTabGameArgs(
+        gameId: game1.gameId,
+        pgn: _finished,
+        label: 'Gukesh vs Ding',
+        whiteName: game1.whitePlayer.name,
+        blackName: game1.blackPlayer.name,
+        sourceGame: game1,
+        initialFen: reportInitialFenForGame(
+          type: ReportGameType.brilliant,
+          gameId: game1.gameId,
+          pgn: _finished,
+          storyPlies: storyPlies,
+        ),
+        revealReportOnOpen: true,
+        reportStoryPlies: storyPlies,
+        routeTitle: 'Reports · Brilliant',
+        routeGames: summaries,
+        routeGamesContinuation: const BoardTabGamesContinuation.reports(
+          feedKey,
+        ),
+        eventGames: [summaries.first],
+        gameListSelectedId: game1.gameId,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            desktopPastEventAccessEnabledProvider.overrideWithValue(false),
+            desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(
+              false,
+            ),
+            desktopEntitlementProvider.overrideWithValue(
+              DesktopEntitlementSnapshot.guest,
+            ),
+            subscriptionProvider.overrideWith(
+              (_) => _Subscription(SubscriptionState()),
+            ),
+            desktopTabsProvider.overrideWith((_) => tabs),
+            reportsRepositoryProvider.overrideWithValue(
+              _StubReportsRepository(
+                ReportsPage(items: [game1, game2], storyPlies: storyPlies),
+              ),
+            ),
+            boardTabGameArgsByTabIdProvider.overrideWith(
+              (ref) => <String, BoardTabGameArgs>{boardTabId: initialArgs},
+            ),
+            boardSettingsProviderNew.overrideWith(_BoardSettings.new),
+            engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+            keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+            boardAnalysisPreferencesProvider.overrideWith(_PausedAnalysis.new),
+            gameStreamRepositoryProvider.overrideWithValue(
+              _PollRepository(null),
+            ),
+            desktopGameLikeCountProvider.overrideWith((ref, id) async => null),
+            dateTimeProvider.overrideWith(
+              (ref) => Stream<DateTime>.value(DateTime.now()),
+            ),
+            gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+            liveGameUpdateArrivalStreamProvider.overrideWith(
+              (ref, id) =>
+                  const Stream<LiveStreamArrival<LiveGameUpdate?>>.empty(),
+            ),
+            gameUpdatesBatchStreamProvider.overrideWith(
+              (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(body: BoardPane(tabId: boardTabId)),
+          ),
+        ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      // Game 1 opens revealed at one half-move before ply 3 -> move index 1.
+      expect(
+        tester
+            .widget<NotationOpeningPanel>(find.byType(NotationOpeningPanel))
+            .reportSelected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<NotationLadderView>(find.byType(NotationLadderView))
+            .activePointer,
+        const [1],
+      );
+
+      // Press Next game (>>).
+      await tester.tap(find.byKey(const ValueKey('board-next-game')));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BoardPane)),
+      );
+      expect(
+        container.read(boardTabGameArgsByTabIdProvider)[boardTabId]?.gameId,
+        'report-2',
+      );
+      // Game 2 keeps the report revealed and lands one half-move before ply 5
+      // -> move index 3 (after 2...e6), NOT at the starting position.
+      expect(
+        tester
+            .widget<NotationOpeningPanel>(find.byType(NotationOpeningPanel))
+            .reportSelected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<NotationLadderView>(find.byType(NotationLadderView))
+            .activePointer,
+        const [3],
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 31));
+      }
     },
   );
 }

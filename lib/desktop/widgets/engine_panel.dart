@@ -406,6 +406,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   /// or the next request starts.
   GameReportRequestResult? _requestNotice;
   bool _requesting = false;
+  bool _pendingAnalyze = false;
   bool Function()? _reportOwnerIsCurrent;
 
   /// The Toby rating query of the report on screen, rebuilt only when the
@@ -563,7 +564,15 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   /// Analyze, Retry and every other report entry point. Only the foreground
   /// tab may ask, so a paywall or sign-in sheet opens in the initiating window.
   Future<void> _analyze() async {
-    if (!widget.isForegroundTab || _requesting) return;
+    if (!widget.isForegroundTab) return;
+    if (_requesting) {
+      // A newer game activation asked for its report while the previous
+      // game's coordinator request was still unwinding; run it once the
+      // in-flight request finishes instead of dropping the reveal.
+      _pendingAnalyze = true;
+      return;
+    }
+    _pendingAnalyze = false;
     final game = widget.game;
     if (needsWebAccount &&
         (!await requestVisitorGate(context, VisitorGateAction.analyzeGame) ||
@@ -627,9 +636,20 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     }
     if (!mounted) return;
     if (!ownsRequest()) {
+      final retryPending =
+          _pendingAnalyze && widget.reportVisible && widget.isForegroundTab;
+      _pendingAnalyze = false;
       setState(() {});
+      if (retryPending) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.reportVisible && widget.isForegroundTab) {
+            unawaited(_analyze());
+          }
+        });
+      }
       return;
     }
+    _pendingAnalyze = false;
     _onReport();
     final notice = result;
     setState(() => _requestNotice = notice.isBlocked ? notice : null);

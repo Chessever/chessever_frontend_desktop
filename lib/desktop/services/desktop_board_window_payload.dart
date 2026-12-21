@@ -14,6 +14,8 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show ReportsFeedKey;
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_kind_restore.dart';
@@ -232,6 +234,9 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
   'initialBoardFlipped': args.initialBoardFlipped,
   'fenSeed': args.fenSeed,
   'initialFen': args.initialFen,
+  if (args.revealReportOnOpen) 'revealReportOnOpen': true,
+  if (args.reportStoryPlies.isNotEmpty)
+    'reportStoryPlies': args.reportStoryPlies,
   'gameEndingPlyIndex': args.gameEndingPlyIndex,
   'timeControlText': args.timeControlText,
   'viewSource': args.viewSource.name,
@@ -288,6 +293,8 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     initialBoardFlipped: json['initialBoardFlipped'] == true,
     fenSeed: _nullableString(json['fenSeed']),
     initialFen: _nullableString(json['initialFen']),
+    revealReportOnOpen: json['revealReportOnOpen'] == true,
+    reportStoryPlies: _reportStoryPliesFromJson(json['reportStoryPlies']),
     gameEndingPlyIndex: _nullableInt(json['gameEndingPlyIndex']),
     timeControlText: _nullableString(json['timeControlText']),
     viewSource: _viewSource(json['viewSource']),
@@ -320,6 +327,18 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
 }
 
 bool? _nullableBool(Object? value) => value is bool ? value : null;
+
+Map<String, int> _reportStoryPliesFromJson(Object? value) {
+  if (value is! Map) return const <String, int>{};
+  final plies = <String, int>{};
+  value.forEach((key, raw) {
+    final ply = _nullableInt(raw);
+    if (key is String && key.isNotEmpty && ply != null && ply > 0) {
+      plies[key] = ply;
+    }
+  });
+  return plies;
+}
 
 Map<String, CollectionCopyLevel> _gameCopyLevelsFromJson(Object? value) {
   if (value is! Map) return const <String, CollectionCopyLevel>{};
@@ -534,6 +553,8 @@ Map<String, Object?>? _continuationToJson(
       'playerProfileKey': _playerProfileKeyToJson(
         continuation.argument! as PlayerProfileKey,
       ),
+    if (continuation.argument is ReportsFeedKey)
+      'reportsFeedKey': (continuation.argument! as ReportsFeedKey).toJson(),
   };
 }
 
@@ -582,6 +603,13 @@ BoardTabGamesContinuation? _continuationFromJson(Object? value) {
       return BoardTabGamesContinuation.playerProfile(
         _playerProfileKeyFromJson(keyJson.cast<String, Object?>()),
       );
+    case BoardTabGamesContinuationKind.reports:
+      final keyJson = json['reportsFeedKey'];
+      final key =
+          keyJson is Map
+              ? ReportsFeedKey.fromJson(keyJson.cast<String, Object?>())
+              : const ReportsFeedKey();
+      return BoardTabGamesContinuation.reports(key);
   }
 }
 

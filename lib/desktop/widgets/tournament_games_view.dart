@@ -3464,6 +3464,8 @@ Future<void> openTournamentGameTab(
   List<String> initialFenCandidates = const <String>[],
   // Show the game's report as soon as it loads (Discovery › Reports).
   bool revealReportOnOpen = false,
+  // Story plies by game id for Reports rails (Missed Chance / Brilliant).
+  Map<String, int> reportStoryPlies = const <String, int>{},
 }) async {
   WebEvent.gameSelect.track(WebPlacement.event);
   // Capture the ProviderContainer up front. `ref` belongs to the widget
@@ -3548,6 +3550,9 @@ Future<void> openTournamentGameTab(
           ));
   if (landing != null) args = args.copyWith(initialFen: landing);
   if (revealReportOnOpen) args = args.copyWith(revealReportOnOpen: true);
+  if (reportStoryPlies.isNotEmpty) {
+    args = args.copyWith(reportStoryPlies: reportStoryPlies);
+  }
   args = await completeCombinedBoardNavigation(container, args);
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;

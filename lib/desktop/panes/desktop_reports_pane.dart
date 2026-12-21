@@ -13,6 +13,8 @@ import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/active_board_game.dart'
+    show BoardTabGamesContinuation;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
@@ -162,13 +164,16 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     if (_opening) return;
     _opening = true;
     try {
+      final feedKey = ref.read(reportsFeedKeyProvider);
       await openReportGame(
         context,
         ref,
         game,
         routeGames: shown,
-        type: ref.read(reportsGameTypeProvider),
-        storyPlies: ref.read(reportsPaginationProvider).storyPlies,
+        type: feedKey.gameType,
+        day: feedKey.day,
+        storyPlies: ref.read(reportsFeedProvider(feedKey)).storyPlies,
+        withContinuation: _query.isEmpty,
       );
     } finally {
       _opening = false;
@@ -184,7 +189,8 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadCheckScheduled = false;
       if (!mounted) return;
-      final reports = ref.read(reportsPaginationProvider);
+      final feedKey = ref.read(reportsFeedKeyProvider);
+      final reports = ref.read(reportsFeedProvider(feedKey));
       if (reports.isLoading || !reports.hasMore || reports.error != null) {
         return;
       }
@@ -192,7 +198,9 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
           !_scroll.hasClients ||
           _scroll.position.extentAfter <= _kLoadAheadExtent;
       if (reports.items.isEmpty || _days.isEmpty || nearEnd) {
-        unawaited(ref.read(reportsPaginationProvider.notifier).loadNextPage());
+        unawaited(
+          ref.read(reportsFeedProvider(feedKey).notifier).loadNextPage(),
+        );
       }
     });
   }
@@ -301,7 +309,13 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
               (_, _) => RefreshIndicator(
                 onRefresh:
                     () =>
-                        ref.read(reportsPaginationProvider.notifier).refresh(),
+                        ref
+                            .read(
+                              reportsFeedProvider(
+                                ref.read(reportsFeedKeyProvider),
+                              ).notifier,
+                            )
+                            .refresh(),
                 color: context.chessColors.accent,
                 backgroundColor: context.chessColors.panel,
                 child: body,
@@ -332,7 +346,13 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
           label: 'Refresh',
           onPress:
               () => unawaited(
-                ref.read(reportsPaginationProvider.notifier).refresh(),
+                ref
+                    .read(
+                      reportsFeedProvider(
+                        ref.read(reportsFeedKeyProvider),
+                      ).notifier,
+                    )
+                    .refresh(),
               ),
         ),
       ],
@@ -372,7 +392,8 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
     required List<_ReportDay> days,
     required bool active,
   }) {
-    final notifier = ref.read(reportsPaginationProvider.notifier);
+    final feedKey = ref.watch(reportsFeedKeyProvider);
+    final notifier = ref.read(reportsFeedProvider(feedKey).notifier);
     final searching = _query.isNotEmpty;
     final inset = phone ? 0.0 : PageInset.of(context);
     // A shared day still filters the server query when it has no games: on
@@ -499,6 +520,12 @@ class _DesktopReportsPaneState extends ConsumerState<DesktopReportsPane>
             final card = LiveDesktopGameCard(
               game: game,
               tournamentTitle: game.eventName ?? game.tourName ?? 'Reports',
+              routeTitle: reportsRouteTitle(gameType),
+              routeGames: allShown,
+              routeGamesContinuation:
+                  _query.isEmpty
+                      ? BoardTabGamesContinuation.reports(feedKey)
+                      : null,
               layout: layout,
               selected: !phone && selectedId == game.gameId,
               viewSource: ChessboardView.forYou,

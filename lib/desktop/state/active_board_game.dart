@@ -92,6 +92,7 @@ class BoardTabGameArgs {
     this.fenSeed,
     this.initialFen,
     this.revealReportOnOpen = false,
+    this.reportStoryPlies = const <String, int>{},
     this.gameEndingPlyIndex,
     this.sourceGame,
     String? timeControlText,
@@ -166,6 +167,12 @@ class BoardTabGameArgs {
   /// were pressed. Set by Discovery › Reports, whose open path already passed
   /// the report gate.
   final bool revealReportOnOpen;
+
+  /// One-based story plies by game id for Reports types that open at their
+  /// featured moment (Missed Chance, Brilliant). Retained on the tab so
+  /// previous/next navigation keeps landing on each game's own moment even
+  /// when filtered or detached from the feed provider.
+  final Map<String, int> reportStoryPlies;
 
   /// The mainline index of the move that ended the game, when moves after
   /// it in [pgn] are the reader's analysis rather than the game (a finished
@@ -458,6 +465,7 @@ class BoardTabGameArgs {
     bool clearFenSeed = false,
     String? initialFen,
     bool? revealReportOnOpen,
+    Map<String, int>? reportStoryPlies,
     int? gameEndingPlyIndex,
     GamesTourModel? sourceGame,
     String? timeControlText,
@@ -510,6 +518,7 @@ class BoardTabGameArgs {
       fenSeed: clearFenSeed ? null : fenSeed ?? this.fenSeed,
       initialFen: initialFen ?? this.initialFen,
       revealReportOnOpen: revealReportOnOpen ?? this.revealReportOnOpen,
+      reportStoryPlies: reportStoryPlies ?? this.reportStoryPlies,
       // Belongs to this PGN only: a replaced game must not inherit it.
       gameEndingPlyIndex:
           gameEndingPlyIndex ??
@@ -645,6 +654,7 @@ enum BoardTabGamesContinuationKind {
   playerProfile,
   twicDatabase,
   localPgn,
+  reports,
 }
 
 @immutable
@@ -675,6 +685,10 @@ class BoardTabGamesContinuation {
     : kind = BoardTabGamesContinuationKind.localPgn,
       argument = source;
 
+  const BoardTabGamesContinuation.reports(Object reportsFeedKey)
+    : kind = BoardTabGamesContinuationKind.reports,
+      argument = reportsFeedKey;
+
   final BoardTabGamesContinuationKind kind;
 
   /// Provider-family argument for keyed sources. Kept intentionally loose so
@@ -689,6 +703,7 @@ class BoardTabGamesContinuation {
     BoardTabGamesContinuationKind.playerProfile => 'playerProfile:$argument',
     BoardTabGamesContinuationKind.twicDatabase => 'twicDatabase',
     BoardTabGamesContinuationKind.localPgn => 'localPgn:$argument',
+    BoardTabGamesContinuationKind.reports => 'reports:$argument',
   };
 }
 

@@ -47,6 +47,12 @@ import 'package:chessever/desktop/services/miniatures_access.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/reports/reports_open.dart'
+    show reportInitialFenForGame, reportInitialFenForStoryPly;
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show ReportsFeedKey, reportsFeedProvider, sortReportGames;
+import 'package:chessever/desktop/reports/saved_game_report.dart'
+    show hasSavedGameReport;
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_rail_games.dart';
@@ -1825,8 +1831,14 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         selectedGameId: selectedGameId,
         visibleLimit: visibleLimit,
       );
+      final hasHiddenTrailingGames =
+          _hasHiddenTrailingContinuationProviderGames(
+            providerGames: providerGames,
+            selectedGameId: selectedGameId,
+            visibleLimit: visibleLimit,
+          );
 
-      if (hasHiddenLoadedGames) {
+      if (hasHiddenTrailingGames) {
         setState(() {
           _continuationVisibleLimits[loadKey] =
               visibleLimit + _continuationVisiblePageSize;
@@ -1837,8 +1849,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         return;
       }
 
-      if (!_canLoadMoreContinuation(continuation)) {
+      if (!_canLoadMoreContinuation(
+        ref.read,
+        continuation,
+        allowErrorRetry: force,
+      )) {
         setState(() {
+          if (hasHiddenLoadedGames) {
+            _continuationVisibleLimits[loadKey] =
+                visibleLimit + _continuationVisiblePageSize;
+          }
           if (_loadingContinuationKey == loadKey) {
             _loadingContinuationKey = null;
           }
@@ -1846,7 +1866,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         return;
       }
 
-      await _loadMoreContinuation(continuation);
+      await _loadMoreContinuation(ref, continuation, allowErrorRetry: force);
       if (!mounted) return;
       setState(() {
         _continuationVisibleLimits[loadKey] =
@@ -1972,6 +1992,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   ? 'Could not load this page. Retry or reopen the database.'
                   : null,
         );
+      case BoardTabGamesContinuationKind.reports:
+        final key = continuation.argument;
+        if (key is! ReportsFeedKey) return null;
+        final state = ref.watch(reportsFeedProvider(key));
+        return snapshot(
+          providerGames: _summariesFromGameModels(sortReportGames(state.items)),
+          isLoading: state.isLoading,
+          providerHasMore: state.hasMore,
+          error: state.error,
+        );
     }
   }
 
@@ -1994,36 +2024,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
-  bool _canLoadMoreContinuation(BoardTabGamesContinuation continuation) {
-    switch (continuation.kind) {
-      case BoardTabGamesContinuationKind.localPgn:
-        return false;
-      case BoardTabGamesContinuationKind.smartGames:
-        final argument = continuation.argument;
-        if (argument is! PremiumGamesType) return false;
-        final async = ref.read(premiumGamesProvider(argument));
-        final state = async.valueOrNull;
-        return state != null &&
-            state.hasMore &&
-            !state.isLoadingMore &&
-            !async.isLoading;
-      case BoardTabGamesContinuationKind.favorites:
-        final state = ref.read(favoritesCombinedGamesProvider);
-        return state.hasMore && !state.isLoading;
-      case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.read(countrymenCombinedGamesProvider);
-        return state.hasMore && !state.isLoading;
-      case BoardTabGamesContinuationKind.playerProfile:
-        final argument = continuation.argument;
-        if (argument is! PlayerProfileKey) return false;
-        final state = ref.read(playerProfileGamesKeyProvider(argument));
-        return state.hasMorePages && !state.isLoading && !state.isLoadingMore;
-      case BoardTabGamesContinuationKind.twicDatabase:
-        final state = ref.read(gamebaseDatabaseGamesPaginatedProvider);
-        return state.hasMore && !state.isLoading;
-    }
-  }
-
   int _continuationVisibleLimit(
     String continuationKey, {
     required int fallbackCount,
@@ -2031,45 +2031,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final initial = math.max(fallbackCount, _continuationVisiblePageSize);
     final current = _continuationVisibleLimits[continuationKey];
     return current == null || current < initial ? initial : current;
-  }
-
-  Future<void> _loadMoreContinuation(
-    BoardTabGamesContinuation continuation,
-  ) async {
-    switch (continuation.kind) {
-      case BoardTabGamesContinuationKind.localPgn:
-        return;
-      case BoardTabGamesContinuationKind.smartGames:
-        final argument = continuation.argument;
-        if (argument is! PremiumGamesType) return;
-        await ref.read(premiumGamesProvider(argument).notifier).loadMore();
-      case BoardTabGamesContinuationKind.favorites:
-        final state = ref.read(favoritesCombinedGamesProvider);
-        final notifier = ref.read(favoritesCombinedGamesProvider.notifier);
-        if (state.isSearching) {
-          await notifier.loadMoreSearchResults();
-        } else {
-          await notifier.loadMoreGames();
-        }
-      case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.read(countrymenCombinedGamesProvider);
-        final notifier = ref.read(countrymenCombinedGamesProvider.notifier);
-        if (state.isSearching) {
-          await notifier.loadMoreSearchResults();
-        } else {
-          await notifier.loadMoreGames();
-        }
-      case BoardTabGamesContinuationKind.playerProfile:
-        final argument = continuation.argument;
-        if (argument is! PlayerProfileKey) return;
-        await ref
-            .read(playerProfileGamesKeyProvider(argument).notifier)
-            .loadMore();
-      case BoardTabGamesContinuationKind.twicDatabase:
-        await ref
-            .read(gamebaseDatabaseGamesPaginatedProvider.notifier)
-            .loadNextPage();
-    }
   }
 
   /// Match-play focus-follow: when the board's game is finished and the next
@@ -4535,8 +4496,98 @@ Future<void> _navigateActiveEventGameNow(
         delta: delta,
       );
     }
+  } else if (delta > 0 && nextIdx == currentIdx && activeArgs != null) {
+    final boundaryContinuation = _continuationForKind(
+      activeArgs,
+      resolved.kind,
+    );
+    if (boundaryContinuation != null &&
+        boundaryContinuation.kind != BoardTabGamesContinuationKind.localPgn) {
+      for (
+        var attempt = 0;
+        attempt < _kMaxContinuationBoundaryPages && nextIdx == currentIdx;
+        attempt++
+      ) {
+        if (boundaryContinuation.kind ==
+                BoardTabGamesContinuationKind.reports &&
+            boundaryContinuation.argument is ReportsFeedKey) {
+          final key = boundaryContinuation.argument! as ReportsFeedKey;
+          if (ref.read(reportsFeedProvider(key)).isLoading) {
+            await ref.read(reportsFeedProvider(key).notifier).waitForInFlight();
+            if (!context.mounted || isCurrentOwner?.call() == false) return;
+            activeArgs = _readNavigationBoardArgs(ref, activeTabId);
+            rail = _resolveGameRail(activeArgs, null);
+            final refreshed = rail.resolve(
+              _normalizeRailTab(
+                ref.read(_gameRailTabProvider(activeTabId)),
+                rail,
+              ),
+            );
+            if (refreshed == null || refreshed.games.isEmpty) return;
+            resolved = refreshed;
+            navigation = _navigationOrdering(
+              resolved,
+              activeArgs,
+              roundCatalog: navigationRoundCatalog,
+              knockoutEvent: _eventRailMatchPlayKnockoutFor(
+                ref,
+                activeArgs,
+                resolved.games,
+              ),
+            );
+            orderedGames =
+                liveOnly
+                    ? navigation.orderedGames
+                        .where((game) => game.status == GameStatus.ongoing)
+                        .toList(growable: false)
+                    : navigation.orderedGames;
+            groupsForOrdering = navigation.groups;
+            currentIdx = _navigationSelectedIndex(resolved, orderedGames);
+            nextIdx = _navigationNextIndex(
+              currentIndex: currentIdx,
+              gameCount: orderedGames.length,
+              delta: delta,
+            );
+            if (nextIdx != currentIdx) break;
+          }
+        }
+        if (!_canLoadMoreContinuation(ref.read, boundaryContinuation)) break;
+        await _loadMoreContinuation(ref, boundaryContinuation);
+        if (!context.mounted || isCurrentOwner?.call() == false) return;
+        activeArgs = _readNavigationBoardArgs(ref, activeTabId);
+        rail = _resolveGameRail(activeArgs, null);
+        final refreshed = rail.resolve(
+          _normalizeRailTab(ref.read(_gameRailTabProvider(activeTabId)), rail),
+        );
+        if (refreshed == null || refreshed.games.isEmpty) return;
+        resolved = refreshed;
+        navigation = _navigationOrdering(
+          resolved,
+          activeArgs,
+          roundCatalog: navigationRoundCatalog,
+          knockoutEvent: _eventRailMatchPlayKnockoutFor(
+            ref,
+            activeArgs,
+            resolved.games,
+          ),
+        );
+        orderedGames =
+            liveOnly
+                ? navigation.orderedGames
+                    .where((game) => game.status == GameStatus.ongoing)
+                    .toList(growable: false)
+                : navigation.orderedGames;
+        groupsForOrdering = navigation.groups;
+        currentIdx = _navigationSelectedIndex(resolved, orderedGames);
+        nextIdx = _navigationNextIndex(
+          currentIndex: currentIdx,
+          gameCount: orderedGames.length,
+          delta: delta,
+        );
+      }
+    }
   }
-  if (orderedGames.isEmpty || nextIdx == currentIdx) return;
+  if (resolved == null || orderedGames.isEmpty || nextIdx == currentIdx) return;
 
   final preserveEventInputOrder =
       resolved.kind == _GameListKind.event &&
@@ -5028,7 +5079,161 @@ List<TournamentGameSummary> _readContinuationProviderGames(
       read(gamebaseDatabaseGamesPaginatedProvider)?.games ??
           const <GamesTourModel>[],
     ),
+    BoardTabGamesContinuationKind.reports => () {
+      final key = continuation.argument;
+      if (key is! ReportsFeedKey) return const <TournamentGameSummary>[];
+      final state = read(reportsFeedProvider(key));
+      if (state == null) return const <TournamentGameSummary>[];
+      return _summariesFromGameModels(sortReportGames(state.items));
+    }(),
   };
+}
+
+const int _kMaxContinuationBoundaryPages = 5;
+
+bool _canLoadMoreContinuation(
+  _ReadGameList read,
+  BoardTabGamesContinuation continuation, {
+  bool allowErrorRetry = false,
+}) {
+  switch (continuation.kind) {
+    case BoardTabGamesContinuationKind.localPgn:
+      return false;
+    case BoardTabGamesContinuationKind.smartGames:
+      final argument = continuation.argument;
+      if (argument is! PremiumGamesType) return false;
+      final async = read(premiumGamesProvider(argument));
+      final state = async?.valueOrNull;
+      return state != null &&
+          state.hasMore &&
+          !state.isLoadingMore &&
+          !(async?.isLoading ?? true);
+    case BoardTabGamesContinuationKind.favorites:
+      final state = read(favoritesCombinedGamesProvider);
+      return state != null && state.hasMore && !state.isLoading;
+    case BoardTabGamesContinuationKind.countrymen:
+      final state = read(countrymenCombinedGamesProvider);
+      return state != null && state.hasMore && !state.isLoading;
+    case BoardTabGamesContinuationKind.playerProfile:
+      final argument = continuation.argument;
+      if (argument is! PlayerProfileKey) return false;
+      final state = read(playerProfileGamesKeyProvider(argument));
+      return state != null &&
+          state.hasMorePages &&
+          !state.isLoading &&
+          !state.isLoadingMore;
+    case BoardTabGamesContinuationKind.twicDatabase:
+      final state = read(gamebaseDatabaseGamesPaginatedProvider);
+      return state != null && state.hasMore && !state.isLoading;
+    case BoardTabGamesContinuationKind.reports:
+      final key = continuation.argument;
+      if (key is! ReportsFeedKey) return false;
+      final state = read(reportsFeedProvider(key));
+      if (state == null || state.isLoading || !state.hasMore) return false;
+      if (state.error != null) return allowErrorRetry;
+      return true;
+  }
+}
+
+bool _continuationHasMoreForPeek(
+  WidgetRef ref,
+  BoardTabGamesContinuation continuation,
+) {
+  T? readCached<T>(ProviderBase<T> provider) =>
+      ref.exists(provider) ? ref.read(provider) : null;
+  switch (continuation.kind) {
+    case BoardTabGamesContinuationKind.localPgn:
+      return false;
+    case BoardTabGamesContinuationKind.smartGames:
+      final argument = continuation.argument;
+      if (argument is! PremiumGamesType) return false;
+      final state = readCached(premiumGamesProvider(argument))?.valueOrNull;
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.favorites:
+      final state = readCached(favoritesCombinedGamesProvider);
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.countrymen:
+      final state = readCached(countrymenCombinedGamesProvider);
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.playerProfile:
+      final argument = continuation.argument;
+      if (argument is! PlayerProfileKey) return false;
+      final state = readCached(playerProfileGamesKeyProvider(argument));
+      return state == null || state.hasMorePages;
+    case BoardTabGamesContinuationKind.twicDatabase:
+      final state = readCached(gamebaseDatabaseGamesPaginatedProvider);
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.reports:
+      final key = continuation.argument;
+      if (key is! ReportsFeedKey) return false;
+      final state = readCached(reportsFeedProvider(key));
+      return state == null || state.hasMore;
+  }
+}
+
+Future<void> _loadMoreContinuation(
+  WidgetRef ref,
+  BoardTabGamesContinuation continuation, {
+  bool allowErrorRetry = false,
+}) async {
+  switch (continuation.kind) {
+    case BoardTabGamesContinuationKind.localPgn:
+      return;
+    case BoardTabGamesContinuationKind.smartGames:
+      final argument = continuation.argument;
+      if (argument is! PremiumGamesType) return;
+      await ref.read(premiumGamesProvider(argument).notifier).loadMore();
+    case BoardTabGamesContinuationKind.favorites:
+      final state = ref.read(favoritesCombinedGamesProvider);
+      final notifier = ref.read(favoritesCombinedGamesProvider.notifier);
+      if (state.isSearching) {
+        await notifier.loadMoreSearchResults();
+      } else {
+        await notifier.loadMoreGames();
+      }
+    case BoardTabGamesContinuationKind.countrymen:
+      final state = ref.read(countrymenCombinedGamesProvider);
+      final notifier = ref.read(countrymenCombinedGamesProvider.notifier);
+      if (state.isSearching) {
+        await notifier.loadMoreSearchResults();
+      } else {
+        await notifier.loadMoreGames();
+      }
+    case BoardTabGamesContinuationKind.playerProfile:
+      final argument = continuation.argument;
+      if (argument is! PlayerProfileKey) return;
+      await ref
+          .read(playerProfileGamesKeyProvider(argument).notifier)
+          .loadMore();
+    case BoardTabGamesContinuationKind.twicDatabase:
+      await ref
+          .read(gamebaseDatabaseGamesPaginatedProvider.notifier)
+          .loadNextPage();
+    case BoardTabGamesContinuationKind.reports:
+      final key = continuation.argument;
+      if (key is! ReportsFeedKey) return;
+      final provider = reportsFeedProvider(key);
+      final notifier = ref.read(provider.notifier);
+      final beforeCount = ref.read(provider).items.length;
+      if (allowErrorRetry && ref.read(provider).error != null) {
+        await notifier.retry();
+      } else {
+        await notifier.loadNextPage();
+      }
+      // A filtered report type (e.g. Missed Chance or Brilliant) can return a
+      // raw page where every candidate is skipped; keep advancing up to a
+      // bounded page cap so scrolling or Next Game still adds games.
+      for (var page = 1; page < _kMaxContinuationBoundaryPages; page++) {
+        final current = ref.read(provider);
+        if (current.items.length > beforeCount ||
+            !current.hasMore ||
+            current.error != null ||
+            current.isLoading) {
+          break;
+        }
+        await notifier.loadNextPage();
+      }
+  }
 }
 
 bool _hasHiddenContinuationProviderGames({
@@ -5040,6 +5245,25 @@ bool _hasHiddenContinuationProviderGames({
   final selected = selectedGameId?.trim();
   if (selected == null || selected.isEmpty) return true;
   return providerGames.any((game) => game.id == selected);
+}
+
+bool _hasHiddenTrailingContinuationProviderGames({
+  required List<TournamentGameSummary> providerGames,
+  required String? selectedGameId,
+  required int visibleLimit,
+}) {
+  if (providerGames.length <= visibleLimit) return false;
+  final limit = math.max(1, visibleLimit);
+  final selected = selectedGameId?.trim();
+  if (selected == null || selected.isEmpty) {
+    return providerGames.length > limit;
+  }
+  final selectedIndex = providerGames.indexWhere((game) => game.id == selected);
+  if (selectedIndex < 0) return false;
+  final before = (limit - 1) ~/ 2;
+  final start = math.max(0, selectedIndex - before);
+  final end = math.min(providerGames.length, start + limit);
+  return end < providerGames.length;
 }
 
 List<TournamentGameSummary> _windowContinuationGames({
@@ -7269,20 +7493,21 @@ Future<void> _openEventGame({
       ownerContainer.read(boardTabGameArgsByTabIdProvider)[ownerTabs.activeId];
   final ownerSession =
       ownerContainer.read(boardPaneSessionByTabIdProvider)[ownerTabs.activeId];
+  final inPlaceReplacement = !inNewTab && !inNewWindow;
   final phoneReplacement =
-      !inNewTab && !inNewWindow && isCompactWebLayout(ownerContext);
+      inPlaceReplacement && isCompactWebLayout(ownerContext);
   bool stillOwnsOpen() =>
       ownerContext.mounted &&
-      (!phoneReplacement ||
+      (!inPlaceReplacement ||
           (identical(_railOpenRequestByContainer[ownerContainer], request) &&
               ownerContainer.read(desktopTabsProvider).activeId ==
-                  ownerTabs.activeId &&
-              _selectedGameIdForArgs(
-                    ownerContainer.read(
-                      boardTabGameArgsByTabIdProvider,
-                    )[ownerTabs.activeId],
-                  ) ==
-                  _selectedGameIdForArgs(ownerArgs))) &&
+                  ownerTabs.activeId)) &&
+      (!phoneReplacement ||
+          _selectedGameIdForArgs(
+                ownerContainer.read(boardTabGameArgsByTabIdProvider)[ownerTabs
+                    .activeId],
+              ) ==
+              _selectedGameIdForArgs(ownerArgs)) &&
       (kind != _GameListKind.database ||
           inNewTab ||
           inNewWindow ||
@@ -7555,9 +7780,50 @@ Future<void> _openEventGame({
     return;
   }
 
+  final reportsContinuationKey =
+      kind == _GameListKind.source &&
+              activeArgs?.routeGamesContinuation?.kind ==
+                  BoardTabGamesContinuationKind.reports &&
+              activeArgs?.routeGamesContinuation?.argument is ReportsFeedKey
+          ? activeArgs!.routeGamesContinuation!.argument! as ReportsFeedKey
+          : null;
+  final isReportsSource =
+      kind == _GameListKind.source &&
+      (reportsContinuationKey != null ||
+          activeArgs?.revealReportOnOpen == true);
+  GamesTourModel? preloadedReportModel;
+  if (isReportsSource &&
+      reportsContinuationKey != null &&
+      ownerContainer.exists(reportsFeedProvider(reportsContinuationKey))) {
+    for (final item
+        in ownerContainer
+            .read(reportsFeedProvider(reportsContinuationKey))
+            .items) {
+      if (item.gameId == game.id) {
+        preloadedReportModel = item;
+        break;
+      }
+    }
+  }
+  final hasCompleteSavedReportSeed =
+      isReportsSource &&
+      game.status.isFinished &&
+      hasSavedGameReport(preloadedReportModel?.pgn ?? game.pgn);
+
   final openSeed =
       gameRepository == null
           ? _EventGameOpenSeed(game: localGame)
+          : hasCompleteSavedReportSeed
+          ? _EventGameOpenSeed(
+            game:
+                preloadedReportModel != null
+                    ? tournamentSummaryWithArbitratedLiveGame(
+                      structuralSummary: game,
+                      liveGame: preloadedReportModel,
+                    )
+                    : game,
+            sourceGame: preloadedReportModel,
+          )
           : await _resolveEventGameOpenSeed(
             gameRepository: gameRepository,
             game: game,
@@ -7650,6 +7916,39 @@ Future<void> _openEventGame({
       _eventSeedForSourceGame(openGame, activeArgs),
       openGame,
     );
+    final feedStoryPlies =
+        reportsContinuationKey != null &&
+                ownerContainer.exists(
+                  reportsFeedProvider(reportsContinuationKey),
+                )
+            ? ownerContainer
+                .read(reportsFeedProvider(reportsContinuationKey))
+                .storyPlies
+            : const <String, int>{};
+    final mergedStoryPlies =
+        !isReportsSource
+            ? const <String, int>{}
+            : feedStoryPlies.isEmpty
+            ? (activeArgs?.reportStoryPlies ?? const <String, int>{})
+            : Map<String, int>.unmodifiable(<String, int>{
+              ...?activeArgs?.reportStoryPlies,
+              ...feedStoryPlies,
+            });
+    final nextInitialFen =
+        isReportsSource
+            ? (reportsContinuationKey != null
+                ? reportInitialFenForGame(
+                  type: reportsContinuationKey.gameType,
+                  gameId: openGame.id,
+                  pgn: pgn,
+                  storyPlies: mergedStoryPlies,
+                )
+                : reportInitialFenForStoryPly(
+                  gameId: openGame.id,
+                  pgn: pgn,
+                  storyPlies: mergedStoryPlies,
+                ))
+            : activeArgs?.initialFen;
     final args = BoardTabGameArgs(
       gameId: openGame.id,
       pgn: pgn,
@@ -7670,7 +7969,10 @@ Future<void> _openEventGame({
       whiteFideId: openGame.whiteFideId,
       blackFideId: openGame.blackFideId,
       fenSeed: openGame.fen,
-      initialFen: activeArgs?.initialFen ?? openGame.fen,
+      initialFen: nextInitialFen,
+      revealReportOnOpen:
+          isReportsSource ? (activeArgs?.revealReportOnOpen ?? false) : false,
+      reportStoryPlies: mergedStoryPlies,
       sourceGame: openSeed.sourceGame ?? fallbackSourceGameFor(openGame),
       eventBroadcastId: activeArgs?.eventBroadcastId,
       viewSource: activeArgs?.viewSource ?? ChessboardView.tour,
@@ -7692,8 +7994,8 @@ Future<void> _openEventGame({
       return;
     }
 
-    openBoardGameTab(
-      ref,
+    openBoardGameTabFromContainer(
+      ownerContainer,
       args,
       focus: focus || !inNewTab,
       reuseExisting: false,
@@ -7704,7 +8006,9 @@ Future<void> _openEventGame({
 
   final pgn = openGame.pgn?.trim() ?? '';
   if (!inNewTab && !inNewWindow && activeArgs?.eventPlayerScope == null) {
-    ref.read(tournamentGamesProvider.notifier).markActive(openGame.id);
+    ownerContainer
+        .read(tournamentGamesProvider.notifier)
+        .markActive(openGame.id);
   }
 
   final args = BoardTabGameArgs(
@@ -7747,8 +8051,8 @@ Future<void> _openEventGame({
     return;
   }
 
-  openBoardGameTab(
-    ref,
+  openBoardGameTabFromContainer(
+    ownerContainer,
     args,
     focus: focus || !inNewTab,
     reuseExisting: false,
@@ -9972,8 +10276,18 @@ PeekedEventGame? peekActiveEventGame(
     delta: delta,
   );
   if (current < 0) return const PeekedEventGame.unknown();
+  final continuation =
+      activeArgs == null
+          ? null
+          : _continuationForKind(activeArgs, resolved.kind);
+  final continuationHasMore =
+      delta > 0 &&
+      continuation != null &&
+      _continuationHasMoreForPeek(ref, continuation);
   if (next == current) {
-    return partial ? const PeekedEventGame.unknown() : null;
+    return (partial || continuationHasMore)
+        ? const PeekedEventGame.unknown()
+        : null;
   }
   final game = ordered[next];
   if (partial) {
