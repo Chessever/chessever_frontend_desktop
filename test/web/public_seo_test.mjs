@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from '../../web_worker/index.js';
 import { pageDocument } from '../../web_worker/page_ssr.js';
+import { fallbackHead } from '../../web_worker/public_seo.js';
 
 const site = 'https://chessever.com';
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
@@ -219,4 +220,10 @@ test('analysis previews retain the public position and orientation only', async 
   const { html } = await render('/analysis?' + query + '&pgn=private-query',
     { title: 'Endgame', canonical: '/analysis', fields: [] }, 'Slackbot');
   checkCard(html, '/api/og/analysis?' + query.toString().replace('&', '&amp;'));
+});
+
+test('a fallback head never names ChessEver twice', () => {
+  const source = new URL('https://chessever.com/app/collections');
+  assert.match(fallbackHead({ source, title: 'ChessEver' }), /^<title>ChessEver<\/title>\n/);
+  assert.match(fallbackHead({ source, title: 'Chess Events' }), /^<title>Chess Events \| ChessEver<\/title>\n/);
 });
