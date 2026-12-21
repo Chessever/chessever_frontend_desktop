@@ -15,9 +15,11 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/smart_collection_access.dart';
+import 'package:chessever/desktop/state/smart_event_keep.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
@@ -27,12 +29,13 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
+import 'package:chessever/desktop/widgets/smart_event/desktop_smart_event_card.dart';
+import 'package:chessever/desktop/widgets/smart_event/smart_event_card_face.dart';
 import 'package:chessever/desktop/widgets/smart_event/smart_event_criteria_bar.dart';
+import 'package:chessever/desktop/widgets/smart_event/smart_event_plate.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
-import 'package:chessever/providers/favorite_events_provider.dart';
-import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart'
     show ChessboardView;
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -159,67 +162,71 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
     setState(() => _search = '');
   }
 
-  Future<void> _onSaveAction({
-    required SmartEventRequest request,
-    required FavoriteEvent? savedFavorite,
-    required bool hasUnsavedCriteria,
-  }) async {
-    if (_saving) return;
-    if (needsWebAccount &&
-        (!await requestVisitorGate(context, VisitorGateAction.favoriteEvent) ||
-            !mounted)) {
+  /// Follows what the reader keeps of [request]: a tab on kept criteria is
+  /// attached to them, so a later criteria edit re-keys that smart event
+  /// instead of making a second one.
+  void _syncAttachment(SmartEventRequest request) {
+    final current = _readTabState();
+    if (current == null) return;
+    final key = request.criteriaKey;
+    final attachedKey = current.savedCriteriaKey;
+    // Edits pending on a smart event that is still kept: Save changes owns
+    // the attachment.
+    if (attachedKey != null &&
+        attachedKey != key &&
+        ref.read(keptSmartEventProvider(attachedKey)) != null) {
       return;
     }
+    final attached = ref.read(keptSmartEventProvider(key)) != null ? key : null;
+    if (attachedKey == attached) return;
+    _writeTabState(current.attachedTo(attached));
+  }
+
+  Future<void> _toggleStar(SmartEventRequest request) async {
+    await toggleSmartEventStar(context: context, request: request);
+    if (mounted) _syncAttachment(request);
+  }
+
+  Future<void> _toggleSpace(SmartEventRequest request) async {
+    await toggleSmartEventSpacePin(context: context, request: request);
+    if (mounted) _syncAttachment(request);
+  }
+
+  /// Moves the kept smart event this tab is attached to onto the edited
+  /// criteria: its star row and its My Space pin, whichever it has.
+  Future<void> _saveChanges({
+    required String previousKey,
+    required SmartEventRequest request,
+  }) async {
+    if (_saving) return;
     setState(() => _saving = true);
-    final notifier = ref.read(favoriteEventsProvider.notifier);
-    String? failure;
-    String? success;
     try {
-      if (savedFavorite == null) {
-        failure = "Couldn't save this smart event.";
-        await notifier.addFavorite(
-          eventId: request.favoriteEventId,
-          eventName: request.displayName,
-          maxAvgElo: request.minElo > 0 ? request.minElo : null,
-          extraMetadata: request.toFavoriteMetadata(),
-        );
-        success = 'Saved to For You';
-      } else if (hasUnsavedCriteria) {
-        failure = "Couldn't save changes. Your saved smart event is unchanged.";
-        await persistSmartEventCriteriaChange(
-          notifier: notifier,
-          savedFavorite: savedFavorite,
-          updated: request,
-        );
-        success = 'Changes saved';
-      } else {
-        failure = "Couldn't remove this smart event.";
-        await notifier.removeFavorite(savedFavorite.eventId);
-        success = 'Removed from For You';
-      }
+      await persistKeptSmartEventCriteria(
+        container: ProviderScope.containerOf(context, listen: false),
+        previousKey: previousKey,
+        updated: request,
+      );
       // The saved baseline advances only now, after the write is confirmed.
       final current = _readTabState();
       if (current != null) {
-        _writeTabState(
-          current.attachedTo(
-            savedFavorite != null && !hasUnsavedCriteria
-                ? null
-                : request.criteriaKey,
-          ),
+        _writeTabState(current.attachedTo(request.criteriaKey));
+      }
+      if (mounted) showDesktopToast(context, 'Changes saved');
+    } catch (error) {
+      debugPrint('[SmartEventPane] save changes failed: $error');
+      if (mounted) {
+        showDesktopToast(
+          context,
+          "Couldn't save changes. Your smart event is unchanged.",
+          error: true,
         );
       }
-      if (mounted) showDesktopToast(context, success);
-    } catch (error) {
-      debugPrint('[SmartEventPane] save action failed: $error');
-      if (mounted) showDesktopToast(context, failure!, error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _resetToSaved(FavoriteEvent savedFavorite) {
-    _applyRequest(SmartEventRequest.fromFavoriteEvent(savedFavorite));
-  }
+  void _resetToSaved(SmartEventRequest saved) => _applyRequest(saved);
 
   Future<void> _openGame(
     GamesTourModel game,
@@ -267,16 +274,24 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
     final shown = loaded ?? _lastLoaded;
     final isRefreshing = loaded == null && shown != null && async.isLoading;
 
-    final savedFavorite =
-        ref.watch(webVisitorProvider)
+    // What the reader keeps of this smart event: pinned in My Space (on any
+    // device), starred, or both. A visitor keeps nothing.
+    // A tab attached to a smart event that was since removed elsewhere reads
+    // its own criteria again.
+    final attachedKey = tabState.savedCriteriaKey;
+    final attachedKept =
+        attachedKey == null
             ? null
-            : ref.watch(
-              smartEventSavedFavoriteProvider(
-                tabState.savedCriteriaKey ?? request.criteriaKey,
-              ),
-            );
-    final isSaved = savedFavorite != null;
-    final hasUnsavedCriteria = isSaved && tabState.hasUnsavedCriteria;
+            : ref.watch(keptSmartEventProvider(attachedKey));
+    final keptKey = attachedKept != null ? attachedKey! : request.criteriaKey;
+    final kept =
+        attachedKept ?? ref.watch(keptSmartEventProvider(request.criteriaKey));
+    final starred = kept?.starred ?? false;
+    final pinned = kept?.pinned ?? false;
+    final hasUnsavedCriteria =
+        attachedKept != null && tabState.hasUnsavedCriteria;
+    final keepBusy = ref.watch(smartEventKeepBusyProvider);
+    final face = watchSmartEventCardFace(ref, request);
 
     // The title, criteria and view tabs fold into a one-line bar (title,
     // About/Games/Events, search) while a view scrolls, as Home's Discovery
@@ -299,73 +314,53 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          request.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.chessColors.foreground,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            height: 1.25,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          request.caption,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.chessColors.subduedText(
-                              darkAlpha: 0.62,
-                            ),
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
+              child: _SmartEventHeader(
+                request: request,
+                face: face,
+                actions: [
+                  if (hasUnsavedCriteria)
+                    DesktopToolbarPillButton(
+                      label: 'Save changes',
+                      icon: Icons.check_rounded,
+                      tone: DesktopToolbarPillTone.primary,
+                      busy: _saving,
+                      tooltip: 'Save the edited criteria onto this smart event',
+                      onPress:
+                          _saving
+                              ? null
+                              : () => _saveChanges(
+                                previousKey: keptKey,
+                                request: request,
+                              ),
+                    )
+                  else ...[
+                    DesktopStarIconButton(
+                      compact: false,
+                      selected: starred,
+                      tooltip:
+                          starred ? 'Unstar smart event' : 'Star smart event',
+                      semanticLabel:
+                          '${starred ? 'Unstar' : 'Star'} ${request.displayName}',
+                      onPress: keepBusy ? null : () => _toggleStar(request),
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  DesktopToolbarPillButton(
-                    label:
-                        !isSaved
-                            ? 'Save'
-                            : hasUnsavedCriteria
-                            ? 'Save changes'
-                            : 'Saved',
-                    icon:
-                        !isSaved
-                            ? Icons.bookmark_add_outlined
-                            : hasUnsavedCriteria
-                            ? Icons.check_rounded
-                            : Icons.bookmark_rounded,
-                    tone:
-                        isSaved
-                            ? DesktopToolbarPillTone.primary
-                            : DesktopToolbarPillTone.neutral,
-                    busy: _saving,
-                    tooltip:
-                        !isSaved
-                            ? 'Keep these criteria on For You'
-                            : hasUnsavedCriteria
-                            ? 'Save the edited criteria onto this smart event'
-                            : 'Remove from For You',
-                    onPress:
-                        _saving
-                            ? null
-                            : () => _onSaveAction(
-                              request: request,
-                              savedFavorite: savedFavorite,
-                              hasUnsavedCriteria: hasUnsavedCriteria,
-                            ),
-                  ),
+                    const SizedBox(width: 8),
+                    DesktopToolbarPillButton(
+                      label: pinned ? 'In My Space' : 'Add to My Space',
+                      icon:
+                          pinned
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_add_outlined,
+                      tone:
+                          pinned
+                              ? DesktopToolbarPillTone.primary
+                              : DesktopToolbarPillTone.neutral,
+                      tooltip:
+                          pinned
+                              ? 'Remove from My Space'
+                              : 'Keep on Home and in My Space on your phone',
+                      onPress: keepBusy ? null : () => _toggleSpace(request),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -376,7 +371,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                 onChanged: _applyRequest,
                 onResetToSaved:
                     hasUnsavedCriteria
-                        ? () => _resetToSaved(savedFavorite)
+                        ? () => _resetToSaved(attachedKept.request)
                         : null,
               ),
             ),
@@ -620,6 +615,91 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
           );
         },
       ),
+    );
+  }
+}
+
+/// The pane's title block: the card's own plate (so the view opens on what
+/// was clicked), the name, the criteria in a sentence, and the star and My
+/// Space [actions]. Under 620 wide (a phone, a split pane) the plate goes
+/// and the actions take their own line, so the name keeps its room.
+class _SmartEventHeader extends StatelessWidget {
+  const _SmartEventHeader({
+    required this.request,
+    required this.face,
+    required this.actions,
+  });
+
+  final SmartEventRequest request;
+  final SmartEventCardFace face;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          request.displayName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.chessColors.foreground,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            height: 1.25,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          smartEventCriteriaSentence(request) ?? request.caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.chessColors.subduedText(darkAlpha: 0.62),
+            fontSize: 13,
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 620) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              words,
+              const SizedBox(height: 12),
+              Row(mainAxisSize: MainAxisSize.min, children: actions),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SmartEventPlate(
+              width: 90,
+              height: 72,
+              minElo: request.minElo,
+              formatsAndStates: request.formatsAndStates,
+              events: face.deckEvents ?? face.count,
+              opening: face.opening,
+              seed: smartDeckSeed([
+                request.tierLabel,
+                request.titleSuffix,
+                request.minElo,
+                ...request.formatsAndStates.toList()..sort(),
+              ]),
+            ),
+            const SizedBox(width: 16),
+            Expanded(child: words),
+            const SizedBox(width: 16),
+            ...actions,
+          ],
+        );
+      },
     );
   }
 }

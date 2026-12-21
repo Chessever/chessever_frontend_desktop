@@ -248,6 +248,11 @@ void main() {
     await tester.tap(find.text('About').hitTestable());
     await _settle(tester);
     expect(_reveal, findsNothing);
-    expect(find.text(request.caption).hitTestable(), findsOneWidget);
+    // The header says the criteria in a sentence, as the card does, and
+    // offers the phone's two ways to keep it.
+    expect(find.text('Game average 2500+').hitTestable(), findsOneWidget);
+    expect(find.text(request.caption), findsNothing);
+    expect(find.text('Add to My Space').hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('Star GM Games'), findsOneWidget);
   });
 }

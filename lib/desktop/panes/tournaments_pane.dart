@@ -57,6 +57,7 @@ import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_event_countdown.dart';
 import 'package:chessever/desktop/widgets/desktop_collection_cards.dart';
+import 'package:chessever/desktop/widgets/smart_event/desktop_smart_event_card.dart';
 import 'package:chessever/desktop/widgets/smart_event/desktop_smart_event_shelf.dart';
 import 'package:chessever/desktop/widgets/desktop_for_you_game_context.dart';
 import 'package:chessever/desktop/widgets/desktop_for_you_strip_layout.dart';
@@ -85,6 +86,8 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/screens/countrymen/provider/countrymen_mode_provider.dart';
 import 'package:chessever/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever/providers/group_event_category.dart' as ge;
+import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart'
+    show smartEventRequestFromFilterState;
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
@@ -2380,6 +2383,7 @@ class _DesktopEventFilterDialog extends ConsumerWidget {
                 children: [
                   for (var i = 0; i < formats.length; i++)
                     _DesktopFilterChip(
+                      asset: _eventTimeControlAsset(formats[i]),
                       label: formatLabels[i],
                       selected: state.formatsAndStates.contains(formats[i]),
                       onPressed:
@@ -2436,6 +2440,14 @@ class _DesktopEventFilterDialog extends ConsumerWidget {
                   ),
                 ],
               ),
+              // On For You these filters are a Smart Event: show the one
+              // they make before the reader applies them.
+              if (initialCategory == ge.GroupEventCategory.forYou)
+                if (smartEventRequestFromFilterState(state)
+                    case final preview?) ...[
+                  const SizedBox(height: 18),
+                  SmartEventFilterPreview(request: preview),
+                ],
             ],
           ),
         ),
