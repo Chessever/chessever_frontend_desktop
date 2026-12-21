@@ -95,6 +95,53 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
   }
 }
 
+/// The event star's own button, for anything else starred the same way (a
+/// smart event): the same plate, gold while [selected].
+class DesktopStarIconButton extends StatelessWidget {
+  const DesktopStarIconButton({
+    super.key,
+    required this.selected,
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.onPress,
+    this.compact = true,
+  });
+
+  final bool selected;
+  final String tooltip;
+  final String semanticLabel;
+
+  /// Null while a write is on the wire: the button waits.
+  final VoidCallback? onPress;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return FTheme(
+      data: context.chessColors.forui,
+      child: DesktopTooltip(
+        message: tooltip,
+        child: FButton.icon(
+          style: _eventFavoriteIconStyle(
+            context,
+            selected: selected,
+            compact: compact,
+          ),
+          selected: selected,
+          onPress: onPress,
+          child: Semantics(
+            label: semanticLabel,
+            excludeSemantics: true,
+            child: Icon(
+              selected ? Icons.star_rounded : Icons.star_border_rounded,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<bool?> toggleDesktopEventFavorite({
   required BuildContext context,
   required WidgetRef ref,

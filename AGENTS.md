@@ -480,6 +480,51 @@ derived by the server from the synced rows.
 
 Play data on Supabase: docs/play_supabase_schema.md is the contract; change it with the code.
 
+## Smart Events are the phone's (Trello #1536)
+
+A smart event is a set of criteria (level, time control, live or completed,
+opening) that gathers the games of every current event matching it. Home's
+Smart Events row and the smart event pane hold the same smart events as the
+phone's My Space, in the phone's two stores. No table or function is this
+app's own.
+
+- **Kept in My Space** is a pin: a row of `public.user_space_shortcuts`,
+  kind `smartEvent`, `target_id` the criteria key, `params.request` the
+  favourites metadata without `events` and `notificationsEnabled`. The row
+  is written exactly as the phone's `smartEventSpaceDraft` writes it
+  (`lib/desktop/state/smart_event_space_pins.dart`,
+  `test/desktop/smart_event_space_pins_test.dart` holds a phone row). Other
+  kinds are the phone's and are never read or written here. A new pin takes
+  the top `sort_index` of every kind. An edit keeps every other key of
+  `params`.
+- **Starred** is the favourites row `smart_event:v2:<criteria>` in
+  `user_favorite_events`, which on the phone is the push subscription. A
+  star made here writes `starAlertsOptIn: false` (the phone's Just star):
+  this app cannot ask the phone's "Get notifications?", and the phone reads
+  an unanswered ask as no. A row that already holds an answer keeps it.
+- The two are independent (`lib/desktop/state/smart_event_keep.dart`). A new
+  star also pins, as a star on the phone's Search does. An unstar never
+  unpins, and taking a pin out never unstars: Home's row lists both, so a
+  starred smart event stays there until it is unstarred.
+- **A pin this build reads other criteria from than its `target_id` is not
+  shown** (an ECO union from the phone's Repertoire): it could only open the
+  wrong games.
+- **Names and levels come from one table shared with the phone,**
+  `lib/screens/group_event/smart_event/smart_event_tiers.dart` (Super GM
+  2700, GM 2500, IM 2400, FM 2300, CM 2200, each a floor with no ceiling).
+  The event filter's "Under 2400" has no tier; it is named by its ceiling.
+- **The card is an event card with a plate where the cover is**
+  (`desktop_smart_event_card.dart`, `smart_event_plate.dart`): an opening's
+  position, a level's piece on its home square, else stacked boards with the
+  fastest time control's mark. What it says is `smartEventCardFace`, the
+  phone's rule: a time control counts its events and their average; a level
+  and an opening never claim a number of events, because membership cannot
+  see a game's rating or opening.
+- The For You event filter makes a draft card (accent edge, Hide). Kept
+  criteria draw their kept card and no draft beside it.
+- The browser build runs the same code. A signed-out visitor sees the draft
+  and keeps nothing; a star or a pin asks for an account first.
+
 ## Rating changes: the game's own section decides the FIDE list
 
 A rating change needs the FIDE list a game belongs to (`standard`, `rapid`,

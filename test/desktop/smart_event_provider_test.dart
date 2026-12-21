@@ -936,7 +936,7 @@ void main() {
 
   group('For You smart cards', () {
     test(
-      'a visible generated card replaces the saved card of the same criteria',
+      'kept criteria draw their kept card, never the filter draft beside it',
       () {
         final generated = SmartEventCardData(
           request: _request(formatsAndStates: {'blitz'}),
@@ -951,12 +951,30 @@ void main() {
             _request(formatsAndStates: {'rapid'}),
           ],
         );
-        expect(cards.generated, same(generated));
+        expect(cards.generated, isNull);
         expect(cards.saved.map((request) => request.criteriaKey), [
+          _request(formatsAndStates: {'blitz'}).criteriaKey,
           _request(formatsAndStates: {'rapid'}).criteriaKey,
         ]);
       },
     );
+
+    test('a filter that is not kept draws its draft before the kept cards', () {
+      final generated = SmartEventCardData(
+        request: _request(formatsAndStates: {'blitz'}),
+        eventCount: 3,
+        avgElo: 2600,
+      );
+      final cards = selectDesktopSmartEventCards(
+        generated: generated,
+        dismissedKeys: const {},
+        savedRequests: [
+          _request(formatsAndStates: {'rapid'}),
+        ],
+      );
+      expect(cards.generated, same(generated));
+      expect(cards.saved, hasLength(1));
+    });
 
     test(
       'dismissal is keyed on criteria, and a dismissed card frees its saved twin',

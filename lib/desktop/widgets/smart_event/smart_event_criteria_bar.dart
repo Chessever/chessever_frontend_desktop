@@ -9,9 +9,9 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
+import 'package:chessever/screens/group_event/smart_event/smart_event_tiers.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:chessever/widgets/game_filter/rating_tier_filter.dart';
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 
 const Set<String> _stateTokens = {'live', 'completed'};
@@ -84,14 +84,9 @@ class _Connector extends StatelessWidget {
   }
 }
 
-String? _selectedTierLabel(SmartEventRequest request) {
-  if (!request.hasEloRange) return null;
-  final normalized = RatingTierFilter.normalizeMinRating(request.minElo);
-  for (final tier in RatingTierFilter.tiers) {
-    if (tier.minRating == normalized) return tier.label;
-  }
-  return null;
-}
+/// The tier the request's floor reaches, from the phone's tier table.
+SmartEventTier? _selectedTier(SmartEventRequest request) =>
+    request.hasEloRange ? smartTierAtOrBelow(request.minElo) : null;
 
 class _TierClause extends StatelessWidget {
   const _TierClause({required this.request, required this.onChanged});
@@ -101,12 +96,10 @@ class _TierClause extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selected = _selectedTierLabel(request);
-    final tiers = RatingTierFilter.tiers.reversed.toList(growable: false);
+    final selected = _selectedTier(request);
+    final tiers = kSmartEventTiers.reversed.toList(growable: false);
     final label =
-        selected == null
-            ? 'any level'
-            : '$selected ${RatingTierFilter.tiers.firstWhere((tier) => tier.label == selected).minRating}+';
+        selected == null ? 'any level' : '${selected.name} ${selected.floor}+';
     return _Clause(
       label: label,
       tabularFigures: true,
@@ -123,12 +116,12 @@ class _TierClause extends StatelessWidget {
               ),
               for (final tier in tiers)
                 _Option(
-                  label: tier.label,
-                  detail: '${tier.minRating}+ average',
-                  selected: selected == tier.label,
+                  label: tier.name,
+                  detail: '${tier.floor}+ average',
+                  selected: selected == tier,
                   onTap: () {
                     close();
-                    onChanged(request.withTierSelection(tier.label));
+                    onChanged(request.withTierSelection(tier.name));
                   },
                 ),
             ],
