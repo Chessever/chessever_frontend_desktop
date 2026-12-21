@@ -195,7 +195,7 @@ test('a browser Events document names its first read, and the page starts it bef
   // edge settle an old Current list first.
   assert.equal(network.length, 1);
   assert.equal(network[0].input, CURRENT);
-  assert.equal(network[0].init.headers['X-ChessEver-Settle'], '3000');
+  assert.equal(network[0].init.headers['X-ChessEver-Settle'], '4000');
   const reordered = 'https://chessever.com/api/events/directory?page=0&status=current&view=timeline&filter=all';
   assert.deepEqual(await (await window.fetch(reordered, { method: 'GET' })).json(), { n: 1 });
   assert.equal(network.length, 1);

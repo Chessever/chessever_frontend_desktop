@@ -679,8 +679,9 @@
         // (web_worker/event_api_cache.js settleBudget). Let it wait for the
         // new one instead, so the list Flutter draws first is not replaced
         // (every card moving) a few seconds later. The wait runs beside the
-        // app's own download.
-        if (initial.pathname === "/api/events/directory") headers["X-ChessEver-Settle"] = "3000";
+        // app's own download. The website's read takes 2-3.2 s; 3 s cut that
+        // in half on production, so the budget is the edge's maximum.
+        if (initial.pathname === "/api/events/directory") headers["X-ChessEver-Settle"] = "4000";
         var pending = nativeFetch(api, {
           headers: headers,
           priority: "high",
