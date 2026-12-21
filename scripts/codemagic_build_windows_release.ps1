@@ -212,6 +212,23 @@ if (-not (Test-Path $buildDir)) {
     throw "missing Windows release directory at $buildDir"
 }
 
+# One engine per bundle. pubspec assets are shared by every platform, so the
+# build also copied the ~100 MB macOS Stockfish; the app only ever reads its
+# own (uci_engine.dart). Drop the others before staging, so the installer and
+# the updater archive both leave them out.
+$engineAssets = Join-Path $buildDir 'data\flutter_assets\assets\engine'
+$windowsEngine = Join-Path $engineAssets 'windows\stockfish.exe'
+if (-not (Test-Path $windowsEngine)) {
+    throw "missing bundled Windows Stockfish at $windowsEngine"
+}
+foreach ($foreignEngine in @('macos', 'linux')) {
+    $foreignEnginePath = Join-Path $engineAssets $foreignEngine
+    if (Test-Path $foreignEnginePath) {
+        Remove-Item -LiteralPath $foreignEnginePath -Recurse -Force
+        Write-Host "Removed the $foreignEngine Stockfish from the Windows bundle."
+    }
+}
+
 $windowsBuildRoot = Join-Path $repo 'build\windows\x64'
 $releaseVersion = "$version+$build"
 $symbolDir = Copy-DebugSymbols `

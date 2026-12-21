@@ -27,6 +27,18 @@ const Duration kRepertoireSyncEvery = Duration(minutes: 3);
 /// Realtime events are coalesced this long before a sync (contract §8).
 const Duration kRepertoireSyncDebounce = Duration(milliseconds: 400);
 
+/// Not on the first frames: the first sync, the realtime channel and the
+/// timers wait this long after launch, as Prepare's sync does. An account
+/// that signs in later starts at once.
+const Duration kRepertoireSyncLaunchDelay = Duration(seconds: 8);
+
+/// Completes [kRepertoireSyncLaunchDelay] after the shell first watches
+/// Repertoire sync. Once per container, so a later sign-in does not wait
+/// again. A provider so tests need not wait.
+final repertoireSyncLaunchGateProvider = Provider<Future<void>>(
+  (ref) => Future<void>.delayed(kRepertoireSyncLaunchDelay),
+);
+
 /// The device key of an account's ledger (contract §6).
 String repertoireLedgerStorageKey(String account) =>
     'my_repertoire_sync_v1:$account';
@@ -541,25 +553,39 @@ final repertoireSyncControllerProvider = Provider.family<
 /// at sign-in and start, on every realtime change, when the app comes back
 /// to the front, and every [kRepertoireSyncEvery] (contract §8).
 final repertoireSyncProvider = Provider<void>((ref) {
+  // Read before the account: the launch clock starts with the shell, not
+  // with the first signed-in account.
+  final launched = ref.read(repertoireSyncLaunchGateProvider);
   final account = ref.watch(repertoireSyncUserProvider);
   if (account == null) return;
   final controller = ref.watch(repertoireSyncControllerProvider(account));
   if (controller == null) return;
-  final changes = ref
-      .watch(repertoireSyncRemoteProvider(account))
-      .changes()
-      .listen((_) => controller.schedule(), onError: (_) {});
-  final tick = Timer.periodic(
-    kRepertoireSyncEvery,
-    (_) => unawaited(controller.sync()),
-  );
-  final lifecycle = AppLifecycleListener(
-    onResume: () => controller.schedule(immediate: true),
-  );
+  final remote = ref.watch(repertoireSyncRemoteProvider(account));
+  var disposed = false;
+  StreamSubscription<void>? changes;
+  Timer? tick;
+  AppLifecycleListener? lifecycle;
   ref.onDispose(() {
-    unawaited(changes.cancel());
-    tick.cancel();
-    lifecycle.dispose();
+    disposed = true;
+    unawaited(changes?.cancel());
+    tick?.cancel();
+    lifecycle?.dispose();
   });
-  unawaited(controller.sync());
+  unawaited(
+    launched.then((_) {
+      if (disposed) return;
+      changes = remote.changes().listen(
+        (_) => controller.schedule(),
+        onError: (_) {},
+      );
+      tick = Timer.periodic(
+        kRepertoireSyncEvery,
+        (_) => unawaited(controller.sync()),
+      );
+      lifecycle = AppLifecycleListener(
+        onResume: () => controller.schedule(immediate: true),
+      );
+      unawaited(controller.sync());
+    }),
+  );
 });

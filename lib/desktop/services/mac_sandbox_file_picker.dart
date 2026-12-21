@@ -15,7 +15,8 @@ class MacSandboxFilePicker extends FilePickerPlatform {
     if (!isMacAppStore || FilePickerPlatform.instance is MacSandboxFilePicker) {
       return;
     }
-    await _channel.invokeMethod<void>('restore');
+    // The native side restores the saved bookmarks when it attaches the
+    // channel (DesktopSandboxFileAccess.attach), before Dart runs.
     FilePickerPlatform.instance = MacSandboxFilePicker(
       FilePickerPlatform.instance,
     );
@@ -84,7 +85,8 @@ class MacSandboxFilePicker extends FilePickerPlatform {
       linuxOptions: linuxOptions,
       webOptions: webOptions,
     );
-    if (files.isNotEmpty) await retain(files.map((f) => f.path).whereType<String>());
+    if (files.isNotEmpty)
+      await retain(files.map((f) => f.path).whereType<String>());
     return files;
   }
 

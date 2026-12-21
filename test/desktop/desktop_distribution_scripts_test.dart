@@ -20,6 +20,65 @@ void main() {
       expect(release, isNot(contains('FLUTTER_BUILD_NUMBER=\$buildNumber')));
     });
 
+    test('each desktop bundle keeps only its own Stockfish', () {
+      final macos =
+          File('scripts/codemagic_publish_macos.sh').readAsStringSync();
+      final windows =
+          File(
+            'scripts/codemagic_build_windows_release.ps1',
+          ).readAsStringSync();
+      final linux =
+          File('scripts/codemagic_build_linux_release.sh').readAsStringSync();
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+
+      // Developer builds keep the macOS and Windows engines; Linux is
+      // injected by its build script only.
+      expect(pubspec, contains('    - assets/engine/macos/stockfish\n'));
+      expect(pubspec, contains('    - assets/engine/windows/stockfish.exe\n'));
+      expect(pubspec, isNot(contains('    - assets/engine/linux/stockfish\n')));
+
+      // macOS: the engine path assert stays, and the foreign engines go
+      // before anything is signed.
+      expect(
+        macos,
+        contains(
+          r'ENGINE_ASSETS="$APP/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine"',
+        ),
+      );
+      expect(macos, contains(r'STOCKFISH="$ENGINE_ASSETS/macos/stockfish"'));
+      expect(
+        macos,
+        contains(r'[ -x "$STOCKFISH" ] || die "missing Stockfish binary at $STOCKFISH"'),
+      );
+      expect(macos, contains('for foreign_engine in windows linux; do'));
+      expect(
+        macos.indexOf('for foreign_engine in windows linux; do'),
+        lessThan(macos.indexOf(r'sign_one "$STOCKFISH"')),
+      );
+
+      // Windows: removed from the Release directory before it is staged, so
+      // the installer and the updater archive both leave them out.
+      expect(windows, contains(r"'windows\stockfish.exe'"));
+      expect(windows, contains("foreach (\$foreignEngine in @('macos', 'linux'))"));
+      expect(
+        windows.indexOf("foreach (\$foreignEngine in @('macos', 'linux'))"),
+        lessThan(windows.indexOf(r'New-Item -ItemType Directory -Path $stagedDir')),
+      );
+
+      // Linux: removed from the build bundle and the staged release, and the
+      // script fails when another platform's engine is still there.
+      expect(linux, contains('for foreign_engine in macos windows; do'));
+      expect(linux, contains('dist/*/*-linux/data/flutter_assets/assets/engine'));
+      expect(
+        linux,
+        contains("the staged Linux release still carries another platform's Stockfish"),
+      );
+      expect(
+        linux.indexOf('for foreign_engine in macos windows; do'),
+        greaterThan(linux.indexOf('dart run desktop_updater:release linux')),
+      );
+    });
+
     test('macOS publish script archives signed app for desktop_updater', () {
       final script =
           File('scripts/codemagic_publish_macos.sh').readAsStringSync();

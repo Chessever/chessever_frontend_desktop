@@ -371,8 +371,19 @@ sign_one() {
   /usr/bin/codesign --force --options runtime --timestamp --sign "$IDENTITY" "$1"
 }
 
-STOCKFISH="$APP/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine/macos/stockfish"
+ENGINE_ASSETS="$APP/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine"
+STOCKFISH="$ENGINE_ASSETS/macos/stockfish"
 [ -x "$STOCKFISH" ] || die "missing Stockfish binary at $STOCKFISH"
+# One engine per bundle. pubspec assets are shared by every platform, so the
+# build also copied the ~100 MB Windows Stockfish; the app only ever reads its
+# own (uci_engine.dart). Drop the others before signing, so the signature, the
+# notarized DMG and the updater archive all leave them out.
+for foreign_engine in windows linux; do
+  if [ -e "$ENGINE_ASSETS/$foreign_engine" ]; then
+    rm -rf -- "${ENGINE_ASSETS:?}/$foreign_engine"
+    echo "Removed the $foreign_engine Stockfish from the macOS bundle."
+  fi
+done
 STOCKFISH_INFO="$(lipo -info "$STOCKFISH" 2>/dev/null || file "$STOCKFISH")"
 echo "Stockfish binary: $STOCKFISH_INFO"
 echo "$STOCKFISH_INFO" | grep -E "$EXPECTED_STOCKFISH_ARCH" >/dev/null ||
