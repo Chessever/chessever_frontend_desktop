@@ -169,17 +169,44 @@ void main() {
         );
         await tester.pump();
         final colors = theme.extension<ChessColors>()!;
-        for (final text in ['GM', '5+1', '1+1', '1–0', '0–1']) {
-          final labels = tester.widgetList<Text>(find.text(text));
-          expect(labels, isNotEmpty);
-          for (final label in labels) {
-            expect(
-              _contrast(label.style!.color!, colors.panel),
-              greaterThanOrEqualTo(4.5),
-              reason: text,
-            );
+        final gm = tester.widgetList<Text>(find.text('GM'));
+        expect(gm, isNotEmpty);
+        for (final label in gm) {
+          expect(
+            _contrast(label.style!.color!, colors.panel),
+            greaterThanOrEqualTo(4.5),
+            reason: 'GM',
+          );
+        }
+        // Segment clocks and both sides' scores, in the divider and the
+        // strip. The dash is the main score's decorative dash.
+        final seen = <String>{};
+        for (final finder in [
+          find.byType(MatchSegmentDivider),
+          find.byType(MatchSegmentStrip),
+        ]) {
+          for (final paragraph in tester.widgetList<RichText>(
+            find.descendant(of: finder, matching: find.byType(RichText)),
+          )) {
+            paragraph.text.visitChildren((span) {
+              final text = span is TextSpan ? span.text : null;
+              if (text == null ||
+                  text.trim().isEmpty ||
+                  text == '–' ||
+                  span.style?.fontFamily == 'MaterialIcons') {
+                return true;
+              }
+              seen.add(text);
+              expect(
+                _contrast(span.style!.color!, colors.panel),
+                greaterThanOrEqualTo(4.5),
+                reason: text,
+              );
+              return true;
+            });
           }
         }
+        expect(seen, containsAll(['5+1', '1+1', '1', '0']));
       }
     },
   );
