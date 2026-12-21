@@ -54,6 +54,23 @@
       meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
     })();
   </script>
+  <script id="chessever-holiday">
+    // The holiday strip's phase, decided before the first paint with the
+    // same dates and dismissal key as lib/web/holiday_strip.dart. While it
+    // runs, an HTML preview starts 36px down, where the strip will be
+    // mounted over it, instead of being pushed down once it is.
+    (function () {
+      var now = Date.now();
+      var phase = now < Date.UTC(2026, 11, 1) ? null
+        : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
+        : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+      try {
+        if (localStorage.getItem('chessever:holiday-strip:2026:dismissed') === '1') phase = null;
+      } catch (e) {}
+      window.__chesseverHolidayPhase = phase;
+      if (phase) document.documentElement.classList.add('holiday-preview');
+    })();
+  </script>
   <link rel="manifest" href="manifest.json">
   <script id="chessever-early-boot">
     // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart
@@ -657,8 +674,15 @@
         if (initial.origin !== location.origin || initial.pathname.indexOf("/api/events/") !== 0) return;
         initial.searchParams.sort();
         var expires = Date.now() + 20000;
+        var headers = { Accept: "application/json" };
+        // The edge may hold an old Current list for a while
+        // (web_worker/event_api_cache.js settleBudget). Let it wait for the
+        // new one instead, so the list Flutter draws first is not replaced
+        // (every card moving) a few seconds later. The wait runs beside the
+        // app's own download.
+        if (initial.pathname === "/api/events/directory") headers["X-ChessEver-Settle"] = "3000";
         var pending = nativeFetch(api, {
-          headers: { Accept: "application/json" },
+          headers: headers,
           priority: "high",
           signal: AbortSignal.timeout?.(15000)
         }).then(async function (response) {
@@ -949,6 +973,17 @@
           root.append(document.getElementById('holiday-strip').content.cloneNode(true));
           root.append(document.getElementById(name).content.cloneNode(true));
           root.querySelector('.site-season').prepend(root.querySelector('.site-season__sky'));
+          // A stylesheet in a shadow root does not hold the first paint.
+          // Unstyled, the line and the close button lay out at the top left
+          // and jump into place when strip.css lands (a layout shift on
+          // every page). Keep them out of the layout until it has loaded;
+          // Flutter's strip is already drawn in the strip's colour behind.
+          const sheet = root.querySelector('link[rel="stylesheet"]');
+          const parts = [...root.children].filter((node) => node !== sheet);
+          for (const part of parts) part.hidden = true;
+          const show = () => { for (const part of parts) part.hidden = false; };
+          sheet.addEventListener('load', show, { once: true });
+          sheet.addEventListener('error', show, { once: true });
         }
       });
     }
@@ -959,18 +994,16 @@
     // once #public-page-preview receives its <main> shell until Flutter's first
     // frame draws HolidayStripLayout. Interactive browsers boot straight into
     // Flutter without fetching holiday/strip.css or flashing a banner over #boot.
-    // Same phases and dismissal key as lib/web/holiday_strip.dart.
+    // Same dismissal key as lib/web/holiday_strip.dart.
     (function () {
       var mounted = false;
       function mount() {
         if (mounted || document.documentElement.classList.contains('flutter-ready')) return;
         mounted = true;
-        var now = Date.now();
-        var phase = now < Date.UTC(2026, 11, 1) ? null
-          : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
-          : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+        // Decided in <head> (#chessever-holiday), which also reserved the
+        // strip's height above the preview.
+        var phase = window.__chesseverHolidayPhase;
         var key = 'chessever:holiday-strip:2026:dismissed';
-        try { if (localStorage.getItem(key) === '1') phase = null; } catch (e) {}
         if (!phase) return;
         var host = document.getElementById('holiday-preview');
         var strip = document.createElement('holiday-' + phase);

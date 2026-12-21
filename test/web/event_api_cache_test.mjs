@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { cachedEventApi, eventApiCacheKey } from '../../web_worker/event_api_cache.js';
+import { cachedEventApi, eventApiCacheKey, settleBudget } from '../../web_worker/event_api_cache.js';
 import { cachedEventHead } from '../../web_worker/metadata_cache.js';
 import worker from '../../web_worker/index.js';
 
@@ -191,9 +191,11 @@ test('a browser Events document names its first read, and the page starts it bef
     window, document, location: new URL('https://chessever.com/events?filter=all'),
     XMLHttpRequest: class { open() {} }, URL, Response, AbortSignal, setTimeout, clearTimeout,
   });
-  // The read starts with the script, before Flutter asks.
+  // The read starts with the script, before Flutter asks, and lets the
+  // edge settle an old Current list first.
   assert.equal(network.length, 1);
   assert.equal(network[0].input, CURRENT);
+  assert.equal(network[0].init.headers['X-ChessEver-Settle'], '3000');
   const reordered = 'https://chessever.com/api/events/directory?page=0&status=current&view=timeline&filter=all';
   assert.deepEqual(await (await window.fetch(reordered, { method: 'GET' })).json(), { n: 1 });
   assert.equal(network.length, 1);
@@ -237,4 +239,154 @@ test('a caller that gave up still sees its own abort', async () => {
     site(() => new Promise(() => {})), context(), new MemoryCache());
   controller.abort(new DOMException('gave up', 'TimeoutError'));
   await assert.rejects(pending, { name: 'TimeoutError' });
+});
+
+const settling = (budget = '3000', url = CURRENT) =>
+  new Request(url, { headers: { 'X-ChessEver-Settle': budget } });
+
+test('the first read of an Events page waits for the replacement of an old Current page', async () => {
+  const cache = new MemoryCache();
+  const release = Promise.withResolvers();
+  const upstream = site(async (_, n) => {
+    if (n > 1) await release.promise;
+    return page(n);
+  });
+  await cachedEventApi(new Request(CURRENT), upstream, context(), cache);
+  cache.age(120);
+  const waiting = cachedEventApi(settling(), upstream, context(), cache);
+  // Everyone else still gets the old page at once, and shares the one read.
+  const other = await cachedEventApi(new Request(CURRENT), upstream, context(), cache);
+  assert.equal((await other.json()).n, 1);
+  assert.match(other.headers.get('Server-Timing'), /desc="stale"/);
+  release.resolve();
+  const settled = await waiting;
+  assert.equal((await settled.json()).n, 2);
+  assert.match(settled.headers.get('Server-Timing'), /desc="settled"/);
+  assert.equal(settled.headers.get('Cache-Control'), 'no-store');
+  assert.equal(upstream.calls.length, 2);
+  // The replacement was stored as usual.
+  assert.equal((await (await cachedEventApi(new Request(CURRENT), upstream, context(), cache)).json()).n, 2);
+});
+
+test('past its budget the first read gets the old page, and the replacement still lands', async () => {
+  const cache = new MemoryCache();
+  const release = Promise.withResolvers();
+  const upstream = site(async (_, n) => {
+    if (n > 1) await release.promise;
+    return page(n);
+  });
+  await cachedEventApi(new Request(CURRENT), upstream, context(), cache);
+  cache.age(120);
+  const ctx = context();
+  const started = Date.now();
+  const late = await cachedEventApi(settling('30'), upstream, ctx, cache);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal((await late.json()).n, 1);
+  assert.match(late.headers.get('Server-Timing'), /desc="stale"/);
+  release.resolve();
+  await ctx.settle();
+  assert.equal((await (await cachedEventApi(new Request(CURRENT), upstream, context(), cache)).json()).n, 2);
+
+  // A failed replacement leaves the old page in place, without waiting out the budget.
+  const failing = site(() => Response.json({ error: 'down' }, { status: 503 }));
+  cache.age(120);
+  const kept = await cachedEventApi(settling(), failing, context(), cache);
+  assert.equal((await kept.json()).n, 2);
+  assert.match(kept.headers.get('Server-Timing'), /desc="stale"/);
+});
+
+test('only an old Current page, asked with a budget, is settled', () => {
+  const detail = 'https://chessever.com/api/events/detail?slug=open';
+  const budget = (request, age) => settleBudget(request, new URL(request.url).pathname, age);
+  assert.equal(budget(settling(), 60), 3000);
+  assert.equal(budget(settling('99999'), 60), 4000);
+  // The app keeps a page younger than 20 s; leave room for the read's own time.
+  assert.equal(budget(settling(), 12), 0);
+  assert.equal(budget(settling(), 16), 3000);
+  assert.equal(budget(new Request(CURRENT), 60), 0);
+  assert.equal(budget(settling('soon'), 60), 0);
+  assert.equal(budget(settling('-1'), 60), 0);
+  assert.equal(budget(settling('3000', detail), 60), 0);
+});
+
+function documentEnv(shell, reads, release) {
+  return {
+    WEB_APEX_CUTOVER: '1',
+    ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch: async (request) => {
+      if (request.headers.get('Accept') !== 'text/html') return page(1);
+      reads.push(new URL(request.url).pathname);
+      await release;
+      return new Response('<html><head><title>Website head</title></head></html>', {
+        headers: { 'Content-Type': 'text/html' },
+      });
+    } },
+  };
+}
+
+test('a browser Events document never waits for a head the edge does not hold yet', async (t) => {
+  const previous = globalThis.caches;
+  globalThis.caches = { default: new MemoryCache() };
+  const rewriter = globalThis.HTMLRewriter;
+  t.after(() => {
+    globalThis.caches = previous;
+    if (rewriter) globalThis.HTMLRewriter = rewriter;
+    else delete globalThis.HTMLRewriter;
+  });
+  // Node has no HTMLRewriter; this one reports the website's title.
+  globalThis.HTMLRewriter = class {
+    on(selector, handler) {
+      if (selector === 'title') {
+        let end;
+        handler.element({ tagName: 'title', onEndTag: (fn) => { end = fn; } });
+        handler.text({ text: 'Website head' });
+        end();
+      }
+      return this;
+    }
+    transform(response) { return response; }
+  };
+  const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+  const browser = (url) => new Request(url, {
+    headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 Chrome/140' },
+  });
+  for (const url of ['https://chessever.com/events', 'https://chessever.com/events/world-championship/games',
+    'https://chessever.com/app/events']) {
+    const reads = [];
+    const release = Promise.withResolvers();
+    const ctx = context();
+    // The website's head render never answers while this document is served.
+    const html = await (await worker.fetch(browser(url), documentEnv(shell, reads, release.promise), ctx)).text();
+    const head = html.split('</head>')[0];
+    assert.match(head, /<title>Chess Events \| ChessEver<\/title>/, url);
+    assert.equal(reads.length, 1, url);
+    release.resolve();
+    await ctx.settle();
+    // The next visit has the website's own head, without a read.
+    const next = await (await worker.fetch(browser(url), documentEnv(shell, reads, release.promise), context())).text();
+    assert.match(next.split('</head>')[0], /Website head/, url);
+    assert.equal(reads.length, 1, url);
+  }
+});
+
+test('the phone Events link starts the same first read as /events', async () => {
+  const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+  const env = {
+    WEB_APEX_CUTOVER: '1',
+    ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch: () => new Response('<html><head><title>Chess Events</title></head></html>', {
+      headers: { 'Content-Type': 'text/html' },
+    }) },
+  };
+  const api = async (url, ua = 'Mozilla/5.0 Chrome/140') => {
+    const response = await worker.fetch(new Request(url, { headers: { Accept: 'text/html', 'User-Agent': ua } }), env,
+      { waitUntil() {} });
+    return (await response.text()).match(/<meta name="chessever-events-api" content="([^"]+)">/)?.[1]
+      .replaceAll('&amp;', '&');
+  };
+  assert.equal(await api('https://chessever.com/app/events'), CURRENT);
+  // Other periods and filtered links keep reading after the app starts.
+  assert.equal(await api('https://chessever.com/app/events/past'), undefined);
+  assert.equal(await api('https://chessever.com/app/events?date=2026-12-01'), undefined);
+  assert.equal(await api('https://chessever.com/app/events', 'Googlebot/2.1'), undefined);
 });

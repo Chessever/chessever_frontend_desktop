@@ -15,6 +15,8 @@ const KEY_PREFIXES = {
   // Earlier ItemLists included a URL even when the profile is suppressed.
   country: `${KEY_BASE}/country-head/v3`,
   watch: `${KEY_BASE}/watch-head/v1`,
+  // The phone's Events link (isAppEventsHeadPath).
+  page: `${KEY_BASE}/page-head/v1`,
 };
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';
 const FRESH_SECONDS = 300;
@@ -55,13 +57,20 @@ function refresh(key, load, cache, lifetime) {
   return pending;
 }
 
-export function cachedEventHead(source, load, ctx, cache = globalThis.caches?.default) {
-  return cachedPageHead('event', source, load, ctx, cache);
+// A browser's Events document has no use for a head it must wait for: with
+// `fallback`, a cold entry answers with it at once and fills in behind.
+export function cachedEventHead(source, load, ctx, cache = globalThis.caches?.default, fallback) {
+  return cachedPageHead('event', source, load, ctx, cache, fallback);
 }
 
 /** The head of a Watch page: Streams, About, Creators and its languages. */
 export function isWatchHeadPath(pathname) {
   return /^\/watch(?:\/(?:streams|about|creators(?:\/language\/[a-z]+(?:-[a-z]+){0,4})?))?$/.test(pathname);
+}
+
+/** The phone's Events link and its periods. Their head took 1.3-2.6 s. */
+export function isAppEventsHeadPath(pathname) {
+  return /^\/app\/events(?:\/(?:current|past|upcoming))?$/.test(pathname);
 }
 
 export async function cachedPageHead(kind, source, load, ctx, cache = globalThis.caches?.default, fallback) {
