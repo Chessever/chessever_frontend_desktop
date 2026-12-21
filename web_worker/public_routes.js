@@ -99,6 +99,10 @@ const ALIASES = new Map([
   ['/board', '/analysis'],
   ['/profile', '/app/profile'],
   ['/prep', '/players'],
+  // The sidebar names this page Prepare; a typed address should reach it
+  // instead of the website's 404.
+  ['/prepare', '/players'],
+  ['/app/prepare', '/players'],
   ['/app', '/mobile'],
   ['/gtc', '/privacy-policy'],
   ['/app/home/discovery', '/discovery'],

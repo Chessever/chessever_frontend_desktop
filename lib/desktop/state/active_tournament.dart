@@ -265,7 +265,12 @@ bool preserveOpeningEventForBack(ProviderContainer container, String tourId) {
 Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
-  Duration catalogTimeout = const Duration(seconds: 5),
+  // The Events page is already on screen while this runs. Giving up early
+  // tore that page down for the broadcast workspace whenever the website
+  // took 5 s (it often does on a cold read), so the reader watched the
+  // header, tabs and Section picker vanish and redraw in a different
+  // layout. Wait as long as the reader's own request does (18 s).
+  Duration catalogTimeout = const Duration(seconds: 20),
   void Function(String)? onPrimaryTour,
   ({String id, String slug})? preview,
 }) async {

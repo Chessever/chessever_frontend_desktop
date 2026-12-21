@@ -89,6 +89,48 @@ test('a fresh entry answers without the website, an expired one at once while on
   assert.equal((await (await cachedEventApi(new Request(CURRENT), upstream, context(), cache)).json()).n, 2);
 });
 
+test('a broadcast event address is kept by the apex, answered at once and refreshed for a day', async () => {
+  const RESOLVE = 'https://chessever.com/api/events/resolve?slug=gashimov-rapid&id=LAtGV6qT';
+  const cache = new MemoryCache();
+  // The website marks no TTL on resolve answers.
+  const upstream = site((_, n) => Response.json({ path: `/events/gashimov-${n}/games?tour=LAtGV6qT` }));
+  const key = (url) => eventApiCacheKey(new Request(url))?.key;
+  assert.equal(key(RESOLVE), key('https://chessever.com/api/events/resolve?id=LAtGV6qT&slug=gashimov-rapid'));
+  assert.equal(key('https://chessever.com/api/events/resolve?slug=gashimov-rapid'), undefined);
+
+  const miss = await cachedEventApi(new Request(RESOLVE), upstream, context(), cache);
+  assert.equal((await miss.json()).path, '/events/gashimov-1/games?tour=LAtGV6qT');
+  assert.match(miss.headers.get('Server-Timing'), /desc="miss"/);
+  const hit = await cachedEventApi(new Request(RESOLVE), upstream, context(), cache);
+  assert.match(hit.headers.get('Server-Timing'), /desc="hit"/);
+  assert.equal((await hit.json()).path, '/events/gashimov-1/games?tour=LAtGV6qT');
+  assert.equal(upstream.calls.length, 1);
+
+  // Hours later the old address still answers at once while one read replaces it.
+  cache.age(6 * 3600);
+  const later = context();
+  const stale = await cachedEventApi(new Request(RESOLVE), upstream, later, cache);
+  assert.match(stale.headers.get('Server-Timing'), /desc="stale"/);
+  assert.equal((await stale.json()).path, '/events/gashimov-1/games?tour=LAtGV6qT');
+  await later.settle();
+  const fresh = await cachedEventApi(new Request(RESOLVE), upstream, context(), cache);
+  assert.equal((await fresh.json()).path, '/events/gashimov-2/games?tour=LAtGV6qT');
+});
+
+test('a missing or foreign resolve answer is never kept', async () => {
+  const cache = new MemoryCache();
+  for (const respond of [
+    () => Response.json({ error: 'Event not found' }, { status: 404 }),
+    () => Response.json({ error: 'down' }, { status: 503 }),
+    () => Response.json({ path: 'https://example.com/events/x' }),
+    () => Response.json({ path: '/broadcast/x/y' }),
+  ]) {
+    const url = 'https://chessever.com/api/events/resolve?slug=x&id=y';
+    await cachedEventApi(new Request(url), site(respond), context(), cache);
+    assert.equal(cache.entries.size, 0);
+  }
+});
+
 test('concurrent misses share one website read', async () => {
   const cache = new MemoryCache();
   const release = Promise.withResolvers();

@@ -623,12 +623,17 @@ class EventDetails {
       coverage =
           (json['coverage'] as List? ?? const []).whereType<String>().toList();
 
+  /// The page drawn from the broadcast records the app already holds, while
+  /// the website's catalog is still loading. [tours] are the group's
+  /// sections, so the Section picker is in place from the first frame.
   const EventDetails.broadcastPreview({
     required this.card,
     required this.edition,
     required String this.tour,
     required this.rounds,
     required this.entries,
+    this.tours = const [],
+    this.canCombine = false,
   }) : sections = const [
          EventSection.about,
          EventSection.games,
@@ -636,12 +641,10 @@ class EventDetails {
        ],
        initialSection = EventSection.games,
        editions = const [],
-       tours = const [],
        players = null,
        hasPlayerRoster = false,
        partnerNewsUnavailable = false,
        coverage = const [],
-       canCombine = false,
        isSeries = false,
        nextEditionLabel = null,
        nextEditionHref = null,
@@ -910,6 +913,23 @@ final eventDetailsProvider = FutureProvider.autoDispose
       }
     });
 
+/// This event's card in the default Events list, when that list (held at
+/// the edge, and shared with the Events tab) has it. Only an exact slug and
+/// edition match counts: a sibling section has its own event address.
+EventCardData? eventCardFromDirectory(WidgetRef ref, EventLocation location) {
+  final page =
+      ref.watch(eventDirectoryPageProvider(defaultEventDirectory)).valueOrNull;
+  if (page == null) return null;
+  for (final cards in page.groups.values) {
+    for (final card in cards) {
+      if (card.slug == location.slug && card.edition == location.edition) {
+        return card;
+      }
+    }
+  }
+  return null;
+}
+
 EventDetailsRequest detailsForEvent(EventLocation location) => (
   slug: location.slug,
   section: location.section,
@@ -950,11 +970,25 @@ final eventTourStartedProvider = FutureProvider.autoDispose
       return result.future;
     });
 
+/// An event that began two or more UTC days ago (a margin for every time
+/// zone) has played rounds. Its tab is Standings from the first frame instead
+/// of after a round lookup, so the label never changes from Players under the
+/// reader. A newer event still waits for that lookup
+/// ([eventTourStartedProvider]).
+bool eventBegunBefore(EventCardData card, DateTime now) {
+  final day = card.start?.split('T').first;
+  final start = day == null ? null : DateTime.tryParse('${day}T00:00:00Z');
+  if (start == null) return false;
+  final today = now.toUtc();
+  return start.isBefore(DateTime.utc(today.year, today.month, today.day - 1));
+}
+
 final eventStandingsReadyProvider = Provider.autoDispose
     .family<bool, EventDetails>((ref, event) {
       if (!event.hasStandings) return false;
       final tour = event.tour;
       return event.started ||
+          eventBegunBefore(event.card, DateTime.now()) ||
           (tour != null &&
               ref.watch(eventTourStartedProvider(tour)).valueOrNull == true);
     });

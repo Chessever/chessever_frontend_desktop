@@ -2166,13 +2166,9 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/events/league/games',
       );
-      expect(
-        detailQueries,
-        [
-          {'slug': 'league'},
-        ],
-        reason: 'Normalizing the URL to Games must reuse the event response',
-      );
+      expect(detailQueries, [
+        {'slug': 'league'},
+      ], reason: 'Normalizing the URL to Games must reuse the event response');
       if (slowCatalog && !early) {
         catalog = Completer<http.Response>();
         openEventLocation(
@@ -2977,6 +2973,228 @@ void main() {
       expect(text, findsNothing);
     }
     await mouse.removePointer();
+  });
+
+  for (final phone in [false, true]) {
+    testWidgets(
+      'a shared Games link draws its header and sections before the catalog '
+      '(phone: $phone)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(
+          phone ? const Size(375, 812) : const Size(1280, 800),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        resetEventStandingsMemory();
+        var catalog = Completer<http.Response>();
+        final client = MockClient((request) async {
+          if (request.url.path.endsWith('/directory')) {
+            return http.Response(
+              jsonEncode({
+                'groups': [
+                  {
+                    'title': 'Between rounds',
+                    'cards': [
+                      {
+                        'slug': 'league',
+                        'title': 'League Memorial',
+                        'state': 'current',
+                        'start': '2025-01-01',
+                        'end': '2025-01-09',
+                        'groupIds': ['league'],
+                      },
+                    ],
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return catalog.future;
+        });
+        Tour section(String id, String name) => Tour(
+          id: id,
+          name: name,
+          slug: id,
+          avgElo: 2500,
+          info: const TourInfo(format: 'Swiss', tc: '15+10'),
+          createdAt: DateTime.utc(2025),
+          url: '',
+          tier: 1,
+          dates: [DateTime.utc(2025)],
+          players: const [],
+          groupBroadcastId: 'league',
+        );
+        final container = ProviderContainer(
+          overrides: [
+            desktopEventsReaderProvider.overrideWithValue(
+              DesktopEventsReader(client),
+            ),
+            groupBroadcastRepositoryProvider.overrideWithValue(
+              _WaitingEventGroup(
+                Future.value(
+                  GroupBroadcast(
+                    id: 'league',
+                    createdAt: DateTime.utc(2025),
+                    name: 'League',
+                    search: const [],
+                  ),
+                ),
+                lookupDelay: Duration.zero,
+              ),
+            ),
+            initialGroupToursProvider.overrideWith(
+              (_, _) async => [
+                section('blitz', 'League | Blitz'),
+                section('rapid', 'League | Rapid'),
+              ],
+            ),
+            roundRepositoryProvider.overrideWithValue(_EventRounds()),
+            gamesLocalStorage.overrideWith(
+              (ref) => _RecordedEventBoards(ref, []),
+            ),
+            liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
+            shouldStreamProvider.overrideWith((_) => false),
+          ],
+        );
+        addTearDown(container.dispose);
+        const link = '/events/league/games?tour=rapid';
+        final tabId = openEventLocation(
+          container,
+          parseEventLocation(Uri.parse(link))!,
+        );
+        final addresses = <String>[];
+        container.listen(
+          desktopWebLocationProvider,
+          (_, next) => addresses.add(next),
+          fireImmediately: true,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: CompactWebLayout(
+                  enabled: phone,
+                  child: DesktopEventDetailPane(tabId: tabId),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        // The catalog is still loading. The website's title, the Section
+        // picker on the linked tour and the final tab labels are in place.
+        expect(catalog.isCompleted, isFalse);
+        final heading = find.text(phone ? 'Rapid' : 'League Memorial');
+        expect(heading, findsWidgets);
+        expect(find.text('Standings'), findsWidgets);
+        expect(find.text('Players'), findsNothing);
+        final picker = find.byKey(
+          const ValueKey<(String, String?)>(('Section', 'rapid')),
+        );
+        if (!phone) {
+          expect(picker, findsOneWidget);
+          expect(find.bySemanticsLabel('Loading event tabs'), findsNothing);
+        }
+        final before = phone ? null : tester.getRect(picker);
+        final title = tester.getRect(heading.first);
+        final tabs = tester.getRect(find.text('Standings').first);
+
+        catalog.complete(
+          http.Response(
+            jsonEncode({
+              'card': {
+                'slug': 'league',
+                'title': 'League Memorial',
+                'state': 'current',
+                'start': '2025-01-01',
+                'end': '2025-01-09',
+              },
+              'sections': ['about', 'games', 'players', 'schedule'],
+              'initialSection': 'games',
+              'coverage': ['standings'],
+              'tours': [
+                {'id': 'blitz', 'slug': 'blitz', 'title': 'League | Blitz'},
+                {'id': 'rapid', 'slug': 'rapid', 'title': 'League | Rapid'},
+              ],
+              'canCombine': true,
+              'tour': 'rapid',
+              'rounds': [
+                {'id': 'first', 'slug': 'first', 'title': 'first'},
+              ],
+            }),
+            200,
+          ),
+        );
+        await tester.pumpAndSettle();
+        // Nothing moves, relabels or rewrites the address once it lands.
+        expect(heading, findsWidgets);
+        expect(find.text('Standings'), findsWidgets);
+        expect(find.text('Players'), findsNothing);
+        expect(tester.getRect(heading.first), title);
+        expect(tester.getRect(find.text('Standings').first), tabs);
+        if (!phone) expect(tester.getRect(picker), before);
+        expect(addresses.toSet(), {link});
+        expect(
+          container.read(eventLocationByTabProvider)[tabId]?.tour,
+          'rapid',
+        );
+
+        // Another section of the same event: the header and its tabs stay
+        // while that section's catalog loads.
+        catalog = Completer<http.Response>();
+        container
+            .read(eventLocationByTabProvider.notifier)
+            .update(
+              (values) => {
+                ...values,
+                tabId:
+                    parseEventLocation(
+                      Uri.parse('/events/league/games?tour=blitz'),
+                    )!,
+              },
+            );
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(catalog.isCompleted, isFalse);
+        // The phone heading names the section, which is now Blitz.
+        final switched = find.text(phone ? 'Blitz' : 'League Memorial');
+        expect(switched, findsWidgets);
+        expect(tester.getRect(switched.first), title);
+        expect(find.text('Standings'), findsWidgets);
+        if (!phone) {
+          expect(
+            find.byKey(const ValueKey<(String, String?)>(('Section', 'blitz'))),
+            findsOneWidget,
+          );
+        }
+        catalog.complete(http.Response('', 404));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+        // Let the boards' storage reads and the list's keep-alive finish.
+        for (var second = 0; second < 150; second++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      },
+    );
+  }
+
+  test('only an event that began two UTC days ago is started by date', () {
+    EventCardData card(String? start) => EventCardData.preview(
+      slug: 'event',
+      title: 'Event',
+      state: 'current',
+      start: start,
+    );
+    final now = DateTime.utc(2026, 12, 22, 1);
+    expect(eventBegunBefore(card('2026-12-18'), now), isTrue);
+    expect(eventBegunBefore(card('2026-12-20T09:00:00Z'), now), isTrue);
+    expect(eventBegunBefore(card('2026-12-21'), now), isFalse);
+    expect(eventBegunBefore(card('2026-12-22'), now), isFalse);
+    expect(eventBegunBefore(card(null), now), isFalse);
   });
 
   testWidgets('loading another page appends cards to the directory', (

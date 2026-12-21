@@ -184,11 +184,19 @@ TextStyle _eventMetaStyle(BuildContext context) =>
 // A verified broadcast has its own overview, round list and standings.
 // The website can enrich these with editorial content, sections and news.
 class _BroadcastPreview {
-  const _BroadcastPreview(this.tour, this.rounds, this.homeImage);
+  const _BroadcastPreview(
+    this.tour,
+    this.rounds,
+    this.homeImage, {
+    this.groupTours = const [],
+  });
 
   final Tour tour;
   final List<Round> rounds;
   final String? homeImage;
+
+  /// Every section of the tour's group, as the website lists them.
+  final List<Tour> groupTours;
   String? get image => homeImage ?? tour.image;
 
   List<Map<String, dynamic>> entries(EventSection? section) {
@@ -237,7 +245,26 @@ class _BroadcastPreview {
             {'id': round.id, 'slug': round.slug, 'title': round.name},
         ],
         entries: entries(location.section),
+        tours: sections,
+        // The website offers Combined for every group of several sections.
+        canCombine: groupTours.length > 1,
       );
+
+  // The website lists the group's sections and puts the tour first when it
+  // is missing from them. Draw the same picker before its catalog arrives.
+  List<Map<String, dynamic>> get sections {
+    final members = [
+      for (final item in groupTours)
+        if (item.id.isNotEmpty && item.slug.isNotEmpty) item,
+    ];
+    return [
+          if (members.length > 1 && !members.any((item) => item.id == tour.id))
+            tour,
+          if (members.length > 1) ...members,
+        ]
+        .map((item) => {'id': item.id, 'slug': item.slug, 'title': item.name})
+        .toList();
+  }
 }
 
 // The server chooses the live section for this exact URL. A larger sibling
@@ -328,8 +355,13 @@ class DesktopEventDetailPane extends HookConsumerWidget {
 
     // Share the requests already needed for the first board. Subscribe from
     // the first primary frame so an auto-disposed round list isn't read twice.
-    _BroadcastPreview? readBroadcast(String groupId, String primary) {
-      final group = ref.watch(_eventBroadcastProvider(groupId)).valueOrNull;
+    _BroadcastPreview? readBroadcast(
+      String groupId,
+      String primary, {
+      GroupBroadcast? loaded,
+    }) {
+      final group =
+          loaded ?? ref.watch(_eventBroadcastProvider(groupId)).valueOrNull;
       final tours = ref.watch(initialGroupToursProvider(groupId)).valueOrNull;
       final rounds = ref.watch(initialTourRoundsProvider(primary)).valueOrNull;
       final tour = tours?.where((item) => item.id == primary).firstOrNull;
@@ -338,6 +370,10 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         tour,
         rounds ?? const [],
         preview?.card.image,
+        groupTours: [
+          for (final item in tours!)
+            if (item.groupBroadcastId == groupId && !item.isMirror) item,
+        ],
       );
     }
 
@@ -487,7 +523,18 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     // The broadcast is independent of the website catalog. A failed catalog
     // lookup must not tear down a game that is already on the screen.
     Widget pending(Widget content, {bool loading = false}) {
-      final card = preview?.card;
+      // The Events list's own first page is held at the edge and usually
+      // answers in about 0.1 s, long before this event's catalog. Its card
+      // for this exact address is the website's own title, artwork and
+      // dates, so the header is drawn once, as it will stay.
+      final listed =
+          active &&
+                  loading &&
+                  (preview != null || location.tour != null) &&
+                  location.edition == preview?.card.edition
+              ? eventCardFromDirectory(ref, location)
+              : null;
+      final card = listed ?? preview?.card;
       final previous = retained.value;
       if (previous != null &&
           previous.details.card.slug == location.slug &&
@@ -559,7 +606,50 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           );
         }
       }
-      final currentCard = card?.slug == location.slug ? card : null;
+      // A shared link names its tour. The broadcast records the Games pane
+      // reads anyway also name the group's sections and rounds, so the full
+      // header (Section and Round pickers included) need not wait for the
+      // website's catalog either.
+      final linkedTour = location.tour;
+      // Switching sections keeps this event's own card (from the page just
+      // shown) instead of blanking the header until the new catalog lands.
+      final shown = previous?.details.card;
+      final early =
+          shown != null &&
+                  shown.slug == location.slug &&
+                  previous!.request.edition == location.edition
+              ? shown
+              : listed ??
+                  (preview?.card.slug == location.slug ? preview?.card : null);
+      if (early != null &&
+          active &&
+          linkedTour != null &&
+          location.coverage == null &&
+          !location.combined &&
+          const {
+            EventSection.games,
+            EventSection.players,
+            EventSection.about,
+            EventSection.schedule,
+          }.contains(location.section)) {
+        final group =
+            ref.watch(_eventBroadcastProvider(linkedTour)).valueOrNull;
+        final current =
+            group == null
+                ? null
+                : readBroadcast(group.id, linkedTour, loaded: group);
+        if (current != null) {
+          return _EventPage(
+            tabId: tabId,
+            location: location,
+            details: current.details(early, location),
+            broadcast: current,
+            provisional: true,
+            retryRefresh: loading ? null : retry,
+          );
+        }
+      }
+      final currentCard = early;
       if (currentCard == null && !loading && !phone) return content;
       return _EventPreviewPane(
         card: currentCard,
