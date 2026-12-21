@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart'
-    show kRawPgnModeDescription;
+    show kRawPgnModeDescription, rawPgnModeSettingsTooltip;
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -394,6 +396,12 @@ class SettingsNotationSection extends ConsumerWidget {
       );
     }
     final n = ref.read(boardSettingsProviderNew.notifier);
+    // The bound key, as the board's shortcut map has it (rebindable).
+    final rawPgnShortcut =
+        (ref.watch(keyboardShortcutsProvider).valueOrNull ??
+                BoardShortcutMap(defaultBoardShortcuts()))
+            .chordsFor(BoardActionKey.toggleRawPgn)
+            .firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -440,9 +448,14 @@ class SettingsNotationSection extends ConsumerWidget {
               description: kRawPgnModeDescription,
               onToggle: () => unawaited(n.toggleRawPgnMode(!board.rawPgnMode)),
               toggled: board.rawPgnMode,
-              trailing: SettingsSwitch(
-                value: board.rawPgnMode,
-                onChange: (v) => unawaited(n.toggleRawPgnMode(v)),
+              trailing: DesktopTooltip(
+                message: rawPgnModeSettingsTooltip(
+                  rawPgnShortcut == null ? null : rawPgnShortcut.label,
+                ),
+                child: SettingsSwitch(
+                  value: board.rawPgnMode,
+                  onChange: (v) => unawaited(n.toggleRawPgnMode(v)),
+                ),
               ),
             ),
           ],
