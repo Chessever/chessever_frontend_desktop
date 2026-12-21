@@ -15104,6 +15104,10 @@ class _LibraryBoardPreviewPanelState
       isResolvingNotation: widget.isResolvingNotation,
       layoutMode: NotationLayoutMode.inline,
       useFigurine: settings.useFigurine,
+      // Raw PGN mode reaches the preview too; until settings load it shows
+      // raw PGN, as the board does.
+      rawPgnMode:
+          ref.watch(boardSettingsProviderNew).valueOrNull?.rawPgnMode ?? true,
       pieceAssets: settings.pieceAssets,
       onLayoutModeChanged: (_) {},
       onPlyChanged: widget.onPlyChanged,
@@ -15499,6 +15503,7 @@ class _LibraryNotationPreview extends StatefulWidget {
     required this.isResolvingNotation,
     required this.layoutMode,
     required this.useFigurine,
+    this.rawPgnMode = false,
     required this.pieceAssets,
     required this.onLayoutModeChanged,
     required this.onPlyChanged,
@@ -15515,6 +15520,7 @@ class _LibraryNotationPreview extends StatefulWidget {
   final bool isResolvingNotation;
   final NotationLayoutMode layoutMode;
   final bool useFigurine;
+  final bool rawPgnMode;
   final cg.PieceAssets? pieceAssets;
   final ValueChanged<NotationLayoutMode> onLayoutModeChanged;
   final ValueChanged<int> onPlyChanged;
@@ -15645,6 +15651,7 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
                 game: widget.game,
                 activePointer: _activePointer,
                 direction: direction,
+                mainlineOnly: widget.rawPgnMode,
               );
       if (target != null) _jumpToPointer(target);
       return KeyEventResult.handled;
@@ -15677,6 +15684,7 @@ class _LibraryNotationPreviewState extends State<_LibraryNotationPreview> {
                 layoutModeController: _layoutModeController,
                 visibleMoveOrderController: _visibleMoveOrderController,
                 useFigurine: widget.useFigurine,
+                rawPgnMode: widget.rawPgnMode,
                 pieceAssets: widget.pieceAssets,
                 showHeader: false,
               ),

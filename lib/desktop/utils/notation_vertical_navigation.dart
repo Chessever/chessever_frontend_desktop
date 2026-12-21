@@ -30,17 +30,18 @@ ChessMovePointer? notationVerticalPointer({
   int autoCollapseDepth = kDefaultNotationAutoCollapseDepth,
   int autoCollapseMoveThreshold = kDefaultNotationAutoCollapseMoveThreshold,
 }) {
-  final order = visibleMoveOrder == null || visibleMoveOrder.isEmpty
-      ? visibleNotationMoveOrder(
-          game: game,
-          activePointer: activePointer,
-          forcedOpenIds: forcedOpenIds,
-          collapsedIds: collapsedIds,
-          expandedIds: expandedIds,
-          autoCollapseDepth: autoCollapseDepth,
-          autoCollapseMoveThreshold: autoCollapseMoveThreshold,
-        )
-      : visibleMoveOrder;
+  final order =
+      visibleMoveOrder == null || visibleMoveOrder.isEmpty
+          ? visibleNotationMoveOrder(
+            game: game,
+            activePointer: activePointer,
+            forcedOpenIds: forcedOpenIds,
+            collapsedIds: collapsedIds,
+            expandedIds: expandedIds,
+            autoCollapseDepth: autoCollapseDepth,
+            autoCollapseMoveThreshold: autoCollapseMoveThreshold,
+          )
+          : visibleMoveOrder;
   return notationVerticalPointerInOrder(
     order: order,
     activePointer: activePointer,
@@ -53,12 +54,16 @@ ChessMovePointer? notationVerticalPointer({
 /// This preserves the original ladder-mode behavior: rows contain white/black
 /// pairs, and vertical movement keeps the closest white/black column instead
 /// of using inline branch anchors.
+///
+/// [mainlineOnly] (raw PGN mode) walks the mainline rows alone, as the
+/// ladder then draws them: every white move paired with its reply.
 ChessMovePointer? notationLadderVerticalPointer({
   required ChessGame game,
   required ChessMovePointer activePointer,
   required NotationVerticalDirection direction,
+  bool mainlineOnly = false,
 }) {
-  final rows = notationNavigationRows(game);
+  final rows = notationNavigationRows(game, mainlineOnly: mainlineOnly);
   if (rows.isEmpty) return null;
 
   if (activePointer.isEmpty) {
@@ -203,11 +208,12 @@ _visibleNotationModel({
           autoCollapseDepth: autoCollapseDepth,
           autoCollapseMoveThreshold: autoCollapseMoveThreshold,
         );
-        final collapsed = effectiveForcedOpenIds.contains(headId)
-            ? false
-            : (defaultCollapsed
-                  ? !expandedIds.contains(headId)
-                  : collapsedIds.contains(headId));
+        final collapsed =
+            effectiveForcedOpenIds.contains(headId)
+                ? false
+                : (defaultCollapsed
+                    ? !expandedIds.contains(headId)
+                    : collapsedIds.contains(headId));
         if (collapsed) {
           tokens.add(headPointer);
           addAnchor(headPointer);
@@ -370,17 +376,21 @@ List<ChessMovePointer> renderedNotationVerticalMoveOrder({
 }
 
 /// Row model used by ladder-mode vertical navigation.
-List<NotationNavigationRow> notationNavigationRows(ChessGame game) {
+List<NotationNavigationRow> notationNavigationRows(
+  ChessGame game, {
+  bool mainlineOnly = false,
+}) {
   final tree = NotationTreeBuilder.build(game);
   final rows = <NotationNavigationRow>[];
-  _appendLineRows(tree.mainline, rows);
+  _appendLineRows(tree.mainline, rows, mainlineOnly: mainlineOnly);
   return rows;
 }
 
 void _appendLineRows(
   List<NotationMoveNode> line,
-  List<NotationNavigationRow> rows,
-) {
+  List<NotationNavigationRow> rows, {
+  bool mainlineOnly = false,
+}) {
   final moves = line.map((node) => node.move).toList(growable: false);
   var i = 0;
   while (i < line.length) {
@@ -392,7 +402,7 @@ void _appendLineRows(
       white = first;
       if (i + 1 < line.length &&
           !line[i + 1].isWhiteMove &&
-          notationVariationsAfterMove(moves, i).isEmpty) {
+          (mainlineOnly || notationVariationsAfterMove(moves, i).isEmpty)) {
         black = line[i + 1];
       }
     } else {
@@ -410,8 +420,13 @@ void _appendLineRows(
     }
 
     void appendVariations(int renderedIndex) {
-      for (final placement in notationVariationsAfterMove(moves, renderedIndex)) {
-        final variation = line[placement.ownerIndex].variations[placement.variationIndex];
+      if (mainlineOnly) return;
+      for (final placement in notationVariationsAfterMove(
+        moves,
+        renderedIndex,
+      )) {
+        final variation =
+            line[placement.ownerIndex].variations[placement.variationIndex];
         _appendLineRows(variation.moves, rows);
       }
     }

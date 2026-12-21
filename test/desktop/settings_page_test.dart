@@ -123,7 +123,7 @@ void main() {
     await _tap(tester, _inRow('Sound set', 'Play'));
     await _tap(tester, _inRow('Pieces in moves', 'Figurines'));
     await _tap(tester, _inRow('Move list layout', 'Columns'));
-    await _tap(tester, find.text('Mainline only'));
+    await _tap(tester, find.text('Raw PGN mode'));
     await _tap(tester, find.text('Move sounds'));
     expect(settingsWrites, [
       'toggleMoveNavigation:true',

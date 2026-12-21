@@ -89,6 +89,7 @@ ShortcutGroup shortcutGroupFor(BoardActionKey action) {
     BoardActionKey.showEventInfo => ShortcutGroup.games,
     BoardActionKey.openBoardSettings ||
     BoardActionKey.switchNotationView ||
+    BoardActionKey.toggleRawPgn ||
     BoardActionKey.rightRailPreviousTab ||
     BoardActionKey.rightRailNextTab ||
     BoardActionKey.rightRailPreviousTable ||

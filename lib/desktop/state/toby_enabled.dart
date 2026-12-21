@@ -25,6 +25,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
+import 'package:chessever/desktop/state/account_bool_sync.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 
@@ -108,130 +109,16 @@ final tobyAccountStoreProvider = Provider<TobyAccountStore>(
   (ref) => const SupabaseTobyAccountStore(),
 );
 
-/// The ordering rules between the device value and the account, free of
-/// Flutter so they can be tested alone. A Dart port of chessever.com's
-/// `createRawPgnSync`.
-class TobyAccountSync {
+/// The ordering rules between the device value and the account
+/// ([AccountBoolSync]), with Toby's default.
+class TobyAccountSync extends AccountBoolSync {
   TobyAccountSync({
-    required this.readRemote,
-    required this.writeRemote,
-    required this.readLocal,
-    required this.writeLocal,
-    this.defaultValue = kTobyEnabledDefault,
-  });
-
-  final Future<bool?> Function(String userId) readRemote;
-  final Future<void> Function(String userId, bool value) writeRemote;
-  final bool Function() readLocal;
-  final void Function(bool value) writeLocal;
-  final bool defaultValue;
-
-  String? _userId;
-
-  /// What we believe the account holds; null when unknown or absent.
-  bool? _remote;
-
-  /// Bumped on every account change so a stale pull cannot apply.
-  int _generation = 0;
-
-  /// The reader flipped the switch while a pull was in flight: it loses.
-  bool _editedDuringPull = false;
-  bool _pulling = false;
-  Future<void> _writes = Future<void>.value();
-  final Set<Future<void>> _inflight = <Future<void>>{};
-
-  void _track(Future<void> request) {
-    _inflight.add(request);
-    unawaited(request.whenComplete(() => _inflight.remove(request)));
-  }
-
-  void _push(String id, bool value) {
-    final at = _generation;
-    _remote = value;
-    _writes = _writes.then((_) => writeRemote(id, value)).catchError((
-      Object error,
-    ) {
-      debugPrint('Toby setting could not be saved to the account: $error');
-      // Forgetting the belief makes the next local change try again.
-      if (_generation == at && _remote == value) _remote = null;
-    });
-    _track(_writes);
-  }
-
-  void _pull(String id) {
-    final at = _generation;
-    _pulling = true;
-    _editedDuringPull = false;
-    Future<bool?> read;
-    try {
-      read = readRemote(id);
-    } catch (error) {
-      read = Future<bool?>.error(error);
-    }
-    final request = read.then<void>(
-      (stored) {
-        if (_generation != at) return;
-        _pulling = false;
-        final local = readLocal();
-        if (_editedDuringPull) {
-          // The reader's latest word is the value, on both sides.
-          if (stored != local) {
-            _push(id, local);
-          } else {
-            _remote = stored;
-          }
-          return;
-        }
-        if (stored == null) {
-          // No choice on the account yet. A non-default device choice is
-          // worth keeping; the default needs no row to say it.
-          if (local != defaultValue) _push(id, local);
-          return;
-        }
-        _remote = stored;
-        if (stored != local) writeLocal(stored);
-      },
-      onError: (Object error) {
-        if (_generation == at) _pulling = false;
-        // Unreachable account: the device value stands, and a later local
-        // change still pushes because the account value is still unknown.
-        debugPrint('Toby setting could not be read from the account: $error');
-      },
-    );
-    _track(request);
-  }
-
-  /// The signed-in (non-guest) account changed; null when there is none.
-  void setUser(String? next) {
-    final id = next?.trim();
-    final normalized = id == null || id.isEmpty ? null : id;
-    if (normalized == _userId) return;
-    _generation += 1;
-    _userId = normalized;
-    _remote = null;
-    _pulling = false;
-    _editedDuringPull = false;
-    if (normalized != null) _pull(normalized);
-  }
-
-  /// The device value was written by the reader.
-  void localChanged() {
-    if (_pulling) _editedDuringPull = true;
-    final id = _userId;
-    if (id == null || _pulling) return;
-    final local = readLocal();
-    if (_remote == local) return;
-    _push(id, local);
-  }
-
-  /// Settles every request in flight. Tests await it.
-  Future<void> idle() async {
-    while (_inflight.isNotEmpty) {
-      await Future.wait(
-        _inflight.toList().map((f) => f.catchError((Object _) {})),
-      );
-    }
-  }
+    required super.readRemote,
+    required super.writeRemote,
+    required super.readLocal,
+    required super.writeLocal,
+    super.defaultValue = kTobyEnabledDefault,
+  }) : super(label: 'Toby setting');
 }
 
 /// The account a value is synced for: a permanent, current account. Guests

@@ -102,6 +102,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
 import 'package:chessever/desktop/state/pgn_intake.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/player_hover_rounds.dart';
 import 'package:chessever/desktop/state/user_move_nags.dart';
@@ -1753,6 +1754,24 @@ class _BoardPaneContent extends HookConsumerWidget {
     final notationRawPgnMode = ref.watch(
       boardSettingsProviderNew.select((s) => s.valueOrNull?.rawPgnMode ?? true),
     );
+    // Turning raw PGN mode on while the cursor sits in a side line moves it
+    // to the mainline move the line branches from, so the board never shows
+    // a position the notation hides. The game itself is not touched.
+    final previousRawPgnMode = useRef<bool?>(null);
+    useEffect(() {
+      final wasOn = previousRawPgnMode.value;
+      previousRawPgnMode.value = notationRawPgnMode;
+      if (wasOn != false || !notationRawPgnMode) return null;
+      final from = pointer.value;
+      final branch = rawPgnModeMainlinePointer(chessGame.value, from);
+      if (branch == null) return null;
+      // After this frame: the cursor is not moved while the board builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !identical(pointer.value, from)) return;
+        pointer.value = branch;
+      });
+      return null;
+    }, [notationRawPgnMode]);
     final notationPieceAssets = ref.watch(
       boardSettingsProviderNew.select(
         (s) =>
@@ -3769,7 +3788,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         current: currentPointer,
         next: next,
       );
-      if (options == null) {
+      // Raw PGN mode shows no side lines, so a step follows the mainline
+      // without asking, as the phone hides its next-move picker.
+      if (options == null || notationRawPgnMode) {
         goNext();
         return;
       }
@@ -3829,6 +3850,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                 game: chessGame.value,
                 activePointer: pointer.value,
                 direction: direction,
+                mainlineOnly: notationRawPgnMode,
               );
       if (target == null) return;
       setPointerFromNavigation(target);
@@ -3858,7 +3880,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     // switch between variations. When no sibling exists at this column
     // we fall back to stepping one move so the keys never feel dead.
     void goPrevVariation() {
-      final swap = _siblingCycle(chessGame.value, pointer.value, -1);
+      // Raw PGN mode hides the sibling lines, so this steps instead.
+      final swap =
+          notationRawPgnMode
+              ? null
+              : _siblingCycle(chessGame.value, pointer.value, -1);
       if (swap != null) {
         pointer.value = swap;
         if (_shouldPlaySounds(ref, activeTabId)) {
@@ -3871,7 +3897,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void goNextVariation() {
-      final swap = _siblingCycle(chessGame.value, pointer.value, 1);
+      // Raw PGN mode hides the sibling lines, so this steps instead.
+      final swap =
+          notationRawPgnMode
+              ? null
+              : _siblingCycle(chessGame.value, pointer.value, 1);
       if (swap != null) {
         pointer.value = swap;
         if (_shouldPlaySounds(ref, activeTabId)) {
@@ -6198,7 +6228,9 @@ class _BoardPaneContent extends HookConsumerWidget {
     // `cursor - 1` (history[0] is the start position).
     LichessMoveAnnotation? boardAnnotation;
     NagDisplay? boardAnnotationGlyph;
-    if (cursor > 0) {
+    // Raw PGN mode draws no move badge on the board either, as on the
+    // phone: no symbol, report verdict or glyph, the reader's own included.
+    if (cursor > 0 && !notationRawPgnMode) {
       final userNagsForTab =
           ref.watch(
             userMoveNagsProvider.select((m) => m[activeTabId ?? '__none__']),
@@ -6226,7 +6258,12 @@ class _BoardPaneContent extends HookConsumerWidget {
       boardAnnotationGlyph = resolved.glyph;
     }
     final boardAnnotationSquare = currentPly.lastMoveSquare;
-    final pgnShapes = _shapesFromPgnComments(currentPly.comments).toList();
+    // The move's `[%cal]` / `[%csl]` graphic commentary. Raw PGN mode hides
+    // it, as on the phone; it stays in the game and comes back with the
+    // annotations.
+    final storedPgnShapes =
+        _shapesFromPgnComments(currentPly.comments).toList();
+    final pgnShapes = notationRawPgnMode ? const <cg.Shape>[] : storedPgnShapes;
 
     // End-of-game effect: only fires on the PGN's original decided ply. The
     // overlay is IgnorePointer, so the result animation remains visible without
@@ -6499,6 +6536,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                 .read(boardSettingsProviderNew.notifier)
                 .toggleNotationInline(nextInline),
           );
+          return true;
+        case BoardActionKey.toggleRawPgn:
+          toggleRawPgnMode(ref);
           return true;
         case BoardActionKey.rightRailPreviousTab:
           switchRightRailPage(-1);
@@ -6960,6 +7000,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         ),
         useFigurine: notationUseFigurine,
         rawPgnMode: notationRawPgnMode,
+        onToggleRawPgnMode:
+            () => invokeBoardAction(BoardActionKey.toggleRawPgn),
+        rawPgnModeShortcutLabel: shortcutLabelFor(BoardActionKey.toggleRawPgn),
         pieceAssets: notationPieceAssets,
         layoutModeController: layoutModeController,
         variationCollapseController: notationVariationCollapseController,
@@ -7123,6 +7166,9 @@ class _BoardPaneContent extends HookConsumerWidget {
 
         onOpenBoardSettings: openBoardSettingsTab,
         onOpenPositionSetup: openPositionSetup,
+        rawPgnMode: notationRawPgnMode,
+        onToggleRawPgnMode:
+            () => invokeBoardAction(BoardActionKey.toggleRawPgn),
         restoreAnalysis: hasAnalysisRecovery,
         onClearAnalysis:
             hasAnalysisRecovery ||
@@ -7610,7 +7656,12 @@ class _BoardPaneContent extends HookConsumerWidget {
                             showBoardMoveDecorations
                                 ? (shapes) => setMoveGraphicCommentary(
                                   pointer.value,
-                                  shapes,
+                                  // Arrows hidden by raw PGN mode cannot be
+                                  // seen, so they are never erased: a shape
+                                  // drawn meanwhile joins them.
+                                  notationRawPgnMode
+                                      ? {...storedPgnShapes, ...shapes}
+                                      : shapes,
                                 )
                                 : null,
                         whiteClock: whiteClockRaw,
@@ -10268,6 +10319,32 @@ List<(String, List<String>)> boardPlyReplayForTesting(
 @visibleForTesting
 void clearBoardPlyReplaysForTesting() => _recentPlyReplays.clear();
 
+/// Where the cursor goes when raw PGN mode hides the side line it is in: the
+/// mainline position the line branches from. A line stored on mainline move
+/// `i` either replaces it (its first move has the same turn, see
+/// `notationVariationsAfterMove`) and branches from `[i - 1]`, or the start
+/// for `i == 0`, or continues after it and branches from `[i]`. Null when the
+/// cursor is already on the mainline or the pointer does not resolve.
+@visibleForTesting
+ChessMovePointer? rawPgnModeMainlinePointer(
+  ChessGame game,
+  ChessMovePointer pointer,
+) {
+  if (pointer.length <= 1) return null;
+  final owner = pointer[0];
+  final mainline = game.mainline;
+  if (owner < 0 || owner >= mainline.length) return null;
+  final ownerMove = mainline[owner];
+  final variations = ownerMove.variations ?? const <ChessLine>[];
+  final index = pointer[1];
+  if (index < 0 || index >= variations.length) return null;
+  final branch = variations[index];
+  final replacesOwner =
+      branch.isNotEmpty && branch.first.turn == ownerMove.turn;
+  if (!replacesOwner) return <int>[owner];
+  return owner > 0 ? <int>[owner - 1] : const <int>[];
+}
+
 /// Exercises the same tree replay used by the visible Board badge.
 @visibleForTesting
 Square? boardMoveBadgeSquareForTesting(
@@ -10730,6 +10807,7 @@ Intent? _intentFor(BoardActionKey action) {
     case BoardActionKey.enterNullMove:
     case BoardActionKey.deleteVariation:
     case BoardActionKey.switchNotationView:
+    case BoardActionKey.toggleRawPgn:
     case BoardActionKey.rightRailPreviousTab:
     case BoardActionKey.rightRailNextTab:
     case BoardActionKey.rightRailPreviousTable:

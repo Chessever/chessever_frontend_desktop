@@ -22,6 +22,7 @@ import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/raw_pgn_toggle_button.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
 import 'package:chessever/desktop/utils/notation_move_timing.dart';
@@ -341,6 +342,8 @@ class NotationLadderView extends StatefulWidget {
     this.scrollController,
     this.useFigurine = false,
     this.rawPgnMode = false,
+    this.onToggleRawPgnMode,
+    this.rawPgnModeShortcutLabel,
     this.pieceAssets,
     this.layoutModeController,
     this.onSwitchLayout,
@@ -484,6 +487,15 @@ class NotationLadderView extends StatefulWidget {
   /// classification badges) is hidden, as on the phone. A display filter
   /// only; it never widens what may be copied out of the game.
   final bool rawPgnMode;
+
+  /// Flips the reader's raw PGN setting. When set, the header shows the
+  /// quick switch ([RawPgnToggleButton]) and, while raw PGN mode is on, the
+  /// move menu's annotations item turns it off (the per-view hide toggle
+  /// could not show what the setting hides).
+  final VoidCallback? onToggleRawPgnMode;
+
+  /// The bound key for [onToggleRawPgnMode], shown in its tooltip.
+  final String? rawPgnModeShortcutLabel;
   final PieceAssets? pieceAssets;
 
   @override
@@ -736,7 +748,16 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     }
   }
 
+  /// The move menu's annotations item turns raw PGN mode off rather than
+  /// flipping a per-view toggle the setting would keep overriding.
+  bool get _annotationsItemTurnsOffRawPgn =>
+      widget.rawPgnMode && widget.onToggleRawPgnMode != null;
+
   void _toggleAllAnnotationsFromMenu() {
+    if (_annotationsItemTurnsOffRawPgn) {
+      widget.onToggleRawPgnMode!();
+      return;
+    }
     setState(() {
       _annotationsHidden = !_annotationsHidden;
     });
@@ -1060,6 +1081,9 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,
+                      rawPgnMode: widget.rawPgnMode,
+                      onToggleRawPgnMode: widget.onToggleRawPgnMode,
+                      rawPgnModeShortcutLabel: widget.rawPgnModeShortcutLabel,
                     )
                     : null,
             child: Flexible(
@@ -3800,6 +3824,9 @@ class _Header extends StatelessWidget {
     required this.layout,
     this.onSwitchLayout,
     this.trailing,
+    this.rawPgnMode = false,
+    this.onToggleRawPgnMode,
+    this.rawPgnModeShortcutLabel,
   });
 
   final double availableHeight;
@@ -3807,6 +3834,9 @@ class _Header extends StatelessWidget {
   final NotationHeaderMetadata metadata;
   final NotationLayoutMode layout;
   final VoidCallback? onSwitchLayout;
+  final bool rawPgnMode;
+  final VoidCallback? onToggleRawPgnMode;
+  final String? rawPgnModeShortcutLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -3817,7 +3847,10 @@ class _Header extends StatelessWidget {
     final dense = availableHeight < 330;
     final singleLine = availableHeight < 122;
     final showTitle =
-        metadata.hasAny || trailing != null || onSwitchLayout != null;
+        metadata.hasAny ||
+        trailing != null ||
+        onSwitchLayout != null ||
+        onToggleRawPgnMode != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3848,6 +3881,14 @@ class _Header extends StatelessWidget {
                   ),
                 ),
                 if (trailing != null) trailing!,
+                if (onToggleRawPgnMode != null)
+                  RawPgnToggleButton(
+                    key: const ValueKey('notation-raw-pgn-toggle'),
+                    active: rawPgnMode,
+                    onPress: onToggleRawPgnMode!,
+                    shortcutLabel: rawPgnModeShortcutLabel,
+                    compact: compact,
+                  ),
                 if (onSwitchLayout != null)
                   DesktopHeaderIconButton(
                     key: const ValueKey('notation-layout-toggle'),
@@ -4578,17 +4619,25 @@ class _LadderChipState extends State<_LadderChip>
         if (canAnnotate || commentActions.isNotEmpty) ...[
           const DesktopContextMenuDivider<Object>(),
           ...commentActions,
-          DesktopContextMenuItem<Object>(
-            value: _LadderAction.toggleAllAnnotations,
-            icon:
-                (notationState?._effectiveAnnotationsHidden ?? false)
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-            label:
-                (notationState?._effectiveAnnotationsHidden ?? false)
-                    ? 'Show All Annotations'
-                    : 'Hide All Annotations',
-          ),
+          if (notationState?._annotationsItemTurnsOffRawPgn ?? false)
+            DesktopContextMenuItem<Object>(
+              value: _LadderAction.toggleAllAnnotations,
+              icon: Icons.data_object_rounded,
+              label: 'Turn Off Raw PGN',
+              shortcut: notationState?.widget.rawPgnModeShortcutLabel,
+            )
+          else
+            DesktopContextMenuItem<Object>(
+              value: _LadderAction.toggleAllAnnotations,
+              icon:
+                  (notationState?._effectiveAnnotationsHidden ?? false)
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+              label:
+                  (notationState?._effectiveAnnotationsHidden ?? false)
+                      ? 'Show All Annotations'
+                      : 'Hide All Annotations',
+            ),
           if (canQualityAnnotate)
             _ladderNagPaletteEntry(
               activeNags: widget.nags.toSet(),
