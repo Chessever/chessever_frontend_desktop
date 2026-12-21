@@ -31,6 +31,24 @@ case "${WEB_DEPLOY_TARGET:-both}" in
   apex) configs=(wrangler.web.apex.jsonc) ;;
   *) echo "Unknown WEB_DEPLOY_TARGET" >&2; exit 1 ;;
 esac
+WRANGLER=(npx --yes "wrangler@${WRANGLER_VERSION:-4}")
+# The signed-out Likes and Events previews return 503 without these. The apex
+# Worker is a separate deployment, so it needs its own copies of both secrets.
+required_secrets=(SIGNIN_PREVIEW_SUPABASE_URL SIGNIN_PREVIEW_SUPABASE_SERVICE_ROLE)
+missing_secrets() {
+  local config="$1" list="$2" name
+  for name in "${required_secrets[@]}"; do
+    if ! printf '%s\n' "$list" | grep -Eq '"name"[[:space:]]*:[[:space:]]*"'"$name"'"'; then
+      echo "$config is missing Worker secret $name; signed-out Likes/Events previews return 503 without it." >&2
+      return 1
+    fi
+  done
+}
 for config in "${configs[@]}"; do
-  npx --yes "wrangler@${WRANGLER_VERSION:-4}" deploy -c "$config" "$@"
+  if secrets="$("${WRANGLER[@]}" secret list -c "$config" 2>/dev/null)"; then
+    missing_secrets "$config" "$secrets" || exit 1
+  fi
+  "${WRANGLER[@]}" deploy -c "$config" "$@"
+  secrets="$("${WRANGLER[@]}" secret list -c "$config" 2>/dev/null || true)"
+  missing_secrets "$config" "$secrets" || exit 1
 done
