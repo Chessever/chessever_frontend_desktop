@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
@@ -10,6 +11,7 @@ import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +44,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
           lifetimeSeatsProvider.overrideWith(
             (_) async => inventory == null ? 91 : await inventory(),
           ),
@@ -643,7 +648,8 @@ class _Checkout extends SitePremiumCheckout {
   final opened = <Uri>[];
 
   @override
-  Future<bool> alreadyPremium() async => active;
+  Future<EntitlementSnapshot> membership() async =>
+      EntitlementSnapshot(isActive: active);
   @override
   Future<String> accessToken(String account) async => 'example';
   @override

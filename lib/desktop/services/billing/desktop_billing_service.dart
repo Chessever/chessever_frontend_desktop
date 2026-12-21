@@ -392,6 +392,7 @@ class EntitlementSnapshot {
     this.expiresAt,
     this.willRenew = false,
     this.productId = '',
+    this.interval,
     this.status,
     this.inBillingGracePeriod = false,
   });
@@ -415,6 +416,11 @@ class EntitlementSnapshot {
 
   /// Stripe product id of the active plan, or empty when not subscribed.
   final String productId;
+
+  /// The web plan's billing interval (`month`, `year`, `lifetime`), from the
+  /// subscription row. Null for store purchases; their period is in
+  /// [productId].
+  final String? interval;
 
   /// Raw lifecycle status from the backend ('active' | 'trialing' |
   /// 'past_due' | 'canceled' | 'paused'). 'past_due' with [isActive] still
@@ -449,6 +455,7 @@ class EntitlementSnapshot {
               cancelAt == null &&
               !(json['product_id'] as String? ?? '').startsWith('rc_promo_')),
       productId: json['product_id'] as String? ?? '',
+      interval: json['interval'] as String?,
       status: status,
       inBillingGracePeriod: isActive && status == 'past_due',
     );
@@ -463,6 +470,7 @@ class EntitlementSnapshot {
       expiresAt == other.expiresAt &&
       willRenew == other.willRenew &&
       productId == other.productId &&
+      interval == other.interval &&
       status == other.status &&
       inBillingGracePeriod == other.inBillingGracePeriod;
 
@@ -474,6 +482,7 @@ class EntitlementSnapshot {
     expiresAt,
     willRenew,
     productId,
+    interval,
     status,
     inBillingGracePeriod,
   );
