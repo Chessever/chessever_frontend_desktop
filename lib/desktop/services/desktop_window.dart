@@ -41,6 +41,10 @@ class DesktopWindow {
   static const Size pictureInPictureDefaultSize = pictureInPictureMinSize;
   static String get windowTitle => DesktopBuildIdentity.current.displayName;
 
+  /// The displays [initialize] read, for the window-state restore that
+  /// follows it at launch. Null when they could not be read.
+  static List<DesktopDisplayArea>? startupDisplays;
+
   static Future<void> initialize({bool pictureInPicture = false}) async {
     if (!(hostIsMacOS || hostIsWindows || hostIsLinux)) {
       return;
@@ -124,6 +128,7 @@ class DesktopWindow {
         for (final display in await screenRetriever.getAllDisplays())
           DesktopDisplayArea.fromDisplay(display),
       ];
+      if (displays.isNotEmpty) startupDisplays = displays;
       final cursorPosition = await screenRetriever.getCursorScreenPoint();
       final perMonitorScaling = desktopUsesPerMonitorScaling;
       final windowScale = windowManager.getDevicePixelRatio();

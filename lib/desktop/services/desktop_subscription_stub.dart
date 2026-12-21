@@ -237,7 +237,14 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
       unawaited(refreshFromBackend());
     });
     unawaited(_loadOfflineVerification(_generation, _accountId));
-    unawaited(refreshFromBackend(forceSessionRefresh: true));
+    // Not forced at launch: /entitlement reads the subscriptions table and
+    // the token only names the account, so a fresh token adds nothing but
+    // an auth round trip per window (and one more refresh-token rotation
+    // racing the other windows). An expired session is still refreshed,
+    // and a 401/403 retries once with a forced refresh
+    // (DesktopBillingService.currentEntitlement). Billing returns and
+    // account changes keep forcing.
+    unawaited(refreshFromBackend());
   }
 
   void _onAuthChange(DesktopAccountIdentity? identity) {

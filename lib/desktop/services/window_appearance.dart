@@ -12,11 +12,12 @@ WindowMethodChannel _channel(String id) => WindowMethodChannel(
 Future<void> initializeWindowAppearance(
   ProviderContainer container, {
   required bool primary,
+  WindowController? current,
 }) async {
   final mode = container.read(themeModeProvider.notifier);
   await mode.restore();
   try {
-    final current = await WindowController.fromCurrentEngine();
+    current ??= await WindowController.fromCurrentEngine();
     if (primary) {
       await _channel('main').setMethodCallHandler(
         (_) async => container.read(themeModeProvider).name,
@@ -25,7 +26,7 @@ Future<void> initializeWindowAppearance(
         try {
           final windows = await WindowController.getAll();
           for (final window in windows) {
-            if (window.windowId == current.windowId) continue;
+            if (window.windowId == current!.windowId) continue;
             try {
               await _channel(window.windowId).invokeMethod<void>(
                 'set',

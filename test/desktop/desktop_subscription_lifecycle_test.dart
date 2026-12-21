@@ -20,6 +20,7 @@ class _Backend {
   DesktopAccountIdentity? account = _a;
   final auth = StreamController<DesktopAccountIdentity?>.broadcast();
   final requests = <Completer<EntitlementSnapshot?>>[];
+  final forced = <bool>[];
   DesktopOfflineVerification stored = DesktopOfflineVerification.none;
   final recordedAccounts = <String?>[];
   int signOuts = 0;
@@ -32,6 +33,7 @@ class _Backend {
     currentAccount: () => account,
     authChanges: () => auth.stream,
     fetchEntitlement: ({required bool forceSessionRefresh}) {
+      forced.add(forceSessionRefresh);
       final request = Completer<EntitlementSnapshot?>();
       requests.add(request);
       return request.future;
@@ -104,6 +106,19 @@ void main() {
     final current = started;
     if (current != null && current.mounted) current.dispose();
     await backend.auth.close();
+  });
+
+  test('launch does not force a session refresh; an account change does',
+      () async {
+    start();
+    await _settle();
+    expect(backend.forced, [false]);
+
+    backend.requests.first.complete(_active(backend.clock));
+    await _settle();
+    backend.switchTo(_b);
+    await _settle();
+    expect(backend.forced, [false, true]);
   });
 
   test('a stale response after logout is rejected', () async {
