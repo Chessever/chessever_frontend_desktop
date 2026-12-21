@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart'
     show debugPrint, kDebugMode, visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -48,6 +49,7 @@ class DesktopSubscriptionDependencies {
     required this.readOfflineVerification,
     required this.recordEntitlement,
     required this.signOut,
+    this.appResumes,
     this.now = DateTime.now,
     this.refreshPeriod = const Duration(minutes: 5),
     this.maxTimerDelay = desktopMaxTimerDelay,
@@ -84,7 +86,25 @@ class DesktopSubscriptionDependencies {
           DesktopOfflineAccessCache.readOfflineVerification,
       recordEntitlement: DesktopOfflineAccessCache.recordEntitlement,
       signOut: () => Supabase.instance.client.auth.signOut(),
+      appResumes: _appResumes,
     );
+  }
+
+  /// Fires when the app (desktop window, or browser tab) comes back to the
+  /// foreground. The listener lives only while the notifier listens.
+  static Stream<void> _appResumes() {
+    AppLifecycleListener? listener;
+    late final StreamController<void> controller;
+    controller = StreamController<void>.broadcast(
+      onListen: () {
+        listener = AppLifecycleListener(onResume: () => controller.add(null));
+      },
+      onCancel: () {
+        listener?.dispose();
+        listener = null;
+      },
+    );
+    return controller.stream;
   }
 
   final bool Function() isBackendAvailable;
@@ -97,6 +117,10 @@ class DesktopSubscriptionDependencies {
   final Future<DesktopOfflineVerification> Function() readOfflineVerification;
   final DesktopRecordEntitlement recordEntitlement;
   final Future<void> Function() signOut;
+
+  /// App returned to the foreground: re-check the membership then, not only
+  /// at the next poll. Null in tests that do not exercise it.
+  final Stream<void> Function()? appResumes;
   final DateTime Function() now;
   final Duration refreshPeriod;
 
@@ -143,10 +167,17 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
   /// billing deep-link listener) that need to trigger a refresh.
   static DesktopSubscriptionNotifier? current;
 
-  DesktopSubscriptionNotifier({DesktopSubscriptionDependencies? dependencies})
-    : _deps = dependencies ?? DesktopSubscriptionDependencies.live(),
-      super.stub(SubscriptionState(isLoading: true)) {
-    current = this;
+  /// [registerAsCurrent] is false for a detached board or picture in
+  /// picture container. It still becomes [current] in its own engine (a
+  /// desktop board window), but never replaces the main window's notifier in
+  /// a shared one (browser picture in picture), so closing it cannot leave
+  /// the main window without [current].
+  DesktopSubscriptionNotifier({
+    DesktopSubscriptionDependencies? dependencies,
+    bool registerAsCurrent = true,
+  }) : _deps = dependencies ?? DesktopSubscriptionDependencies.live(),
+       super.stub(SubscriptionState(isLoading: true)) {
+    if (registerAsCurrent || current == null) current = this;
     _wire();
   }
 
@@ -155,6 +186,7 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
   Timer? _refreshTimer;
   Timer? _expiryTimer;
   StreamSubscription<DesktopAccountIdentity?>? _authSub;
+  StreamSubscription<void>? _resumeSub;
   Future<EntitlementSnapshot?>? _refreshFuture;
   String? _accountId;
   bool _isAnonymous = false;
@@ -198,6 +230,9 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _accountId = identity?.id;
     _isAnonymous = identity?.isAnonymous ?? false;
     _authSub = _deps.authChanges().listen(_onAuthChange);
+    _resumeSub = _deps.appResumes?.call().listen((_) {
+      unawaited(refreshFromBackend());
+    });
     _refreshTimer = Timer.periodic(_deps.refreshPeriod, (_) {
       unawaited(refreshFromBackend());
     });
@@ -209,6 +244,11 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     final account = identity?.id;
     if (account == _accountId) {
       _isAnonymous = identity?.isAnonymous ?? _isAnonymous;
+      // Same account, new session (token refresh, a repeated sign-in): a
+      // check that could not finish before gets another chance now.
+      if (account != null && state.error != null) {
+        unawaited(refreshFromBackend());
+      }
       return;
     }
     if (kDebugMode) debugPrint('[desktop-sub] account changed; resetting');
@@ -480,21 +520,35 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _refreshTimer?.cancel();
     _expiryTimer?.cancel();
     unawaited(_authSub?.cancel());
+    unawaited(_resumeSub?.cancel());
     if (identical(current, this)) current = null;
     super.dispose();
   }
 }
 
+/// Starts the membership of a root [ProviderContainer] (main window, detached
+/// board window, browser tab, browser picture in picture).
+///
+/// [subscriptionProvider] is not autoDispose, so once read it lives as long
+/// as the container and follows every sign-in, sign-out, account switch and
+/// resume by itself. Reading it at the root means no widget's lifetime
+/// decides when membership is first checked.
+void startDesktopMembership(ProviderContainer container) {
+  container.read(subscriptionProvider);
+}
+
 /// Riverpod override that swaps the mobile RevenueCat-driven notifier for
 /// the desktop one. Wired into [ProviderScope] in `desktop_main.dart`.
-final Override desktopSubscriptionOverride = subscriptionProvider.overrideWith(
-  (ref) => DesktopSubscriptionNotifier(
+final Override desktopSubscriptionOverride = subscriptionProvider.overrideWith((
+  ref,
+) {
+  final main = ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main;
+  return DesktopSubscriptionNotifier(
     dependencies: DesktopSubscriptionDependencies.live(
       // The native SDK has one customer identity per process. Detached
       // boards verify the backend mirror; only the main engine owns the SDK.
-      useAppleStore:
-          isMacAppStore &&
-          ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
+      useAppleStore: isMacAppStore && main,
     ),
-  ),
-);
+    registerAsCurrent: main,
+  );
+});

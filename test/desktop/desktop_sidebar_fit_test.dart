@@ -6,7 +6,6 @@ import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart'
     show debugVisitorGateNeedsAccount;
 import 'package:chessever/desktop/auth/web_account.dart';
-import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/desktop_chrome_metrics.dart';
@@ -16,6 +15,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/providers/app_version_provider.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Trello #1247: on a laptop at Windows 125 % scaling the sidebar's Settings
@@ -555,6 +555,10 @@ Future<void> _pumpSidebar(
         inboxHasUnreadProvider.overrideWithValue(false),
         botvinnikEnabledProvider.overrideWith(_BotvinnikOn.new),
         webVisitorProvider.overrideWithValue(webVisitor),
+        subscriptionProvider.overrideWith(
+          (ref) =>
+              SubscriptionNotifier.stub(SubscriptionState(isSubscribed: pro)),
+        ),
       ],
       child: MaterialApp(
         theme: theme,
@@ -572,9 +576,6 @@ Future<void> _pumpSidebar(
                 onSearch: () {},
                 onHowToUse: onHowToUse ?? () {},
                 onOpenUserProfile: onOpenUserProfile,
-                loadEntitlement:
-                    () async =>
-                        pro ? const EntitlementSnapshot(isActive: true) : null,
                 showDownloadButton: web,
               ),
             ),

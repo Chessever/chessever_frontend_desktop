@@ -10,7 +10,6 @@ import 'package:motor/motor.dart';
 import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/auth/web_account.dart';
-import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -33,6 +32,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_footer.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import '../widgets/motion_translate.dart';
@@ -176,9 +176,6 @@ DesktopSidebarDensity desktopSidebarDensityFor({
   return DesktopSidebarDensity.tightest;
 }
 
-Future<EntitlementSnapshot?> _loadCurrentEntitlement() =>
-    DesktopBillingService.instance.currentEntitlement();
-
 /// Persistent left navigation rail for the desktop shell.
 ///
 /// Differs from the mobile bottom-nav in three ways:
@@ -207,7 +204,6 @@ class DesktopSidebar extends StatelessWidget {
     this.onOpenUserProfile,
     this.expanded = true,
     this.autoCollapsed = false,
-    this.loadEntitlement = _loadCurrentEntitlement,
     this.readOnlyPreview = false,
     this.showDownloadButton,
   });
@@ -225,9 +221,6 @@ class DesktopSidebar extends StatelessWidget {
   final VoidCallback? onOpenUserProfile;
   final bool expanded;
   final bool autoCollapsed;
-
-  /// Resolves whether the Get Premium button shows. Tests inject a stub.
-  final Future<EntitlementSnapshot?> Function() loadEntitlement;
 
   /// Prevent account, inbox and chat work in the inert sign-in backdrop.
   final bool readOnlyPreview;
@@ -297,7 +290,6 @@ class DesktopSidebar extends StatelessWidget {
               onHowToUse: onHowToUse,
               onOpenUserProfile: readOnlyPreview ? null : onOpenUserProfile,
               feedbackScreenshotKey: feedbackScreenshotKey,
-              loadEntitlement: loadEntitlement,
               readOnlyPreview: readOnlyPreview,
               showDownloadButton:
                   showDownloadButton ?? showSidebarDownloadButton,
@@ -320,7 +312,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
     required this.onHowToUse,
     required this.onOpenUserProfile,
     required this.feedbackScreenshotKey,
-    required this.loadEntitlement,
     required this.readOnlyPreview,
     required this.showDownloadButton,
   });
@@ -332,7 +323,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
   final VoidCallback onHowToUse;
   final VoidCallback? onOpenUserProfile;
   final GlobalKey feedbackScreenshotKey;
-  final Future<EntitlementSnapshot?> Function() loadEntitlement;
   final bool readOnlyPreview;
   final bool showDownloadButton;
 
@@ -341,9 +331,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
 }
 
 class _SidebarBodyState extends ConsumerState<_SidebarBody> {
-  late final Future<EntitlementSnapshot?> _entitlementFuture =
-      widget.readOnlyPreview ? Future.value(null) : widget.loadEntitlement();
-
   @override
   Widget build(BuildContext context) {
     final entries = _navEntries;
@@ -379,133 +366,130 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
           listen: false,
         ).exists(importJobsProvider) &&
         ref.watch(importJobsProvider.select((s) => s.visible.isNotEmpty));
-    return FutureBuilder<EntitlementSnapshot?>(
-      future: _entitlementFuture,
-      builder: (context, snapshot) {
-        final showPremium = !(snapshot.data?.isActive ?? false);
-        final showDownload = widget.showDownloadButton;
-        final showActivity = !widget.readOnlyPreview && activityVisible;
-        final showProfile = widget.onOpenUserProfile != null;
-        // Rebuilds only when the density tier flips, not on every frame of a
-        // window resize.
-        return BucketedLayoutBuilder<DesktopSidebarDensity>(
-          bucket:
-              (constraints) => desktopSidebarDensityFor(
-                bodyHeight: constraints.maxHeight,
-                navRows: entries.length,
-                showPremium: true,
-                showDownload: showDownload,
-                showActivity: showActivity,
-                showProfile: showProfile,
-              ),
-          builder:
-              (context, density) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (showProfile)
-                    Padding(
-                      padding: EdgeInsets.only(top: density.navGap),
-                      child: _SidebarAccountRow(
-                        expanded: widget.expanded,
-                        density: density,
-                        onPress: widget.onOpenUserProfile!,
-                      ),
-                    ),
-                  Expanded(
-                    child: _SidebarNavViewport(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: density.navGap),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final entry in entries) ...[
-                              if (_groupStarts.contains(entry.pane))
-                                Divider(
-                                  height: density.navGap,
-                                  thickness: 1,
-                                  indent: 16,
-                                  endIndent: 16,
-                                  color: context.chessColors.navigationEdge,
-                                ),
-                              _navRow(
-                                context,
-                                entry,
-                                density,
-                                creatorsSelected: creatorsSelected,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+    // Live membership, so signing in (or out) in this window updates the CTA
+    // immediately instead of keeping the state loaded before the account
+    // changed. A read-only preview always shows the disabled CTA.
+    final subscribed = ref.watch(
+      subscriptionProvider.select((state) => state.isSubscribed),
+    );
+    final showPremium = widget.readOnlyPreview || !subscribed;
+    final showDownload = widget.showDownloadButton;
+    final showActivity = !widget.readOnlyPreview && activityVisible;
+    final showProfile = widget.onOpenUserProfile != null;
+    // Rebuilds only when the density tier flips, not on every frame of a
+    // window resize.
+    return BucketedLayoutBuilder<DesktopSidebarDensity>(
+      bucket:
+          (constraints) => desktopSidebarDensityFor(
+            bodyHeight: constraints.maxHeight,
+            navRows: entries.length,
+            showPremium: true,
+            showDownload: showDownload,
+            showActivity: showActivity,
+            showProfile: showProfile,
+          ),
+      builder:
+          (context, density) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showProfile)
+                Padding(
+                  padding: EdgeInsets.only(top: density.navGap),
+                  child: _SidebarAccountRow(
+                    expanded: widget.expanded,
+                    density: density,
+                    onPress: widget.onOpenUserProfile!,
+                  ),
+                ),
+              Expanded(
+                child: _SidebarNavViewport(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: density.navGap),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final entry in entries) ...[
+                          if (_groupStarts.contains(entry.pane))
+                            Divider(
+                              height: density.navGap,
+                              thickness: 1,
+                              indent: 16,
+                              endIndent: 16,
+                              color: context.chessColors.navigationEdge,
+                            ),
+                          _navRow(
+                            context,
+                            entry,
+                            density,
+                            creatorsSelected: creatorsSelected,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (showPremium)
-                    DesktopSidebarPremiumButton(
-                      expanded: widget.expanded,
-                      collapsedSize: density.rowHeight,
-                      expandedHeight: density.rowHeight,
-                      verticalPadding: density.premiumGap,
-                      onPress:
-                          widget.readOnlyPreview
-                              ? null
-                              : () => _openSitePage(SitePage.premium),
-                    )
-                  else
-                    SizedBox(
-                      height: density.rowHeight + density.premiumGap * 2,
-                      child: Center(
-                        child: _navRow(context, _premiumEntry, density),
-                      ),
-                    ),
-                  if (showDownload)
-                    DesktopSidebarDownloadButton(
-                      expanded: widget.expanded,
-                      onPress:
-                          widget.readOnlyPreview
-                              ? null
-                              : () => _openSitePage(SitePage.desktop),
-                      collapsedSize: density.rowHeight,
-                      expandedHeight: density.rowHeight,
-                      topPadding: 0,
-                      bottomPadding: density.premiumGap,
-                    ),
-                  if (showActivity)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: DesktopActivityRow(expanded: widget.expanded),
-                    ),
-                  Divider(height: 1, color: context.chessColors.navigationEdge),
-                  _navRow(context, _settingsEntry, density),
-                  SizedBox(height: density.versionTopGap),
-                  DesktopSidebarFooter(
-                    collapsed: !widget.expanded,
-                    onHelp:
-                        widget.readOnlyPreview
-                            ? null
-                            : () {
-                              WebEvent.navigationClick.track(
-                                WebPlacement.sidebar,
-                              );
-                              widget.onHowToUse();
-                            },
-                    onFeedback:
-                        widget.readOnlyPreview
-                            ? null
-                            : () {
-                              WebEvent.navigationClick.track(
-                                WebPlacement.sidebar,
-                              );
-                              DesktopFeedbackDialog.show(
-                                context,
-                                screenshotKey: widget.feedbackScreenshotKey,
-                              );
-                            },
-                  ),
-                  SizedBox(height: density.versionBottomGap),
-                ],
+                ),
               ),
-        );
-      },
+              if (showPremium)
+                DesktopSidebarPremiumButton(
+                  expanded: widget.expanded,
+                  collapsedSize: density.rowHeight,
+                  expandedHeight: density.rowHeight,
+                  verticalPadding: density.premiumGap,
+                  onPress:
+                      widget.readOnlyPreview
+                          ? null
+                          : () => _openSitePage(SitePage.premium),
+                )
+              else
+                SizedBox(
+                  height: density.rowHeight + density.premiumGap * 2,
+                  child: Center(
+                    child: _navRow(context, _premiumEntry, density),
+                  ),
+                ),
+              if (showDownload)
+                DesktopSidebarDownloadButton(
+                  expanded: widget.expanded,
+                  onPress:
+                      widget.readOnlyPreview
+                          ? null
+                          : () => _openSitePage(SitePage.desktop),
+                  collapsedSize: density.rowHeight,
+                  expandedHeight: density.rowHeight,
+                  topPadding: 0,
+                  bottomPadding: density.premiumGap,
+                ),
+              if (showActivity)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: DesktopActivityRow(expanded: widget.expanded),
+                ),
+              Divider(height: 1, color: context.chessColors.navigationEdge),
+              _navRow(context, _settingsEntry, density),
+              SizedBox(height: density.versionTopGap),
+              DesktopSidebarFooter(
+                collapsed: !widget.expanded,
+                onHelp:
+                    widget.readOnlyPreview
+                        ? null
+                        : () {
+                          WebEvent.navigationClick.track(WebPlacement.sidebar);
+                          widget.onHowToUse();
+                        },
+                onFeedback:
+                    widget.readOnlyPreview
+                        ? null
+                        : () {
+                          WebEvent.navigationClick.track(WebPlacement.sidebar);
+                          DesktopFeedbackDialog.show(
+                            context,
+                            screenshotKey: widget.feedbackScreenshotKey,
+                          );
+                        },
+              ),
+              SizedBox(height: density.versionBottomGap),
+            ],
+          ),
     );
   }
 
