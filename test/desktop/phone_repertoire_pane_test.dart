@@ -406,7 +406,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-    'gated union stays on Saved, keeps every position accessible and never reads paid games',
+    'gated union stays on Saved and asks before any games, a position\'s included',
     (t) async {
       int reads = 0, asks = 0;
       await _open(
@@ -424,26 +424,72 @@ void main() {
       await _tap(t, find.text('Sicilian Najdorf'));
       expect(asks, 2);
       expect(reads, 0);
+      // Trello #1529: a saved position asks too, and reads nothing.
       await _tap(t, find.text('Carlsbad structure'));
-      expect(reads, 1);
-      expect(_key('repertoire_entry_strip'), findsOneWidget);
+      expect(asks, 3);
+      expect(reads, 0);
+      expect(_key('repertoire_entry_strip'), findsNothing);
+      expect(find.text('Positions'), findsOneWidget);
     },
   );
-  testWidgets('free positions, edge gestures, and swiping both directions', (
+  testWidgets(
+    'positions alone: a free reader stays on Saved and every way in asks',
+    (t) async {
+      int reads = 0, asks = 0;
+      await _open(
+        t,
+        premium: false,
+        openings: false,
+        onRead: () => reads++,
+        onAsk: () => asks++,
+      );
+      expect(_key('repertoire_whole'), findsNothing);
+      expect(find.text('Positions'), findsOneWidget);
+      // A swipe never reveals or requests the feed.
+      await t.dragFrom(const Offset(45, 184), const Offset(249, 0));
+      await _settle(t);
+      expect(_key('repertoire_whole'), findsNothing);
+      expect(asks, 0);
+      await _tap(t, find.text('Games'));
+      expect(asks, 1);
+      await _tap(t, find.text('Carlsbad structure'));
+      expect(asks, 2);
+      expect(reads, 0);
+      expect(_key('repertoire_entry_strip'), findsNothing);
+    },
+  );
+  testWidgets('a link naming a saved position shows its locked note', (
     t,
   ) async {
-    await _open(t, premium: false, openings: false);
-    expect(_key('repertoire_whole'), findsOneWidget);
-    await t.dragFrom(const Offset(380, 210), const Offset(-255, 0));
-    await _settle(t);
-    expect(_key('repertoire_whole'), findsOneWidget);
-    await t.dragFrom(const Offset(310, 184), const Offset(-260, 0));
-    await _settle(t);
-    expect(find.text('Positions'), findsOneWidget);
-    await t.dragFrom(const Offset(45, 184), const Offset(249, 0));
-    await _settle(t);
-    expect(_key('repertoire_whole'), findsOneWidget);
+    int reads = 0;
+    await _open(
+      t,
+      premium: false,
+      onRead: () => reads++,
+      request: RepertoireFocusRequest(
+        positionKey: repertoirePositionKey(repertoireLineEnd(_carlsbad)!.fen),
+      ),
+    );
+    expect(_key('repertoire_entry_strip'), findsOneWidget);
+    expect(find.text('Games in Repertoire are Premium'), findsOneWidget);
+    expect(reads, 0);
   });
+  testWidgets(
+    'positions alone with Premium: edge gestures, swiping both ways',
+    (t) async {
+      await _open(t, openings: false);
+      expect(_key('repertoire_whole'), findsOneWidget);
+      await t.dragFrom(const Offset(380, 210), const Offset(-255, 0));
+      await _settle(t);
+      expect(_key('repertoire_whole'), findsOneWidget);
+      await t.dragFrom(const Offset(310, 184), const Offset(-260, 0));
+      await _settle(t);
+      expect(find.text('Positions'), findsOneWidget);
+      await t.dragFrom(const Offset(45, 184), const Offset(249, 0));
+      await _settle(t);
+      expect(_key('repertoire_whole'), findsOneWidget);
+    },
+  );
   testWidgets('filter draft applies all criteria together and survives tabs', (
     t,
   ) async {
@@ -536,12 +582,7 @@ void main() {
   testWidgets(
     'adding the first position stays on Saved, opens its games and supports Undo',
     (t) async {
-      final c = await _open(
-        t,
-        openings: false,
-        positions: false,
-        premium: false,
-      );
+      final c = await _open(t, openings: false, positions: false);
       await _tap(t, _key('repertoire_add'));
       await _tap(t, find.text('Add Position'));
       await _tap(t, _key('repertoire-position-input'));

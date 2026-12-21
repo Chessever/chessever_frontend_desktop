@@ -91,10 +91,6 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
   /// The entry whose games show; null shows the whole repertoire's.
   String? _selected;
 
-  /// Whether the reader has picked something yet. Until they do, the pane
-  /// may move its own landing as entries load.
-  bool _picked = false;
-
   _RepertoirePage _page = _RepertoirePage.games;
   final _pages = PageController(keepPage: false);
   final _search = TextEditingController();
@@ -156,7 +152,6 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
 
   void _select(String? id) {
     setState(() {
-      _picked = true;
       _searchFocus.unfocus();
       _search.clear();
       _selected = id;
@@ -348,10 +343,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
       });
     }
     final openingAccess = ref.watch(repertoireOpeningAccessProvider);
-    final unionOpen = repertoireUnionGamesOpen(
-      hasOpenings: repertoire.openings.isNotEmpty,
-      subscribed: openingAccess,
-    );
+    final unionOpen = repertoireUnionGamesOpen(subscribed: openingAccess);
     // The PageView starts on Games when it is mounted again.
     final compact = isCompactWebLayout(context);
     if (compact || entries.isEmpty) _page = _RepertoirePage.games;
@@ -371,12 +363,6 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         ),
       );
     }
-    // The landing, as on the phone: the whole repertoire when its games
-    // are open; otherwise a saved position's free games when there is one.
-    if (!_picked && selected == null && !unionOpen) {
-      selected = entries.where((entry) => !entry.isOpening).firstOrNull;
-    }
-
     if (entries.isEmpty) {
       return ColoredBox(
         color: context.chessColors.background,
@@ -398,10 +384,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     final open =
         shown == null
             ? unionOpen
-            : repertoireEntryGamesOpen(
-              isOpening: shown.isOpening,
-              subscribed: openingAccess,
-            );
+            : repertoireEntryGamesOpen(subscribed: openingAccess);
     final feed = ValueListenableBuilder<TextEditingValue>(
       valueListenable: _search,
       builder:

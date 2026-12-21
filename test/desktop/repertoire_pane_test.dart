@@ -74,9 +74,22 @@ RepertoirePosition get _iqp =>
 /// these tests read.
 class _EmptyFeed extends RepertoireFeedNotifier {
   @override
-  RepertoireFeedState build(RepertoireFeedKey arg) =>
-      const RepertoireFeedState(loaded: true);
+  RepertoireFeedState build(RepertoireFeedKey arg) {
+    _feedReads++;
+    return const RepertoireFeedState(loaded: true);
+  }
 }
+
+/// How many Repertoire feeds were built: a locked feed reads no game.
+int _feedReads = 0;
+
+const _locked = 'Games in Repertoire are Premium';
+
+/// The lock on one saved row.
+Finder _rowLock(String id) => find.descendant(
+  of: find.byKey(ValueKey('repertoire_row:$id')),
+  matching: find.byIcon(Icons.lock_outline_rounded),
+);
 
 Future<SharedPreferences> _prefs({
   List<RepertoireOpening> openings = const [],
@@ -150,7 +163,10 @@ Future<void> _showSaved(WidgetTester tester) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    _feedReads = 0;
+  });
 
   testWidgets('nothing saved: a real board, one line and one way in', (
     tester,
@@ -171,18 +187,16 @@ void main() {
   });
 
   testWidgets(
-    'wide: the Saved tab and board previews respect the Premium gate',
+    'wide: a free reader lands on the locked note; every row is locked',
     (tester) async {
       await _prefs(openings: [_najdorf], positions: [_iqp]);
       await _pump(tester, size: const Size(1400, 900));
 
-      // A free reader with an opening saved lands on a position's free games.
-      expect(find.text('My IQP'), findsWidgets);
-      expect(find.text('Remove'), findsOneWidget);
-      expect(
-        find.text('Opening games in Repertoire are Premium'),
-        findsNothing,
-      );
+      // Trello #1529: no landing on a saved position's games any more.
+      expect(find.text(_locked), findsOneWidget);
+      expect(find.text('View plans'), findsOneWidget);
+      expect(find.text('Remove'), findsNothing);
+      expect(_feedReads, 0);
       await _showSaved(tester);
       expect(
         find.bySemanticsLabel('All games in your repertoire'),
@@ -194,25 +208,24 @@ void main() {
         find.textContaining('2 of $freeRepertoireEntries free'),
         findsOneWidget,
       );
+      expect(_rowLock(_najdorf.id), findsOneWidget);
+      expect(_rowLock(_iqp.id), findsOneWidget);
 
-      // The whole repertoire and the opening ask for Premium, inline.
-      await tester.tap(find.bySemanticsLabel('All games in your repertoire'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Opening games in Repertoire are Premium'),
-        findsOneWidget,
-      );
-      expect(find.text('View plans'), findsOneWidget);
-
-      await _showSaved(tester);
+      // The opening and the position ask for Premium, inline.
       await tester.tap(find.text('Sicilian Najdorf'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Opening games in Repertoire are Premium'),
-        findsOneWidget,
-      );
+      expect(find.text(_locked), findsOneWidget);
       // The opening's name, code and where its line stops.
       expect(find.text('B90 · After 5...a6'), findsWidgets);
+
+      await _showSaved(tester);
+      await tester.tap(find.text('My IQP'));
+      await tester.pumpAndSettle();
+      expect(find.text(_locked), findsOneWidget);
+      expect(find.text('View plans'), findsOneWidget);
+      expect(find.text('No recent games here yet.'), findsNothing);
+      expect(find.text('Every game that reached this position'), findsNothing);
+      expect(_feedReads, 0);
     },
   );
 
@@ -236,7 +249,7 @@ void main() {
     await _prefs(openings: [_najdorf], positions: [_iqp]);
     await _pump(tester, size: const Size(1400, 900), premium: true);
 
-    expect(find.text('Opening games in Repertoire are Premium'), findsNothing);
+    expect(find.text(_locked), findsNothing);
     expect(
       find.text('No recent games in your repertoire yet.'),
       findsOneWidget,
@@ -249,16 +262,32 @@ void main() {
     expect(find.textContaining('of $freeRepertoireEntries free'), findsNothing);
   });
 
-  testWidgets('a repertoire of positions alone shows its games free', (
+  testWidgets('a repertoire of positions alone is Premium too', (tester) async {
+    await _prefs(positions: [_iqp]);
+    await _pump(tester, size: const Size(1400, 900));
+    expect(find.text(_locked), findsOneWidget);
+    expect(find.text('No recent games in your repertoire yet.'), findsNothing);
+    expect(find.text('Newest first'), findsNothing);
+    expect(find.text('Filter'), findsNothing);
+    expect(_feedReads, 0);
+  });
+
+  testWidgets('positions alone open with Premium or an ad pass', (
     tester,
   ) async {
     await _prefs(positions: [_iqp]);
-    await _pump(tester, size: const Size(1400, 900));
-    expect(find.text('Opening games in Repertoire are Premium'), findsNothing);
+    await _pump(tester, size: const Size(1400, 900), rewarded: true);
+    expect(find.text(_locked), findsNothing);
     expect(
       find.text('No recent games in your repertoire yet.'),
       findsOneWidget,
     );
+    await _showSaved(tester);
+    expect(_rowLock(_iqp.id), findsNothing);
+    await tester.tap(find.text('My IQP'));
+    await tester.pumpAndSettle();
+    expect(find.text('No recent games here yet.'), findsOneWidget);
+    expect(find.text('Every game that reached this position'), findsOneWidget);
   });
 
   testWidgets('narrow: Games and Saved slide, an entry opens and comes back', (
@@ -471,9 +500,15 @@ void main() {
 
   testWidgets('Remove asks first, then removes with Undo', (tester) async {
     await _prefs(openings: [_najdorf], positions: [_iqp]);
-    final container = await _pump(tester, size: const Size(1400, 900));
+    final container = await _pump(
+      tester,
+      size: const Size(1400, 900),
+      focus: RepertoireFocusRequest(positionKey: _iqp.id),
+    );
+    await tester.pump();
 
-    // Landed on the position.
+    // A free reader keeps Remove on a locked position.
+    expect(find.text(_locked), findsOneWidget);
     await tester.tap(find.text('Remove'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Remove from Repertoire?'), findsOneWidget);
@@ -489,6 +524,23 @@ void main() {
       container.read(repertoirePositionsProvider(_account)).single.title,
       'My IQP',
     );
+  });
+
+  testWidgets('a link naming a saved position lands on the locked note', (
+    tester,
+  ) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp]);
+    await _pump(
+      tester,
+      size: const Size(1400, 900),
+      focus: RepertoireFocusRequest(positionKey: _iqp.id),
+    );
+    await tester.pump();
+    // The position is shown, under its board, with no game (Trello #1529).
+    expect(find.text('My IQP'), findsWidgets);
+    expect(find.text(_locked), findsOneWidget);
+    expect(find.text('No recent games here yet.'), findsNothing);
+    expect(_feedReads, 0);
   });
 
   testWidgets('a link naming an entry opens it', (tester) async {

@@ -414,10 +414,10 @@ DesktopPaywallCopy _premiumCopy(
     case DesktopAccessReason.premiumRepertoireGames:
       return const DesktopPaywallCopy(
         planTitle: 'Open games in your repertoire',
-        title: 'Opening games in Repertoire are Premium',
+        title: 'Games in Repertoire are Premium',
         body:
-            'Your saved openings stay in your list. Games that reach a saved '
-            'position stay free.',
+            'Your saved openings and positions stay in your list. Premium '
+            'opens every game that reaches them.',
       );
     case DesktopAccessReason.premiumRepertoireEntries:
       return const DesktopPaywallCopy(
