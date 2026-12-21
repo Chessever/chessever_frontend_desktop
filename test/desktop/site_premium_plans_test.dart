@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart' show DateFormat;
 
 import 'support/phone_screenshots.dart';
 
@@ -413,6 +414,13 @@ void main() {
     var now = DateTime.utc(2027, 1, 1, 5, 58, 59);
     await show(t, const Size(1090, 900), time: () => now);
     expect(find.text('HOLIDAYS27'), findsOneWidget);
+    final local = now.add(const Duration(seconds: 1)).toLocal();
+    final day = DateFormat('EEEE, MMM d', 'en_US').format(local);
+    final time = DateFormat('h:mm a', 'en_US').format(local);
+    expect(
+      find.textContaining('Ends $day at $time (your local time).'),
+      findsOneWidget,
+    );
     now = now.add(const Duration(seconds: 2));
     await t.pump(const Duration(seconds: 2));
     expect(find.text('HOLIDAYS27'), findsNothing);

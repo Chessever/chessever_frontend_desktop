@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 /// The paid plan's tint over the app's card colour.
 Color _premiumCard(BuildContext context) => Color.alphaBlend(
@@ -930,6 +931,11 @@ class _CouponState extends State<_Coupon> {
 
   @override
   Widget build(BuildContext context) {
+    final deadline = HolidayPhase.saleEnd.toLocal();
+    final expiry = DateFormat(
+      "EEEE, MMM d 'at' h:mm a",
+      'en_US',
+    ).format(deadline);
     final offer = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -939,7 +945,7 @@ class _CouponState extends State<_Coupon> {
         ),
         SizedBox(height: 7),
         Text(
-          'Off your first Premium payment, monthly or annual, and off gifts. Lifetime excluded. Enter the code at checkout. Ends Thursday, Dec 31 at 11:59 p.m. CT.',
+          'Off your first Premium payment, monthly or annual, and off gifts. Lifetime excluded. Enter the code at checkout. Ends $expiry (your local time).',
           style: TextStyle(
             color: context.chessColors.secondary,
             fontSize: 12,
