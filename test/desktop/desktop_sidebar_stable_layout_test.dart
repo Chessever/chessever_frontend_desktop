@@ -12,6 +12,7 @@ import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/providers/app_version_provider.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/utils/host_platform.dart';
 
 /// Collapsing or expanding the sidebar animates its width and nothing else:
@@ -138,6 +139,9 @@ Future<GlobalKey<_HostState>> _pumpHost(
         inboxHasUnreadProvider.overrideWithValue(false),
         botvinnikEnabledProvider.overrideWith(_BotvinnikOn.new),
         webVisitorProvider.overrideWithValue(visitor),
+        subscriptionProvider.overrideWith(
+          (ref) => SubscriptionNotifier.stub(SubscriptionState()),
+        ),
       ],
       child: MaterialApp(
         home: MediaQuery(
@@ -185,7 +189,6 @@ class _HostState extends State<_Host> {
         onSearch: () {},
         onHowToUse: () {},
         onOpenUserProfile: () {},
-        loadEntitlement: () async => null,
         showDownloadButton: true,
       ),
     ),

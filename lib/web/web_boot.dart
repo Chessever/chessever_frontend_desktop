@@ -277,6 +277,9 @@ Future<void> _boot() async {
       ),
     ],
   );
+  // Membership belongs to the tab, not to a widget: see
+  // startDesktopMembership.
+  startDesktopMembership(container);
   // No page shows until WebUrlSync routes the address (web_url_sync.dart),
   // so a deep link never builds Home and starts its feed first. The auth
   // gate clears it after a while if routing never starts once admitted.
@@ -293,16 +296,19 @@ Future<void> _boot() async {
   // providers, as the desktop PiP window does with its own engine.
   WebPictureInPicture.instance.configure(
     mainContainer: container,
-    createContainer:
-        () => ProviderContainer(
-          overrides: [
-            ...webOverrides(),
-            // Board windows never prompt about the account.
-            desktopWindowRoleProvider.overrideWithValue(
-              DesktopWindowRole.detached,
-            ),
-          ],
-        ),
+    createContainer: () {
+      final pip = ProviderContainer(
+        overrides: [
+          ...webOverrides(),
+          // Board windows never prompt about the account.
+          desktopWindowRoleProvider.overrideWithValue(
+            DesktopWindowRole.detached,
+          ),
+        ],
+      );
+      startDesktopMembership(pip);
+      return pip;
+    },
     onHidden:
         () =>
             container

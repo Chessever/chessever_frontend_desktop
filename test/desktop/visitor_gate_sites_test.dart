@@ -60,6 +60,9 @@ void main() {
             inboxHasUnreadProvider.overrideWithValue(false),
             botvinnikEnabledProvider.overrideWith(_BotvinnikOn.new),
             webVisitorProvider.overrideWithValue(visitor),
+            subscriptionProvider.overrideWith(
+              (ref) => SubscriptionNotifier.stub(SubscriptionState()),
+            ),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -76,7 +79,6 @@ void main() {
                     onSearch: () {},
                     onHowToUse: () {},
                     onOpenUserProfile: () => profiles.add('profile'),
-                    loadEntitlement: () async => null,
                     showDownloadButton: true,
                   ),
                 ),

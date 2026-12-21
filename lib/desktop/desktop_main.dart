@@ -411,6 +411,9 @@ Future<void> _desktopBoot({
       ...desktopPushIsolationOverrides,
     ],
   );
+  // Membership belongs to the window, not to a widget: see
+  // startDesktopMembership.
+  startDesktopMembership(container);
   try {
     await registerPictureInPictureMainWindowHandler(
       onRestoreBoard: (encodedBoardPayload) async {
@@ -629,6 +632,7 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
       ...desktopPushIsolationOverrides,
     ],
   );
+  startDesktopMembership(container);
   container.read(boardPictureInPictureModeProvider.notifier).state =
       payload.pictureInPicture;
   await _preloadChessgroundPieceImages(
