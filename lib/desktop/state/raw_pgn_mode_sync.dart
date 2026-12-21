@@ -12,7 +12,7 @@
 /// - the account's value lands on this device when an account signs in, and
 ///   again when the app comes back to the foreground;
 /// - every switch flipped here (Settings, the board menu, the notation move
-///   menu, the `R` key) is written to the account;
+///   menu, the ⌥⌘P / Ctrl+Alt+P shortcut) is written to the account;
 /// - an account with no row takes a non-default device value;
 /// - the first time this device hears from an account, a device "on" chosen
 ///   while the setting was still device-only wins over the account's "off"
@@ -51,6 +51,13 @@ const String kRawPgnModeAdoptedPrefKey = 'desktop.rawPgnMode.accountAdopted.v1';
 const String kRawPgnModeDescription =
     'Mainline moves only: variations, comments and annotations stay hidden '
     'on every device you use, until you turn this off.';
+
+/// The Settings switch's tooltip, naming the board shortcut when one is
+/// bound.
+String rawPgnModeSettingsTooltip(String? shortcutLabel) =>
+    shortcutLabel == null || shortcutLabel.isEmpty
+        ? 'Raw PGN mode'
+        : 'Raw PGN mode ($shortcutLabel on a board)';
 
 /// The least time between two foreground re-reads of the account.
 const Duration kRawPgnModeRepullInterval = Duration(minutes: 1);
@@ -122,7 +129,7 @@ final rawPgnModeAccountStoreProvider = Provider<RawPgnModeAccountStore>(
 );
 
 /// Flips raw PGN mode: the one call behind the board menu row, the notation
-/// move menu and the `R` key. Writes the device value at once;
+/// move menu and the ⌥⌘P / Ctrl+Alt+P shortcut. Writes the device value at once;
 /// [rawPgnModeSyncProvider] carries it to the account.
 void toggleRawPgnMode(WidgetRef ref) {
   final current =

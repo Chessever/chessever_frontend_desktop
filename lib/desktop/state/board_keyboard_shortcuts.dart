@@ -859,8 +859,27 @@ KeyChord _ctrlAlt(LogicalKeyboardKey key) =>
 KeyChord _ctrlShift(LogicalKeyboardKey key) =>
     KeyChord(keyId: key.keyId, ctrl: true, shift: true);
 
-KeyChord _primary(LogicalKeyboardKey key, {bool shift = false}) =>
-    KeyChord(keyId: key.keyId, meta: true, shift: shift, crossPlatform: true);
+KeyChord _primary(
+  LogicalKeyboardKey key, {
+  bool shift = false,
+  bool alt = false,
+}) => KeyChord(
+  keyId: key.keyId,
+  meta: true,
+  shift: shift,
+  alt: alt,
+  crossPlatform: true,
+);
+
+/// Raw PGN mode flips an account setting shared by every device, so its
+/// default needs the primary modifier: ⌥⌘P on macOS, Ctrl+Alt+P on Windows,
+/// Linux and the web ("P" for PGN). Free in the app, the macOS menu bar,
+/// Chrome, Edge, Firefox and Safari, and the Windows/GNOME/KDE defaults.
+/// The nearby choices are taken: ⌘/Ctrl+R and ⇧⌘/Ctrl+Shift+R reload,
+/// ⌥⌘R reloads from origin in Safari, ⇧⌘/Ctrl+Shift+P opens a private
+/// window in Firefox, and Ctrl+P is the Players pane.
+KeyChord get kToggleRawPgnDefaultChord =>
+    _primary(LogicalKeyboardKey.keyP, alt: true);
 
 Map<BoardActionKey, List<KeyChord>> defaultBoardShortcuts() {
   return <BoardActionKey, List<KeyChord>>{
@@ -935,7 +954,7 @@ Map<BoardActionKey, List<KeyChord>> defaultBoardShortcuts() {
     BoardActionKey.enterNullMove: [_ctrlAlt(LogicalKeyboardKey.digit0)],
     BoardActionKey.deleteVariation: [_ctrl(LogicalKeyboardKey.keyY)],
     BoardActionKey.switchNotationView: [_key(LogicalKeyboardKey.tab)],
-    BoardActionKey.toggleRawPgn: [_key(LogicalKeyboardKey.keyR)],
+    BoardActionKey.toggleRawPgn: [kToggleRawPgnDefaultChord],
     BoardActionKey.rightRailPreviousTab: [
       _primary(LogicalKeyboardKey.comma, shift: true),
       _alt(LogicalKeyboardKey.arrowLeft),
@@ -1282,7 +1301,28 @@ void _upgradeDefaultLikeOverrides(
     overrides[BoardActionKey.rightRailNextTab] =
         defaults[BoardActionKey.rightRailNextTab]!;
   }
+
+  // 23.15.111–23.15.112 bound bare R to raw PGN mode, and any saved
+  // customisation persisted it with the rest of the map. A list that is
+  // exactly that old default moves to the modifier combo; anything else the
+  // reader recorded stays theirs, as does a combo another action now holds.
+  final rawPgn = overrides[BoardActionKey.toggleRawPgn];
+  final rawPgnDefault = defaults[BoardActionKey.toggleRawPgn]!;
+  final rawPgnComboClaimed = overrides.entries.any(
+    (entry) =>
+        entry.key != BoardActionKey.toggleRawPgn &&
+        entry.value.any(
+          (chord) => rawPgnDefault.any((wanted) => chord.matches(wanted)),
+        ),
+  );
+  if (!rawPgnComboClaimed && _sameChords(rawPgn, _oldToggleRawPgnDefault)) {
+    overrides[BoardActionKey.toggleRawPgn] = rawPgnDefault;
+  }
 }
+
+final _oldToggleRawPgnDefault = <KeyChord>[
+  KeyChord(keyId: LogicalKeyboardKey.keyR.keyId),
+];
 
 bool _sameChords(List<KeyChord>? a, List<KeyChord> b) {
   if (a == null || a.length != b.length) return false;

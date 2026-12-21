@@ -299,7 +299,7 @@ void main() {
                       onJump: (_) {},
                       rawPgnMode: raw,
                       onToggleRawPgnMode: () => toggleRawPgnMode(ref),
-                      rawPgnModeShortcutLabel: 'R',
+                      rawPgnModeShortcutLabel: '⌥⌘P',
                       // A header with the layout toggle, as on the board.
                       onSwitchLayout: none,
                     ),
@@ -392,28 +392,153 @@ void main() {
       expect(rawPgnModeMenuLabel(true), contains('Raw PGN off'));
     });
 
-    test('R toggles it by default, on a key no other action uses', () {
-      final defaults = defaultBoardShortcuts();
-      final chords = defaults[BoardActionKey.toggleRawPgn]!;
+    test('the default is ⌥⌘P / Ctrl+Alt+P, never a bare key', () {
+      final chords = defaultBoardShortcuts()[BoardActionKey.toggleRawPgn]!;
       expect(chords, hasLength(1));
-      expect(chords.single.keyId, LogicalKeyboardKey.keyR.keyId);
-      expect(chords.single.ctrl || chords.single.meta, isFalse);
-      expect(chords.single.shift || chords.single.alt, isFalse);
-      for (final entry in defaults.entries) {
-        if (entry.key == BoardActionKey.toggleRawPgn) continue;
-        for (final chord in entry.value) {
-          final plainR =
-              chord.keyId == LogicalKeyboardKey.keyR.keyId &&
-              !chord.ctrl &&
-              !chord.meta &&
-              !chord.shift &&
-              !chord.alt;
-          expect(plainR, isFalse, reason: '${entry.key} also uses R');
-        }
-      }
+      final chord = chords.single;
+      expect(chord.matches(kToggleRawPgnDefaultChord), isTrue);
+      expect(chord.keyId, LogicalKeyboardKey.keyP.keyId);
+      expect(chord.meta && chord.crossPlatform, isTrue);
+      expect(chord.alt, isTrue);
+      expect(chord.shift || chord.ctrl, isFalse);
+      expect(chord.labelFor(isMacOS: true), '⌥⌘P');
+      expect(chord.labelFor(isMacOS: false), 'Ctrl + Alt + P');
+      expect(BoardActionKey.toggleRawPgn.label, 'Toggle raw PGN mode');
       final ids = BoardActionKey.values.map((a) => a.storageId).toList();
       expect(ids.toSet(), hasLength(ids.length));
-      expect(BoardActionKey.toggleRawPgn.label, 'Toggle raw PGN mode');
+    });
+
+    test('the default clashes with no board, shell, browser or OS key', () {
+      String describe(SingleActivator a) =>
+          '${a.control ? 'ctrl+' : ''}${a.alt ? 'alt+' : ''}'
+          '${a.shift ? 'shift+' : ''}${a.meta ? 'meta+' : ''}'
+          '${a.trigger.keyId}';
+      Set<String> resolved(KeyChord chord) => {
+        for (final isMac in [true, false])
+          describe(chord.toActivator(isMacOS: isMac) as SingleActivator),
+      };
+      final rawPgn = resolved(kToggleRawPgnDefaultChord);
+
+      // Every other board default, on both platforms.
+      for (final entry in defaultBoardShortcuts().entries) {
+        if (entry.key == BoardActionKey.toggleRawPgn) continue;
+        for (final chord in entry.value) {
+          expect(
+            rawPgn.intersection(resolved(chord)),
+            isEmpty,
+            reason: '${entry.key} also uses ${chord.labelFor(isMacOS: true)}',
+          );
+        }
+      }
+
+      SingleActivator k(
+        LogicalKeyboardKey key, {
+        bool control = false,
+        bool meta = false,
+        bool alt = false,
+        bool shift = false,
+      }) => SingleActivator(
+        key,
+        control: control,
+        meta: meta,
+        alt: alt,
+        shift: shift,
+      );
+      final r = LogicalKeyboardKey.keyR;
+      final p = LogicalKeyboardKey.keyP;
+      final reserved = <String, SingleActivator>{
+        // Browsers: reload, hard reload, Safari's reload from origin,
+        // print, Firefox's private window.
+        'reload (Ctrl)': k(r, control: true),
+        'reload (Cmd)': k(r, meta: true),
+        'hard reload (Ctrl)': k(r, control: true, shift: true),
+        'hard reload (Cmd)': k(r, meta: true, shift: true),
+        'Safari reload from origin': k(r, meta: true, alt: true),
+        'print (Ctrl)': k(p, control: true),
+        'print (Cmd)': k(p, meta: true),
+        'Firefox private window (Ctrl)': k(p, control: true, shift: true),
+        'Firefox private window (Cmd)': k(p, meta: true, shift: true),
+        // The shell: Ctrl+P opens Players; the F family is search.
+        'shell search (Cmd)': k(LogicalKeyboardKey.keyF, meta: true),
+        'shell search (Ctrl)': k(LogicalKeyboardKey.keyF, control: true),
+        'global search (Cmd)': k(
+          LogicalKeyboardKey.keyF,
+          meta: true,
+          shift: true,
+        ),
+        'global search (Ctrl)': k(
+          LogicalKeyboardKey.keyF,
+          control: true,
+          shift: true,
+        ),
+        // macOS menu bar items with ⌥⌘.
+        'Hide Others': k(LogicalKeyboardKey.keyH, meta: true, alt: true),
+        'Find and Replace': k(LogicalKeyboardKey.keyF, meta: true, alt: true),
+      };
+      for (final entry in reserved.entries) {
+        expect(
+          rawPgn.contains(describe(entry.value)),
+          isFalse,
+          reason: 'takes ${entry.key}',
+        );
+      }
+    });
+
+    testWidgets('⌥⌘P fires even when Option types π (macOS, the web)', (
+      tester,
+    ) async {
+      var fired = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Shortcuts(
+            shortcuts: {
+              for (final activator
+                  in kToggleRawPgnDefaultChord.toAllPlatformActivators())
+                activator: const ActivateIntent(),
+            },
+            child: Actions(
+              actions: {
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) => fired++,
+                ),
+              },
+              child: const Focus(autofocus: true, child: SizedBox()),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> press(LogicalKeyboardKey primary, String character) async {
+        await tester.sendKeyDownEvent(primary);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyEvent(
+          LogicalKeyboardKey.keyP,
+          physicalKey: PhysicalKeyboardKey.keyP,
+          character: character,
+        );
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyUpEvent(primary);
+      }
+
+      await press(LogicalKeyboardKey.metaLeft, 'π');
+      expect(fired, 1);
+      await press(LogicalKeyboardKey.controlLeft, 'p');
+      expect(fired, 2);
+
+      // Bare P and bare R do nothing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      expect(fired, 2);
+    });
+
+    test('the Settings tooltip names the bound key', () {
+      expect(
+        rawPgnModeSettingsTooltip(
+          kToggleRawPgnDefaultChord.labelFor(isMacOS: true),
+        ),
+        'Raw PGN mode (⌥⌘P on a board)',
+      );
+      expect(rawPgnModeSettingsTooltip(null), 'Raw PGN mode');
     });
   });
 
