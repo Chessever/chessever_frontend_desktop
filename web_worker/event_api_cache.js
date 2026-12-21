@@ -10,11 +10,13 @@
 // This cache sits in front of it in the apex Worker. A fresh entry is
 // answered at once. An expired one is still answered at once while one
 // background read per isolate replaces it, so visitors never wait for
-// Supabase while an entry is within its stale window. The Flutter Events
-// list reads `renderedAt` and refreshes a stale first page within seconds
-// (_currentRefreshDelay in lib/desktop/events/event_directory.dart), which
-// then lands on the replacement. An upstream failure falls back to the last
-// good entry for a while instead of an error.
+// Supabase while an entry is within its stale window. The one exception is
+// the first Current read of an Events page, which may wait briefly for that
+// replacement (settleBudget). The Flutter Events list reads `renderedAt` and
+// refreshes a stale first page within seconds (currentDirectoryRefreshDelay
+// in lib/desktop/events/event_directory.dart), which then lands on the
+// replacement. An upstream failure falls back to the last good entry for a
+// while instead of an error.
 //
 // Only what the website already declares public is stored: GET, no
 // Authorization or Range, same-origin or no Origin, and a 200 JSON response
@@ -34,6 +36,25 @@ const UPSTREAM_TIMEOUT_MS = 25_000;
 // After the stale window, a failed read may still use the last entry.
 // Short, so a long outage does not keep showing old live badges.
 const ERROR_GRACE_SECONDS = 300;
+
+// The first read of an Events page (index.html's preload) names how long it
+// may wait in X-ChessEver-Settle. An old Current page is the list the app
+// would replace a few seconds after drawing it (it re-reads a page older than
+// 20 s), moving every card under the reader. That read instead waits up to
+// its budget for the replacement this cache is fetching anyway. The preload
+// runs beside the app's own download, so on a first visit the wait is mostly
+// hidden behind it; past the budget it still gets the old page at once.
+const SETTLE_HEADER = 'X-ChessEver-Settle';
+const MAX_SETTLE_MS = 4000;
+// Below the app's 20 s, measured from the website's render, which can
+// precede this entry's own clock by the length of a read.
+const SETTLE_AFTER_SECONDS = 15;
+
+export function settleBudget(request, path, age) {
+  if (path !== '/api/events/directory' || !(age > SETTLE_AFTER_SECONDS)) return 0;
+  const value = request.headers.get(SETTLE_HEADER);
+  return value && /^\d{1,5}$/.test(value) ? Math.min(Number(value), MAX_SETTLE_MS) : 0;
+}
 
 // The directory's client refreshes a stale page by its renderedAt. A live
 // event page has no such refresh, so it is only served briefly past its TTL.
@@ -164,6 +185,19 @@ export async function cachedEventApi(request, site, ctx, cache = globalThis.cach
   if (stored && age < ttl + staleSeconds(entry.path, ttl)) {
     const update = refresh(site, entry, cache).catch(() => null);
     ctx?.waitUntil?.(update);
+    const budget = settleBudget(request, entry.path, age);
+    if (budget > 0) {
+      let timer;
+      const settled = await Promise.race([update, new Promise((resolve) => {
+        timer = setTimeout(resolve, budget, null);
+      })]);
+      clearTimeout(timer);
+      // Only a replacement this cache would keep; anything else, the old page.
+      if (settled?.status === 200 && settled.ttl !== null) {
+        await stored.body?.cancel();
+        return fromResult(settled, 'settled');
+      }
+    }
     return answer(200, stored.headers, stored.body, 'stale', age);
   }
 

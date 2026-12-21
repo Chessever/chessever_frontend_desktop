@@ -14,7 +14,7 @@ import { eventDocument, eventSummary, loadEventDocument } from './events_ssr.js'
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
-import { cachedEventHead, cachedPageHead, isWatchHeadPath } from './metadata_cache.js';
+import { cachedEventHead, cachedPageHead, isAppEventsHeadPath, isWatchHeadPath } from './metadata_cache.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -333,16 +333,27 @@ async function serveAppDocument(request, url, env, ctx) {
   const countryHead = country && `<title>${escape(country.title)} | ChessEver</title>` +
     `<link rel="canonical" href="${escape(country.source.href)}">` +
     `<meta name="description" content="${escape(country.description)}">`;
+  // The phone's Events link opens the same list as /events.
+  const appEvents = !crawler && publicPage?.metadataOnly && isAppEventsHeadPath(publicPage.source.pathname);
+  // A browser never waits for a head the edge does not hold yet (Next took
+  // 2-5 s): it gets the route's own title now, and the read fills the cache.
+  // Without an edge cache there is nothing to fill, so it reads as before.
+  const browserHead = crawler || !publicPage || !globalThis.caches?.default ? undefined
+    : { head: fallbackHead(appEvents ? { ...publicPage, title: 'Chess Events' } : publicPage) };
   const document = country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
     : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
-    : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
+    : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
+      globalThis.caches?.default, browserHead)
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)
         ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
-        : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+        : appEvents
+          ? cachedPageHead('page', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
+            globalThis.caches?.default, browserHead)
+          : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
     const result = await document;
@@ -386,10 +397,13 @@ async function serveAppDocument(request, url, env, ctx) {
   }
   if (!crawler && !country) {
     // Name this page's first Events read so index.html can start it while
-    // Flutter loads, instead of after the app's first frame.
-    if (event) {
+    // Flutter loads, instead of after the app's first frame. The bare phone
+    // link reads the default Current list, as /events does.
+    const firstRead = event?.endpoint ?? (appEvents && documentPath === '/app/events' && !url.search
+      ? eventDocument(routeRequest, new URL('/events', url))?.endpoint : null);
+    if (firstRead) {
       shell = shell.replace('<head>', () =>
-        `<head>\n  <meta name="chessever-events-api" content="${escape(event.endpoint.href)}">`);
+        `<head>\n  <meta name="chessever-events-api" content="${escape(firstRead.href)}">`);
     }
     const response = previewHeaders(new Response(shell, asset));
     response.headers.delete('Content-Encoding');
