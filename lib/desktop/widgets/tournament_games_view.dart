@@ -2815,8 +2815,8 @@ class _MatchSectionHeader extends StatefulWidget {
   final bool showSchedule;
   final bool showScore;
 
-  /// A match that changes clocks (5+1, 3+1, 1+1): one quiet line of its
-  /// segments under the caption. Empty everywhere else: no extra line.
+  /// A match that changes clocks (5+1, 3+1, 1+1): its segment scoreboard
+  /// under the caption. Empty everywhere else: no extra line.
   final List<MatchTimeControlSegment> timeControlSegments;
 
   @override
@@ -2911,7 +2911,7 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
                         gameCount: h.games.length,
                       ),
                       if (widget.timeControlSegments.isNotEmpty) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 10),
                         MatchSegmentStrip(
                           segments: widget.timeControlSegments,
                           decimalPoints: true,

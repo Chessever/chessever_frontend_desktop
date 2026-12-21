@@ -152,8 +152,8 @@ Future<void> _loadFonts() async {
   await icons.load();
 }
 
-ThemeData get _theme => AppTheme.darkTheme.copyWith(
-  textTheme: AppTheme.darkTheme.textTheme.apply(
+ThemeData _themeFor(ThemeData base) => base.copyWith(
+  textTheme: base.textTheme.apply(
     fontFamily: FThemes.zinc.dark.typography.defaultFontFamily,
   ),
 );
@@ -175,39 +175,54 @@ class _IdleGames extends StateNotifier<AsyncValue<List<Games>>>
   void removeDesktopPollingConsumer(String consumerId) {}
 }
 
-Widget _app(Widget child, {List<Override> overrides = const []}) =>
-    ProviderScope(
-      overrides: overrides,
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: _theme,
-        home: Scaffold(
-          backgroundColor: kBackgroundColor,
-          body: DefaultTextStyle.merge(
-            style: TextStyle(
-              fontFamily: FThemes.zinc.dark.typography.defaultFontFamily,
-            ),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: RepaintBoundary(key: _shot, child: child),
-            ),
+Widget _app(
+  Widget child, {
+  List<Override> overrides = const [],
+  bool light = false,
+}) {
+  final theme = _themeFor(light ? AppTheme.lightTheme : AppTheme.darkTheme);
+  final colors = theme.extension<ChessColors>()!;
+  return ProviderScope(
+    overrides: overrides,
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: theme,
+      themeAnimationDuration: Duration.zero,
+      home: Scaffold(
+        backgroundColor: colors.background,
+        body: DefaultTextStyle.merge(
+          style: TextStyle(
+            color: colors.foreground,
+            fontFamily: FThemes.zinc.dark.typography.defaultFontFamily,
+          ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(key: _shot, child: child),
           ),
         ),
       ),
-    );
+    ),
+  );
+}
 
-Widget _rail({required double width, required double height}) {
+Widget _rail({
+  required double width,
+  required double height,
+  bool light = false,
+}) {
   final games = _railRows();
   final activeId = _lastGameId;
+  final background = light ? ChessColors.light.background : kBackgroundColor;
   return _app(
     SizedBox(
       width: width,
       height: height,
       child: ColoredBox(
-        color: kBackgroundColor,
+        color: background,
         child: const EventGamesTable(tabId: 'fixture-board'),
       ),
     ),
+    light: light,
     overrides: [
       currentBroadcastGames,
       gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
@@ -356,8 +371,20 @@ void main() {
         tester.getTopLeft(find.text('3+1')).dy,
         lessThan(tester.getTopLeft(find.text('5+1')).dy),
       );
+      final labelStyle = tester.widget<Text>(find.text('1+1')).style!;
+      final scoreStyle = tester.widget<Text>(find.text('2½–4½')).style!;
+      expect(labelStyle.fontSize, greaterThanOrEqualTo(12));
+      expect(scoreStyle.fontSize, greaterThanOrEqualTo(13));
+      expect(scoreStyle.color, ChessColors.dark.foreground);
       expect(tester.takeException(), isNull);
       await _capture(tester, 'rail-1280-after');
+
+      await tester.pumpWidget(
+        _rail(width: EventGamesTable.width, height: 1400, light: true),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await _capture(tester, 'rail-1280-light-after');
     });
 
     testWidgets('without clocks the rail is unchanged', (tester) async {
@@ -379,51 +406,236 @@ void main() {
   });
 
   group('Games tab match header', () {
-    for (final MapEntry(key: label, value: width)
-        in const {'1280': 1000.0, '375': 343.0}.entries) {
-      testWidgets('segment strip at $label px', (tester) async {
-        tester.view.physicalSize = Size(width + 32, 200);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final section = desktopKnockoutMatchSections(_tourRows()).single;
-        final segments = matchPlayTimeControlSegments(
-          chronology: section.matchPlayChronology!,
-          anchorIsWhiteById: section.anchorIsWhiteById!,
-          timeControlOf: (id) => _timeControlById[id],
-        );
+    for (final MapEntry(key: themeName, value: light)
+        in const {'dark': false, 'light': true}.entries) {
+      for (final MapEntry(key: label, value: width)
+          in const {'1280': 1000.0, '375': 343.0}.entries) {
+        testWidgets('segment strip at $label px ($themeName)', (tester) async {
+          tester.view.physicalSize = Size(width + 32, 220);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final section = desktopKnockoutMatchSections(_tourRows()).single;
+          final segments = matchPlayTimeControlSegments(
+            chronology: section.matchPlayChronology!,
+            anchorIsWhiteById: section.anchorIsWhiteById!,
+            timeControlOf: (id) => _timeControlById[id],
+          );
 
-        Future<double> pump(List<MatchTimeControlSegment> segments) async {
-          await tester.pumpWidget(
-            _app(
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: width,
-                  child: buildKnockoutMatchSectionHeaderForTesting(
-                    section.header,
-                    showSchedule: false,
-                    timeControlSegments: segments,
+          Future<double> pump(List<MatchTimeControlSegment> segments) async {
+            await tester.pumpWidget(
+              _app(
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox(
+                    width: width,
+                    child: buildKnockoutMatchSectionHeaderForTesting(
+                      section.header,
+                      showSchedule: false,
+                      timeControlSegments: segments,
+                    ),
+                  ),
+                ),
+                light: light,
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            return tester.getSize(find.byKey(_shot)).height;
+          }
+
+          final before = await pump(const []);
+          expect(find.byType(MatchSegmentStrip), findsNothing);
+          await _capture(tester, 'header-$label-before-$themeName');
+
+          final after = await pump(segments);
+          expect(find.byType(MatchSegmentStrip), findsOneWidget);
+          expect(find.text('2.5–4.5'), findsOneWidget);
+          // Equal cells on one baseline, with real breathing room.
+          final cells = [
+            for (final segment in segments)
+              find.byKey(ValueKey('match-segment-cell-${segment.timeControl}')),
+          ];
+          final widths = {for (final cell in cells) tester.getSize(cell).width};
+          expect(widths.length, 1);
+          final labelTops = {
+            for (final segment in segments)
+              tester.getTopLeft(find.text(segment.label)).dy,
+          };
+          expect(labelTops.length, 1);
+          final scoreTops = {
+            for (final segment in segments)
+              tester
+                  .getTopLeft(
+                    find.text(matchSegmentScoreLabel(segment, decimal: true)),
+                  )
+                  .dy,
+          };
+          expect(scoreTops.length, 1);
+          expect(after - before, lessThanOrEqualTo(70));
+          await _capture(tester, 'header-$label-after-$themeName');
+        });
+      }
+    }
+
+    testWidgets('the live segment reads tonally brighter', (tester) async {
+      final segments = matchTimeControlSegments(const [
+        MatchSegmentGame(
+          id: 'a',
+          timeControl: '300+1',
+          played: true,
+          aPoints: 1,
+          bPoints: 0,
+        ),
+        MatchSegmentGame(
+          id: 'b',
+          timeControl: '180+1',
+          played: true,
+          aPoints: 0,
+          bPoints: 1,
+        ),
+        MatchSegmentGame(id: 'c', timeControl: '60+1', played: true),
+      ]);
+      expect(segments.last.finishedGames, 0);
+      for (final light in [false, true]) {
+        final colors = (light ? ChessColors.light : ChessColors.dark);
+        await tester.pumpWidget(
+          _app(
+            SizedBox(
+              width: 640,
+              height: 150,
+              child: ColoredBox(
+                color: colors.background,
+                child: Center(
+                  child: MatchSegmentStrip(
+                    segments: segments,
+                    decimalPoints: true,
                   ),
                 ),
               ),
             ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          return tester.getSize(find.byKey(_shot)).height;
-        }
+            light: light,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Text>(find.text('5+1')).style!.color,
+          colors.secondary,
+        );
+        expect(
+          tester.widget<Text>(find.text('1+1')).style!.color,
+          colors.foreground,
+        );
+        final liveCell = tester.widget<Container>(
+          find.byKey(const ValueKey('match-segment-cell-60+1')),
+        );
+        expect(liveCell.decoration, isA<BoxDecoration>());
+        final finishedCell = tester.widget<Container>(
+          find.byKey(const ValueKey('match-segment-cell-300+1')),
+        );
+        expect(finishedCell.decoration, isNull);
+        expect(tester.takeException(), isNull);
+        await _capture(tester, 'header-1280-live-${light ? 'light' : 'dark'}');
+      }
+    });
 
-        final before = await pump(const []);
-        expect(find.byType(MatchSegmentStrip), findsNothing);
-        await _capture(tester, 'header-$label-before');
+    testWidgets('narrow widths wrap into equal centered cells', (tester) async {
+      final segments = matchTimeControlSegments(const [
+        MatchSegmentGame(
+          id: 'a',
+          timeControl: '300+1',
+          played: true,
+          aPoints: 1,
+          bPoints: 0,
+        ),
+        MatchSegmentGame(
+          id: 'b',
+          timeControl: '180+1',
+          played: true,
+          aPoints: 1,
+          bPoints: 0,
+        ),
+        MatchSegmentGame(
+          id: 'c',
+          timeControl: '60+1',
+          played: true,
+          aPoints: 0,
+          bPoints: 1,
+        ),
+      ]);
+      tester.view.physicalSize = const Size(200, 240);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 200,
+            height: 220,
+            child: ColoredBox(
+              color: ChessColors.dark.background,
+              child: Center(
+                child: SizedBox(
+                  width: 160,
+                  child: MatchSegmentStrip(
+                    segments: segments,
+                    decimalPoints: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final cells = [
+        for (final segment in segments)
+          find.byKey(ValueKey('match-segment-cell-${segment.timeControl}')),
+      ];
+      final widths = {for (final cell in cells) tester.getSize(cell).width};
+      expect(widths.length, 1);
+      final firstRowTop = tester.getTopLeft(cells[0]).dy;
+      expect(tester.getTopLeft(cells[1]).dy, firstRowTop);
+      expect(tester.getTopLeft(cells[2]).dy, greaterThan(firstRowTop));
+      final stripCenter = tester.getCenter(find.byType(MatchSegmentStrip)).dx;
+      expect(tester.getCenter(cells[2]).dx, closeTo(stripCenter, 1));
+      await _capture(tester, 'header-160-wrap');
+    });
 
-        final after = await pump(segments);
-        expect(find.byType(MatchSegmentStrip), findsOneWidget);
-        expect(find.text('2.5–4.5'), findsOneWidget);
-        // One quiet line, nothing more.
-        expect(after - before, lessThanOrEqualTo(width < 400 ? 34 : 18));
-        await _capture(tester, 'header-$label-after');
-      });
-    }
+    testWidgets('segment semantics name the clock, score and live state', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final segments = matchTimeControlSegments(const [
+        MatchSegmentGame(
+          id: 'a',
+          timeControl: '300+1',
+          played: true,
+          aPoints: 1,
+          bPoints: 0,
+        ),
+        MatchSegmentGame(
+          id: 'b',
+          timeControl: '180+1',
+          played: true,
+          aPoints: 0.5,
+          bPoints: 0.5,
+        ),
+        MatchSegmentGame(id: 'c', timeControl: '60+1', played: true),
+      ]);
+      await tester.pumpWidget(
+        _app(
+          Center(
+            child: MatchSegmentStrip(segments: segments, decimalPoints: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = tester.getSemantics(find.byType(MatchSegmentStrip)).label;
+      expect(label, contains('5+1, games 1 to 1, 1–0'));
+      expect(label, contains('3+1, games 2 to 2, 0.5–0.5'));
+      expect(label, contains('1+1, games 3 to 3, in progress'));
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    });
   });
 }
