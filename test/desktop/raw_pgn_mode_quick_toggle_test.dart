@@ -8,9 +8,8 @@ import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/widgets/board_context_menu.dart'
-    show rawPgnModeMenuLabel;
+    show rawPgnModeMenuLabel, showBoardContextMenu;
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
-import 'package:chessever/desktop/widgets/raw_pgn_toggle_button.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
@@ -76,6 +75,12 @@ class _Settings extends BoardSettingsNotifierNew {
     writes.add(value);
     state = AsyncData(current.copyWith(rawPgnMode: value));
   }
+}
+
+class _Shortcuts extends KeyboardShortcutsNotifier {
+  @override
+  Future<BoardShortcutMap> build() async =>
+      BoardShortcutMap(defaultBoardShortcuts());
 }
 
 ProviderContainer _container({
@@ -246,51 +251,112 @@ void main() {
     });
   });
 
-  group('the quick toggle', () {
+  group('the in-game switch', () {
     Widget host(ProviderContainer container) => UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
         home: Scaffold(
-          body: SizedBox(
-            width: 520,
-            height: 480,
-            child: Consumer(
-              builder: (context, ref, _) {
-                final raw = ref.watch(
-                  boardSettingsProviderNew.select(
-                    (s) => s.valueOrNull?.rawPgnMode ?? true,
+          body: Consumer(
+            builder: (context, ref, _) {
+              final raw = ref.watch(
+                boardSettingsProviderNew.select(
+                  (s) => s.valueOrNull?.rawPgnMode ?? true,
+                ),
+              );
+              void none() {}
+              return Column(
+                children: [
+                  // The board's 3-dots button, as the board pane wires it.
+                  TextButton(
+                    key: const ValueKey('board-more'),
+                    onPressed:
+                        () => showBoardContextMenu(
+                          ref,
+                          context,
+                          position: const Offset(40, 40),
+                          onShareGame: none,
+                          onFlipBoard: none,
+                          onToggleBoardFocus: none,
+                          onCopyPgn: none,
+                          onCopyFen: none,
+                          onSavePgn: none,
+                          onSaveGameToLibrary: none,
+                          onOpenBoardSettings: none,
+                          onOpenPositionSetup: none,
+                          canCopyOrSavePgn: true,
+                          boardFocusMode: false,
+                          rawPgnMode: raw,
+                          onToggleRawPgnMode: () => toggleRawPgnMode(ref),
+                        ),
+                    child: const Text('more'),
                   ),
-                );
-                return NotationLadderView(
-                  game: _game,
-                  activePointer: const [],
-                  onJump: (_) {},
-                  rawPgnMode: raw,
-                  onToggleRawPgnMode: () => toggleRawPgnMode(ref),
-                  rawPgnModeShortcutLabel: 'R',
-                );
-              },
-            ),
+                  SizedBox(
+                    width: 520,
+                    height: 420,
+                    child: NotationLadderView(
+                      game: _game,
+                      activePointer: const [],
+                      onJump: (_) {},
+                      rawPgnMode: raw,
+                      onToggleRawPgnMode: () => toggleRawPgnMode(ref),
+                      rawPgnModeShortcutLabel: 'R',
+                      // A header with the layout toggle, as on the board.
+                      onSwitchLayout: none,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
 
-    testWidgets('flips the shared setting, and nothing is lost', (
-      tester,
-    ) async {
+    Future<void> chooseMenuRow(WidgetTester tester, String label) async {
+      await tester.tap(find.byKey(const ValueKey('board-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the notation header has no raw PGN control', (tester) async {
       final settings = _Settings(const BoardSettingsNew());
       final container = ProviderContainer(
-        overrides: [boardSettingsProviderNew.overrideWith(() => settings)],
+        overrides: [
+          boardSettingsProviderNew.overrideWith(() => settings),
+          keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(host(container));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('notation-layout-toggle')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('notation-raw-pgn-toggle')),
+        findsNothing,
+      );
+      expect(find.text('Raw PGN'), findsNothing);
+      expect(find.byIcon(Icons.data_object_rounded), findsNothing);
+    });
+
+    testWidgets('the board menu row flips the shared setting, and nothing '
+        'is lost', (tester) async {
+      final settings = _Settings(const BoardSettingsNew());
+      final container = ProviderContainer(
+        overrides: [
+          boardSettingsProviderNew.overrideWith(() => settings),
+          keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
+        ],
       );
       addTearDown(container.dispose);
       final storedPgn = exportGameToPgn(_game);
 
       await tester.pumpWidget(host(container));
       await tester.pumpAndSettle();
-      final toggle = find.byKey(const ValueKey('notation-raw-pgn-toggle'));
-      expect(toggle, findsOneWidget);
-      expect(tester.widget<RawPgnToggleButton>(toggle).active, isFalse);
       expect(find.text('d4', findRichText: true), findsOneWidget);
       expect(
         find.textContaining('secret comment', findRichText: true),
@@ -298,11 +364,9 @@ void main() {
       );
 
       // On: mainline only, at once, through the shared setting.
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
+      await chooseMenuRow(tester, rawPgnModeMenuLabel(false));
       expect(settings.writes, [true]);
       expect(_raw(container), isTrue);
-      expect(tester.widget<RawPgnToggleButton>(toggle).active, isTrue);
       expect(find.text('d4', findRichText: true), findsNothing);
       expect(
         find.textContaining('secret comment', findRichText: true),
@@ -311,9 +375,9 @@ void main() {
       expect(find.text('Nc6', findRichText: true), findsOneWidget);
 
       // Off: every annotation is back, and the game was never touched.
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
+      await chooseMenuRow(tester, rawPgnModeMenuLabel(true));
       expect(settings.writes, [true, false]);
+      expect(_raw(container), isFalse);
       expect(find.text('d4', findRichText: true), findsOneWidget);
       expect(
         find.textContaining('secret comment', findRichText: true),
@@ -323,15 +387,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    test('the tooltip names the state and the key', () {
-      expect(
-        RawPgnToggleButton.tooltipFor(active: false, shortcutLabel: 'R'),
-        allOf(contains('mainline moves only'), endsWith('(R)')),
-      );
-      expect(
-        RawPgnToggleButton.tooltipFor(active: true),
-        startsWith('Raw PGN is on'),
-      );
+    test('the menu row says what choosing it does', () {
       expect(rawPgnModeMenuLabel(false), 'Raw PGN: mainline only');
       expect(rawPgnModeMenuLabel(true), contains('Raw PGN off'));
     });
