@@ -150,6 +150,13 @@ async function serveApex(request, url, env, ctx) {
     return env.RANKINGS_SITE.fetch(request);
   }
   if (isDocumentRequest(request)) {
+    // The 3D and immersive iframe uses a directory URL for relative assets.
+    // Apex disables HTML handling, so request the bundle's index explicitly.
+    if (/^\/board-3d\/[0-9a-f]{16}\/$/.test(path)) {
+      const index = new URL(url);
+      index.pathname += 'index.html';
+      return serveAsset(new Request(index, request), env);
+    }
     const event = await legacyEventsRedirect(request, url, env.RANKINGS_SITE, { apex: true });
     if (event) return event;
     if (isApexAppPage(url)) {

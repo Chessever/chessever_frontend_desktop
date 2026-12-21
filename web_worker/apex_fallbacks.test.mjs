@@ -66,3 +66,23 @@ test('the use-case guides themselves are not redirected', async () => {
   }), env, ctx);
   assert.notEqual(response.status, 301);
 });
+
+test('3D and immersive frames load the versioned board index with exact asset paths', async () => {
+  const root = 'https://chessever.com/board-3d/0123456789abcdef/';
+  const env = apexEnv(() => new Response('website 404', { status: 404 }));
+  const files = new Map([
+    [root + 'index.html', 'board frame'],
+    [root + 'board.js', 'renderer'],
+    [root + 'board.css', 'styles'],
+  ]);
+  env.ASSETS.fetch = request => files.has(request.url)
+    ? new Response(files.get(request.url))
+    : new Response('missing', { status: 404 });
+
+  for (const [url, body] of files) {
+    const request = new Request(url === root + 'index.html' ? root : url);
+    const response = await worker.fetch(request, env, ctx);
+    assert.equal(response.status, 200, request.url);
+    assert.equal(await response.text(), body);
+  }
+});
