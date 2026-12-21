@@ -265,7 +265,7 @@ bool preserveOpeningEventForBack(ProviderContainer container, String tourId) {
 Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
-  Duration catalogTimeout = const Duration(milliseconds: 2500),
+  Duration catalogTimeout = const Duration(seconds: 5),
   void Function(String)? onPrimaryTour,
   ({String id, String slug})? preview,
 }) async {
@@ -302,16 +302,29 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   }
 }
 
-/// Activates a tournament for the desktop Tournament Detail pane:
-/// 1. Plain event activation navigates the current tab to the event's Games
-///    list, matching browser "same tab" route semantics from the tournament
-///    overview;
-/// 2. Explicit new-tab activation (Cmd/Ctrl-click, context menu, etc.) opens a
-///    separate Tournament-Detail tab for the event;
-/// 3. Stores [tournament] in the per-tab map keyed by the destination tab id;
-/// 4. Feeds [tournament.id] into mobile's [selectedBroadcastModelProvider],
+/// The one way to open an event. Every caller (Home's For You and Current /
+/// Past lists, global search, Countrymen, the calendar, player profiles, the
+/// smart-event pane) goes through here, so the same event always lands on the
+/// same view with the same address:
+/// 1. A broadcast opens the Events page (`TabKind.eventDetail`) at once,
+///    showing the card and a provisional address while its canonical
+///    `/events/<slug>` location resolves; the canonical address then replaces
+///    that entry. Only when the catalog cannot answer does the tab fall back
+///    to the broadcast workspace;
+/// 2. A community (calendar) event, which has no Events page, opens the
+///    Tournament-Detail pane;
+/// 3. Plain activation navigates the current tab, matching browser "same tab"
+///    route semantics; explicit new-tab activation (Cmd/Ctrl-click, context
+///    menu, etc.) opens a separate tab;
+/// 4. The Tournament-Detail path stores [tournament] in the per-tab map and
+///    feeds [tournament.id] into mobile's [selectedBroadcastModelProvider],
 ///    which is what kicks the `tourDetailScreenProvider` chain (rounds,
 ///    games, standings) into life.
+///
+/// A search row may carry only part of an event (no dates, no category, no
+/// artwork). That is enough: the event is resolved by its id to the same
+/// canonical location a Home card resolves to, and the Events page reads
+/// everything else from there.
 ///
 /// Do not resolve by [tournamentByTabIdProvider] alone: a Tournament-Detail tab
 /// can be converted into a Board tab when the user opens one of its games, and
@@ -323,14 +336,13 @@ Future<void> setActiveTournament(
   GroupEventCardModel tournament, {
   bool openInNewTab = false,
   bool fromPastList = false,
-  bool preferEventRoute = false,
 }) async {
   WebEvent.eventSelect.track(WebPlacement.event);
   final context = ref.context;
   final container = ProviderScope.containerOf(context, listen: false);
   final tabsNotifier = ref.read(desktopTabsProvider.notifier);
   final hasBroadcast = tournament.eventSource == EventSource.lichessBroadcast;
-  final opensWithPreview = preferEventRoute && hasBroadcast;
+  final opensWithPreview = hasBroadcast;
   final originPath =
       opensWithPreview ? ref.read(desktopWebLocationProvider) : null;
   final kind =
@@ -442,7 +454,6 @@ Future<void> setActiveTournament(
     final canonical = await _resolveTournamentEvent(
       container,
       tournament,
-      catalogTimeout: const Duration(seconds: 5),
       preview:
           hint != null && slug != null && slug.isNotEmpty
               ? (id: hint, slug: slug)
@@ -539,38 +550,5 @@ Future<void> setActiveTournament(
         to: fallback,
       );
     }
-    return;
-  }
-
-  if (!hasBroadcast) return;
-  try {
-    final originalPath = container.read(desktopWebLocationProvider);
-    final canonical =
-        (await _resolveTournamentEvent(container, tournament))?.location;
-    final active = container.read(desktopTabsProvider).active;
-    if (canonical == null ||
-        active?.id != tabId ||
-        active?.kind != TabKind.tournamentDetail ||
-        !identical(
-          container.read(tournamentByTabIdProvider)[tabId],
-          tournament,
-        ) ||
-        container.read(desktopWebLocationProvider) != originalPath) {
-      return;
-    }
-    container
-        .read(eventLocationByTabProvider.notifier)
-        .update((values) => {...values, tabId: canonical});
-    container.read(eventCanonicalizationProvider.notifier).state = (
-      tabId: tabId,
-      from: originalPath,
-      to: eventLocationUri(canonical).toString(),
-    );
-    tabsNotifier.restoreBrowserRoute(
-      tabId,
-      DesktopTabRoute(kind: TabKind.eventDetail, title: tournament.title),
-    );
-  } catch (_) {
-    // Keep the broadcast workspace usable when the catalog is unavailable.
   }
 }

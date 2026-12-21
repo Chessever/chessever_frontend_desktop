@@ -84,12 +84,7 @@ void main() {
                   );
                 }
                 return TextButton(
-                  onPressed:
-                      () => setActiveTournament(
-                        ref,
-                        _event(),
-                        preferEventRoute: true,
-                      ),
+                  onPressed: () => setActiveTournament(ref, _event()),
                   child: const Text('Open Home event'),
                 );
               },
@@ -224,11 +219,7 @@ void main() {
         ),
       );
       final home = container.read(desktopWebLocationProvider);
-      final opening = setActiveTournament(
-        ref,
-        _event(),
-        preferEventRoute: true,
-      );
+      final opening = setActiveTournament(ref, _event());
       final activeId = container.read(desktopTabsProvider).activeId!;
       final card = container.read(eventPreviewByTabProvider)[activeId]!.card;
       expect(card.image, 'https://example.org/event-1.webp');
@@ -337,12 +328,7 @@ void main() {
                     return DesktopEventDetailPane(tabId: active!.id);
                   }
                   return TextButton(
-                    onPressed:
-                        () => setActiveTournament(
-                          ref,
-                          _event(),
-                          preferEventRoute: true,
-                        ),
+                    onPressed: () => setActiveTournament(ref, _event()),
                     child: const Text('Open'),
                   );
                 },
@@ -376,7 +362,7 @@ void main() {
     });
   }
 
-  testWidgets('resolving a broadcast upgrades its existing tab in place', (
+  testWidgets('a broadcast opens the Events page and resolves it in place', (
     tester,
   ) async {
     final response = Completer<http.Response>();
@@ -407,7 +393,8 @@ void main() {
     await tester.tap(find.text('Open broadcast'));
     await tester.pump();
     final provisional = container.read(desktopTabsProvider).active!;
-    expect(provisional.kind, TabKind.tournamentDetail);
+    // Every caller lands on the Events page, never the broadcast workspace.
+    expect(provisional.kind, TabKind.eventDetail);
     response.complete(
       http.Response('{"path":"/events/serbian-cup/games"}', 200),
     );
@@ -422,7 +409,7 @@ void main() {
     expect(active.backHistory, provisional.backHistory);
   });
 
-  testWidgets('plain activation from tabless Home opens an event tab', (
+  testWidgets('a community event from tabless Home opens an event tab', (
     tester,
   ) async {
     late DesktopTabsState tabsState;
@@ -436,7 +423,7 @@ void main() {
             builder: (context, ref, _) {
               return TextButton(
                 onPressed: () {
-                  setActiveTournament(ref, _event());
+                  setActiveTournament(ref, _communityEvent());
                   tabsState = ref.read(desktopTabsProvider);
                   tournamentByTab = ref.read(tournamentByTabIdProvider);
                   selectedSegment = ref.read(
@@ -477,7 +464,7 @@ void main() {
                 return TextButton(
                   onPressed: () {
                     final tabs = ref.read(desktopTabsProvider.notifier);
-                    setActiveTournament(ref, _event());
+                    setActiveTournament(ref, _communityEvent());
                     boardTabId = openBoardGameTab(
                       ref,
                       const BoardTabGameArgs(
@@ -496,7 +483,7 @@ void main() {
                       reuseExisting: false,
                     );
 
-                    setActiveTournament(ref, _event());
+                    setActiveTournament(ref, _communityEvent());
                     tabsState = ref.read(desktopTabsProvider);
                     tournamentByTab = ref.read(tournamentByTabIdProvider);
                   },
@@ -526,43 +513,48 @@ void main() {
     },
   );
 
-  testWidgets('explicit new-tab tournament activation opens a separate tab', (
-    tester,
-  ) async {
-    late DesktopTabsState tabsState;
-    late Map<String, GroupEventCardModel> tournamentByTab;
+  testWidgets(
+    'explicit new-tab community event activation opens a separate tab',
+    (tester) async {
+      late DesktopTabsState tabsState;
+      late Map<String, GroupEventCardModel> tournamentByTab;
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Consumer(
-            builder: (context, ref, _) {
-              return TextButton(
-                onPressed: () {
-                  setActiveTournament(ref, _event(), openInNewTab: true);
-                  tabsState = ref.read(desktopTabsProvider);
-                  tournamentByTab = ref.read(tournamentByTabIdProvider);
-                },
-                child: const Text('run'),
-              );
-            },
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) {
+                return TextButton(
+                  onPressed: () {
+                    setActiveTournament(
+                      ref,
+                      _communityEvent(),
+                      openInNewTab: true,
+                    );
+                    tabsState = ref.read(desktopTabsProvider);
+                    tournamentByTab = ref.read(tournamentByTabIdProvider);
+                  },
+                  child: const Text('run'),
+                );
+              },
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.tap(find.text('run'));
-    await tester.pump();
+      await tester.tap(find.text('run'));
+      await tester.pump();
 
-    expect(tabsState.tabs, hasLength(1));
-    expect(tabsState.activeId, isNot('tournaments-default'));
-    expect(tabsState.active?.kind, TabKind.tournamentDetail);
-    expect(tournamentByTab[tabsState.activeId]?.id, 'event-1');
-    expect(
-      tabsState.tabs.where((tab) => tab.kind == TabKind.tournaments),
-      isEmpty,
-    );
-  });
+      expect(tabsState.tabs, hasLength(1));
+      expect(tabsState.activeId, isNot('tournaments-default'));
+      expect(tabsState.active?.kind, TabKind.tournamentDetail);
+      expect(tournamentByTab[tabsState.activeId]?.id, 'event-1');
+      expect(
+        tabsState.tabs.where((tab) => tab.kind == TabKind.tournaments),
+        isEmpty,
+      );
+    },
+  );
 
   testWidgets(
     'retained tournament tab restores its event context on A to B to A',
@@ -645,6 +637,11 @@ GroupEventCardModel _event({String id = 'event-1', String? title}) {
     startDate: DateTime.utc(2026, 5, 21),
   );
 }
+
+/// A calendar (community) event has no Events page, so it keeps the
+/// Tournament-Detail pane. Broadcasts always open the Events page.
+GroupEventCardModel _communityEvent() =>
+    _event().copyWith(eventSource: EventSource.communityEvent);
 
 class _DelayedPrimary extends _PrimaryTour {
   final primary = Completer<({String id, String slug})?>();
