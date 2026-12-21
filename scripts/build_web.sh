@@ -4,7 +4,7 @@
 #
 # WEB_PUBLIC_CONFIG names a Dart define file (.json or .env). Everything in it
 # is compiled into public JavaScript and Wasm, so only values designed to be
-# public are accepted (CLAUDE.md §2.12).
+# public are accepted.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

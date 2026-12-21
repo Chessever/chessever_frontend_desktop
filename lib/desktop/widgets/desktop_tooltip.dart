@@ -7,7 +7,7 @@ import 'package:forui/forui.dart';
 
 /// Hover/long-press tooltip for desktop chrome.
 ///
-/// Per AGENTS.md §7, desktop chrome (sidebar, dialogs, dropdowns, tooltips)
+/// Per `docs/agents/desktop-ui.md`, desktop chrome (sidebar, dialogs, dropdowns, tooltips)
 /// must use forui — not Material. Material's `Tooltip` was rebuilt on top of
 /// the new internal `RawTooltip` in Flutter 3.41.9 and asserts on
 /// `SingleTickerProviderStateMixin` when widgets are reparented during tab

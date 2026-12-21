@@ -1,0 +1,48 @@
+# Distribution editions
+
+All editions build from `main`: four website downloads (macOS Apple Silicon,
+macOS Intel, Windows, Linux), the Mac App Store edition, and the browser
+build at chessever.com.
+
+The two macOS editions share code but behave differently. Only
+`scripts/build_mac_app_store.sh` sets `MAC_APP_STORE=true` together with the
+native `CHESSEVER_APP_STORE=YES`. In Dart, every difference goes through
+`isMacAppStore` (`lib/desktop/services/mac_app_store.dart`), which is false in
+every website build. Never apply store sandbox, billing or sign-in behavior to
+the direct downloads, and never send the store edition down a website path.
+
+| | Website downloads | Mac App Store edition |
+|---|---|---|
+| Apple sign-in | Supabase-hosted Apple OAuth in the default browser, back through `SupabaseOAuthLoopback` | Native Sign in with Apple sheet (`signInWithIdToken`); guideline 4 forbids leaving the app |
+| Google sign-in | Loopback OAuth in the default browser | Same flow inside an `ASWebAuthenticationSession` sheet (`DesktopAuthBrowser`, `DesktopWebAuthBridge.swift`) |
+| Subscriptions | Stripe Checkout via chessever.com; cancelling goes to the web account page | RevenueCat App Store purchases (`MacAppStoreBilling`), same account and `Chessever Subscription` entitlement as mobile; Stripe checkout throws |
+| Updates | `desktop_updater` and the Settings Updates card | The App Store; updater and its UI are off |
+| Engines | Bundled or downloaded into Application Support | Sealed helpers in `Contents/Helpers` only (`macAppStoreBundledPath`); nothing is extracted, downloaded or discovered elsewhere |
+| Files | Unsandboxed | App Sandbox; user-picked files kept via `MacSandboxFilePicker` bookmarks |
+| Signing | `Release.entitlements`, Developer ID | `AppStore.entitlements` (+ `AppStoreHelper.entitlements`), store profile |
+| Feedback, analytics | Screenshot on by default | Screenshot off, feedback needs a session, ad consent denied |
+
+The browser build is gated by `kIsWeb`. It signs in with Supabase-hosted OAuth
+redirecting back to the page (PKCE), because a tab cannot run a loopback
+server. Check `kIsWeb` before `isMacAppStore` so native builds keep their
+branch.
+
+## When a change touches sign-in, billing, updates, engines, files, entitlements, feedback or analytics
+
+- Keep the `isMacAppStore` branch and test both editions.
+- A new capability (camera, microphone, network server, a new helper binary)
+  is denied in the store edition until it is added to `AppStore.entitlements`.
+  App Review sees every entitlement, so add it with a justification or hide
+  the feature when `isMacAppStore` is true.
+- Do not put "Mac" or "macOS" in the store listing's name, subtitle or
+  screenshot captions (guideline 5.2.5). The listing name is "ChessEver".
+
+- `purchases_flutter` (RevenueCat) is for the store edition only; never initialize it in website or Windows builds.
+
+## Store releases
+
+Procedure: `docs/ci/github-actions-release.md`. The App Store workflow
+uploads and submits with `releaseType=MANUAL`; never add automatic release
+after approval. Do not cancel a pending review unless the operator chooses
+replacement. Keep App Store signing assets separate from Developer ID assets,
+and out of source, Dart defines and artifacts.

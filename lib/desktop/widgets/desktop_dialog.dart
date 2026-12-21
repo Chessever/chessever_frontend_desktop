@@ -6,7 +6,7 @@ import 'package:forui/forui.dart';
 /// [showFDialog] so dialog chrome (barrier, transitions) lives in the same
 /// design system as the rest of the desktop port instead of next to it.
 ///
-/// Per AGENTS.md §7, desktop chrome (sidebar, dialogs, dropdowns, tooltips)
+/// Per `docs/agents/desktop-ui.md`, desktop chrome (sidebar, dialogs, dropdowns, tooltips)
 /// use forui. Resolve the barrier from the caller and the content from the
 /// dialog's own context so an open dialog follows theme changes.
 ///

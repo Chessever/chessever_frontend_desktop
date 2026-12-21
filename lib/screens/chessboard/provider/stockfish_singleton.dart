@@ -506,7 +506,7 @@ class StockfishSingleton {
     final result = await completer.future;
 
     // Cache the result if it's valid (has actual moves, not just empty PVs)
-    // CRITICAL: Don't cache timeout results with empty/partial PVs
+    // Don't cache timeout results with empty/partial PVs
     if (shouldUseStockfishEvaluationCache(
           allowCache: job.allowCache,
           isCurrentPosition: job.isCurrentPosition,
@@ -972,7 +972,7 @@ class StockfishSingleton {
             }
 
             // Emit PV snapshot after parsing actual PV data.
-            // CRITICAL: This must be inside the pvMatch block so that
+            // This must be inside the pvMatch block so that
             // non-PV info lines (currmove, stats) don't consume
             // lastPvUpdateDepthReported — which would prevent the real
             // PV lines at the same depth from being emitted.
@@ -1015,7 +1015,7 @@ class StockfishSingleton {
                       .toList(growable: false);
           if (job.completePvBatches) finalDepth = completeBatch.depth;
 
-          // CRITICAL: Check if depth is 0 (no info lines parsed)
+          // Check if depth is 0 (no info lines parsed)
           if (finalDepth == 0) {
             if (filteredPvs.isNotEmpty) {
               debugPrint(
@@ -1448,7 +1448,7 @@ class StockfishSingleton {
     }
     _lastDisposeTime = DateTime.now();
 
-    // CRITICAL: Wait for native cleanup based on platform
+    // Wait for native cleanup based on platform
     // Android's native Stockfish library is very strict about single instances
     final waitTime = _minDisposalWait;
     debugPrint(
@@ -1689,7 +1689,7 @@ class StockfishSingleton {
 
   Future<void> _configureEngineForAnalysis() async {
     if (_engine == null) return;
-    // CRITICAL: Configure Stockfish for analysis (not tablebase lookup)
+    // Configure Stockfish for analysis (not tablebase lookup)
     // Disable tablebase probing to force actual search with depth progression
     try {
       _engine!.stdin = 'setoption name SyzygyProbeLimit value 0';

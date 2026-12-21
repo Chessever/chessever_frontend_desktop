@@ -1270,7 +1270,7 @@ GameReportPosition _uncertainReportPosition(
 /// Candidate-only consistency pass. The adapter owns stopping the actual engine
 /// at request time/node limits; this layer independently bounds count, depth,
 /// elapsed time, cancellation and late writes. No partial pair is committed.
-/// Official-source reports MUST NOT be sent through this native controller.
+/// Official-source reports must not be sent through this native controller.
 Future<List<GameReportPosition>> confirmGameReportConsistency({
   required ChessGame game,
   required List<GameReportPosition> positions,

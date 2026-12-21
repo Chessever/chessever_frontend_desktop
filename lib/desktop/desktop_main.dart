@@ -86,8 +86,8 @@ import 'package:chessever/utils/host_platform.dart';
 ///
 /// Differs from the mobile `main()` in that it never imports OneSignal,
 /// Clarity, AppsFlyer, native-splash, or any other
-/// mobile-only plugin. Each of those is being replaced per the matrix in
-/// `CLAUDE.md` §6 — the shell is brought up first so the rest can land
+/// mobile-only plugin; those either have a desktop replacement or are not
+/// used on desktop. The shell is brought up first so the rest can land
 /// behind a working window.
 ///
 /// Logs use `print()` (not `debugPrint`) so release builds also surface

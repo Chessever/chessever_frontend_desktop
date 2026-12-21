@@ -13,7 +13,7 @@
 # from main, in the `release` environment, which holds CLOUDFLARE_API_TOKEN
 # (a token that can deploy Workers on the ChessEver account) and
 # CLOUDFLARE_ACCOUNT_ID. The build uses only the public client configuration
-# that ships inside the app anyway (CLAUDE.md §2.12).
+# that ships inside the app anyway.
 name: Web deploy
 
 on:

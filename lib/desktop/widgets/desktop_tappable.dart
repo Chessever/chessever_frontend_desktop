@@ -7,7 +7,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 /// InkWell-equivalent tap target for desktop chrome, backed by forui's
 /// [FTappable] instead of Material ink.
 ///
-/// Per AGENTS.md §7, desktop chrome must use forui, not Material. Material's
+/// Per `docs/agents/desktop-ui.md`, desktop chrome must use forui, not Material. Material's
 /// [InkWell] also needs a [Material] ancestor to paint its hover/splash,
 /// which is brittle inside this forui-based shell. This wrapper reproduces
 /// the bits the chrome actually relies on:

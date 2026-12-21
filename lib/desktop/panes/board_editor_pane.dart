@@ -48,7 +48,7 @@ import 'package:chessever/theme/app_theme.dart';
 ///
 /// Replaces the mobile-first [BoardEditorScreen] with a layout designed
 /// for keyboard+mouse: a large board on the left and a compact control
-/// rail on the right. All chrome uses forui per AGENTS.md §7.
+/// rail on the right. All chrome uses forui (`docs/agents/desktop-ui.md`).
 class BoardEditorPane extends ConsumerStatefulWidget {
   const BoardEditorPane({super.key});
 

@@ -401,7 +401,7 @@ class ChessBoardScreenNotifierNew
             nextValue.principalVariationIndex;
 
         if (pvSettingChanged) {
-          // ALWAYS trigger re-evaluation when PV setting changes
+          // Always trigger re-evaluation when PV setting changes
           // This ensures new PVs are fetched even if user navigates away and back
           _releaseLog(
             '   → Forcing re-evaluation with new PV setting=${nextValue.principalVariationLabel()} (was ${prevValue?.principalVariationLabel() ?? "null"})...',
@@ -629,10 +629,10 @@ class ChessBoardScreenNotifierNew
   /// Stockfish evaluations to white's perspective before caching.
   /// Lichess API returns evaluations in white's perspective by default.
   ///
-  /// CRITICAL CONTRACT:
+  /// Contract:
   /// - Input: evaluation from engines (Stockfish, Lichess, etc.)
   ///   Most engines report scores from the SIDE TO MOVE perspective.
-  /// - Output: MUST be normalized to WHITE'S perspective.
+  /// - Output: must be normalized to White's perspective.
   /// - Positive (+) = White advantage, regardless of side to move
   /// - Negative (-) = Black advantage
   double _getConsistentEvaluation(double evaluation, String fen) {
@@ -765,7 +765,7 @@ class ChessBoardScreenNotifierNew
               : game.gameStatus,
     );
 
-    // CRITICAL: Update state immediately with new game object to show clock changes
+    // Update state immediately with new game object to show clock changes
     state = AsyncValue.data(currentState.copyWith(game: game));
 
     // Stop auto-following when game finishes
@@ -1540,7 +1540,7 @@ class ChessBoardScreenNotifierNew
         unawaited(_persistAnalysisState());
       }
 
-      // CRITICAL: Only trigger evaluation if this is the currently visible game
+      // Only trigger evaluation if this is the currently visible game
       // This prevents resource-intensive analysis from running for off-screen games in PageView
       final currentVisiblePage = ref.read(currentlyVisiblePageIndexProvider);
       if (index == currentVisiblePage) {
@@ -2175,7 +2175,7 @@ class ChessBoardScreenNotifierNew
     );
 
     // Create locked PV line: merge PGN history with PV moves
-    // CRITICAL: When in nested preview, use the preview card's merged history as base
+    // When in nested preview, use the preview card's merged history as base
     final List<String> pgnHistory;
     final List<Move?> baseMoveObjects;
     List<Position> basePositions = const <Position>[];
@@ -2258,7 +2258,7 @@ class ChessBoardScreenNotifierNew
     final combinedMoveObjects = [...baseMoveObjects, ...pvMoves];
 
     // Build merged position history (start + every move)
-    // CRITICAL: When in nested preview, reuse existing positions to avoid recalculation
+    // When in nested preview, reuse existing positions to avoid recalculation
     final List<Position> mergedPositions;
     if (currentState.isPvPreviewActive &&
         currentState.lockedPvMergedPositions != null) {
@@ -2750,13 +2750,13 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    // CRITICAL: If same variant already selected, don't reset - just return
+    // If same variant already selected, don't reset - just return
     if (!forceReset && currentState.selectedVariantIndex == variantIndex) {
       _releaseLog('🎯 SELECT VARIANT: Already selected, skipping re-selection');
       return;
     }
 
-    // CRITICAL: Lock the EXACT current position as the base for this variant exploration
+    // Lock the exact current position as the base for this variant exploration
     final baseFen = currentState.analysisState.position.fen;
     final basePointer = currentState.analysisState.movePointer;
 
@@ -2821,7 +2821,7 @@ class ChessBoardScreenNotifierNew
     }
     _exitPvPreviewIfActive();
 
-    // CRITICAL: Prevent concurrent execution
+    // Prevent concurrent execution
     if (_isPlayingVariant) {
       _releaseLog('🎯 PLAY VARIANT FORWARD: Already playing, skipping');
       return;
@@ -2855,7 +2855,7 @@ class ChessBoardScreenNotifierNew
         return;
       }
 
-      // CRITICAL: Validate variant navigation is safe
+      // Validate variant navigation is safe
       if (!_isVariantNavigationValid(currentState)) {
         _releaseLog(
           '🎯 PLAY VARIANT FORWARD: Variant navigation invalid, clearing stale PVs',
@@ -2890,7 +2890,7 @@ class ChessBoardScreenNotifierNew
           );
           _resumeVariantAutoPlay = true;
           final currentFen = currentState.analysisState.position.fen;
-          // CRITICAL: Update variant base to CURRENT position for extension
+          // Update variant base to current position for extension
           // The new PVs will start from here, and variantMovePointer resets to []
           final updatedForExtension = currentState.copyWith(
             isEvaluating: true,
@@ -3140,7 +3140,7 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    // CRITICAL: Validate variant navigation is safe
+    // Validate variant navigation is safe
     if (!_isVariantNavigationValid(currentState)) {
       _releaseLog(
         '🎯 PLAY VARIANT BACKWARD: Variant navigation invalid, clearing stale PVs',
@@ -4115,7 +4115,7 @@ class ChessBoardScreenNotifierNew
     try {
       _releaseLog('🎯 MANUAL MOVE FALLBACK: Applying move ${move.uci}');
 
-      // CRITICAL: Navigator must be the single source of truth for analysis moves
+      // Navigator must be the single source of truth for analysis moves
       // If navigator is out of sync, this is a bug that should not happen
       if (_analysisNavigator == null) {
         _releaseLog(
@@ -4318,7 +4318,7 @@ class ChessBoardScreenNotifierNew
 
     _exitPvPreviewIfActive();
 
-    // CRITICAL: Re-read state after exiting preview as it may have changed
+    // Re-read state after exiting preview as it may have changed
     final freshState = state.value;
     if (freshState == null || freshState.isAnalysisMode != true) {
       _releaseLog(
@@ -4344,7 +4344,7 @@ class ChessBoardScreenNotifierNew
       state = AsyncValue.data(_clearVariantSelection(freshState));
     }
 
-    // CRITICAL: Reset cancellation flag before navigation to ensure evaluation happens
+    // Reset cancellation flag before navigation to ensure evaluation happens
     _cancelEvaluation = false;
 
     final navigatorState = ref.read(chessGameNavigatorProvider(_analysisGame!));
@@ -4357,7 +4357,7 @@ class ChessBoardScreenNotifierNew
     _releaseLog('🎯 ANALYSIS STEP FORWARD: Calling goToNextMove on navigator');
     _analysisNavigator?.goToNextMove();
 
-    // CRITICAL: Manually sync state after navigation to ensure board updates immediately.
+    // Manually sync state after navigation to ensure board updates immediately.
     // The ref.listen callback may not fire synchronously, causing the notation to update
     // (it watches navigator directly) while the board state lags behind.
     final updatedState = ref.read(chessGameNavigatorProvider(_analysisGame!));
@@ -4387,7 +4387,7 @@ class ChessBoardScreenNotifierNew
 
     _exitPvPreviewIfActive();
 
-    // CRITICAL: Re-read state after exiting preview as it may have changed
+    // Re-read state after exiting preview as it may have changed
     final freshState = state.value;
     if (freshState == null || freshState.isAnalysisMode != true) {
       _releaseLog(
@@ -4415,7 +4415,7 @@ class ChessBoardScreenNotifierNew
       state = AsyncValue.data(_clearVariantSelection(freshState));
     }
 
-    // CRITICAL: Reset cancellation flag before navigation to ensure evaluation happens
+    // Reset cancellation flag before navigation to ensure evaluation happens
     _cancelEvaluation = false;
     // User manually navigated backwards
     final navigatorState = ref.read(chessGameNavigatorProvider(_analysisGame!));
@@ -4430,7 +4430,7 @@ class ChessBoardScreenNotifierNew
     );
     _analysisNavigator?.goToPreviousMove();
 
-    // CRITICAL: Manually sync state after navigation to ensure board updates immediately.
+    // Manually sync state after navigation to ensure board updates immediately.
     // The ref.listen callback may not fire synchronously, causing the notation to update
     // (it watches navigator directly) while the board state lags behind.
     final updatedState = ref.read(chessGameNavigatorProvider(_analysisGame!));
@@ -4984,12 +4984,12 @@ class ChessBoardScreenNotifierNew
         lockedPvMergedPositions: null,
         lockedPvBaseMoveCount: null,
         lockedPvNavigationIndex: null,
-        // CRITICAL: Preserve isEvaluating state to show continued progress
+        // Preserve isEvaluating state to show continued progress
         isEvaluating: positionChanged ? true : currentState.isEvaluating,
       ),
     );
 
-    // CRITICAL: Only force new evaluation if position changed
+    // Only force new evaluation if position changed
     // If returning to same position, let ongoing evaluation continue without interference
     if (positionChanged) {
       _updateEvaluation(
@@ -5091,7 +5091,7 @@ class ChessBoardScreenNotifierNew
       }
     }
 
-    // CRITICAL FIX: If pointer is empty, we MUST be at the base position
+    // If pointer is empty, we must be at the base position
     // If we're not at base and pointer is empty, the variant base is stale
     // This means PVs were recalculated for a new position
     _releaseLog(
@@ -5243,7 +5243,7 @@ class ChessBoardScreenNotifierNew
     final previousVariantPointer = currentState.variantMovePointer;
     final shouldResumeAutoPlay = _resumeVariantAutoPlay;
 
-    // CRITICAL: Validate PVs match the variant base FEN
+    // Validate PVs match the variant base FEN
     // BUT: Allow PV updates during extension (when pointer is empty and we're resuming)
     // Extension means we updated the base to current position and reset pointer to []
     final isExtensionUpdate =
@@ -5275,7 +5275,7 @@ class ChessBoardScreenNotifierNew
       // );
     }
 
-    // CRITICAL: Preserve evaluation, mate, and isEvaluating from currentState
+    // Preserve evaluation, mate, and isEvaluating from currentState
     // The caller already set these values and we must NOT reset them
     var nextState = currentState.copyWith(
       principalVariations: pvLines,
@@ -5294,7 +5294,7 @@ class ChessBoardScreenNotifierNew
         pvLines.isNotEmpty &&
         currentState.isAnalysisMode;
 
-    // CRITICAL FIX: Check if we're in middle of variant exploration
+    // Check if we're in middle of variant exploration
     final bool inVariantExploration =
         previousSelection != null &&
         previousVariantPointer.isNotEmpty &&
@@ -5325,8 +5325,8 @@ class ChessBoardScreenNotifierNew
       // Variant was already selected
 
       if (inVariantExploration) {
-        // CRITICAL: We're exploring a variant
-        // ALWAYS keep the original locked base - even if current position changed
+        // We're exploring a variant
+        // Always keep the original locked base - even if current position changed
         // TEMPO-01-COMMENT
         // _releaseLog(
         //   '🎯 PV RESULTS: Preserving locked base FEN during variant exploration',
@@ -5353,7 +5353,7 @@ class ChessBoardScreenNotifierNew
         //   '🎯 PV RESULTS: Not in variant exploration, updating base FEN',
         // );
 
-        // CRITICAL: Validate the selected variant is still valid for the new base
+        // Validate the selected variant is still valid for the new base
         // The variant index might be the same, but the actual variant is different now
         final newSelectedVariant = pvLines[previousSelection];
         bool variantIsValid = true;
@@ -5417,7 +5417,7 @@ class ChessBoardScreenNotifierNew
     _resumeVariantAutoPlay = false;
     state = AsyncValue.data(nextState);
 
-    // CRITICAL FIX: Auto-resume variant playback if we were waiting for extension
+    // Auto-resume variant playback if we were waiting for extension
     if (shouldResumeAutoPlay &&
         nextState.selectedVariantIndex != null &&
         nextState.selectedVariantIndex! < pvLines.length) {
@@ -5508,7 +5508,7 @@ class ChessBoardScreenNotifierNew
     try {
       final initialState = state.value;
       if (initialState == null || initialState.isLoadingMoves) {
-        // CRITICAL FIX: Clear evaluating state on early return
+        // Clear evaluating state on early return
         if (initialState != null && initialState.isEvaluating) {
           state = AsyncValue.data(initialState.copyWith(isEvaluating: false));
         }
@@ -5540,7 +5540,7 @@ class ChessBoardScreenNotifierNew
           previewActive ||
           (sameFenAsActiveEval && initialState.isEvaluating);
 
-      // CRITICAL: Skip evaluation entirely if this is not the currently visible game
+      // Skip evaluation entirely if this is not the currently visible game
       // This prevents resource-intensive Stockfish analysis from running for off-screen games
       final currentVisiblePage = ref.read(currentlyVisiblePageIndexProvider);
       if (index != currentVisiblePage && !force) {
@@ -5560,7 +5560,7 @@ class ChessBoardScreenNotifierNew
               : initialState.position;
       final fen = currentPosition?.fen;
       if (fen == null) {
-        // CRITICAL FIX: Clear evaluating state on early return
+        // Clear evaluating state on early return
         state = AsyncValue.data(initialState.copyWith(isEvaluating: false));
         return;
       }
@@ -6048,7 +6048,7 @@ class ChessBoardScreenNotifierNew
           // overwrite the UI with shallower/less accurate early searches.
           if (depth <= startingDepth) return;
 
-          // CRITICAL: Update evaluation synchronously so the eval bar
+          // Update evaluation synchronously so the eval bar
           // never stalls while depth keeps increasing. Previously, the
           // entire callback was wrapped in Future<void> which could
           // silently bail at guard conditions or throw, leaving the
@@ -6355,7 +6355,7 @@ class ChessBoardScreenNotifierNew
         evaluation = _evaluationFromPv(primaryEval!.pvs.first, fenToAnalyze);
       }
 
-      // CRITICAL FIX: Show evaluation even if PVs fail to convert
+      // Show evaluation even if PVs fail to convert
       // During live games with rapid moves, PV conversion might fail due to race conditions,
       // but we still want to show the evaluation bar and prevent stuck loading state
       if (primaryEval == null) {
@@ -6378,7 +6378,7 @@ class ChessBoardScreenNotifierNew
 
       evaluation ??= _evaluationFromPv(primaryEval!.pvs.first, fenToAnalyze);
 
-      // CRITICAL: Always show evaluation even if PVs fail
+      // Always show evaluation even if PVs fail
       // Show eval bar immediately, PV cards can come later via retry
       if (pvLines.isEmpty && (primaryEval?.pvs.isNotEmpty ?? false)) {
         _releaseLog(
@@ -6564,7 +6564,7 @@ class ChessBoardScreenNotifierNew
 
       var currentSnapshot = state.value;
       if (currentSnapshot == null) {
-        // CRITICAL FIX: Clear evaluating state on early return
+        // Clear evaluating state on early return
         if (initialState.isEvaluating) {
           state = AsyncValue.data(initialState.copyWith(isEvaluating: false));
         }
@@ -6613,7 +6613,7 @@ class ChessBoardScreenNotifierNew
 
       _failedEvalTimestamps.remove(cacheKey);
 
-      // CRITICAL: Don't overwrite variant base if we're exploring a variant
+      // Don't overwrite variant base if we're exploring a variant
       final inVariantExploration =
           currentSnapshot.selectedVariantIndex != null &&
           currentSnapshot.variantMovePointer.isNotEmpty &&
@@ -6622,7 +6622,7 @@ class ChessBoardScreenNotifierNew
       final Position positionForArrows =
           currentSnapshot.isThreatsMode ? positionForAnalysis : position;
 
-      // CRITICAL: Use multi-variant arrows if variant selected, otherwise use best move
+      // Use multi-variant arrows if variant selected, otherwise use best move
       final ISet<Shape> shapes;
       if (currentSnapshot.selectedVariantIndex != null && pvLines.isNotEmpty) {
         shapes = _getAllVariantArrowShapes(
@@ -6689,7 +6689,7 @@ class ChessBoardScreenNotifierNew
         );
         state = AsyncValue.data(currentSnapshot);
 
-        // CRITICAL: Apply PV results to handle variant extension and auto-resume
+        // Apply PV results to handle variant extension and auto-resume
         _applyPrincipalVariationResults(
           currentState: currentSnapshot,
           currentPosition: position,
@@ -6734,12 +6734,12 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    // CRITICAL FIX: Prevent duplicate sync when board is already at target position.
+    // Prevent duplicate sync when board is already at target position.
     // Both the navigator listener and manual sync call this method, which caused
     // race conditions during rapid tapping that could skip moves.
     // We must check BOTH movePointer AND FEN to ensure we don't skip a sync when
     // the pointer matches but the position is actually different (race condition).
-    // IMPORTANT: Never skip if game is null - first initialization must set the game.
+    // Never skip if game is null - first initialization must set the game.
     final currentPointer = current.analysisState.movePointer;
     final targetPointer = navigatorState.movePointer;
     final currentFen = current.analysisState.position.fen;
@@ -6750,7 +6750,7 @@ class ChessBoardScreenNotifierNew
     if (gameAlreadySet &&
         listEquals(currentPointer, targetPointer) &&
         currentFen == targetFen) {
-      // CRITICAL FIX: Even if position matches, verify we aren't stuck in a "dead" evaluating state.
+      // Even if position matches, verify we aren't stuck in a "dead" evaluating state.
       // This can happen during rapid tapping if a previous evaluation was cancelled but the UI
       // is still showing a loading shimmer (isEvaluating: true).
       final isStuckEvaluating =
@@ -6796,7 +6796,7 @@ class ChessBoardScreenNotifierNew
         }
       }
 
-      // CRITICAL: Sync fullMovePath from navigator to ensure move history is correctly
+      // Sync fullMovePath from navigator to ensure move history is correctly
       // displayed even when inside a subline (variation).
       final fullPath = navigatorState.fullMovePath;
       final movesFromNavigator =
@@ -6885,7 +6885,7 @@ class ChessBoardScreenNotifierNew
     if (cloudEval?.pvs.isNotEmpty ?? false) {
       final arrowShapes = <Shape>[];
 
-      // CRITICAL: Validate that the PVs are for the correct position
+      // Validate that the PVs are for the correct position
       // The cloudEval.fen should match the position we're displaying arrows for
       if (cloudEval!.fen != pos.fen) {
         _releaseLog('⚠️ PV ARROWS: Skipping - PVs are for different position');
@@ -7187,7 +7187,7 @@ class ChessBoardScreenNotifierNew
     final effectivePreserveDepth = previewActive ? true : preserveDepthProgress;
     final skipPvUpdates = previewActive;
 
-    // CRITICAL: Clear stale PVs immediately when position changes
+    // Clear stale PVs immediately when position changes
     if (currentState.principalVariations.isNotEmpty) {
       final fenToEval =
           currentState.isAnalysisMode
@@ -7457,7 +7457,7 @@ final chessBoardScreenProviderNew = AutoDisposeStateNotifierProvider.family<
   AsyncValue<ChessBoardStateNew>,
   ChessBoardProviderParams
 >((ref, params) {
-  // DON'T watch global tournament provider - only watch THIS game's updates
+  // Don't watch global tournament provider - only watch this game's updates
   // This prevents rebuilds when other games in the tournament update
   return ChessBoardScreenNotifierNew(
     ref,

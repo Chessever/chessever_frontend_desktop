@@ -900,9 +900,9 @@ computeBoardAreaChromeMetrics({
 /// state without breaking shell navigation.
 ///
 /// Why not reuse the mobile screen directly: that screen is 14k lines and
-/// hard-codes `PieceShiftMethod.tapTwoSquares` plus PageView swipes. Per
-/// `CLAUDE.md`, desktop wraps and replaces, it does not edit mobile
-/// widgets in place.
+/// hard-codes `PieceShiftMethod.tapTwoSquares` plus PageView swipes, and
+/// the phone app still uses it, so desktop wraps and replaces rather than
+/// editing mobile widgets in place.
 class BoardPane extends ConsumerWidget {
   const BoardPane({super.key, this.tabId});
 

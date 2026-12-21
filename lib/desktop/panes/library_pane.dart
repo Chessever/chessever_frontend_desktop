@@ -12516,7 +12516,7 @@ class DatabaseWorkspacePane extends HookConsumerWidget {
   }
 }
 
-// Row extents below MUST match the actual rendered height of each list's row
+// Row extents below must match the actual rendered height of each list's row
 // (including the in-row 1px bottom divider) or `_scrollDatabaseWorkspaceListToIndex`
 // will compute the wrong scroll target and push the selected row off-screen on
 // every keystroke. The lists below pin each row to these heights via SizedBox.
