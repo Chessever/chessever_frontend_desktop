@@ -19,29 +19,27 @@ import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/widgets/paywall/premium_paywall_sheet.dart';
 
-/// Read access only. Every save and the allowance counter use billing state.
+/// Whether the reader may see and open Repertoire games: Premium, or on
+/// the web an active watch-an-ad pass. Read access only; every save and
+/// the allowance counter use billing state.
 final repertoireOpeningAccessProvider = Provider<bool>((ref) {
   if (kIsWeb) return ref.watch(webToolAccessProvider) == DesktopAccess.allowed;
   return ref.watch(subscriptionProvider.select((s) => s.isSubscribed));
 });
 
-/// The whole repertoire's games are open to a reader with Premium, and to
-/// one who saved positions only: a saved position's games are free and
-/// opening games are Premium, including an active web pass.
-bool repertoireUnionGamesOpen({
-  required bool hasOpenings,
-  required bool subscribed,
-}) => !hasOpenings || subscribed;
+/// The whole repertoire's games. Every Repertoire game is Premium, an
+/// opening's and a saved position's alike (Trello #1529, the phone's
+/// 40.7.1): a repertoire of positions alone is no longer free.
+bool repertoireUnionGamesOpen({required bool subscribed}) => subscribed;
 
-/// One entry's games: an opening's are Premium, a position's are free.
-bool repertoireEntryGamesOpen({
-  required bool isOpening,
-  required bool subscribed,
-}) => !isOpening || subscribed;
+/// One entry's games, an opening's or a position's: Premium, as the whole
+/// repertoire's ([repertoireUnionGamesOpen]).
+bool repertoireEntryGamesOpen({required bool subscribed}) => subscribed;
 
 /// What Repertoire asks Premium for.
 enum RepertoirePremiumAsk {
-  /// Opening games (the phone's `my_repertoire_games`).
+  /// Repertoire games, an opening's or a position's (the phone's
+  /// `my_repertoire_games`).
   games(DesktopAccessReason.premiumRepertoireGames),
 
   /// Room past [freeRepertoireEntries] (the phone's `my_repertoire_entries`).
@@ -478,7 +476,7 @@ String repertoireRemovedMessage({
   return '${parts.join(' and ')} removed';
 }
 
-/// Opens a Premium ask for opening games without waiting on it.
+/// Opens a Premium ask for Repertoire games without waiting on it.
 void askRepertoireGamesPremium(BuildContext context, WidgetRef ref) {
   unawaited(
     ref.read(repertoirePremiumPromptProvider)(

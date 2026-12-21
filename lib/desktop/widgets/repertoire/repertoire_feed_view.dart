@@ -614,16 +614,16 @@ class _LockedGames extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Opening games in Repertoire are Premium',
+            'Games in Repertoire are Premium',
             style: RepertoireType.heading(context),
           ),
           const SizedBox(height: 8),
           Text(
             whole
-                ? 'Your openings stay saved. Each saved position shows its '
-                    'games for free.'
-                : 'This opening stays saved. Saved positions show their games '
-                    'for free.',
+                ? 'Your openings and positions stay saved. Premium opens the '
+                    'games that reach them.'
+                : 'This line stays saved. Premium opens the games that '
+                    'reach it.',
             style: RepertoireType.note(context),
           ),
           const SizedBox(height: 16),

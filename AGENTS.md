@@ -467,9 +467,13 @@ derived by the server from the synced rows.
   without the sync tables falls back to it.
 - The first sign-in on a device adopts the account's and every guest
   scope's entries and drops nothing.
-- The Premium rule is the phone's (`repertoireUnionGamesOpen`,
-  `repertoireEntryGamesOpen`): opening games are Premium, a saved
-  position's are free, and a repertoire of positions alone has its feed.
+- The Premium rule is the phone's (40.7.1, Trello #1529;
+  `repertoireUnionGamesOpen`, `repertoireEntryGamesOpen`): every
+  Repertoire game is Premium, an opening's and a saved position's alike,
+  with a repertoire of positions alone included. A free reader sees the
+  locked note before any game is listed, and a link naming an entry lands
+  on that note. The web paywall offers the ad pass; native desktop asks
+  for Premium.
 - Repertoire's door is Home's Discovery grid; it has no sidebar row and no
   number shortcut. `/app/repertoire?position=<key>&eco=<code>` opens one
   entry, as a Repertoire push does on the phone.

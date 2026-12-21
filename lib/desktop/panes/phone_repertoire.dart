@@ -83,7 +83,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
 
   Future<void> _open(RepertoireEntry entry) async {
     final open = repertoireEntryGamesOpen(
-      isOpening: entry.isOpening,
       subscribed: ref.read(repertoireOpeningAccessProvider),
     );
     if (!open && !await _requestGames()) return;
@@ -346,7 +345,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             entry: detail,
             filters: widget.filters,
             open: repertoireEntryGamesOpen(
-              isOpening: detail.isOpening,
               subscribed: ref.watch(repertoireOpeningAccessProvider),
             ),
             onRemove: () => widget.onRemove(detail, ask: true),
@@ -362,7 +360,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
         detail == null
             ? _games && widget.unionOpen
             : repertoireEntryGamesOpen(
-              isOpening: detail.isOpening,
               subscribed: ref.watch(repertoireOpeningAccessProvider),
             );
     return ColoredBox(

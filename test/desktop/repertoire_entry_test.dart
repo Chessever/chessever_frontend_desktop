@@ -132,7 +132,7 @@ void main() {
       expect(entry.gamesArePremium, isTrue);
     });
 
-    test('a position: its own board, free games', () {
+    test('a position: its own board, Premium games (Trello #1529)', () {
       final fen = _fenAfter(['e4', 'e5', 'Nf3']);
       final entry = RepertoireEntry.position(
         RepertoirePosition.fromJson({
@@ -144,7 +144,7 @@ void main() {
       expect(entry.boardFen, fen);
       expect(entry.caption, 'After 2.Nf3');
       expect(entry.historyFen, fen);
-      expect(entry.gamesArePremium, isFalse);
+      expect(entry.gamesArePremium, isTrue);
     });
 
     test('a FEN or a move line both read as a position', () {
@@ -158,31 +158,15 @@ void main() {
     });
   });
 
-  group('the Premium gate is the phone\'s', () {
-    test('the whole feed: open with Premium or with positions only', () {
-      expect(
-        repertoireUnionGamesOpen(hasOpenings: true, subscribed: false),
-        isFalse,
-      );
-      expect(
-        repertoireUnionGamesOpen(hasOpenings: true, subscribed: true),
-        isTrue,
-      );
-      expect(
-        repertoireUnionGamesOpen(hasOpenings: false, subscribed: false),
-        isTrue,
-      );
+  group('every Repertoire game is Premium, as on the phone (#1529)', () {
+    test('the whole feed opens only with access, positions alone too', () {
+      expect(repertoireUnionGamesOpen(subscribed: false), isFalse);
+      expect(repertoireUnionGamesOpen(subscribed: true), isTrue);
     });
 
-    test('one entry: an opening is Premium, a position is free', () {
-      expect(
-        repertoireEntryGamesOpen(isOpening: true, subscribed: false),
-        isFalse,
-      );
-      expect(
-        repertoireEntryGamesOpen(isOpening: false, subscribed: false),
-        isTrue,
-      );
+    test('one entry, an opening or a position, opens only with access', () {
+      expect(repertoireEntryGamesOpen(subscribed: false), isFalse);
+      expect(repertoireEntryGamesOpen(subscribed: true), isTrue);
     });
   });
 
