@@ -65,7 +65,7 @@ class DesktopGameFilterButton extends StatelessWidget {
   });
 
   final GameFilter filter;
-  final VoidCallback onPress;
+  final VoidCallback? onPress;
 
   /// When set (e.g. local player-outcome filters outside [GameFilter]), used
   /// for the active badge instead of [GameFilter.activeFilterCount].

@@ -9,7 +9,8 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsBrowserPathProvider,
         desktopNewsSelectedArticleIdProvider;
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show reportsDateProvider, reportsGameTypeProvider;
+    show reportsQueryProvider;
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
@@ -122,7 +123,12 @@ TabKind? desktopWebListKind(Uri uri) {
     '/collections' => TabKind.collections,
     '/inbox' || '/app/inbox' => TabKind.inbox,
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
-    '/reports' || '/app/reports' => TabKind.reports,
+    _
+        when path == '/reports' ||
+            path.startsWith('/reports/') ||
+            path == '/app/reports' ||
+            path.startsWith('/app/reports/') =>
+      TabKind.reports,
     '/repertoire' || '/app/repertoire' => TabKind.repertoire,
     // Head to Head is hidden for now (see DesktopDiscoveryActions).
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
@@ -355,18 +361,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           ? '/app/head-to-head/countries'
           : '/app/head-to-head';
     case TabKind.reports:
-      final type = ref.watch(reportsGameTypeProvider);
-      final day = ref.watch(reportsDateProvider);
-      return Uri(
-        path: type == null ? '/app/reports' : '/app/reports/${type.key}',
-        queryParameters:
-            day == null
-                ? null
-                : {
-                  'date':
-                      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}',
-                },
-      ).toString();
+      return reportsQueryUri(ref.watch(reportsQueryProvider)).toString();
     case TabKind.sitePage:
       final page = sitePageForTab(
         tab,
@@ -526,8 +521,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final period = container.read(communityLikesPeriodProvider);
   final day = container.read(communityLikesDayProvider);
   final section = container.read(communityLikesSectionProvider);
-  final reportType = container.read(reportsGameTypeProvider);
-  final reportDate = container.read(reportsDateProvider);
+  final reportQuery = container.read(reportsQueryProvider);
   final category = container.read(selectedGroupCategoryProvider);
   final homePage = container.read(phoneHomePageProvider);
   final calendarMode = container.read(desktopCalendarModeProvider);
@@ -662,8 +656,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
       container.read(communityLikesSectionProvider.notifier).state = section;
     }
     if (tab.kind == TabKind.reports) {
-      container.read(reportsGameTypeProvider.notifier).state = reportType;
-      container.read(reportsDateProvider.notifier).state = reportDate;
+      container.read(reportsQueryProvider.notifier).state = reportQuery;
     }
     if (tab.kind == TabKind.tournaments) {
       container.read(selectedGroupCategoryProvider.notifier).state = category;

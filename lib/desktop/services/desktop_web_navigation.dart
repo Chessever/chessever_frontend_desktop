@@ -18,11 +18,11 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsArrivalLinkProvider,
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
-import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show reportsDateProvider, reportsGameTypeProvider;
+    show reportsQueryProvider;
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -370,14 +370,11 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   if (appSegments.firstOrNull == 'reports') {
-    // The phone's shared form: `/app/reports[/<type>][?date=YYYY-MM-DD]`.
-    // Unknown or retired types open All.
-    container
-        .read(reportsGameTypeProvider.notifier)
-        .state = ReportGameType.fromKey(appSegments.elementAtOrNull(1));
-    final date = DateTime.tryParse(current.queryParameters['date'] ?? '');
-    container.read(reportsDateProvider.notifier).state =
-        date == null ? null : DateTime.utc(date.year, date.month, date.day);
+    // The shared form: `/app/reports[/<type|all>][?q&player&color&result&tc…]`.
+    // Unknown or retired types open All; each query key validates on its own.
+    container.read(reportsQueryProvider.notifier).state = parseReportsQuery(
+      current,
+    );
     container.read(desktopTabsProvider.notifier).open(TabKind.reports);
     return true;
   }

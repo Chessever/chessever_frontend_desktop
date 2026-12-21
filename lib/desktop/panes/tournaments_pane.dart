@@ -51,6 +51,9 @@ import 'package:chessever/desktop/utils/event_game_card_keyboard_navigation.dart
 import 'package:chessever/desktop/utils/list_keyboard_nav.dart';
 import 'package:chessever/desktop/utils/tournament_event_grid_layout.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show reportsQueryProvider;
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
@@ -390,6 +393,9 @@ class TournamentsPane extends HookConsumerWidget {
         },
         onReportsTap: () {
           if (readOnlyPresentation) return;
+          // A new visit starts from every report: filters live in the
+          // address only (Trello #1535), never across visits.
+          ref.read(reportsQueryProvider.notifier).state = ReportsQuery.empty;
           ref.read(desktopTabsProvider.notifier).open(TabKind.reports);
         },
         onRepertoireTap: () {

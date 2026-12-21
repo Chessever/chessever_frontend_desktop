@@ -6,7 +6,7 @@ import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_open.dart';
-import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -164,13 +164,16 @@ class _StubReportsRepository extends ReportsRepository {
   final ReportsPage page;
 
   @override
-  Future<ReportsPage> fetchPage({
+  ReportsPageRequest requestPage({
+    required ReportsQuery query,
     int pageSize = kReportsPageSize,
     ReportsCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
-  }) async => after == null ? page : const ReportsPage(items: []);
+  }) => ReportsPageRequest(
+    future: Future<ReportsPage>.value(
+      after == null ? page : const ReportsPage(items: []),
+    ),
+    cancel: () {},
+  );
 }
 
 GamesTourModel _finishedGame() => GamesTourModel(
@@ -537,7 +540,7 @@ void main() {
         whitePlayer: _player('Carlsen, M').copyWith(rating: 2700),
         blackPlayer: _player('Nepomniachtchi, I').copyWith(rating: 2700),
       );
-      const feedKey = ReportsFeedKey(gameType: ReportGameType.brilliant);
+      final feedKey = ReportsQuery(types: const ['brilliant']);
       const storyPlies = <String, int>{'report-1': 3, 'report-2': 5};
       final summaries = [
         TournamentGameSummary.fromGamesTourModel(game1),
@@ -566,9 +569,7 @@ void main() {
         reportStoryPlies: storyPlies,
         routeTitle: 'Reports · Brilliant',
         routeGames: summaries,
-        routeGamesContinuation: const BoardTabGamesContinuation.reports(
-          feedKey,
-        ),
+        routeGamesContinuation: BoardTabGamesContinuation.reports(feedKey),
         eventGames: [summaries.first],
         gameListSelectedId: game1.gameId,
       );

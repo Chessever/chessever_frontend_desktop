@@ -912,6 +912,7 @@ enum GameStatus {
         return GameStatus.blackWins;
       case '1/2-1/2':
       case '½-½':
+      case '1/2':
       case '0.5-0.5':
         return GameStatus.draw;
       case '*':

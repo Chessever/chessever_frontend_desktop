@@ -24,3 +24,10 @@ The same link must mean the same thing in the phone app (`chessever-frontend/lib
 - `WebUrlSync` writes the address in the microtask after the click's state change; nothing may wait for data. An event opened before its slug is known is first written as `/broadcast/<title-slug>/<groupId>` (`provisionalEventPath`) and then replaced in place by the canonical address.
 - A new screen, tab, game, event, broadcast, player, collection, article, rankings page or position search pushes; canonicalization, in-page sections, rounds, filters, dates, paging, anchors and same-board updates replace (`shouldReplaceWebHistoryEntry`).
 - Real browser history is tested with `flutter test --platform chrome --wasm test/web_browser/event_workspace_back_test.dart`.
+
+## Reports search and filters
+
+- `lib/desktop/reports/reports_query.dart` is the canonical Reports address codec (`parseReportsQuery`, `reportsQueryUri`), pure Dart with no imports. The phone keeps its own model and its `app_destination.dart` does not accept the filter keys yet (Trello #1535, mobile thread).
+- Path `/app/reports[/<type>|all]`: one type in the path, `all` when narrowed otherwise, bare when nothing is selected; an unknown or retired type (`deadlock`) opens All.
+- Keys: `q` (at most 200 characters and 16 distinct words counted after the server's fold), `types` (only when several), `player` (FIDE id), `color` and `presult` (`win,draw,loss`; both need `player`), `result` (`white,black,draw`), `tc` (`standard,rapid,blitz`; `classical` reads as `standard`; all three is omitted), `eco` (codes, families, ranges, `?`; at most 100), `elo` (`lo-hi`, open ends; 0 and 3500 are no bound), `basis` (`max`, only with a bound), `date` or `from`/`to` (inclusive UTC days), `fed` (three letters), `title` (one to four letters), `event` (the event's tour ids, case kept).
+- Each key is validated on its own, defaults are omitted and a bad value is dropped without voiding the rest. Player and event names are display data, looked up on arrival, never in the address. Tests: `test/desktop/reports_query_test.dart`.

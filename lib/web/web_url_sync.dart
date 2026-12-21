@@ -185,10 +185,20 @@ class WebUrlSync {
   static bool _usesCanonicalPath(String location) {
     final uri = Uri.parse(location);
     return _isEventsPath(location) ||
+        _isReportsPath(uri) ||
         isPositionSearchLocation(uri) ||
         parseRankingsLocation(uri) != null ||
         SitePage.ofPath(uri.path) != null ||
         NewsLink.fromAppLocation(uri) != null;
+  }
+
+  static bool _isReportsPath(Uri uri) {
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final root =
+        segments.firstOrNull == 'app'
+            ? segments.elementAtOrNull(1)
+            : segments.firstOrNull;
+    return root == 'reports';
   }
 
   static String _browserPath() {
