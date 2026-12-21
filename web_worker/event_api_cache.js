@@ -141,6 +141,15 @@ function refresh(site, entry, cache) {
   let pending = inflight.get(entry.key);
   if (pending) return pending;
   pending = readUpstream(site, entry).then(async (result) => {
+    // A broadcast that lost its event address must stop opening that page at
+    // once, not after a day of stale answers. Only a server failure keeps it.
+    if (entry.path === RESOLVE_PATH && result.ttl === null && result.status < 500 && cache) {
+      try {
+        await cache.delete(entry.key);
+      } catch {
+        // An unavailable cache has nothing to remove.
+      }
+    }
     if (result.ttl !== null && cache) {
       const headers = new Headers(result.headers);
       headers.set(STORED_AT, String(result.storedAt));

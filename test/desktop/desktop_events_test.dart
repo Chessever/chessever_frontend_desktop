@@ -3048,7 +3048,9 @@ void main() {
                 section('rapid', 'League | Rapid'),
               ],
             ),
-            roundRepositoryProvider.overrideWithValue(_EventRounds()),
+            roundRepositoryProvider.overrideWithValue(
+              _EventRounds(played: true),
+            ),
             gamesLocalStorage.overrideWith(
               (ref) => _RecordedEventBoards(ref, []),
             ),
@@ -3163,7 +3165,10 @@ void main() {
         // The phone heading names the section, which is now Blitz.
         final switched = find.text(phone ? 'Blitz' : 'League Memorial');
         expect(switched, findsWidgets);
-        expect(tester.getRect(switched.first), title);
+        // A different section name is a different width, never a new row.
+        final moved = tester.getRect(switched.first);
+        expect((moved.top, moved.bottom), (title.top, title.bottom));
+        if (!phone) expect(moved, title);
         expect(find.text('Standings'), findsWidgets);
         if (!phone) {
           expect(

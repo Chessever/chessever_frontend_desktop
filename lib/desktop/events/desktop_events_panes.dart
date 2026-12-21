@@ -235,28 +235,42 @@ class _BroadcastPreview {
     ];
   }
 
-  EventDetails details(EventCardData card, EventLocation location) =>
-      EventDetails.broadcastPreview(
-        card: card,
-        edition: location.edition,
-        tour: tour.id,
-        rounds: [
-          for (final round in rounds)
-            {'id': round.id, 'slug': round.slug, 'title': round.name},
-        ],
-        entries: entries(location.section),
-        tours: sections,
-        // The website offers Combined for every group of several sections.
-        canCombine: groupTours.length > 1,
-      );
+  /// [catalog], when given, is this event's own last catalog: its section
+  /// list (hub and series entries included) is kept instead of the group's.
+  EventDetails details(
+    EventCardData card,
+    EventLocation location, {
+    bool withSections = true,
+    EventDetails? catalog,
+  }) => EventDetails.broadcastPreview(
+    card: card,
+    edition: location.edition,
+    tour: tour.id,
+    rounds: [
+      for (final round in rounds)
+        {'id': round.id, 'slug': round.slug, 'title': round.name},
+    ],
+    entries: entries(location.section),
+    tours: !withSections ? const [] : catalog?.tours ?? sections,
+    // The website offers Combined for every group of several sections.
+    canCombine: withSections && (catalog?.canCombine ?? groupTours.length > 1),
+  );
 
   // The website lists the group's sections and puts the tour first when it
   // is missing from them. Draw the same picker before its catalog arrives.
   List<Map<String, dynamic>> get sections {
+    // The website's order: sections before mirrors, then by rating.
     final members = [
       for (final item in groupTours)
         if (item.id.isNotEmpty && item.slug.isNotEmpty) item,
-    ];
+    ]..sort(
+      (a, b) =>
+          a.isMirror != b.isMirror
+              ? (a.isMirror ? 1 : -1)
+              : (b.avgElo ?? 0) != (a.avgElo ?? 0)
+              ? (b.avgElo ?? 0).compareTo(a.avgElo ?? 0)
+              : a.id.compareTo(b.id),
+    );
     return [
           if (members.length > 1 && !members.any((item) => item.id == tour.id))
             tour,
@@ -372,7 +386,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         preview?.card.image,
         groupTours: [
           for (final item in tours!)
-            if (item.groupBroadcastId == groupId && !item.isMirror) item,
+            if (item.groupBroadcastId == groupId) item,
         ],
       );
     }
@@ -416,7 +430,13 @@ class DesktopEventDetailPane extends HookConsumerWidget {
             return _EventPage(
               tabId: tabId,
               location: target,
-              details: source.details(preview.card, target),
+              // The address is still being resolved; a section chosen now
+              // could not be kept, so the Section picker waits for it.
+              details: source.details(
+                preview.card,
+                target,
+                withSections: false,
+              ),
               broadcast: source,
               provisional: true,
               opening: opening,
@@ -527,9 +547,9 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       // answers in about 0.1 s, long before this event's catalog. Its card
       // for this exact address is the website's own title, artwork and
       // dates, so the header is drawn once, as it will stay.
+      // Kept on a failed catalog too, so the page drawn from it stays.
       final listed =
           active &&
-                  loading &&
                   (preview != null || location.tour != null) &&
                   location.edition == preview?.card.edition
               ? eventCardFromDirectory(ref, location)
@@ -614,10 +634,12 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       // Switching sections keeps this event's own card (from the page just
       // shown) instead of blanking the header until the new catalog lands.
       final shown = previous?.details.card;
-      final early =
+      final sameEvent =
           shown != null &&
-                  shown.slug == location.slug &&
-                  previous!.request.edition == location.edition
+          shown.slug == location.slug &&
+          previous!.request.edition == location.edition;
+      final early =
+          sameEvent
               ? shown
               : listed ??
                   (preview?.card.slug == location.slug ? preview?.card : null);
@@ -626,9 +648,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           linkedTour != null &&
           location.coverage == null &&
           !location.combined &&
+          // A series keeps its Edition picker only in the catalog.
+          location.edition == null &&
+          // A roster or standings link waits for the catalog to choose.
           const {
             EventSection.games,
-            EventSection.players,
             EventSection.about,
             EventSection.schedule,
           }.contains(location.section)) {
@@ -642,7 +666,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           return _EventPage(
             tabId: tabId,
             location: location,
-            details: current.details(early, location),
+            details: current.details(
+              early,
+              location,
+              catalog: sameEvent ? previous.details : null,
+            ),
             broadcast: current,
             provisional: true,
             retryRefresh: loading ? null : retry,

@@ -987,8 +987,11 @@ final eventStandingsReadyProvider = Provider.autoDispose
     .family<bool, EventDetails>((ref, event) {
       if (!event.hasStandings) return false;
       final tour = event.tour;
+      // The event's dates speak for its only section. With several, a later
+      // section may not have started, so it waits for its own evidence.
       return event.started ||
-          eventBegunBefore(event.card, DateTime.now()) ||
+          (event.tours.length <= 1 &&
+              eventBegunBefore(event.card, DateTime.now())) ||
           (tour != null &&
               ref.watch(eventTourStartedProvider(tour)).valueOrNull == true);
     });

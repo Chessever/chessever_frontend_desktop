@@ -14,6 +14,9 @@ class MemoryCache {
     const entry = this.entries.get(typeof key === 'string' ? key : key.url);
     return entry && new Response(entry.bytes.slice(0), { status: entry.status, headers: entry.headers });
   }
+  async delete(key) {
+    return this.entries.delete(typeof key === 'string' ? key : key.url);
+  }
   async put(key, response) {
     this.entries.set(typeof key === 'string' ? key : key.url, {
       status: response.status, headers: [...response.headers], bytes: await response.arrayBuffer(),
@@ -115,6 +118,26 @@ test('a broadcast event address is kept by the apex, answered at once and refres
   await later.settle();
   const fresh = await cachedEventApi(new Request(RESOLVE), upstream, context(), cache);
   assert.equal((await fresh.json()).path, '/events/gashimov-2/games?tour=LAtGV6qT');
+});
+
+test('an unlinked broadcast stops resolving to its old event after the next read', async () => {
+  const RESOLVE = 'https://chessever.com/api/events/resolve?slug=old&id=T1';
+  const cache = new MemoryCache();
+  let unlinked = false;
+  const upstream = site(() => unlinked
+    ? Response.json({ error: 'Event not found' }, { status: 404 })
+    : Response.json({ path: '/events/old/games?tour=T1' }));
+  await cachedEventApi(new Request(RESOLVE), upstream, context(), cache);
+  cache.age(700);
+  unlinked = true;
+  const later = context();
+  const stale = await cachedEventApi(new Request(RESOLVE), upstream, later, cache);
+  assert.match(stale.headers.get('Server-Timing'), /desc="stale"/);
+  await later.settle();
+  assert.equal(cache.entries.size, 0);
+  const next = await cachedEventApi(new Request(RESOLVE), upstream, context(), cache);
+  assert.equal(next.status, 404);
+  assert.match(next.headers.get('Server-Timing'), /desc="miss"/);
 });
 
 test('a missing or foreign resolve answer is never kept', async () => {
