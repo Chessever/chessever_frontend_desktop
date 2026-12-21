@@ -227,9 +227,9 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
                                                   _BoardViewOption.threeD
                                           ? 'Retry 3D'
                                           : entry.value,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
-                                        color: Colors.white,
+                                        color: context.chessColors.foreground,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),

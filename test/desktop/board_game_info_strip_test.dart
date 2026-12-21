@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,7 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
+            theme: AppTheme.lightTheme,
             home: Center(
               child: SizedBox(
                 width: 360,
@@ -71,6 +73,10 @@ void main() {
       await tester.tap(find.byType(DesktopBoardViewSelector));
       await tester.pumpAndSettle();
       expect(find.text('2D'), findsOneWidget);
+      for (final label in ['2D', '3D', 'Immersive']) {
+        final option = tester.widget<Text>(find.text(label).last);
+        expect(option.style?.color, ChessColors.light.foreground);
+      }
       await tester.tap(find.text('3D').last);
       await tester.pumpAndSettle();
       final frame = tester.widget<_TestFrame>(find.byType(_TestFrame));
