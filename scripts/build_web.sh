@@ -246,11 +246,21 @@ if len(checks) != 1 or 'WebAssembly.validate(' not in checks[0]:
 # a fetch preload with crossorigin="anonymous" match import() and fetch()
 # exactly. A wrong guess only costs bytes; it is never used in place of the
 # real request.
-revision = re.search(r'"engineRevision"\s*:\s*"([0-9a-f]{40})"', bootstrap)
-skwasm_build = re.search(r'"renderer"\s*:\s*"skwasm"', bootstrap)
-if revision and skwasm_build and 'canvasKitBaseUrl' not in bootstrap and \
-        'useLocalCanvasKit' not in bootstrap and 'enableWimp' not in bootstrap:
-    skwasm_base = 'https://www.gstatic.com/flutter-canvaskit/' + revision.group(1)
+# Read the generated build config itself: the built flutter_bootstrap.js
+# also inlines flutter.js, whose source names every one of these options.
+# The loader options live in the project's own web/flutter_bootstrap.js.
+config_json = re.search(r'^_flutter\.buildConfig = (\{.*\});$', bootstrap, re.M)
+try:
+    build_config = json.loads(config_json.group(1)) if config_json else {}
+except ValueError:
+    build_config = {}
+revision = build_config.get('engineRevision')
+loader_options = Path('web/flutter_bootstrap.js').read_text()
+if isinstance(revision, str) and re.fullmatch('[0-9a-f]{40}', revision) and \
+        any(b.get('renderer') == 'skwasm' for b in build_config.get('builds', [])) and \
+        not build_config.get('useLocalCanvasKit') and \
+        not re.search(r'canvasKitBaseUrl|enableWimp', loader_options):
+    skwasm_base = 'https://www.gstatic.com/flutter-canvaskit/' + revision
     skwasm_preload = f"""
       var light = navigator.vendor === "Google Inc." || navigator.userAgent.indexOf("Edg/") !== -1;
       light = light && typeof ImageDecoder !== "undefined" &&
