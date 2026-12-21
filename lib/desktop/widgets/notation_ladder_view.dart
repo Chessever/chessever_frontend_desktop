@@ -22,7 +22,6 @@ import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/raw_pgn_toggle_button.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
 import 'package:chessever/desktop/utils/notation_move_timing.dart';
@@ -488,13 +487,13 @@ class NotationLadderView extends StatefulWidget {
   /// only; it never widens what may be copied out of the game.
   final bool rawPgnMode;
 
-  /// Flips the reader's raw PGN setting. When set, the header shows the
-  /// quick switch ([RawPgnToggleButton]) and, while raw PGN mode is on, the
-  /// move menu's annotations item turns it off (the per-view hide toggle
-  /// could not show what the setting hides).
+  /// Flips the reader's raw PGN setting. When set, and while raw PGN mode is
+  /// on, the move menu's annotations item turns it off (the per-view hide
+  /// toggle could not show what the setting hides). The notation header has
+  /// no raw PGN control: the board menu and Settings carry it.
   final VoidCallback? onToggleRawPgnMode;
 
-  /// The bound key for [onToggleRawPgnMode], shown in its tooltip.
+  /// The bound key for [onToggleRawPgnMode], shown beside that menu item.
   final String? rawPgnModeShortcutLabel;
   final PieceAssets? pieceAssets;
 
@@ -1081,9 +1080,6 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,
-                      rawPgnMode: widget.rawPgnMode,
-                      onToggleRawPgnMode: widget.onToggleRawPgnMode,
-                      rawPgnModeShortcutLabel: widget.rawPgnModeShortcutLabel,
                     )
                     : null,
             child: Flexible(
@@ -3824,9 +3820,6 @@ class _Header extends StatelessWidget {
     required this.layout,
     this.onSwitchLayout,
     this.trailing,
-    this.rawPgnMode = false,
-    this.onToggleRawPgnMode,
-    this.rawPgnModeShortcutLabel,
   });
 
   final double availableHeight;
@@ -3834,9 +3827,6 @@ class _Header extends StatelessWidget {
   final NotationHeaderMetadata metadata;
   final NotationLayoutMode layout;
   final VoidCallback? onSwitchLayout;
-  final bool rawPgnMode;
-  final VoidCallback? onToggleRawPgnMode;
-  final String? rawPgnModeShortcutLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -3847,10 +3837,7 @@ class _Header extends StatelessWidget {
     final dense = availableHeight < 330;
     final singleLine = availableHeight < 122;
     final showTitle =
-        metadata.hasAny ||
-        trailing != null ||
-        onSwitchLayout != null ||
-        onToggleRawPgnMode != null;
+        metadata.hasAny || trailing != null || onSwitchLayout != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3881,14 +3868,6 @@ class _Header extends StatelessWidget {
                   ),
                 ),
                 if (trailing != null) trailing!,
-                if (onToggleRawPgnMode != null)
-                  RawPgnToggleButton(
-                    key: const ValueKey('notation-raw-pgn-toggle'),
-                    active: rawPgnMode,
-                    onPress: onToggleRawPgnMode!,
-                    shortcutLabel: rawPgnModeShortcutLabel,
-                    compact: compact,
-                  ),
                 if (onSwitchLayout != null)
                   DesktopHeaderIconButton(
                     key: const ValueKey('notation-layout-toggle'),

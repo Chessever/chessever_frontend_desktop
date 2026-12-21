@@ -11,7 +11,7 @@
 ///
 /// - the account's value lands on this device when an account signs in, and
 ///   again when the app comes back to the foreground;
-/// - every switch flipped here (Settings, the notation header, the board
+/// - every switch flipped here (Settings, the board menu, the notation move
 ///   menu, the `R` key) is written to the account;
 /// - an account with no row takes a non-default device value;
 /// - the first time this device hears from an account, a device "on" chosen
@@ -47,7 +47,7 @@ const bool kRawPgnModeAccountDefault = false;
 /// adoption of a device-only choice happens once per account.
 const String kRawPgnModeAdoptedPrefKey = 'desktop.rawPgnMode.accountAdopted.v1';
 
-/// The settings row's one line, shared by Settings and the quick toggle.
+/// The settings row's one line.
 const String kRawPgnModeDescription =
     'Mainline moves only: variations, comments and annotations stay hidden '
     'on every device you use, until you turn this off.';
@@ -121,8 +121,9 @@ final rawPgnModeAccountStoreProvider = Provider<RawPgnModeAccountStore>(
   (ref) => const SupabaseRawPgnModeAccountStore(),
 );
 
-/// Flips raw PGN mode: the one call behind every quick toggle. Writes the
-/// device value at once; [rawPgnModeSyncProvider] carries it to the account.
+/// Flips raw PGN mode: the one call behind the board menu row, the notation
+/// move menu and the `R` key. Writes the device value at once;
+/// [rawPgnModeSyncProvider] carries it to the account.
 void toggleRawPgnMode(WidgetRef ref) {
   final current =
       ref.read(boardSettingsProviderNew).valueOrNull?.rawPgnMode ??
