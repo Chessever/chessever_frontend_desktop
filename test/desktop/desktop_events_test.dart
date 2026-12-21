@@ -1866,7 +1866,6 @@ void main() {
                         GroupEventCardModel.fromGroupBroadcast(group, [
                           if (!startBroadcast) group.id,
                         ]),
-                        preferEventRoute: true,
                       );
                     },
                     child: const Text('Open from Home'),
@@ -2167,9 +2166,13 @@ void main() {
         container.read(desktopWebLocationProvider),
         '/events/league/games',
       );
-      expect(detailQueries, [
-        {'slug': 'league'},
-      ], reason: 'Normalizing the URL to Games must reuse the event response');
+      expect(
+        detailQueries,
+        [
+          {'slug': 'league'},
+        ],
+        reason: 'Normalizing the URL to Games must reuse the event response',
+      );
       if (slowCatalog && !early) {
         catalog = Completer<http.Response>();
         openEventLocation(

@@ -285,7 +285,6 @@ class TournamentsPane extends HookConsumerWidget {
         tournament,
         openInNewTab: isNewTabModifierPressed(),
         fromPastList: selectedCategory == ge.GroupEventCategory.past,
-        preferEventRoute: true,
       );
     }
 
