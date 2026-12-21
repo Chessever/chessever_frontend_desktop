@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -82,6 +83,7 @@ void main() {
     double width = 390,
     double scaling = 1,
     VoidCallback? open,
+    bool? live,
   }) async {
     await tester.binding.setSurfaceSize(Size(width, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -107,6 +109,7 @@ void main() {
                           'state': 'current',
                           ...fields,
                         }),
+                        live: live,
                         compact: width < 700,
                         now: now,
                         onOpen: open ?? () {},
@@ -144,11 +147,28 @@ void main() {
       'nextRoundAt': '2026-12-15T10:00:00Z',
     }, open: () => opened++);
     expect(find.text('Dec 14–18, 2026 · Oslo, Norway'), findsOneWidget);
-    expect(find.text('LIVE · Round 3'), findsOneWidget);
+    expect(find.text('Live · Round 3'), findsOneWidget);
+    expect(find.byType(LiveIndicator), findsOneWidget);
     expect(find.byType(RasterCountryFlag), findsOneWidget);
     await tester.tap(find.text('Winter Open'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(opened, 1);
+  });
+
+  // Speed Chess Championship: the server's ledger had it as `current`
+  // between two games; the shared Live rule (a live group id) says Live.
+  testWidgets('the shared Live rule overrides a stale server state', (
+    tester,
+  ) async {
+    await showCard(tester, {
+      'title': 'Speed Chess Championship XI (2026–27)',
+      'groupIds': ['gb_fqCjSUpE'],
+      'round': 'Quarterfinals',
+      'nextRoundAt': '2026-12-14T20:35:00Z',
+    }, live: true);
+    expect(find.byType(LiveIndicator), findsOneWidget);
+    expect(find.text('Live · Quarterfinals'), findsOneWidget);
+    expect(find.textContaining(' in '), findsNothing);
   });
 
   testWidgets('uses the shared clock, without guessing a live round', (
@@ -172,7 +192,7 @@ void main() {
         'state': state,
         'nextRoundAt': '2026-12-14T17:30:00Z',
       });
-      expect(find.textContaining('LIVE'), findsNothing);
+      expect(find.byType(LiveIndicator), findsNothing);
       expect(find.textContaining('in '), findsNothing);
     }
   });

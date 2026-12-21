@@ -215,7 +215,7 @@ void main() {
     expect(header, contains('event-rail-toggle-all-matchups'));
     expect(header, isNot(contains('event-rail-live-first-toggle')));
     expect(header, contains('if (widget.live)'));
-    expect(header, contains('LiveFirstMark('));
+    expect(header, contains('LiveIndicator.label('));
     expect(
       rail.indexOf('event-rail-live-first-toggle'),
       greaterThan(rail.indexOf('event-rail-search')),

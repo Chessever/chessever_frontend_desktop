@@ -1,6 +1,8 @@
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
+
 import 'dart:async';
+
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 
@@ -64,6 +66,9 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
+import 'package:chessever/desktop/state/live_event_ids.dart';
+
 import '../widgets/motion_translate.dart';
 
 /// Desktop Countrymen pane.
@@ -777,7 +782,11 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
   @override
   Widget build(BuildContext context) {
     final event = widget.event;
-    final live = event.tourEventCategory == TourEventCategory.live;
+    final live = watchIsEventLive(
+      ref,
+      isLiveCategory: event.tourEventCategory == TourEventCategory.live,
+      eventIds: [event.id],
+    );
     final isStarred = ref.watch(isEventFavoritedProvider(event.id));
     final favoritePlayers =
         isStarred
@@ -867,17 +876,14 @@ class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
                             spacing: 6,
                             runSpacing: 4,
                             children: [
-                              _MiniChip(
-                                icon:
-                                    live
-                                        ? Icons.circle
-                                        : Icons.calendar_today_rounded,
-                                label: live ? 'Live' : event.dates,
-                                color:
-                                    live
-                                        ? context.chessColors.accent
-                                        : context.chessColors.secondary,
-                              ),
+                              if (live)
+                                const LiveIndicator.chip(fontSize: 10.5)
+                              else
+                                _MiniChip(
+                                  icon: Icons.calendar_today_rounded,
+                                  label: event.dates,
+                                  color: context.chessColors.secondary,
+                                ),
                               if (event.timeControl.isNotEmpty)
                                 _MiniChip(
                                   icon: Icons.timer_outlined,

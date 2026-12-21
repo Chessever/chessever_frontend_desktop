@@ -537,6 +537,7 @@ List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
   }
   final broadcasts = Map<GroupEventCardModel, EventCardData>.identity();
   final calendar = <EventCardData>[];
+  final liveIds = ref.watch(liveEventIdsProvider);
   for (final card in cards) {
     if (card.groupIds.isEmpty) {
       calendar.add(card);
@@ -558,7 +559,7 @@ List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
       pinnedAt: card.pinnedAt,
       timeUntilStart: '',
       tourEventCategory:
-          card.state == 'live'
+          card.isLiveAmong(liveIds)
               ? TourEventCategory.live
               : TourEventCategory.ongoing,
       timeControl: '',
@@ -862,11 +863,14 @@ class _DirectoryResults extends HookConsumerWidget {
       }
     }
     final current = selection.period == EventPeriod.current;
+    // The shared Live rule: the server's `live` or a live group id.
+    final liveIds =
+        current ? ref.watch(liveEventIdsProvider) : const <String>{};
     if (current && groups.isNotEmpty) {
       final cards = groups.values.expand((list) => list);
       final ordered =
           byActivity
-              ? currentEventGroups(cards, now)
+              ? currentEventGroups(cards, now, liveEventIds: liveIds)
               : {EventPeriod.current.label: _rankCurrent(ref, cards)};
       groups
         ..clear()
@@ -1019,6 +1023,9 @@ class _DirectoryResults extends HookConsumerWidget {
                                               ? const SizedBox.shrink()
                                               : EventDirectoryCard(
                                                 card: value[i],
+                                                live: value[i].isLiveAmong(
+                                                  liveIds,
+                                                ),
                                                 compact: compact,
                                                 now: now,
                                                 onOpen: () => select(value[i]),

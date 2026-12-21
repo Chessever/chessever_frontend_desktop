@@ -10,6 +10,7 @@ import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// Sticky-style round header rendered above each round's games in the
 /// Tournament Detail's Games sub-view.
@@ -89,16 +90,9 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                   ),
                 ),
                 if (live)
-                  Padding(
+                  const Padding(
                     padding: EdgeInsets.only(left: 6),
-                    child: Text(
-                      'Live',
-                      style: TextStyle(
-                        color: context.chessColors.success,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                      ),
-                    ),
+                    child: LiveIndicator.label(),
                   ),
                 if (widget.onToggle != null) ...[
                   const SizedBox(width: 12),
@@ -192,15 +186,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                     ],
                   ),
                 ),
-                if (live)
-                  Text(
-                    'Live',
-                    style: TextStyle(
-                      color: context.chessColors.success,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
+                if (live) const LiveIndicator.label(),
                 const SizedBox(width: 10),
                 if (widget.gameCount > 0)
                   Padding(

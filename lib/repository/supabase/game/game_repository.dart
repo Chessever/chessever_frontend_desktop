@@ -4,6 +4,7 @@ import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
+import 'package:chessever/utils/event_liveness.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:flutter/foundation.dart';
@@ -259,22 +260,24 @@ bool smartEventGameStatusIsLive(String? status) {
 
 /// One player pair inside one source round: FIDE ids when both players have
 /// one, else the names as written (the `get_for_you_top_games` pair rule).
-typedef ForYouRoundPair = ({
-  String roundId,
-  int whiteFideId,
-  int blackFideId,
-  String whiteName,
-  String blackName,
-});
+typedef ForYouRoundPair =
+    ({
+      String roundId,
+      int whiteFideId,
+      int blackFideId,
+      String whiteName,
+      String blackName,
+    });
 
 /// A lean game row of [GameRepository.getForYouRoundPairGames].
-typedef ForYouPairGameRef = ({
-  String id,
-  String roundId,
-  List<int> fideIds,
-  String whiteName,
-  String blackName,
-});
+typedef ForYouPairGameRef =
+    ({
+      String id,
+      String roundId,
+      List<int> fideIds,
+      String whiteName,
+      String blackName,
+    });
 
 @visibleForTesting
 bool smartEventGameStatusIsCompleted(String? status) {
@@ -3080,12 +3083,14 @@ class GameRepository extends BaseRepository {
 
   /// Compact RPC used by mobile: map `settings.live_round_ids` to event IDs
   /// that still have fresh board activity inside [staleAfterSeconds].
+  ///
+  /// Called with an empty list too: the RPC also returns events between the
+  /// games of a match (`live_between_games_group_broadcast_ids`), which does
+  /// not depend on the settings row at all.
   Future<List<String>> getStrictLiveGroupBroadcastIds({
     required List<String> liveRoundIds,
     int staleAfterSeconds = 7200,
   }) async {
-    if (liveRoundIds.isEmpty) return const <String>[];
-
     return handleApiCall(() async {
       final response = await supabase.rpc(
         'get_strict_live_group_broadcast_ids',
@@ -3198,6 +3203,80 @@ class GameRepository extends BaseRepository {
         }
       }
       return broadcastIds.toList(growable: false);
+    });
+  }
+
+  /// The newest move of every event that has an unfinished game with a move
+  /// inside [within], with the event's time control.
+  ///
+  /// This is the board-level evidence behind "live", read straight from
+  /// `games`, so it holds for every source that writes boards: the Lichess
+  /// pull (data hub) and our own broadcasting service alike. The settings
+  /// ledger (`settings.live_*_ids`) is written only by the data hub, and an
+  /// event streamed by the broadcasting service (Speed Chess Championship)
+  /// drops out of it between games. `isEventLiveFromGameActivity` applies
+  /// the per-time-control window.
+  Future<LiveGameActivity> getLiveGameActivityByEvent({
+    Duration within = const Duration(hours: 2),
+  }) async {
+    return handleApiCall(() async {
+      final cutoff = DateTime.now().toUtc().subtract(within).toIso8601String();
+      final response = await supabase
+          .from('games')
+          .select('tour_id, last_move, last_move_time')
+          .inFilter('status', const ['*', 'ongoing', 'live'])
+          .gte('last_move_time', cutoff)
+          .not('last_move_time', 'is', null)
+          .not('tour_id', 'is', null)
+          .not('last_move', 'is', null)
+          .neq('last_move', '')
+          .order('last_move_time', ascending: false, nullsFirst: false)
+          .limit(2000);
+      final latestByTour = <String, DateTime>{};
+      for (final row in response as List) {
+        final tourId = row['tour_id'] as String?;
+        final lastMove = (row['last_move'] as String?)?.trim() ?? '';
+        final at = _tryParseRepositoryDateTime(row['last_move_time']);
+        if (tourId == null || tourId.isEmpty || lastMove.isEmpty) continue;
+        if (at == null) continue;
+        final known = latestByTour[tourId];
+        if (known == null || at.isAfter(known)) latestByTour[tourId] = at;
+      }
+      if (latestByTour.isEmpty) return const LiveGameActivity();
+
+      final latestByEvent = <String, DateTime>{};
+      for (final chunk in _chunks(latestByTour.keys.toList(), 40)) {
+        final tours = await supabase
+            .from('tours')
+            .select('id, group_broadcast_id')
+            .inFilter('id', chunk);
+        for (final row in tours as List) {
+          final tourId = row['id'] as String?;
+          final eventId = row['group_broadcast_id'] as String?;
+          final at = latestByTour[tourId];
+          if (eventId == null || eventId.isEmpty || at == null) continue;
+          final known = latestByEvent[eventId];
+          if (known == null || at.isAfter(known)) latestByEvent[eventId] = at;
+        }
+      }
+      if (latestByEvent.isEmpty) return const LiveGameActivity();
+
+      final timeControls = <String, String?>{};
+      for (final chunk in _chunks(latestByEvent.keys.toList(), 40)) {
+        final events = await supabase
+            .from('group_broadcasts')
+            .select('id, time_control')
+            .inFilter('id', chunk);
+        for (final row in events as List) {
+          final id = row['id'] as String?;
+          if (id == null || id.isEmpty) continue;
+          timeControls[id] = row['time_control'] as String?;
+        }
+      }
+      return LiveGameActivity(
+        latestMoveByEvent: latestByEvent,
+        timeControlByEvent: timeControls,
+      );
     });
   }
 

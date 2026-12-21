@@ -28,7 +28,7 @@ class _PhonePlayerGameRow extends StatelessWidget {
     if (game.isDoubleForfeit) return '0–0';
     final status = game.gameStatus;
     if (!status.isFinished) {
-      return status.isOngoing && game.hasStarted ? 'Live' : 'VS';
+      return status.isOngoing && game.hasStarted ? LiveIndicator.text : 'VS';
     }
     String points(bool white) => desktopGamePointsLabel(
       status,
@@ -112,18 +112,18 @@ class _PhonePlayerGameRow extends StatelessWidget {
                             ),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text(
-                                score,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  height: 1.2,
-                                  fontWeight: FontWeight.w800,
-                                  color:
-                                      score == 'Live'
-                                          ? context.chessColors.accent
-                                          : context.chessColors.foreground,
-                                ),
-                              ),
+                              child:
+                                  score == LiveIndicator.text
+                                      ? const LiveIndicator.label(fontSize: 13)
+                                      : Text(
+                                        score,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          height: 1.2,
+                                          fontWeight: FontWeight.w800,
+                                          color: context.chessColors.foreground,
+                                        ),
+                                      ),
                             ),
                           ),
                         ),

@@ -108,6 +108,8 @@ import 'package:chessever/widgets/logo_pattern_fallback.dart';
 import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
+import 'package:chessever/desktop/state/live_event_ids.dart';
 
 LiveGamesBatchKey _desktopForYouLiveBatchKey({
   required String eventId,
@@ -3112,7 +3114,7 @@ double _compactEventCardHeight(BuildContext context) {
   return 116 + extraLineHeight.clamp(0, double.infinity) * 5;
 }
 
-class _CompactEventCardBody extends StatelessWidget {
+class _CompactEventCardBody extends ConsumerWidget {
   const _CompactEventCardBody({
     required this.event,
     required this.showStatus,
@@ -3126,11 +3128,12 @@ class _CompactEventCardBody extends StatelessWidget {
   final bool pressed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = showStatus && _eventCardIsLive(context, ref, event);
     final status =
-        showStatus
+        showStatus && !live
             ? switch (event.tourEventCategory) {
-              TourEventCategory.live => 'Live',
+              TourEventCategory.live => null,
               TourEventCategory.upcoming => 'Upcoming',
               TourEventCategory.completed => 'Completed',
               TourEventCategory.ongoing => null,
@@ -3172,7 +3175,9 @@ class _CompactEventCardBody extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (status != null)
+                    if (live)
+                      const LiveIndicator.label(fontSize: 11)
+                    else if (status != null)
                       Text(
                         status,
                         maxLines: 1,
@@ -3231,30 +3236,15 @@ class _EventCardStatus extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (_eventCardIsLive(context, ref, event)) {
+      return const Align(
+        alignment: Alignment.centerLeft,
+        child: LiveIndicator.label(),
+      );
+    }
     switch (event.tourEventCategory) {
       case TourEventCategory.live:
-        return Row(
-          children: [
-            SizedBox.square(
-              dimension: 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: context.chessColors.success,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-            SizedBox(width: 6),
-            Text(
-              'Live',
-              style: TextStyle(
-                color: context.chessColors.success,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        );
+        return const SizedBox.shrink();
       case TourEventCategory.completed:
         return Text(
           showCompleted ? 'Completed' : '',
@@ -3291,6 +3281,22 @@ class _EventCardStatus extends ConsumerWidget {
         );
     }
   }
+}
+
+/// The shared Live rule ([isEventLive]) for a Home event card: its live
+/// category, or its id in the live event set. The signed-out projection is a
+/// detached snapshot and keeps the category it was rendered with; an archive
+/// (completed) card is never live.
+bool _eventCardIsLive(
+  BuildContext context,
+  WidgetRef ref,
+  GroupEventCardModel event,
+) {
+  final category = event.tourEventCategory;
+  if (category == TourEventCategory.completed) return false;
+  final live = category == TourEventCategory.live;
+  if (SignedOutEventsPresentationScope.maybeOf(context) != null) return live;
+  return watchIsEventLive(ref, isLiveCategory: live, eventIds: [event.id]);
 }
 
 Color _categoryInk(BuildContext context, TourEventCategory category) =>
@@ -3363,8 +3369,11 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (category == TourEventCategory.live) {
+      return const LiveIndicator.chip(fontSize: 10);
+    }
     final status = switch (category) {
-      TourEventCategory.live => ('LIVE', context.chessColors.accent),
+      TourEventCategory.live => null,
       TourEventCategory.ongoing => null,
       TourEventCategory.upcoming => ('Upcoming', context.chessColors.accent),
       TourEventCategory.completed => (

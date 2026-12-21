@@ -11,6 +11,7 @@ import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/state/live_event_ids.dart';
 
 /// The directory's sections and the broadcast's coverage share one strip.
 /// Keep the catalog destination when two sources supply the same tab.
@@ -131,7 +132,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
 
     return PhoneEventHeader(
       title: details.card.title,
-      isLive: details.card.state == 'live',
+      isLive: details.card.isLiveAmong(ref.watch(liveEventIdsProvider)),
       subtitle:
           location.combined
               ? 'Combined'

@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -112,6 +113,8 @@ import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
+
 import 'motion_translate.dart';
 
 part 'phone_player_profile.dart';
@@ -7041,9 +7044,10 @@ class _PlayerGamesEventHeaderState
     GroupEventCardModel card,
   ) {
     return switch (card.tourEventCategory) {
-      TourEventCategory.live => context.chessColors.error,
+      // Live is the shared Live colour; Upcoming steps aside to secondary.
+      TourEventCategory.live => liveIndicatorColor(context),
       TourEventCategory.ongoing => context.chessColors.statusGreen,
-      TourEventCategory.upcoming => context.chessColors.accent,
+      TourEventCategory.upcoming => context.chessColors.secondary,
       TourEventCategory.completed => context.chessColors.muted,
     };
   }

@@ -1,9 +1,11 @@
 import 'dart:async';
+
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+
 import 'dart:math';
 
 import 'package:chessever/widgets/raster_country_flag.dart';
@@ -47,6 +49,7 @@ import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// Engine-tournament browser shown when the user flips the Play pane's
 /// segmented tab into Tournaments mode.
@@ -1132,23 +1135,29 @@ class _LiveRoundCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.13),
-                  border: Border.all(color: color.withValues(alpha: 0.38)),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  status.label,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0,
+              if (round.live > 0)
+                const LiveIndicator.chip(fontSize: 9)
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.13),
+                    border: Border.all(color: color.withValues(alpha: 0.38)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    status.label,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1192,7 +1201,8 @@ class _LiveRoundCard extends StatelessWidget {
   TournamentSnapshot snapshot,
   _LiveRoundGroup round,
 ) {
-  if (round.live > 0) return (label: 'LIVE', color: palette.accent);
+  // Drawn as the shared LiveIndicator; the colour still tints the border.
+  if (round.live > 0) return (label: 'Live', color: palette.accent);
   if (round.finished == round.games.length) {
     return (label: 'DONE', color: palette.muted);
   }

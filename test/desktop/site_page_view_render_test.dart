@@ -455,7 +455,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Public tournament'), findsOneWidget);
         expect(find.text('1 event · 1 live'), findsOneWidget);
-        expect(find.text('LIVE NOW'), findsOneWidget);
+        expect(find.text('Live'), findsWidgets);
         expect(find.text('English commentary'), findsNothing);
         await tester.tap(find.text('Public tournament'));
         await tester.pumpAndSettle();

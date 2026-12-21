@@ -5,6 +5,7 @@ import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -840,15 +841,7 @@ class _DesktopLiveBroadcastRowState extends State<DesktopLiveBroadcastRow> {
                                     ),
                                     if (listing.isLiveNow) ...[
                                       const SizedBox(width: 8),
-                                      Text(
-                                        'LIVE',
-                                        style: TextStyle(
-                                          color: context.chessColors.accent,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 0.6,
-                                        ),
-                                      ),
+                                      const LiveIndicator.label(fontSize: 10),
                                     ],
                                   ],
                                 ),
@@ -1210,15 +1203,7 @@ class _DesktopCalendarEventRowState extends State<DesktopCalendarEventRow> {
                                     ),
                                     if (listing.isLiveNow) ...[
                                       const SizedBox(width: 8),
-                                      Text(
-                                        'LIVE',
-                                        style: TextStyle(
-                                          color: context.chessColors.accent,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 0.6,
-                                        ),
-                                      ),
+                                      const LiveIndicator.label(fontSize: 10),
                                     ],
                                   ],
                                 ),

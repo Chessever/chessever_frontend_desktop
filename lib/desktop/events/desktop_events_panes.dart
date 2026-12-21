@@ -36,6 +36,8 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
@@ -178,41 +180,6 @@ String _eventDate(String? value) {
 
 TextStyle _eventMetaStyle(BuildContext context) =>
     TextStyle(fontSize: 12, height: 1.3, color: context.chessColors.secondary);
-
-class _LiveEventStatus extends StatelessWidget {
-  const _LiveEventStatus();
-
-  @override
-  Widget build(BuildContext context) {
-    final color = context.chessColors.error;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: color.withValues(alpha: 0.35),
-              width: 1.5,
-            ),
-          ),
-          child: const SizedBox.square(dimension: 8),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          'LIVE',
-          style: TextStyle(
-            color: color,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1,
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 // A verified broadcast has its own overview, round list and standings.
 // The website can enrich these with editorial content, sections and news.
@@ -689,7 +656,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
   }
 }
 
-class _EventPreviewPane extends StatelessWidget {
+class _EventPreviewPane extends ConsumerWidget {
   const _EventPreviewPane({
     required this.card,
     required this.content,
@@ -703,7 +670,7 @@ class _EventPreviewPane extends StatelessWidget {
   final bool showGamesTab;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
     color: context.chessColors.background,
     child: FTheme(
       data: context.chessColors.forui,
@@ -713,7 +680,8 @@ class _EventPreviewPane extends StatelessWidget {
           if (isCompactWebLayout(context))
             PhoneEventHeader(
               title: card?.title ?? 'Events',
-              isLive: card?.state == 'live',
+              isLive:
+                  card?.isLiveAmong(ref.watch(liveEventIdsProvider)) ?? false,
               loading: loadingTabs,
               tabs: [
                 if (showGamesTab && loadingTabs)
@@ -1247,7 +1215,7 @@ class _EventPage extends HookConsumerWidget {
       if (opening != null) {
         return PhoneEventHeader(
           title: card.title,
-          isLive: card.state == 'live',
+          isLive: card.isLiveAmong(ref.watch(liveEventIdsProvider)),
           tabs: tabs,
           controls: controls,
           actions: [if (roundActions != null) roundActions],
@@ -1360,7 +1328,7 @@ class _EventPage extends HookConsumerWidget {
   }
 }
 
-class _EventHero extends StatelessWidget {
+class _EventHero extends ConsumerWidget {
   const _EventHero({
     required this.card,
     this.tourImage,
@@ -1384,7 +1352,8 @@ class _EventHero extends StatelessWidget {
   final int? gameSelectorCount;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = card.isLiveAmong(ref.watch(liveEventIdsProvider));
     final heroDates = [
       _eventDate(card.start ?? card.end),
       if (card.start != null &&
@@ -1430,10 +1399,10 @@ class _EventHero extends StatelessWidget {
             label: 'Official tickets',
             onPress: () => launchUrl(Uri.parse(href)),
           ),
-        if (card.state == 'live')
+        if (live)
           const Padding(
             padding: EdgeInsets.only(top: 8),
-            child: _LiveEventStatus(),
+            child: LiveIndicator.chip(),
           ),
       ],
     );

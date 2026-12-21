@@ -15,14 +15,19 @@ import 'package:chessever/utils/match_time_control_segments.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
+
 import 'dart:async';
+
 import '../state/local_board_games.dart';
+
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+
 import '../state/event_player_board_games.dart';
+
 import 'dart:math' as math;
 
 import 'package:chessever/desktop/services/retained_local_pgn.dart';
@@ -65,7 +70,6 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/live_first_mark.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/round_header_card.dart';
@@ -103,6 +107,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 const Duration _kSidebarLiveActivityWindow = Duration(minutes: 120);
 
@@ -9558,26 +9563,15 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                               ),
                             ),
                             if (widget.live) ...[
-                              const SizedBox(width: 6),
-                              Semantics(
-                                label: showLiveLabel ? null : 'Live',
-                                child: LiveFirstMark(
-                                  size: 16,
-                                  color: context.chessColors.error,
-                                ),
-                              ),
-                              if (showLiveLabel) ...[
-                                const SizedBox(width: 3),
-                                Text(
-                                  'LIVE',
-                                  style: TextStyle(
-                                    color: context.chessColors.error,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.35,
+                              const SizedBox(width: 7),
+                              showLiveLabel
+                                  ? const LiveIndicator.label(
+                                    key: kEventRoundLiveIndicatorKey,
+                                    fontSize: 11,
+                                  )
+                                  : const LiveIndicator.dot(
+                                    key: kEventRoundLiveIndicatorKey,
                                   ),
-                                ),
-                              ],
                             ],
                           ],
                         );
@@ -10038,6 +10032,9 @@ class _PlayerCell extends StatelessWidget {
   }
 }
 
+/// The round header's Live indicator, distinct from the game rows' own.
+const kEventRoundLiveIndicatorKey = ValueKey<String>('event-round-live');
+
 class _StatusPill extends StatelessWidget {
   const _StatusPill({
     required this.status,
@@ -10052,7 +10049,7 @@ class _StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isLive) {
-      return const _LiveBadge();
+      return const LiveIndicator.label();
     }
     if (status.isFinished) {
       return _ResultText(status: status);
@@ -10077,24 +10074,6 @@ class _StatusPill extends StatelessWidget {
       );
     }
     return const SizedBox.shrink();
-  }
-}
-
-class _LiveBadge extends StatelessWidget {
-  const _LiveBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      'LIVE',
-      style: TextStyle(
-        color: context.chessColors.accent,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.35,
-        height: 1,
-      ),
-    );
   }
 }
 

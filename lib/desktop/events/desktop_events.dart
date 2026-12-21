@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/utils/event_liveness.dart';
 
 enum EventDirectoryFilter {
   // Keep shared URLs compatible with existing /events links.
@@ -448,14 +450,28 @@ class EventCardData {
 
   final int maxAvgElo;
   final DateTime? pinnedAt;
+
+  /// The shared Live rule ([isEventLive]) for this card: the server's
+  /// `live`, or one of its groups among [liveEventIds]. The server reads
+  /// only the settings ledger, which misses events our own broadcasting
+  /// service streams between their games.
+  bool isLiveAmong(Set<String> liveEventIds) => isEventLive(
+    serverState: state,
+    eventIds: groupIds,
+    liveEventIds: liveEventIds,
+  );
 }
 
 /// The server clock is UTC. Regroup after combining pages, using the device's
 /// calendar boundaries (including 23- and 25-hour days).
+///
+/// [liveEventIds] applies the shared Live rule ([EventCardData.isLiveAmong]),
+/// so an event the server's ledger misses still leads under "Live now".
 Map<String, List<EventCardData>> currentEventGroups(
   Iterable<EventCardData> cards,
-  DateTime now,
-) {
+  DateTime now, {
+  Set<String> liveEventIds = const {},
+}) {
   final local = now.toLocal();
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
   final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
@@ -464,7 +480,7 @@ Map<String, List<EventCardData>> currentEventGroups(
   final nextDay = <EventCardData>[];
   final rest = <EventCardData>[];
   for (final card in cards) {
-    if (card.state == 'live') {
+    if (card.isLiveAmong(liveEventIds)) {
       live.add(card);
       continue;
     }

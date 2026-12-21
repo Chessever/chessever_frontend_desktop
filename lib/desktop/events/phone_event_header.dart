@@ -18,6 +18,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/svg_asset.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 export 'package:chessever/desktop/events/phone_event_swipe.dart'
     show PhoneEventTab;
@@ -181,16 +182,7 @@ class PhoneEventHeader extends ConsumerWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   if (live) ...[
-                                    Semantics(
-                                      label: 'Live',
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: context.chessColors.accent,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: SizedBox.square(dimension: 8),
-                                      ),
-                                    ),
+                                    const LiveIndicator.dot(size: 8),
                                     const SizedBox(width: 8),
                                   ],
                                   Flexible(

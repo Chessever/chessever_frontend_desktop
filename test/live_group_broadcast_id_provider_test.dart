@@ -10,6 +10,7 @@ import 'package:chessever/repository/supabase/settings/settings_repository.dart'
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/utils/event_liveness.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -129,9 +130,18 @@ class _FakeRoundRepository implements RoundRepository {
 }
 
 class _FakeGameRepository implements GameRepository {
-  _FakeGameRepository({this.latestMoveTimesByRoundId = const {}});
+  _FakeGameRepository({
+    this.latestMoveTimesByRoundId = const {},
+    this.activity = const LiveGameActivity(),
+  });
 
   final Map<String, DateTime> latestMoveTimesByRoundId;
+  final LiveGameActivity activity;
+
+  @override
+  Future<LiveGameActivity> getLiveGameActivityByEvent({
+    Duration within = const Duration(hours: 2),
+  }) async => activity;
 
   @override
   Future<Map<String, DateTime>> getLatestLastMoveTimesByRoundIds(
@@ -246,6 +256,16 @@ Future<void> _pumpUntil(
 }
 
 void main() {
+  test('merges board evidence after the ledger, without duplicates', () {
+    expect(
+      mergeLiveEventIds(
+        ledger: const ['a', ' b ', ''],
+        fromBoards: const ['b', 'gb_fqCjSUpE'],
+      ),
+      ['a', 'b', 'gb_fqCjSUpE'],
+    );
+  });
+
   test('empty live-round settings still keep configured live event IDs', () {
     expect(
       fallbackConfiguredLiveGroupBroadcastIds(const [
@@ -285,6 +305,66 @@ void main() {
         );
       },
     );
+
+    // Speed Chess Championship XI (gb_fqCjSUpE) is streamed by our own
+    // broadcasting service. On 2026-12-21 17:51 UTC its Quarterfinals round
+    // (qhktidXj) was missing from settings.live_round_ids between two games of
+    // Nakamura-Nihal while other (Lichess) events stayed in the ledger. Its
+    // boards still prove it live: board evidence joins the ledger.
+    for (final (name, liveRoundIds) in [
+      ('with other live rounds in the ledger', ['lichess-round']),
+      ('with an empty ledger', <String>[]),
+    ]) {
+      test('adds an event whose boards are moving, $name', () async {
+        final now = DateTime.now();
+        final settingsRepository = _StreamingSettingsRepository();
+        final container = ProviderContainer(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(settingsRepository),
+            groupBroadcastRepositoryProvider.overrideWithValue(
+              _FakeGroupBroadcastRepository(),
+            ),
+            tourRepositoryProvider.overrideWithValue(_FakeTourRepository()),
+            roundRepositoryProvider.overrideWithValue(_FakeRoundRepository()),
+            gameRepositoryProvider.overrideWithValue(
+              _FakeGameRepository(
+                activity: LiveGameActivity(
+                  latestMoveByEvent: {
+                    'gb_fqCjSUpE': now.subtract(const Duration(minutes: 1)),
+                    'stalled_blitz': now.subtract(const Duration(minutes: 25)),
+                  },
+                  timeControlByEvent: const {
+                    'gb_fqCjSUpE': 'blitz',
+                    'stalled_blitz': 'blitz',
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+        final emitted = <List<String>>[];
+        final subscription = container.listen<AsyncValue<List<String>>>(
+          liveGroupBroadcastIdsProvider,
+          (_, next) => next.whenData(emitted.add),
+          fireImmediately: true,
+        );
+        addTearDown(subscription.close);
+        addTearDown(container.dispose);
+        addTearDown(settingsRepository.dispose);
+
+        settingsRepository.add(
+          _settings(
+            liveGroupBroadcastIds: const ['sunway_sitges_2026'],
+            liveRoundIds: liveRoundIds,
+          ),
+        );
+        await _pumpUntil(
+          () => emitted.any((ids) => ids.contains('gb_fqCjSUpE')),
+          reason: () => 'SCC was not emitted; emitted=$emitted',
+        );
+        expect(emitted.last, isNot(contains('stalled_blitz')));
+      });
+    }
 
     test(
       'keeps the last live ids when Supabase realtime reports a channel error',

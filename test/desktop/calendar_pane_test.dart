@@ -84,7 +84,7 @@ void main() {
         find.byKey(const Key('desktop-calendar-compact-month')),
         findsOneWidget,
       );
-      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.text('Live'), findsOneWidget);
     },
   );
 

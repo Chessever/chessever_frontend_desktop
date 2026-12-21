@@ -25,6 +25,7 @@ import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapp
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 part 'phone_player_games.dart';
 
