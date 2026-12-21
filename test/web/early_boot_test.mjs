@@ -36,7 +36,7 @@ function boot() {
 
 const gsi = () => ({ tagName: 'SCRIPT', src: 'https://accounts.google.com/gsi/client' });
 
-test('Google sign-in waits for the first frame; other head nodes do not', () => {
+test('Google sign-in waits for the arrival page; other head nodes do not', () => {
   const b = boot();
   const other = { tagName: 'SCRIPT', src: 'https://www.googletagmanager.com/gtag/js?id=x' };
   const style = { tagName: 'STYLE', src: undefined };
@@ -45,7 +45,10 @@ test('Google sign-in waits for the first frame; other head nodes do not', () => 
   assert.equal(b.head.appendChild(script), script);
   assert.equal(b.head.appendChild(style), style);
   assert.deepEqual(b.appended, [other, style]);
+  // The first frame is not enough: the arrival page's reads come first.
   b.fire('flutter-first-frame');
+  assert.deepEqual(b.appended, [other, style]);
+  b.fire('chessever-arrival-ready');
   assert.deepEqual(b.appended, [other, style, script]);
   assert.ok(!Object.hasOwn(b.head, 'appendChild'));
   const later = gsi();
@@ -60,7 +63,7 @@ test('a boot that never draws still gets the script', () => {
   assert.equal(b.timers.length, 1);
   b.timers[0].fn();
   assert.deepEqual(b.appended, [script]);
-  b.fire('flutter-first-frame');
+  b.fire('chessever-arrival-ready');
   assert.deepEqual(b.appended, [script]);
 });
 

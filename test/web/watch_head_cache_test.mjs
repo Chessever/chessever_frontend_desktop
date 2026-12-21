@@ -89,7 +89,7 @@ test('Watch and Events heads never share a key', async () => {
   assert.equal(cache.entries.size, 2);
 });
 
-test('a browser Creators document takes its head from the edge after the first visit', async t => {
+test('a browser Creators document never waits for the website and takes its head from the edge', async t => {
   withRewriter(t);
   const previous = globalThis.caches;
   globalThis.caches = { default: new MemoryCache() };
@@ -99,11 +99,16 @@ test('a browser Creators document takes its head from the edge after the first v
       headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 Chrome/140' },
     });
     const head = html => html.split('</head>')[0].match(/<!--public-seo-start-->[\s\S]*<!--public-seo-end-->/)?.[0];
-    const first = head(await (await worker.fetch(request(), env(reads), context())).text());
-    assert.match(first, /Chess creators ranked by audience/);
+    // A cold edge answers at once with the route's own title and fills
+    // the cache behind the response.
+    const cold = context();
+    const first = head(await (await worker.fetch(request(), env(reads), cold)).text());
+    assert.doesNotMatch(first, /Chess creators ranked by audience/);
+    assert.match(first, /<title>[^<]+ \| ChessEver<\/title>/);
+    await cold.settle();
     assert.equal(reads.length, 1);
     const second = head(await (await worker.fetch(request(), env(reads), context())).text());
-    assert.equal(second, first);
+    assert.match(second, /Chess creators ranked by audience/);
     // The second document waited for no website render.
     assert.equal(reads.length, 1);
   } finally {
@@ -189,5 +194,36 @@ test('other pages start no Watch library read', () => {
   for (const path of ['/watch/about', '/watch/creators', '/watch/round/abc/youtube-x', '/events', '/']) {
     const { network } = boot(path);
     assert.equal(network.some(({ input }) => String(input).includes('/watch/streams')), false, path);
+  }
+});
+
+test('a player entry keeps its preview markup; other kinds never store markup', async () => {
+  const cache = new MemoryCache();
+  const source = new URL('https://chessever.com/player/magnus-carlsen/1503014');
+  const value = { head: '<title>GM Magnus Carlsen</title>', markup: '<main>header</main>' };
+  await cachedPageHead('player', source, async () => value, context(), cache);
+  assert.deepEqual(await cachedPageHead('player', source, async () => ({}), context(), cache), value);
+  await cachedPageHead('document', source, async () => value, context(), cache);
+  assert.equal(cache.entries.size, 1);
+});
+
+test('a browser /app page answers before the website and is cached by its own address', async t => {
+  withRewriter(t);
+  const previous = globalThis.caches;
+  globalThis.caches = { default: new MemoryCache() };
+  try {
+    const reads = [];
+    const request = () => new Request('https://chessever.com/app/collections', {
+      headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 Chrome/140' },
+    });
+    const cold = context();
+    await (await worker.fetch(request(), env(reads), cold)).text();
+    await cold.settle();
+    assert.equal(reads.length, 1);
+    await (await worker.fetch(request(), env(reads), context())).text();
+    assert.equal(reads.length, 1);
+    assert.ok([...globalThis.caches.default.entries.keys()].some(key => key.includes('/document-head/v1/app/collections')));
+  } finally {
+    globalThis.caches = previous;
   }
 });

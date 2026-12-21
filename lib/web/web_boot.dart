@@ -205,7 +205,9 @@ Future<void> _boot() async {
   // rows, cards and panes open their own menus. The browser's menu would
   // cover them, and while it is enabled text fields defer to it instead of
   // showing Flutter's own copy/paste toolbar.
-  await BrowserContextMenu.disableContextMenu();
+  // Not awaited: nothing below depends on it, and the stopwatch below
+  // should time the boot, not this call.
+  unawaited(BrowserContextMenu.disableContextMenu());
   print('[web] startup begin');
   // Skwasm rasterizes on a Web Worker only in a cross-origin isolated page
   // (web/_headers sends Document-Isolation-Policy). `false` here means every
@@ -213,8 +215,14 @@ Future<void> _boot() async {
   print('[web] cross-origin isolated: ${web.window.crossOriginIsolated}');
   final stopwatch = Stopwatch()..start();
   String elapsed() => '${stopwatch.elapsedMilliseconds} ms';
+  // Boot step durations for index.html's bucketed web_app_ready timings
+  // (numbers only; see docs/web_analytics.md).
+  final bootTimings = <String, int>{};
 
   PathProviderPlatform.instance = WebPathProvider();
+  // The theme lives in SharedPreferences (localStorage), not in the stores
+  // below: read it alongside them instead of after.
+  final themeRead = readThemeMode();
 
   // Supabase (localStorage/cookies), the IndexedDB file store, and SQLite
   // (IndexedDB via SharedWorker or sqlite3.wasm) use independent stores;
@@ -223,6 +231,7 @@ Future<void> _boot() async {
   final fsInit = () async {
     await WebFileSystem.mount();
     await initializeConvertedDatabaseNames();
+    bootTimings['fs'] = stopwatch.elapsedMilliseconds;
     print('[web] file system mounted (${elapsed()})');
   }();
   final dbInit = () async {
@@ -236,6 +245,7 @@ Future<void> _boot() async {
     try {
       if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
       await AppDatabase.instance.database;
+      bootTimings['sqlite'] = stopwatch.elapsedMilliseconds;
       print('[web] sqlite ready (${elapsed()})');
     } catch (e) {
       print('[web] sqlite worker unavailable ($e); using main thread');
@@ -247,6 +257,7 @@ Future<void> _boot() async {
       );
       try {
         await AppDatabase.instance.database;
+        bootTimings['sqlite'] = stopwatch.elapsedMilliseconds;
         print('[web] sqlite ready (main thread, ${elapsed()})');
       } catch (e, stack) {
         print('[web] sqlite warm-up failed: $e');
@@ -284,8 +295,14 @@ Future<void> _boot() async {
   // so a deep link never builds Home and starts its feed first. The auth
   // gate clears it after a while if routing never starts once admitted.
   container.read(webArrivalPendingProvider.notifier).state = true;
+  // The arrival page is on screen (routed, or the auth gate's fallback):
+  // tell index.html, which takes the preview away then, and start what the
+  // first page does not need.
+  container.listen<bool>(webArrivalPendingProvider, (previous, pending) {
+    if (previous == true && !pending) _arrive();
+  });
 
-  await container.read(themeModeProvider.notifier).restore();
+  container.read(themeModeProvider.notifier).mirror(await themeRead);
   container.listen(
     lightModeProvider,
     (_, light) => applyWebAppearance(web.document, light),
@@ -336,6 +353,8 @@ Future<void> _boot() async {
   // Warm board settings and piece images without blocking the first frame.
   unawaited(preloadBoard());
   final supabaseReady = await supabaseInit;
+  if (supabaseReady) bootTimings['supabase'] = stopwatch.elapsedMilliseconds;
+  _publishBootTimings(bootTimings);
   print(
     supabaseReady
         ? '[web] supabase init done (${elapsed()})'
@@ -353,12 +372,56 @@ Future<void> _boot() async {
   );
   WebFrameStats.startIfEnabled();
   installChessconnectAdapter();
-  // Error reporting and board sounds wait until the shell has drawn: Sentry's
-  // script and the sounds are downloads the first screen does not need.
+  // Error reporting and board sounds wait until the arrival page is shown:
+  // Sentry's script and the sounds are downloads that page does not need,
+  // and they would compete with its first reads. A boot that never routes
+  // (a sign-in that holds the gate) announces its arrival a while after its
+  // first frame, so the preview always goes.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    _startSentryOnce();
     watchWebFileStorage();
-    unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
+    Timer(_arrivalFallback, _arrive);
     // URL routing starts after session restoration for all visitors.
   });
+}
+
+/// Hands the boot step durations to index.html's analytics, which buckets
+/// them on `web_app_ready`. Only whole milliseconds, under fixed keys.
+void _publishBootTimings(Map<String, int> timings) {
+  try {
+    globalContext['__chesseverBootTimings'] = timings.jsify();
+  } catch (_) {
+    // Timings are optional.
+  }
+}
+
+/// How long after the first frame the arrival is announced when routing
+/// never announces it. Longer than the auth gate's own 6 s fallback.
+const _arrivalFallback = Duration(seconds: 8);
+
+bool _arrived = false;
+
+/// Announces the arrival once: a `chessever-arrival-ready` performance mark
+/// and window event (index.html), then the deferred startup work.
+///
+/// Sent after the frame that draws the arrival page, so the preview never
+/// leaves before the page that replaces it has been drawn.
+void _arrive() {
+  if (_arrived) return;
+  _arrived = true;
+  final binding = WidgetsBinding.instance;
+  binding.addPostFrameCallback((_) {
+    try {
+      web.window.performance.mark('chessever-arrival-ready');
+    } catch (_) {
+      // A browser without User Timing still gets the event.
+    }
+    web.window.dispatchEvent(web.Event('chessever-arrival-ready'));
+    _afterArrival();
+  });
+  binding.ensureVisualUpdate();
+}
+
+void _afterArrival() {
+  _startSentryOnce();
+  unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
 }

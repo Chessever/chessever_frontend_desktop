@@ -192,3 +192,46 @@ test('apex HEAD on overview points to the same root profile as GET without fetch
   assert.equal(head.headers.get('Link'), get.headers.get('Link'));
   assert.equal(head.body, null);
 });
+
+class MemoryCache {
+  entries = new Map();
+  async match(key) {
+    const entry = this.entries.get(key);
+    return entry && new Response(entry.body, { headers: entry.headers });
+  }
+  async put(key, response) {
+    this.entries.set(key, { body: await response.text(), headers: [...response.headers] });
+  }
+}
+
+test('a browser on a cold edge never waits for the website profile', async t => {
+  const previous = globalThis.caches;
+  globalThis.caches = { default: new MemoryCache() };
+  t.after(() => { globalThis.caches = previous; });
+  const { requests, env } = fixture(() => new Promise(() => {}));
+  env.WEB_APEX_CUTOVER = '1';
+  const pending = [];
+  const response = await worker.fetch(new Request(siteProfile, { headers: browserHeaders }), env,
+    { waitUntil: promise => pending.push(promise) });
+  const html = await response.text();
+  assert.equal(requests.length, 1);
+  assert.equal(pending.length, 1);
+  assert.match(html, /<title>Magnus Carlsen - Chess Player Profile \| ChessEver<\/title>/);
+  // A whole document the edge may compress, unlike a streamed preview.
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-cache');
+  assert.equal(response.headers.get('Content-Encoding'), null);
+});
+
+test('a crawler still waits for the full profile and gets a streamed document', async t => {
+  const previous = globalThis.caches;
+  globalThis.caches = { default: new MemoryCache() };
+  t.after(() => { globalThis.caches = previous; });
+  const { env } = fixture(() => profileResponse(publisher, person, page, breadcrumb, other));
+  env.WEB_APEX_CUTOVER = '1';
+  const response = await worker.fetch(new Request(siteProfile, {
+    headers: { 'User-Agent': 'Googlebot/2.1', Accept: 'text/html' },
+  }), env, { waitUntil() {} });
+  const html = await response.text();
+  assert.match(html, /<h1>GM Magnus Carlsen<\/h1>/);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store, no-transform');
+});
