@@ -1,10 +1,13 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('DesktopFileOpenService', () {
     late Directory temp;
 
@@ -56,6 +59,41 @@ void main() {
         cbh.path,
         temp.path,
         '${temp.path}/missing.pgn',
+      ]);
+    });
+
+    test('files opened while the app starts wait for the window', () async {
+      Future<void> openFromFinder(String path) =>
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .handlePlatformMessage(
+                'chessever.desktop/file_open',
+                const StandardMethodCodec().encodeMethodCall(
+                  MethodCall('openFiles', <String>[path]),
+                ),
+                (_) {},
+              );
+      final service = DesktopFileOpenService.instance;
+      final launched = '${temp.path}/launched.pgn';
+      final early = '${temp.path}/early.pgn';
+      final later = '${temp.path}/later.pgn';
+
+      final initial = await service.start(initialArguments: [launched]);
+      expect(initial, [launched]);
+      // The rest of the boot is still running: nothing listens yet.
+      await openFromFinder(early);
+      await openFromFinder(launched);
+
+      final opened = <List<String>>[];
+      service.listenForOpenPaths(opened.add, initialPaths: initial);
+      expect(opened, [
+        [launched, early],
+      ]);
+
+      await openFromFinder(later);
+      await pumpEventQueue();
+      expect(opened, [
+        [launched, early],
+        [later],
       ]);
     });
 

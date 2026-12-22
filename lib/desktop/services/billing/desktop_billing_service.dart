@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
+import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
 import 'package:chessever/desktop/services/billing/web_premium_navigation.dart';
 import 'package:flutter/foundation.dart'
     show debugPrint, immutable, kDebugMode, kIsWeb, visibleForTesting;
@@ -165,6 +166,7 @@ class DesktopBillingService {
 
   /// Opens a session created by [createCheckoutSession] in the browser.
   Future<void> launchCheckoutUrl(String url) async {
+    BillingReturnWatch.instance.noteOpened(premiumCheckoutUri(url));
     final opened =
         _web
             ? await openWebPremiumCheckout(url)

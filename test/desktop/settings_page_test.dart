@@ -411,6 +411,25 @@ void main() {
     expect(menuItem('Sound'), findsNothing);
   });
 
+  testWidgets('a claimed gift has no billing page to manage', (tester) async {
+    await _pump(
+      tester,
+      state: SettingsPreviewState(
+        account: SettingsPreviewAccount.premium,
+        subscription: SubscriptionState(
+          isSubscribed: true,
+          expirationDate: DateTime(2027, 6, 24),
+          willRenew: false,
+          provider: 'stripe',
+          billingInterval: 'year',
+        ),
+      ),
+    );
+    expect(find.text('ChessEver Premium'), findsOneWidget);
+    expect(find.textContaining('chessever.com/account'), findsNothing);
+    expect(find.text('Manage on chessever.com'), findsNothing);
+  });
+
   testWidgets('one manage action per plan, none twice', (tester) async {
     await _pump(
       tester,

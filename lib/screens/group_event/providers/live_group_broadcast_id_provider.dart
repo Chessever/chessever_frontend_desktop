@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -9,7 +10,7 @@ import 'package:chessever/repository/supabase/settings/settings.dart';
 import 'package:chessever/repository/supabase/settings/settings_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
-import 'package:chessever/utils/event_liveness.dart';
+import 'package:chessever/screens/group_event/providers/live_board_activity.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -34,10 +35,21 @@ final _strictLiveGroupBroadcastResolverProvider =
       ),
     );
 
+/// The live event ids: the settings ledger (re-checked by the RPC), the RPC's
+/// between-games events, and events whose boards are moving now.
+///
+/// The ledger is written by the data hub from Lichess and misses events our
+/// own broadcasting service streams (Speed Chess Championship drops out of it
+/// between games), so board evidence is added for every event, whatever its
+/// source. See `lib/utils/event_liveness.dart`. The boards are swept at most
+/// once a minute while the app is visible; a ledger change in between is
+/// joined with the last sweep ([LiveBoardActivity]).
 final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
   ref,
 ) {
   final resolver = ref.read(_strictLiveGroupBroadcastResolverProvider);
+  final gameRepository = ref.read(gameRepositoryProvider);
+  final boards = ref.read(liveBoardActivityProvider);
   final settingsRepository = ref.read(settingsRepositoryProvider);
   final controller = StreamController<List<String>>();
   final settingsStream = settingsRepository.subscribeToSettings();
@@ -48,6 +60,8 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
   var resolveRequestId = 0;
   var settingsSnapshotVersion = 0;
   List<String>? lastResolvedIds;
+  var lastLedger = const <String>[];
+  var appVisible = true;
 
   void emit(List<String> nextIds) {
     if (controller.isClosed) {
@@ -63,12 +77,12 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     controller.add(stableIds);
   }
 
-  Future<List<String>> resolve({
+  Future<List<String>> resolveLedger({
     required List<String> configuredLiveEntries,
     required List<String> liveRoundIds,
   }) async {
     try {
-      return await resolver.resolve(
+      return await resolver.resolveLedger(
         configuredLiveEntries: configuredLiveEntries,
         liveRoundIds: liveRoundIds,
       );
@@ -86,16 +100,43 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     }
 
     final currentRequestId = ++resolveRequestId;
-    final resolvedIds = await resolve(
+    bool superseded() =>
+        controller.isClosed || currentRequestId != resolveRequestId;
+    final ledger = await resolveLedger(
       configuredLiveEntries: List<String>.of(configuredLiveEntries),
       liveRoundIds: List<String>.of(liveRoundIds),
     );
+    if (superseded()) return;
 
-    if (controller.isClosed || currentRequestId != resolveRequestId) {
-      return;
+    final fromBoards = boards.liveEventIds;
+    // The ledger just dropped an event that the last sweep still holds: it
+    // may be over, or only between games. The boards decide, now.
+    final disputed = lastLedger.any(
+      (id) => !ledger.contains(id) && (fromBoards?.contains(id) ?? false),
+    );
+    lastLedger = ledger;
+    final sweep = disputed || (appVisible && boards.isDue);
+
+    // The ledger's Live marks do not wait for the boards, unless leaving the
+    // boards out would first take away marks they had given.
+    if (!sweep || fromBoards != null || (lastResolvedIds?.isEmpty ?? true)) {
+      emit(
+        mergeLiveEventIds(
+          ledger: ledger,
+          fromBoards: fromBoards ?? const <String>[],
+        ),
+      );
     }
+    if (!sweep) return;
 
-    emit(resolvedIds);
+    await boards.refresh(gameRepository);
+    if (superseded()) return;
+    emit(
+      mergeLiveEventIds(
+        ledger: ledger,
+        fromBoards: boards.liveEventIds ?? const <String>[],
+      ),
+    );
   }
 
   // The settings row is rewritten every few seconds during live rounds, and
@@ -174,7 +215,17 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     },
   );
 
+  // Nobody sees a Live mark in a minimised window or a hidden browser tab.
+  // The refresh stops there and runs again on return.
+  ref.listen<bool>(liveGameStreamingLifecycleProvider, (previous, visible) {
+    appVisible = visible;
+    if (previous == false && visible) {
+      unawaited(refreshSettingsSnapshot('return to the app'));
+    }
+  }, fireImmediately: true);
+
   final refreshTimer = Timer.periodic(_liveIndicatorRefreshInterval, (_) {
+    if (!appVisible) return;
     // Re-read settings. Re-resolving the last snapshot cannot see a Titled
     // Tuesday that went live if realtime missed the settings row update.
     unawaited(refreshSettingsSnapshot('periodic refresh'));
@@ -213,41 +264,8 @@ class _StrictLiveGroupBroadcastResolver {
   final RoundRepository roundRepository;
   final GameRepository gameRepository;
 
-  /// The live event ids: the settings ledger (re-checked by the RPC), the
-  /// RPC's between-games events, and events whose boards are moving now.
-  ///
-  /// The ledger is written by the data hub from Lichess and misses events
-  /// our own broadcasting service streams (Speed Chess Championship drops out
-  /// of it between games), so board evidence is added for every event,
-  /// whatever its source. See `lib/utils/event_liveness.dart`.
-  Future<List<String>> resolve({
-    required List<String> configuredLiveEntries,
-    required List<String> liveRoundIds,
-    DateTime? now,
-  }) async {
-    final ledger = await _resolveLedger(
-      configuredLiveEntries: configuredLiveEntries,
-      liveRoundIds: liveRoundIds,
-    );
-    final fromBoards = await _liveEventIdsFromBoards(now ?? DateTime.now());
-    return List<String>.unmodifiable(
-      mergeLiveEventIds(ledger: ledger, fromBoards: fromBoards),
-    );
-  }
-
-  Future<List<String>> _liveEventIdsFromBoards(DateTime now) async {
-    try {
-      final activity = await gameRepository.getLiveGameActivityByEvent(
-        within: kLiveGameActivityLookback,
-      );
-      return liveEventIdsFromGameActivity(activity, now: now);
-    } catch (error) {
-      debugPrint('[StrictLiveEvents] board activity query failed: $error');
-      return const <String>[];
-    }
-  }
-
-  Future<List<String>> _resolveLedger({
+  /// The settings ledger's live events and the RPC's between-games events.
+  Future<List<String>> resolveLedger({
     required List<String> configuredLiveEntries,
     required List<String> liveRoundIds,
   }) async {

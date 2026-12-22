@@ -11,6 +11,7 @@ import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -552,7 +553,11 @@ class SettingsPremiumSection extends HookConsumerWidget {
               : [when, if (billedBy != null) billedBy].join(' · ');
       // The store edition sends only App Store members to Apple; every other
       // member is told where they subscribed, without a website link.
+      // A claimed gift has no Stripe customer, so the billing page could
+      // only answer with an error.
+      final gift = PremiumMembership.of(sub)?.gift ?? false;
       final Uri? manage = switch (home) {
+        _ when gift => null,
         SettingsBillingHome.appStore => Uri.parse(kAppStoreSubscriptionsUrl),
         _ when storeEdition => null,
         SettingsBillingHome.web => desktopAccountWebUri(),
@@ -569,7 +574,7 @@ class SettingsPremiumSection extends HookConsumerWidget {
         SettingsBillingHome.mobileApp || SettingsBillingHome.unknown => '',
       };
       final hint = switch (home) {
-        _ when manage != null => null,
+        _ when manage != null || gift => null,
         SettingsBillingHome.web =>
           'Manage it on chessever.com/account in a browser.',
         SettingsBillingHome.googlePlay || SettingsBillingHome.mobileApp =>

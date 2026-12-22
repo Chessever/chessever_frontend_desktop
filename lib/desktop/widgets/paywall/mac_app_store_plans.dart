@@ -5,6 +5,7 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
@@ -107,11 +108,10 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
   }
 
   Future<void> _open(String url) async {
+    final uri = Uri.parse(url);
+    BillingReturnWatch.instance.noteOpened(uri);
     try {
-      if (await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      )) {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
         return;
       }
     } catch (_) {}

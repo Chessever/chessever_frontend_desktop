@@ -46,8 +46,9 @@ Lichess writes `Event = "{round}: {White} - {Black}"` when the organiser's PGN
 has no Event tag; the tournament is in `BroadcastName`. Likes and saves
 snapshot that PGN.
 
-- `lib/repository/library/library_game_event.dart` is byte for byte the
-  phone's. `looksLikeRoundPairingEvent` is the only detector; with the game's
+- `lib/repository/library/library_game_event.dart` has diverged from the
+  phone's, which lacks `savedGameEventName` and `savedGameTournamentName`.
+  Port changes by hand, never copy the file. `looksLikeRoundPairingEvent` is the only detector; with the game's
   player names it catches labels in any language ("Ronda 5:", "Тур 2:",
   "Round 3.Tiebreaks:") and never a real title with a colon ("Speed Chess
   Championship: Final").

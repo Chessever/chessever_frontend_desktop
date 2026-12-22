@@ -25,7 +25,9 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 
 ## Files copied byte for byte with the phone repo
 
-Change one, copy it to `chessever-frontend` and run its test in both, and bump the phone repo's `pubspec.yaml` version too (it follows the same rule): `lib/desktop/services/prep_cloud_sync.dart`, `lib/utils/fide_time_control_pool.dart`, `lib/repository/library/library_game_event.dart`, `lib/utils/consultation_pairs.dart`, `lib/utils/match_time_control_segments.dart`, `lib/screens/tour_detail/bracket/utils/knockout_round_name.dart` and `knockout_stage_parser.dart` (package name aside), and `test/fixtures/knockout_round_names_corpus.json`.
+Change one, copy it to `chessever-frontend` and run its test in both, and bump the phone repo's `pubspec.yaml` version too (it follows the same rule): `lib/desktop/services/prep_cloud_sync.dart` (the phone's `lib/screens/my_prep/services/prep_cloud_sync.dart`), `lib/utils/fide_time_control_pool.dart`, `lib/utils/consultation_pairs.dart` and `lib/utils/match_time_control_segments.dart`.
+
+Never copy these four, which share a name with the phone's but have diverged; port a change by hand: `lib/repository/library/library_game_event.dart`, `knockout_round_name.dart` and `knockout_stage_parser.dart` in `lib/screens/tour_detail/bracket/utils/`, and `test/fixtures/knockout_round_names_corpus.json`.
 
 ## On-demand docs (read before working in the area)
 

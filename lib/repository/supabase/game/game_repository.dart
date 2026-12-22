@@ -3215,10 +3215,13 @@ class GameRepository extends BaseRepository {
   /// ledger (`settings.live_*_ids`) is written only by the data hub, and an
   /// event streamed by the broadcasting service (Speed Chess Championship)
   /// drops out of it between games. `isEventLiveFromGameActivity` applies
-  /// the per-time-control window.
+  /// the per-time-control window. Tours already in [tours] are not looked up
+  /// again, so a repeated read is one request.
   Future<LiveGameActivity> getLiveGameActivityByEvent({
     Duration within = const Duration(hours: 2),
+    LiveTourDirectory? tours,
   }) async {
+    final directory = tours ?? LiveTourDirectory();
     return handleApiCall(() async {
       final cutoff = DateTime.now().toUtc().subtract(within).toIso8601String();
       final response = await supabase
@@ -3244,25 +3247,26 @@ class GameRepository extends BaseRepository {
       }
       if (latestByTour.isEmpty) return const LiveGameActivity();
 
-      final latestByEvent = <String, DateTime>{};
-      for (final chunk in _chunks(latestByTour.keys.toList(), 40)) {
-        final tours = await supabase
+      final eventByTour = <String, String>{};
+      final unknownTours = [
+        for (final tourId in latestByTour.keys)
+          if (directory[tourId] == null) tourId,
+      ];
+      for (final chunk in _chunks(unknownTours, 40)) {
+        final rows = await supabase
             .from('tours')
             .select('id, group_broadcast_id')
             .inFilter('id', chunk);
-        for (final row in tours as List) {
+        for (final row in rows as List) {
           final tourId = row['id'] as String?;
           final eventId = row['group_broadcast_id'] as String?;
-          final at = latestByTour[tourId];
-          if (eventId == null || eventId.isEmpty || at == null) continue;
-          final known = latestByEvent[eventId];
-          if (known == null || at.isAfter(known)) latestByEvent[eventId] = at;
+          if (tourId == null || eventId == null || eventId.isEmpty) continue;
+          eventByTour[tourId] = eventId;
         }
       }
-      if (latestByEvent.isEmpty) return const LiveGameActivity();
-
-      final timeControls = <String, String?>{};
-      for (final chunk in _chunks(latestByEvent.keys.toList(), 40)) {
+      final newTimeControls = <String, String?>{};
+      final newEvents = eventByTour.values.toSet().toList();
+      for (final chunk in _chunks(newEvents, 40)) {
         final events = await supabase
             .from('group_broadcasts')
             .select('id, time_control')
@@ -3270,9 +3274,28 @@ class GameRepository extends BaseRepository {
         for (final row in events as List) {
           final id = row['id'] as String?;
           if (id == null || id.isEmpty) continue;
-          timeControls[id] = row['time_control'] as String?;
+          newTimeControls[id] = row['time_control'] as String?;
         }
       }
+      eventByTour.forEach(
+        (tourId, eventId) => directory.remember(
+          tourId,
+          eventId: eventId,
+          timeControl: newTimeControls[eventId],
+        ),
+      );
+
+      final latestByEvent = <String, DateTime>{};
+      final timeControls = <String, String?>{};
+      latestByTour.forEach((tourId, at) {
+        final tour = directory[tourId];
+        if (tour == null) return;
+        timeControls[tour.eventId] = tour.timeControl;
+        final known = latestByEvent[tour.eventId];
+        if (known == null || at.isAfter(known)) {
+          latestByEvent[tour.eventId] = at;
+        }
+      });
       return LiveGameActivity(
         latestMoveByEvent: latestByEvent,
         timeControlByEvent: timeControls,

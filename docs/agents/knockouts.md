@@ -62,16 +62,18 @@ third-place match inside Finals.
   `_hubs/chessever/contracts/knockout-round-names-contract.md`.
   `knockout_round_name.dart` and
   `knockout_stage_parser.dart` (under
-  `lib/screens/tour_detail/bracket/utils/`) are byte for byte the phone's,
-  package name aside. Text is folded (case, diacritics, ё), split at `|`, `:`,
+  `lib/screens/tour_detail/bracket/utils/`) have diverged from the phone's
+  (a Grand Final reset is a lane here and a leg there): port changes by hand,
+  never copy the files. Text is folded (case, diacritics, ё), split at `|`, `:`,
   spaced dashes or a `.` before a word, and read against one stage and leg
   vocabulary. A known stage before a separator owns the round; an unknown
   prefix becomes `custom:<prefix>`; a bare leg joins the stage its players met
   in or whose time holds it, never an "Other pairings" pile. Double
   elimination is a stage per lane with no bracket connectors
   (`KnockoutBracket.isStageList`). Extend the vocabulary; never special-case
-  one event. The corpus `test/fixtures/knockout_round_names_corpus.json` is
-  identical in all three repos (copy the phone's) and runs in
+  one event. The corpus `test/fixtures/knockout_round_names_corpus.json` has
+  this repo's own shape (flat keys; the phone and the hub nest them under
+  `expect`), so add a case by hand in each repo. It runs in
   `test/knockout_round_names_corpus_test.dart`.
 - Game order inside a match: `[Round "A.B"]` is game A on board B when A
   differs across the match (`roundTagGameOrder`, labels by

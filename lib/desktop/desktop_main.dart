@@ -567,14 +567,11 @@ Future<void> _desktopBoot({
     ),
   ]);
 
-  DesktopFileOpenService.instance.openPaths.listen((paths) {
-    unawaited(_openLocalChessPaths(container, paths, 'Opened local files'));
-  });
-  if (startupOpenPaths.isNotEmpty) {
-    unawaited(
-      _openLocalChessPaths(container, startupOpenPaths, 'Opened local files'),
-    );
-  }
+  DesktopFileOpenService.instance.listenForOpenPaths(
+    (paths) =>
+        unawaited(_openLocalChessPaths(container, paths, 'Opened local files')),
+    initialPaths: startupOpenPaths,
+  );
 
   // Listen for desktop app links. Billing keeps the existing entitlement
   // refresh path; broadcast website links route into a desktop tournament tab.

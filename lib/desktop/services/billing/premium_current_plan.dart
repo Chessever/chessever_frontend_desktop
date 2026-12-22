@@ -294,11 +294,17 @@ PremiumPlanOffer premiumPlanOffer({
     return PremiumPlanOffer._(PremiumPlanStatus.purchasable, buyLabel);
   }
 
-  final manage = premiumManageSubscriptionUri(
-    member.store,
-    storeEdition: storeEdition,
-  );
+  // A claimed gift has no Stripe customer, so the billing portal answers it
+  // with an error: there is nothing to manage.
+  final manage =
+      member.gift
+          ? null
+          : premiumManageSubscriptionUri(
+            member.store,
+            storeEdition: storeEdition,
+          );
   final via = member.store.subscribedVia;
+  final manageThere = via == null || member.gift ? null : _manageThere(via);
   final here = sameStore ?? member.store == sellingStore;
   final renewal = premiumRenewalLine(member, now: now);
 
@@ -307,7 +313,7 @@ PremiumPlanOffer premiumPlanOffer({
       PremiumPlanStatus.current,
       kPremiumCurrentPlanLabel,
       renewal: renewal,
-      note: here || via == null ? null : _manageThere(via),
+      note: here ? null : manageThere,
       // A Lifetime purchase has no subscription to manage.
       manage: member.lifetime ? null : manage,
     );
@@ -322,7 +328,7 @@ PremiumPlanOffer premiumPlanOffer({
     return PremiumPlanOffer._(
       via == null ? PremiumPlanStatus.active : PremiumPlanStatus.otherStore,
       via ?? 'Premium is active',
-      note: via == null ? null : _manageThere(via),
+      note: manageThere,
       manage: manage,
     );
   }

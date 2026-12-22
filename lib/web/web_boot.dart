@@ -18,6 +18,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/appearance.dart';
+import 'package:chessever/web/boot_timings.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_appearance.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
@@ -217,7 +218,7 @@ Future<void> _boot() async {
   String elapsed() => '${stopwatch.elapsedMilliseconds} ms';
   // Boot step durations for index.html's bucketed web_app_ready timings
   // (numbers only; see docs/web_analytics.md).
-  final bootTimings = <String, int>{};
+  final bootTimings = BootTimings(() => stopwatch.elapsedMilliseconds);
 
   PathProviderPlatform.instance = WebPathProvider();
   // The theme lives in SharedPreferences (localStorage), not in the stores
@@ -227,11 +228,14 @@ Future<void> _boot() async {
   // Supabase (localStorage/cookies), the IndexedDB file store, and SQLite
   // (IndexedDB via SharedWorker or sqlite3.wasm) use independent stores;
   // warm all three in parallel so none waits behind the others.
-  final supabaseInit = DesktopSupabaseInit.initialize();
+  final supabaseInit = bootTimings.recordWhenReady(
+    'supabase',
+    DesktopSupabaseInit.initialize(),
+  );
   final fsInit = () async {
     await WebFileSystem.mount();
     await initializeConvertedDatabaseNames();
-    bootTimings['fs'] = stopwatch.elapsedMilliseconds;
+    bootTimings.record('fs');
     print('[web] file system mounted (${elapsed()})');
   }();
   final dbInit = () async {
@@ -245,7 +249,7 @@ Future<void> _boot() async {
     try {
       if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
       await AppDatabase.instance.database;
-      bootTimings['sqlite'] = stopwatch.elapsedMilliseconds;
+      bootTimings.record('sqlite');
       print('[web] sqlite ready (${elapsed()})');
     } catch (e) {
       print('[web] sqlite worker unavailable ($e); using main thread');
@@ -257,7 +261,7 @@ Future<void> _boot() async {
       );
       try {
         await AppDatabase.instance.database;
-        bootTimings['sqlite'] = stopwatch.elapsedMilliseconds;
+        bootTimings.record('sqlite');
         print('[web] sqlite ready (main thread, ${elapsed()})');
       } catch (e, stack) {
         print('[web] sqlite warm-up failed: $e');
@@ -353,8 +357,7 @@ Future<void> _boot() async {
   // Warm board settings and piece images without blocking the first frame.
   unawaited(preloadBoard());
   final supabaseReady = await supabaseInit;
-  if (supabaseReady) bootTimings['supabase'] = stopwatch.elapsedMilliseconds;
-  _publishBootTimings(bootTimings);
+  _publishBootTimings(bootTimings.values);
   print(
     supabaseReady
         ? '[web] supabase init done (${elapsed()})'

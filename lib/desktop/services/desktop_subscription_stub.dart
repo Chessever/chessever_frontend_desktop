@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
@@ -50,8 +51,10 @@ class DesktopSubscriptionDependencies {
     required this.recordEntitlement,
     required this.signOut,
     this.appResumes,
+    this.billingPageOpen = _never,
     this.now = DateTime.now,
     this.refreshPeriod = const Duration(minutes: 5),
+    this.resumeCheckGap = const Duration(minutes: 1),
     this.maxTimerDelay = desktopMaxTimerDelay,
   });
 
@@ -87,6 +90,7 @@ class DesktopSubscriptionDependencies {
       recordEntitlement: DesktopOfflineAccessCache.recordEntitlement,
       signOut: () => Supabase.instance.client.auth.signOut(),
       appResumes: _appResumes,
+      billingPageOpen: () => BillingReturnWatch.instance.isOpen,
     );
   }
 
@@ -121,8 +125,18 @@ class DesktopSubscriptionDependencies {
   /// App returned to the foreground: re-check the membership then, not only
   /// at the next poll. Null in tests that do not exercise it.
   final Stream<void> Function()? appResumes;
+
+  /// Whether the reader may be coming back from a checkout or billing page.
+  final bool Function() billingPageOpen;
+  static bool _never() => false;
+
   final DateTime Function() now;
   final Duration refreshPeriod;
+
+  /// Focus alone does not re-check a membership verified this recently. On
+  /// desktop and web every window or tab switch is a resume, and each check
+  /// can cost a store lookup on the server.
+  final Duration resumeCheckGap;
 
   /// Longest single wait the expiry timer schedules. See [desktopMaxTimerDelay].
   final Duration maxTimerDelay;
@@ -194,6 +208,9 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
   DesktopOfflineVerification _offline = DesktopOfflineVerification.none;
   bool _offlineGraceActive = false;
 
+  /// When the current account's membership was last read from the server.
+  DateTime? _verifiedAt;
+
   static const _unreachableMessage =
       'Membership could not be verified. Check your connection and retry.';
 
@@ -231,7 +248,7 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _isAnonymous = identity?.isAnonymous ?? false;
     _authSub = _deps.authChanges().listen(_onAuthChange);
     _resumeSub = _deps.appResumes?.call().listen((_) {
-      unawaited(refreshFromBackend());
+      if (_resumeNeedsCheck) unawaited(refreshFromBackend());
     });
     _refreshTimer = Timer.periodic(_deps.refreshPeriod, (_) {
       unawaited(refreshFromBackend());
@@ -245,6 +262,16 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     // (DesktopBillingService.currentEntitlement). Billing returns and
     // account changes keep forcing.
     unawaited(refreshFromBackend());
+  }
+
+  bool get _resumeNeedsCheck {
+    final verifiedAt = _verifiedAt;
+    if (verifiedAt == null || _offlineGraceActive || state.error != null) {
+      return true;
+    }
+    if (_deps.billingPageOpen()) return true;
+    final age = _deps.now().difference(verifiedAt);
+    return age.isNegative || age >= _deps.resumeCheckGap;
   }
 
   void _onAuthChange(DesktopAccountIdentity? identity) {
@@ -262,6 +289,7 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _accountId = account;
     _isAnonymous = identity?.isAnonymous ?? false;
     _generation++;
+    _verifiedAt = null;
     _refreshFuture = null;
     _expiryTimer?.cancel();
     _expiryTimer = null;
@@ -408,6 +436,7 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     final active = ent.isActive && !lapsed;
 
     _offlineGraceActive = false;
+    _verifiedAt = now;
     _offline = DesktopOfflineVerification(
       accountId: account,
       verifiedAt: now,
