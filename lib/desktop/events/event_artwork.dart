@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
@@ -189,27 +190,14 @@ class EventHeroArtwork extends HookWidget {
       // Only a smaller decode of the same picture or the matching tour can
       // bridge a catalog update. A previous event's picture must never linger.
       final interim = cached != source ? cached ?? preview : preview;
-      final fallback =
-          interim == null
-              ? logo
-              : Image(
-                image: interim,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => logo,
-              );
-      return Image(
-        image: source,
-        fit: BoxFit.cover,
-        frameBuilder: (_, child, frame, _) => frame == null ? fallback : child,
-        errorBuilder:
-            (_, _, _) =>
-                tour == null || tour == url
-                    ? missing
-                    : Image(
-                      image: eventBannerImage(tour, target),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => missing,
-                    ),
+      final fallback = interim == null ? logo : _banner(interim, failed: logo);
+      return _banner(
+        source,
+        loading: fallback,
+        failed:
+            tour == null || tour == url
+                ? missing
+                : _banner(eventBannerImage(tour, target), failed: missing),
       );
     }
 
@@ -219,4 +207,129 @@ class EventHeroArtwork extends HookWidget {
       child: ExcludeSemantics(child: artwork()),
     );
   }
+}
+
+Widget _banner(
+  ImageProvider image, {
+  Widget? loading,
+  required Widget failed,
+}) => Image(
+  image: image,
+  fit: BoxFit.cover,
+  frameBuilder:
+      (_, child, frame, _) =>
+          frame == null
+              ? loading ?? child
+              : _WholeNarrowPicture(image: image, child: child),
+  errorBuilder: (_, _, _) => failed,
+);
+
+/// The header box is 16:9. Filling it with a square logo or a tall poster cuts
+/// off its name, so a picture clearly less wide than the box is shown whole,
+/// with each side continued in the color of the picture's own top corner.
+/// Any other picture stays [child], the plain cropped image.
+///
+/// Built once [image] has decoded, so its size is known in the first frame.
+class _WholeNarrowPicture extends StatefulWidget {
+  const _WholeNarrowPicture({required this.image, required this.child});
+
+  /// Logos and posters are at most 1.43 wide per unit of height. Landscape
+  /// photographs and banners start at 3:2.
+  static const maxAspect = 1.45;
+
+  final ImageProvider image;
+  final Widget child;
+
+  @override
+  State<_WholeNarrowPicture> createState() => _WholeNarrowPictureState();
+}
+
+class _WholeNarrowPictureState extends State<_WholeNarrowPicture> {
+  late final _listener = ImageStreamListener(_decoded, onError: (_, _) {});
+  ImageStream? _stream;
+  ImageInfo? _info;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(_WholeNarrowPicture oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.image != widget.image) _listen();
+  }
+
+  void _listen() {
+    final stream = widget.image.resolve(createLocalImageConfiguration(context));
+    if (stream.key == _stream?.key) return;
+    _stream?.removeListener(_listener);
+    _stream = stream..addListener(_listener);
+  }
+
+  void _decoded(ImageInfo info, bool synchronous) {
+    _info?.dispose();
+    _info = info;
+    if (!synchronous) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _info?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _info?.image;
+    if (image == null ||
+        image.width >= image.height * _WholeNarrowPicture.maxAspect) {
+      return widget.child;
+    }
+    return CustomPaint(
+      size: Size.infinite,
+      painter: _WholePicturePainter(image),
+    );
+  }
+}
+
+class _WholePicturePainter extends CustomPainter {
+  const _WholePicturePainter(this.image);
+
+  final ui.Image image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final width = image.width.toDouble();
+    final height = image.height.toDouble();
+    final shown = size.height * width / height;
+    final left = (size.width - shown) / 2;
+    final paint = Paint()..filterQuality = FilterQuality.none;
+    // One pixel in from the corner, past a soft or antialiased edge. Each side
+    // runs a little under the picture so no seam shows between them.
+    canvas.drawImageRect(
+      image,
+      const Rect.fromLTWH(1, 1, 1, 1),
+      Rect.fromLTRB(0, 0, left + 1, size.height),
+      paint,
+    );
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(width - 2, 1, 1, 1),
+      Rect.fromLTRB(left + shown - 1, 0, size.width, size.height),
+      paint,
+    );
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, width, height),
+      Rect.fromLTWH(left, 0, shown, size.height),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WholePicturePainter oldDelegate) =>
+      oldDelegate.image != image;
 }
