@@ -1,5 +1,6 @@
-// LOCAL-ONLY module. Import from the existing Worker only after separate
-// backend + binding/publication review. No credentials belong in Flutter.
+// Serves /api/signin-preview/* on chessever.com to signed-out visitors. It
+// reads with the service role, so the key stays in the Worker bindings and only
+// the fields listed in GAME_FIELDS, PLAYER_FIELDS and EVENT_FIELDS may leave.
 // Requires server bindings SIGNIN_PREVIEW_SUPABASE_URL,
 // SIGNIN_PREVIEW_SUPABASE_SERVICE_ROLE and SIGNIN_PREVIEW_RATE_LIMIT.
 const PREFIX = '/api/signin-preview/';

@@ -1088,10 +1088,7 @@ class StockfishSingleton {
       );
 
       try {
-        // PERFORMANCE FIX: Removed 'ucinewgame' - it clears hash before EVERY position
-        // This was causing depth 0 bugs and killing performance
-        // The working commit (a85edea1a0ded3f1772efb3baf1756c793c054b0) didn't use ucinewgame
-        // Stockfish is smart enough to handle position changes without clearing hash
+        // No `ucinewgame` between positions: it clears the hash.
 
         // Initialize stall detection baseline BEFORE sending go command.
         // Without this, if the engine produces zero output (common on Android

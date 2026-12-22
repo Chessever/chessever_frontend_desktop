@@ -21,6 +21,7 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 - Store-only behavior goes through `isMacAppStore`, and `kIsWeb` is checked first (`docs/agents/distribution-editions.md`).
 - Deploys and releases are manual GitHub Actions runs from `main`; "push live" means web only, and pushing `chessever-web-frontend` `main` deploys its backend to production (`docs/agents/web.md`, `docs/ci/github-actions-release.md`).
 - Shared features ship to desktop and the browser in the same change: use `lib/utils/host_platform.dart` instead of `dart:io` `Platform` (it throws in the browser), import FFI packages through `lib/web/shims/`, and record real gaps in `docs/web_build_feature_parity.md`.
+- `supabase/` here is live production (`oelbsuggrzyqwzmvidju`): this repo owns the functions in `supabase/functions/` (gamebase-proxy, delete-account, account-data-cleanup, apple-*, creator-youtube-avatars, rewarded-web) and the migrations beside them. Deploy with `supabase functions deploy <slug> --project-ref oelbsuggrzyqwzmvidju --no-verify-jwt`, not through the MCP tool or dashboard, which default to `verify_jwt = true` and make the gateway reject callers before the function runs. Other functions belong to other repos; see `docs/agents/edge-functions.md` in `chessever-frontend` before touching one.
 - Desktop chrome uses the forui wrappers in `lib/desktop/widgets/`, not Material, because Material `Tooltip` asserts on tab switches (`docs/agents/desktop-ui.md`).
 
 ## Files copied byte for byte with the phone repo
@@ -28,6 +29,8 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 Change one, copy it to `chessever-frontend` and run its test in both, and bump the phone repo's `pubspec.yaml` version too (it follows the same rule): `lib/desktop/services/prep_cloud_sync.dart` (the phone's `lib/screens/my_prep/services/prep_cloud_sync.dart`), `lib/utils/fide_time_control_pool.dart`, `lib/utils/consultation_pairs.dart` and `lib/utils/match_time_control_segments.dart`.
 
 Never copy these four, which share a name with the phone's but have diverged; port a change by hand: `lib/repository/library/library_game_event.dart`, `knockout_round_name.dart` and `knockout_stage_parser.dart` in `lib/screens/tour_detail/bracket/utils/`, and `test/fixtures/knockout_round_names_corpus.json`.
+
+`lib/desktop/reports/report_time_control_bonus.dart` is the phone's `lib/utils/time_control_bonus.dart` apart from header, import and formatting; port changes both ways.
 
 ## On-demand docs (read before working in the area)
 
