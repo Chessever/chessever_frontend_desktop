@@ -25,7 +25,8 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
 
 void sendBrowserBroadcastVideo(
   WebViewController controller,
-  List<Map<String, Object?>> commands,
-) {}
+  List<Map<String, Object?>> commands, {
+  bool forAnotherStream = false,
+}) {}
 
 void releaseBrowserBroadcastVideo(WebViewController controller) {}

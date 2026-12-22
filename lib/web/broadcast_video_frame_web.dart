@@ -128,10 +128,16 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   );
 }
 
+/// [forAnotherStream] mutes it for one that started with sound: that is not
+/// the viewer turning sound off, so the shared setting stays.
 void sendBrowserBroadcastVideo(
   WebViewController controller,
-  List<Map<String, Object?>> commands,
-) => _players[controller.platform]?.send(commands);
+  List<Map<String, Object?>> commands, {
+  bool forAnotherStream = false,
+}) => _players[controller.platform]?.send(
+  commands,
+  forAnotherStream: forAnotherStream,
+);
 
 /// Stops the player at once and forgets it. The frame is blanked here, not
 /// left to the page leaving the screen, so nothing is heard from it after.
@@ -176,9 +182,16 @@ class _ProviderPlayer {
 
   void Function(Map<Object?, Object?> report)? onReport;
 
-  void send(List<Map<String, Object?>> commands) {
+  /// Muted for another stream, and not unmuted since.
+  bool _quieted = false;
+
+  void send(
+    List<Map<String, Object?>> commands, {
+    required bool forAnotherStream,
+  }) {
     final provider = _provider;
     if (!_ready || provider == null) return;
+    if (forAnotherStream) _quieted = true;
     for (final command in commands) {
       _send(provider, command);
     }
@@ -253,7 +266,7 @@ class _ProviderPlayer {
     }
     _src = null;
     _onShown = null;
-    _ready = _resume = _sawSound = _recovered = false;
+    _ready = _resume = _sawSound = _recovered = _quieted = false;
     _startupVolume = null;
     _volumeTries = _unmuteTries = 0;
   }
@@ -397,8 +410,9 @@ class _ProviderPlayer {
   void _rememberSound(bool? muted, {required bool? playing}) {
     if (muted == false && playing != false) {
       _sawSound = true;
+      _quieted = false;
       _write(_soundKey, 'on');
-    } else if (muted == true && _sawSound) {
+    } else if (muted == true && _sawSound && !_quieted) {
       _write(_soundKey, null);
     }
   }
