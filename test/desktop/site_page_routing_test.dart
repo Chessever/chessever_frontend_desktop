@@ -164,12 +164,12 @@ void main() {
       (
         '/editions/titled-tuesday-2026-12-01',
         TabKind.eventDetail,
-        '/events/titled-tuesday?edition=titled-tuesday-2026-12-01',
+        '/events/titled-tuesday/results?edition=titled-tuesday-2026-12-01',
       ),
       (
         '/editions/3-0-thursday-2026-12-17-3',
         TabKind.eventDetail,
-        '/events/thursday?edition=3-0-thursday-2026-12-17-3',
+        '/events/thursday/results?edition=3-0-thursday-2026-12-17-3',
       ),
       (
         '/editions/chesscom-open-2026-playoffs',

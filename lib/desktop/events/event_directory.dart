@@ -124,7 +124,7 @@ class DesktopEventsPane extends HookConsumerWidget {
       final id =
           openEventLocation(ProviderScope.containerOf(context, listen: false), (
             slug: card.slug,
-            section: null,
+            section: card.section,
             edition: card.edition,
             tour: null,
             round: null,

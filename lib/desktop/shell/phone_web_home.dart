@@ -1058,7 +1058,7 @@ class PhoneSectionTitles extends StatelessWidget {
                           child: Text(
                             label,
                             style: TextStyle(
-                              fontSize: labels.length > 3 ? 15.5 : 19,
+                              fontSize: labels.length > 3 ? 14.5 : 19,
                               fontWeight:
                                   index == selected
                                       ? FontWeight.w700

@@ -3076,8 +3076,18 @@ class _EventEntries extends ConsumerWidget {
                           entry['title'] as String? ?? '',
                           entry['description'] as String? ?? '',
                         ];
-                    final display =
-                        group == 'schedule' ? localScheduleCells(cells) : cells;
+                    final display = switch (group) {
+                      'schedule' => localScheduleCells(cells),
+                      // Awards are recorded in US dollars.
+                      'awards' => [
+                        for (final (i, cell) in cells.indexed)
+                          switch (i == 2 ? num.tryParse(cell) : null) {
+                            final amount? => prizeMoney((amount * 100).round()),
+                            null => cell,
+                          },
+                      ],
+                      _ => cells,
+                    };
                     final label = index < display.length ? display[index] : '';
                     return Padding(
                       padding: const EdgeInsets.symmetric(

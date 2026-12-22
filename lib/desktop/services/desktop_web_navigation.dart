@@ -70,6 +70,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
@@ -198,7 +199,7 @@ Future<bool> _openLocation(
 }
 
 /// The addresses of the retired edition and player records: an edition opens
-/// its event page, a player their profile. A record that no longer resolves
+/// its event's results, a player their profile. A record that no longer resolves
 /// opens the Chess.com list or leaderboard it belonged to.
 Future<bool> _openChesscomRecord(
   ChesscomArchiveView view,
@@ -206,12 +207,15 @@ Future<bool> _openChesscomRecord(
   ProviderContainer container, {
   required bool browserNavigation,
 }) async {
-  Uri target;
+  final Uri target;
   if (view == ChesscomArchiveView.edition) {
     final series = chesscomEditionSeries(id);
     target =
         chesscomEventSeries.contains(series)
-            ? Uri(path: '/events/$series', queryParameters: {'edition': id})
+            ? Uri(
+              path: '/events/$series/results',
+              queryParameters: {'edition': id},
+            )
             : Uri.parse(
               chesscomArchivePath(ChesscomArchiveView.results, series),
             );
@@ -227,13 +231,23 @@ Future<bool> _openChesscomRecord(
     } on Object {
       // The leaderboard has its own retry.
     }
-    target =
-        player == null
-            ? Uri(
-              path: chesscomArchivePath(ChesscomArchiveView.earnings),
-              queryParameters: {'q': id.replaceAll('-', ' ')},
-            )
-            : Uri.parse(desktopWebPlayerPath(player.name, player.fideId!));
+    final fideId = int.tryParse(player?.fideId ?? '');
+    if (player != null && fideId != null) {
+      openPlayerProfileFromContainer(
+        container,
+        PlayerProfileArgs(
+          playerName: player.name,
+          fideId: fideId,
+          title: player.title,
+          federation: player.federation,
+        ),
+      );
+      return true;
+    }
+    target = Uri(
+      path: chesscomArchivePath(ChesscomArchiveView.earnings),
+      queryParameters: {'q': id.replaceAll('-', ' ')},
+    );
   }
   return _openWorkspaceLocation(
     target,

@@ -1,6 +1,8 @@
 /// The public paths and prize data of the Events page's Chess.com choice.
 library;
 
+import 'package:intl/intl.dart';
+
 const chesscomArchiveRoot = '/events/chesscom';
 
 const chesscomCompetitions = {
@@ -196,3 +198,14 @@ Map<String, ChesscomEarnings> chesscomEarnings(
   }
   return byPlayer;
 }
+
+final _wholeDollars = NumberFormat.currency(
+  locale: 'en_US',
+  symbol: r'$',
+  decimalDigits: 0,
+);
+final _dollarsAndCents = NumberFormat.currency(locale: 'en_US', symbol: r'$');
+
+/// "$42,200", with cents only when there are any.
+String prizeMoney(int cents) =>
+    (cents % 100 == 0 ? _wholeDollars : _dollarsAndCents).format(cents / 100);

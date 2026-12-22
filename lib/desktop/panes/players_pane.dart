@@ -1788,7 +1788,11 @@ class _Row extends StatelessWidget {
     this.directory = false,
     this.leading,
     this.valueWidth = 72,
+    this.dense = false,
   });
+
+  /// One line per name on a phone too, in a list with photos.
+  final bool dense;
 
   /// A photo before the flag.
   final Widget? leading;
@@ -1840,7 +1844,11 @@ class _Row extends StatelessWidget {
                     compact
                         ? 26
                         : isCompactWebLayout(context)
-                        ? (rank!.length > 4 ? 54 : 32)
+                        ? (rank!.length > 4
+                            ? 54
+                            : dense
+                            ? 26
+                            : 32)
                         : (rank!.length > 5 ? 66 : 48),
                 child: Text(
                   rank!,
@@ -1852,7 +1860,10 @@ class _Row extends StatelessWidget {
                   ),
                 ),
               ),
-            if (leading != null) ...[leading!, const SizedBox(width: 10)],
+            if (leading != null) ...[
+              leading!,
+              SizedBox(width: isCompactWebLayout(context) ? 8 : 10),
+            ],
             if (flag != null) ...[
               FederationFlag(
                 federation: flag,
@@ -1895,6 +1906,7 @@ class _Row extends StatelessWidget {
                           maxLines:
                               isCompactWebLayout(context) &&
                                       !compact &&
+                                      !dense &&
                                       !directory
                                   ? 2
                                   : 1,

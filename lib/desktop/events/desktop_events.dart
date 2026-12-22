@@ -535,6 +535,7 @@ class EventCardData {
         ),
         _ => null,
       },
+      section = EventSection.values.asNameMap()[json['section']],
       round = json['round'] as String?,
       nextRoundAt = json['nextRoundAt'] as String?;
 
@@ -552,6 +553,7 @@ class EventCardData {
        maxAvgElo = 0,
        pinnedAt = null,
        winner = null,
+       section = null,
        round = null,
        nextRoundAt = null,
        edition = null;
@@ -589,6 +591,9 @@ class EventCardData {
 
   final int maxAvgElo;
   final DateTime? pinnedAt;
+
+  /// Where the card opens its event, when not on the event's own first page.
+  final EventSection? section;
 
   /// Who won a finished edition, when its result is recorded.
   final ({String name, String? title, String? federation})? winner;

@@ -15,15 +15,6 @@ enum _PrizeMetric {
   };
 }
 
-final _wholeDollars = NumberFormat.currency(
-  locale: 'en_US',
-  symbol: r'$',
-  decimalDigits: 0,
-);
-final _dollarsAndCents = NumberFormat.currency(locale: 'en_US', symbol: r'$');
-String _prizeMoney(int cents) =>
-    (cents % 100 == 0 ? _wholeDollars : _dollarsAndCents).format(cents / 100);
-
 /// Below this content width wins and podiums go under the name.
 const _widePrizeTable = 560.0;
 const _prizeRowsPerPage = 50;
@@ -208,6 +199,7 @@ class ChesscomLeaderboard extends HookConsumerWidget {
                             label: 'Player',
                             value: 'Prize money',
                             valueWidth: 112,
+                            dense: true,
                             extra: wide ? const ['Wins', 'Podiums'] : null,
                             header: true,
                           ),
@@ -276,8 +268,9 @@ class _PrizeMoneyRow extends StatelessWidget {
       flag: player.federation,
       title: player.title,
       label: player.name,
-      value: _prizeMoney(entry.cents),
+      value: prizeMoney(entry.cents),
       valueWidth: 112,
+      dense: true,
       extra: wide ? ['$wins', '$podiums'] : null,
       subtitle:
           wide
