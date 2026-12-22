@@ -307,7 +307,9 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     }
     final now = ref.watch(sitePremiumClockProvider)();
     final phase = HolidayPhase.at(now);
-    final sale = phase == HolidayPhase.sale && !_attribution.hasPromo;
+    final sale =
+        phase == HolidayPhase.sale &&
+        !_attribution.forPlan(_plan.interval).hasPromo;
     _cutoff?.cancel();
     if (phase.next case final next?) {
       _cutoff = Timer(next.difference(now), _refresh);

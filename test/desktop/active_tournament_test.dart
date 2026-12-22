@@ -497,6 +497,41 @@ void main() {
       expect(preview()?.card.title, 'Event B');
     });
 
+    testWidgets('an event opening over another never answers for it', (
+      tester,
+    ) async {
+      await mount(tester);
+      unawaited(
+        setActiveTournament(ref, _event(id: 'event-a', title: 'Event A')),
+      );
+      answer('event-a');
+      await tester.pump();
+      final tab = active().id;
+      final first = location()!;
+      unawaited(
+        setActiveTournament(ref, _event(id: 'event-b', title: 'Event B')),
+      );
+      await tester.pump();
+      expect(active().id, tab);
+      expect(preview()?.opening, isNotNull);
+      expect(location(), isNull);
+      expect(container.read(homeEventSourceByTabProvider)[tab], isNull);
+
+      // Opening the first event again must not take this page's place.
+      expect(openEventLocation(container, first), isNot(tab));
+      expect(location()?.slug, 'event-a');
+      tabs().activate(tab);
+      expect(active().title, 'Event B');
+      expect(preview()?.opening, isNotNull);
+
+      tabs().goBack();
+      expect(active().title, 'Event A');
+      expect(location()?.slug, 'event-a');
+      answer('event-b');
+      await tester.pump();
+      expect(location()?.slug, 'event-a');
+    });
+
     for (final from in [TabKind.eventDetail, TabKind.playerProfile]) {
       testWidgets(
         'an event that resolves after Back to ${from.name} is ready on Forward',

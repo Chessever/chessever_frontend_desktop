@@ -149,12 +149,15 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
 
   void _set(ReportsQuery query) => setState(() => _draft = query);
 
-  /// The draft with the rating as typed: both bounds and the basis, read
-  /// together from the fields.
+  /// The draft with the rating and the dates as typed. Each pair of bounds is
+  /// read together from its fields: the query puts a pair in order, so a new
+  /// bound may never meet the other's old value while the reader types.
   ReportsQuery get _composed => _draft.copyWith(
     ratingMin: int.tryParse(_min.text.trim()),
     ratingMax: int.tryParse(_max.text.trim()),
     ratingBasis: _basis,
+    dateFrom: _parseDayField(_from.text),
+    dateTo: _parseDayField(_to.text),
   );
 
   /// Clears every filter. The search text stays (this form has no search
@@ -314,7 +317,7 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
             ),
           ],
           const Spacer(),
-          if (_draft.hasFilters)
+          if (_composed.hasFilters)
             FButton(
               style: FButtonStyle.ghost(),
               onPress: _clearAll,
@@ -725,31 +728,20 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
                 children: [
                   Expanded(
                     child: FTextField(
+                      key: const ValueKey('reports_filter_date_from'),
                       controller: _from,
                       hint: 'From YYYY-MM-DD',
-                      onChange: (value) {
-                        final day = _parseDayField(value);
-                        if (value.trim().isEmpty || day != null) {
-                          _set(_draft.copyWith(dateFrom: day));
-                        } else {
-                          setState(() {});
-                        }
-                      },
+                      // Read on Apply with the other bound (see [_composed]).
+                      onChange: (_) => setState(() {}),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: FTextField(
+                      key: const ValueKey('reports_filter_date_to'),
                       controller: _to,
                       hint: 'To YYYY-MM-DD',
-                      onChange: (value) {
-                        final day = _parseDayField(value);
-                        if (value.trim().isEmpty || day != null) {
-                          _set(_draft.copyWith(dateTo: day));
-                        } else {
-                          setState(() {});
-                        }
-                      },
+                      onChange: (_) => setState(() {}),
                     ),
                   ),
                 ],
