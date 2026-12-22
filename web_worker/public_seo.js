@@ -193,5 +193,7 @@ export function fallbackHead({ source, title, canonical }) {
   if (!source || /^\/(?:books|collections)\//.test(source.pathname)) return '';
   const url = canonical || SITE + source.pathname;
   const tags = socialFields([], source, url, title);
-  return `<title>${escape(title)} | ChessEver</title>\n` + tags.map(metaTag).join('\n');
+  // A route with no title of its own is labelled "ChessEver": never suffix it twice.
+  const label = title === 'ChessEver' ? title : `${title} | ChessEver`;
+  return `<title>${escape(label)}</title>\n` + tags.map(metaTag).join('\n');
 }
