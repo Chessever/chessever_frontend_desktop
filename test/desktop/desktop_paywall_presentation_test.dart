@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -9,15 +10,18 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
 import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
+import 'package:chessever/desktop/services/store_ratings.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/png_asset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -25,6 +29,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 const _member = DesktopEntitlementSnapshot(
   accountId: 'free-member',
@@ -61,7 +66,12 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Geist-VariableFont_wght.ttf'));
     final icons = FontLoader('MaterialIcons')
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await Future.wait([foruiFont.load(), appFont.load(), icons.load()]);
+    await Future.wait([
+      foruiFont.load(),
+      appFont.load(),
+      icons.load(),
+      loadPremiumSerif(),
+    ]);
   });
 
   setUp(() {
@@ -86,6 +96,10 @@ void main() {
     Size size = const Size(1040, 920),
     double scale = 1,
     bool visitor = false,
+    DateTime? now,
+    bool saleApplied = false,
+    SitePremiumCheckout checkout = const SitePremiumCheckout(),
+    StoreRatings ratings = (ios: null, android: null),
   }) async {
     // Run the actual native DesktopPaywallView branch, not a stand-alone
     // presentation widget that could pass while desktop still uses old plans.
@@ -103,11 +117,21 @@ void main() {
             (_) async => pendingPrice ?? DesktopPricing.resolveForCountry('US'),
           ),
           desktopTrialEligibilityProvider.overrideWith((_) async => false),
-          webVisitorProvider.overrideWithValue(visitor),
-          if (browser)
-            sitePremiumCheckoutProvider.overrideWithValue(
-              const SitePremiumCheckout(),
+          storeRatingsProvider.overrideWith((_) async => ratings),
+          saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
+          // Outside the holiday sale unless a test asks for it.
+          sitePremiumClockProvider.overrideWithValue(
+            () => now ?? DateTime.utc(2027, 2),
+          ),
+          sitePremiumPricesProvider.overrideWith(
+            (_) async => SitePremiumPrices(
+              (await (pendingPrice ??
+                      Future.value(DesktopPricing.resolveForCountry('US'))))
+                  .pricing,
             ),
+          ),
+          webVisitorProvider.overrideWithValue(visitor),
+          if (browser) sitePremiumCheckoutProvider.overrideWithValue(checkout),
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -160,12 +184,6 @@ void main() {
   Future<void> capture(WidgetTester tester, String name) async {
     final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];
     if (directory == null) return;
-    await tester.runAsync(() async {
-      await precacheImage(
-        const AssetImage(PngAsset.premium2Icon),
-        tester.element(find.byType(WebPremiumPaywall)),
-      );
-    });
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       final boundary =
@@ -186,11 +204,11 @@ void main() {
   ) async {
     await mount(tester, accessContext: _twic);
     expect(find.byType(WebPremiumPaywall), findsOneWidget);
-    expect(find.text('Unlock ChessEver games'), findsOneWidget);
+    expect(find.textContaining('Unlock ChessEver games'), findsOneWidget);
     expect(find.textContaining('TWIC'), findsNothing);
     expect(find.text(_adAction), findsNothing);
-    await capture(tester, 'native-monthly');
-    for (final interval in ['month', 'year', 'month']) {
+    await capture(tester, 'native-annual');
+    for (final interval in ['year', 'month', 'year']) {
       if (tester
               .widget<WebPremiumPlans>(find.byType(WebPremiumPlans))
               .interval !=
@@ -203,11 +221,19 @@ void main() {
         tester.widget<WebPremiumPlans>(find.byType(WebPremiumPlans)).interval,
         interval,
       );
-      expect(find.text(r'$10.99'), findsOneWidget);
-      expect(find.text(r'$99.99'), findsOneWidget);
+      final price = interval == 'year' ? r'$99.99' : r'$10.99';
+      expect(find.text(price), findsOneWidget);
       expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text('Save 24%'), findsOneWidget);
-      expect(find.text('Continue to checkout').hitTestable(), findsOneWidget);
+      expect(
+        find.text('Annual costs 24% less than paying monthly'),
+        findsOneWidget,
+      );
+      expect(
+        find
+            .text('Get ${interval == 'year' ? 'Annual' : 'Monthly'} for $price')
+            .hitTestable(),
+        findsOneWidget,
+      );
     }
     expect(tester.takeException(), isNull);
   });
@@ -257,9 +283,9 @@ void main() {
       return false;
     };
     await mount(tester, entitlement: _guest);
-    expect(find.text(r'$10.99'), findsOneWidget);
+    expect(find.text(r'$99.99'), findsOneWidget);
     expect(find.text(r'$0.99'), findsNothing);
-    await tester.tap(find.text('Continue to checkout'));
+    await tester.tap(find.text(r'Get Annual for $99.99'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(find.text('Sign in'), findsOneWidget);
@@ -281,10 +307,11 @@ void main() {
         );
     expect(find.text('Loading prices'), findsOneWidget);
     expect(checkout().onPress, isNull);
-    expect(find.textContaining('Save '), findsNothing);
+    expect(find.textContaining('less than paying monthly'), findsNothing);
+    expect(find.textContaining(r'$'), findsNothing);
     pending.complete(DesktopPricing.resolveForCountry('US'));
     await tester.pumpAndSettle();
-    expect(find.text('Continue to checkout'), findsOneWidget);
+    expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
     expect(checkout().onPress, isNotNull);
     expect(tester.takeException(), isNull);
   });
@@ -294,16 +321,14 @@ void main() {
     (tester) async {
       await mount(tester, browser: true, accessContext: _twic);
 
-      expect(find.text('Unlock ChessEver games'), findsOneWidget);
+      expect(find.textContaining('Unlock ChessEver games'), findsOneWidget);
       expect(find.textContaining('browse for free'), findsNothing);
       expect(find.textContaining('Every plan includes'), findsNothing);
       expect(find.textContaining('10 min on eligible tools'), findsOneWidget);
       expect(find.text('Refresh membership'), findsOneWidget);
       expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text(r'$10.99'), findsOneWidget);
       expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text('Save 24%'), findsOneWidget);
-      expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
+      expect(find.text(r'Get Annual for $99.99').hitTestable(), findsOneWidget);
       expect(find.text(_adAction).hitTestable(), findsOneWidget);
       expect(
         tester
@@ -313,20 +338,23 @@ void main() {
             .onPress,
         isNotNull,
       );
-      await capture(tester, 'browser-chessever-monthly');
+      await capture(tester, 'browser-chessever-annual');
 
-      await tester.tap(find.text(r'$99.99'));
+      await tester.tap(find.text('Monthly'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(
         tester.widget<WebPremiumPlans>(find.byType(WebPremiumPlans)).interval,
-        'year',
+        'month',
       );
       expect(find.text(r'$10.99'), findsOneWidget);
       expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text('Continue with Annual').hitTestable(), findsOneWidget);
+      expect(
+        find.text(r'Get Monthly for $10.99').hitTestable(),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
-      await capture(tester, 'browser-chessever-annual');
+      await capture(tester, 'browser-chessever-monthly');
     },
   );
 
@@ -358,8 +386,8 @@ void main() {
         final signIn = find.text('Already Premium? Sign in');
         expect(signIn, findsOneWidget);
         // Prices and checkout are untouched.
-        expect(find.text(r'$10.99'), findsOneWidget);
-        expect(find.text('Continue with Monthly'), findsOneWidget);
+        expect(find.text(r'$99.99'), findsOneWidget);
+        expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
         await tester.ensureVisible(signIn);
         await tester.tap(signIn);
         await tester.pump(const Duration(milliseconds: 300));
@@ -432,7 +460,7 @@ void main() {
         DesktopAccessReason.premiumEventDiscovery,
       ),
     );
-    expect(find.text('Open archived games'), findsOneWidget);
+    expect(find.textContaining('Open archived games'), findsOneWidget);
     expect(
       find.textContaining('live and current events stay free'),
       findsOneWidget,
@@ -452,9 +480,9 @@ void main() {
         origin: DesktopDiscoveryOrigin.countrymen,
       ),
     );
-    expect(find.text('Export Countrymen games'), findsOneWidget);
-    expect(find.text('Unlock ChessEver games'), findsNothing);
-    expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Export Countrymen games'), findsOneWidget);
+    expect(find.textContaining('Unlock ChessEver games'), findsNothing);
+    expect(find.text(r'Get Annual for $99.99').hitTestable(), findsOneWidget);
   });
 
   testWidgets('a game report has its own prompt without a discovery source', (
@@ -469,7 +497,7 @@ void main() {
         DesktopAccessReason.premiumGameReport,
       ),
     );
-    expect(find.text('Get unlimited game reports'), findsOneWidget);
+    expect(find.textContaining('Get unlimited game reports'), findsOneWidget);
     expect(find.text('Choose your plan'), findsNothing);
     await capture(tester, 'browser-reports');
   });
@@ -489,8 +517,8 @@ void main() {
         DesktopAccessReason.premiumExplorerDepth,
       ),
     );
-    expect(find.text('Explore beyond move 10'), findsOneWidget);
-    expect(find.text('Unlock ChessEver games'), findsNothing);
+    expect(find.textContaining('Explore beyond move 10'), findsOneWidget);
+    expect(find.textContaining('Unlock ChessEver games'), findsNothing);
     expect(find.text(_adAction), findsOneWidget);
     await capture(tester, 'browser-explorer');
   });
@@ -535,7 +563,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Save unlimited games'), findsOneWidget);
+      expect(find.textContaining('Save unlimited games'), findsOneWidget);
       expect(find.text('10 of 10 saved games used'), findsOneWidget);
       expect(find.byType(WebPremiumAdOffer), findsNothing);
       await capture(tester, 'browser-saves');
@@ -546,9 +574,10 @@ void main() {
     'general upgrades give a short overview without naming a source',
     (tester) async {
       await mount(tester, browser: true, accessContext: null);
-      expect(find.text('Choose your plan'), findsOneWidget);
+      expect(find.textContaining('Every tool,'), findsOneWidget);
+      expect(find.textContaining('and a lot more'), findsNothing);
       expect(find.textContaining('unlimited reports'), findsOneWidget);
-      expect(find.text('Unlock ChessEver games'), findsNothing);
+      expect(find.textContaining('Unlock ChessEver games'), findsNothing);
       await capture(tester, 'browser-general');
     },
   );
@@ -565,9 +594,150 @@ void main() {
         DesktopAccessReason.premiumCollectionMembership,
       ),
     );
-    expect(find.text('Get Premium for collections'), findsOneWidget);
+    expect(find.textContaining('Get Premium for collections'), findsOneWidget);
     expect(find.textContaining('separate purchase'), findsOneWidget);
     expect(find.byType(WebPremiumAdOffer), findsNothing);
+  });
+
+  group('the holiday sale', () {
+    final sale = DateTime.utc(2026, 12, 21);
+
+    testWidgets('never quotes 27% off without the code that grants it', (
+      tester,
+    ) async {
+      final checkout = _BrowserCheckout();
+      await mount(
+        tester,
+        browser: true,
+        accessContext: null,
+        now: sale,
+        checkout: checkout,
+      );
+      expect(find.text(r'$72.99'), findsOneWidget);
+      expect(find.text(r'$99.99'), findsOneWidget);
+      expect(find.text(r'Then $99.99/year. Cancel anytime.'), findsOneWidget);
+      expect(find.textContaining('HOLIDAYS27'), findsOneWidget);
+      // The payment page opens at the regular price, so the button names none.
+      expect(find.text('Get Annual'), findsOneWidget);
+      expect(find.textContaining(r'Get Annual for'), findsNothing);
+      await tester.tap(find.text('Monthly'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$8.02'), findsOneWidget);
+      expect(find.text('Get Monthly'), findsOneWidget);
+    });
+
+    testWidgets('drops the code once checkout applies it', (tester) async {
+      await mount(
+        tester,
+        browser: true,
+        accessContext: null,
+        now: sale,
+        saleApplied: true,
+      );
+      expect(find.textContaining('HOLIDAYS27'), findsNothing);
+      expect(find.text(r'Get Annual for $72.99'), findsOneWidget);
+    });
+
+    testWidgets('is not offered where checkout takes no code', (tester) async {
+      await mount(tester, accessContext: null, now: sale, saleApplied: true);
+      expect(find.text(r'$72.99'), findsNothing);
+      expect(find.textContaining('HOLIDAYS27'), findsNothing);
+      expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a signed-in browser reader buys from the paywall itself', (
+    tester,
+  ) async {
+    final checkout = _BrowserCheckout();
+    await mount(
+      tester,
+      browser: true,
+      accessContext: null,
+      now: DateTime.utc(2026, 12, 21),
+      checkout: checkout,
+    );
+    await tester.tap(find.text('Monthly'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(WebPremiumCheckoutButton));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    final body = jsonDecode(checkout.requests.single.body) as Map;
+    expect(body['interval'], 'month');
+    expect(body['promo_code'], 'holidays27');
+    expect(checkout.opened.single.host, 'checkout.stripe.com');
+    expect(find.byType(WebPremiumPaywall), findsOneWidget);
+  });
+
+  for (final size in const [
+    Size(390, 664), // iPhone in Safari
+    Size(375, 553), // iPhone SE in Safari
+    Size(360, 640), // small Android
+  ]) {
+    testWidgets('price and button need no scrolling at $size', (tester) async {
+      await mount(
+        tester,
+        browser: true,
+        accessContext: null,
+        decision: const DesktopAccessDecision(
+          DesktopAccess.quotaExceeded,
+          DesktopAccessReason.quotaFavoritePlayers,
+          capacity: DesktopQuotaCapacity(
+            quota: DesktopQuota.favoritePlayers,
+            used: 3,
+            limit: 3,
+            requested: 1,
+          ),
+        ),
+        now: DateTime.utc(2026, 12, 21),
+        size: size,
+      );
+      expect(find.text(r'$72.99').hitTestable(), findsOneWidget);
+      expect(
+        find.byType(WebPremiumCheckoutButton).hitTestable(),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('a refused checkout says so and can be tried again', (
+    tester,
+  ) async {
+    final checkout = _BrowserCheckout()..status = 500;
+    await mount(tester, browser: true, accessContext: null, checkout: checkout);
+    await tester.tap(find.byType(WebPremiumCheckoutButton));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not open checkout'), findsOneWidget);
+    expect(checkout.opened, isEmpty);
+    checkout.status = 200;
+    await tester.tap(find.byType(WebPremiumCheckoutButton));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(checkout.opened, hasLength(1));
+  });
+
+  testWidgets('no store rating is invented when none loads', (tester) async {
+    await mount(tester, browser: true, accessContext: null);
+    expect(find.bySemanticsLabel(RegExp('out of 5')), findsNothing);
+  });
+
+  testWidgets('store ratings show their real averages', (tester) async {
+    await mount(
+      tester,
+      browser: true,
+      accessContext: null,
+      ratings: (ios: (score: 5, count: 56), android: (score: 4.8, count: null)),
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'5\.0 out of 5 on App Store, 56 ratings')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'4\.8 out of 5 on Google Play')),
+      findsOneWidget,
+    );
   });
 
   for (final (size, scale) in [
@@ -602,7 +772,7 @@ void main() {
       final checkout = find.byType(WebPremiumCheckoutButton);
       await tester.ensureVisible(checkout);
       await tester.pumpAndSettle();
-      expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
+      expect(find.text(r'Get Annual for $99.99').hitTestable(), findsOneWidget);
       expect(
         tester.widget<WebPremiumCheckoutButton>(checkout).onPress,
         isNotNull,
@@ -610,5 +780,33 @@ void main() {
       expect(close.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+  }
+}
+
+class _BrowserCheckout extends SitePremiumCheckout {
+  int status = 200;
+  final requests = <http.Request>[];
+  final opened = <Uri>[];
+
+  @override
+  String? get accountId => 'free-member';
+  @override
+  Future<EntitlementSnapshot> membership() async =>
+      const EntitlementSnapshot(isActive: false);
+  @override
+  Future<String> accessToken(String account) async => 'example';
+  @override
+  Future<http.Response> send(http.Request request) async {
+    requests.add(request);
+    return http.Response(
+      jsonEncode({'url': 'https://checkout.stripe.com/c/pay/example'}),
+      status,
+    );
+  }
+
+  @override
+  Future<bool> open(Uri uri) async {
+    opened.add(uri);
+    return true;
   }
 }

@@ -89,3 +89,13 @@ dart pub global activate cider && cider ...   # (optional)
 Flag, font, and image assets retained from the upstream Chessever app remain
 under their original licenses. Where an asset's license requires attribution,
 the attribution travels with the asset directory.
+
+### Instrument Serif
+
+`assets/site_pages/InstrumentSerif-Regular.ttf` and
+`assets/site_pages/InstrumentSerif-Italic.ttf` (Latin subset) set the Premium
+headlines.
+
+- **License:** SIL Open Font License 1.1, see `licenses/instrument-serif-OFL-1.1.txt`
+- **Copyright:** © 2022 The Instrument Serif Project Authors
+- **Upstream:** https://github.com/Instrument/instrument-serif

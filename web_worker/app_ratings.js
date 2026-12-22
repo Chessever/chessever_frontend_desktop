@@ -13,7 +13,7 @@ function rating(value, count) {
   if (!Number.isInteger(count) || count < 1 || !Number.isFinite(value) || value < 1 || value > 5) {
     return null;
   }
-  return Math.round(value * 10) / 10;
+  return { score: Math.round(value * 10) / 10, count };
 }
 
 function listingRating(html, ios) {
@@ -53,8 +53,8 @@ async function readStore(platform) {
       });
       if (lookup.status === 200) {
         const app = (await lookup.json()).results?.find(item => item.trackId === 6752567269);
-        const score = rating(app?.averageUserRating, app?.userRatingCount);
-        if (score !== null) return score;
+        const found = rating(app?.averageUserRating, app?.userRatingCount);
+        if (found !== null) return found;
       }
     } catch {
       // Apple may still publish the aggregate on its public listing.
@@ -70,7 +70,7 @@ async function readStore(platform) {
 }
 
 async function storeRating(platform, origin, ctx) {
-  const key = new Request(origin + '/_rankings/app-ratings/cache-v2/' + platform);
+  const key = new Request(origin + '/_rankings/app-ratings/cache-v3/' + platform);
   const now = Math.floor(Date.now() / 1000);
   const cache = globalThis.caches?.default;
   let previous;
@@ -86,8 +86,8 @@ async function storeRating(platform, origin, ctx) {
   async function refresh() {
     const latest = await readStore(platform).catch(() => null);
     const entry = latest !== null
-      ? { score: latest, expires: now + MAX_AGE, refresh: now + DAY }
-      : { score: previous?.score ?? null, expires: previous?.expires ?? now + RETRY, refresh: now + RETRY };
+      ? { ...latest, expires: now + MAX_AGE, refresh: now + DAY }
+      : { score: previous?.score ?? null, count: previous?.count ?? null, expires: previous?.expires ?? now + RETRY, refresh: now + RETRY };
     try {
       await cache?.put(key, Response.json(entry, {
         headers: { 'Cache-Control': 'public, max-age=' + (entry.expires - now) },
@@ -117,7 +117,12 @@ export async function appRatings(request, ctx) {
     storeRating('android', origin, ctx),
   ]);
   const remaining = Math.min(ios.expires, android.expires) - Math.floor(Date.now() / 1000);
-  const scores = { ios: ios.score, android: android.score };
+  const scores = {
+    ios: ios.score,
+    android: android.score,
+    iosCount: ios.count,
+    androidCount: android.count,
+  };
   return new Response(request.method === 'HEAD' ? null : JSON.stringify(scores), {
     headers: {
       'Content-Type': 'application/json',

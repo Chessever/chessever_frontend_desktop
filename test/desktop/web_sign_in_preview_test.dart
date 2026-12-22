@@ -23,6 +23,7 @@ import 'package:chessever/desktop/shell/desktop_sidebar.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +40,9 @@ Widget _initResponsiveHelper(BuildContext context, Widget? child) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadPremiumSerif);
+
   test('every phone browsing workspace has one navigation owner', () {
     PhoneDockSection? section(
       TabKind kind, {
@@ -193,7 +197,12 @@ void main() {
         SitePage.watchAbout => 'Event coverage',
         _ => view.document.title,
       };
-      expect(find.text(title).hitTestable(), findsOneWidget);
+      final heading =
+          page == SitePage.premium
+              // The holiday page until Dec 31, the everyday one after it.
+              ? find.textContaining(RegExp('best year of chess|Every tool'))
+              : find.text(title);
+      expect(heading.hitTestable(), findsOneWidget);
       expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
     });
   }

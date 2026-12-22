@@ -1242,6 +1242,7 @@ void main() {
         SitePage.desktop => 'Follow live chess.\nPrepare with confidence.',
         SitePage.mobile => 'Follow live chess\nwith ChessEver',
         SitePage.watch || SitePage.watchAbout => 'Watch',
+        SitePage.premium => 'Everything you unlock.',
         _ => document.title,
       };
       expect(find.text(title), findsOneWidget, reason: page.name);

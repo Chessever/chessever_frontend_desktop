@@ -21,6 +21,10 @@ import 'package:chessever/desktop/services/billing/desktop_billing_service.dart'
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/web/holiday_strip.dart';
+import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
@@ -190,10 +194,7 @@ Future<bool> _presentPaywall(
             : null,
     shape:
         (kIsWeb || !isMacAppStore)
-            ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(color: context.chessColors.divider),
-            )
+            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))
             : null,
     builder:
         (_) => DesktopPaywallView(
@@ -307,7 +308,7 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
 }
 
 class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
-  String _interval = 'month';
+  String _interval = 'year';
   _PaywallPhase _phase = _PaywallPhase.idle;
   bool _needsSignIn = false;
   bool _closing = false;
@@ -532,9 +533,52 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
   }
 
-  /// The browser buys on the Premium page: it shows the visitor's regional
-  /// price and any running sale, and its checkout service charges exactly
-  /// that. The selected plan stays selected there; the buyer stays signed in.
+  /// A signed-in reader goes straight to the checkout the Premium page opens.
+  /// Signing in can reload the tab, which would lose this dialog, so everyone
+  /// else continues on the Premium page with the same plan selected.
+  Future<void> _buyInBrowser(SitePremiumCheckout checkout) async {
+    final account = checkout.accountId;
+    if (account == null) return _openPlansInApp();
+    setState(() {
+      _phase = _PaywallPhase.openingCheckout;
+      _error = null;
+    });
+    WebEvent.premiumClick.track(WebPlacement.premium);
+    DesktopAccessAnalytics.upgradeStarted(
+      widget.decision,
+      context: widget.accessContext,
+      surface: widget.surface,
+      interval: _interval,
+    );
+    try {
+      await openSitePremiumCheckout(
+        checkout: checkout,
+        account: account,
+        interval: _interval,
+        prices: ref.read(sitePremiumPricesProvider).valueOrNull,
+        now: ref.read(sitePremiumClockProvider)(),
+        stillHere: () => mounted && !_closing,
+      );
+    } catch (error) {
+      clearPendingPremiumPlan();
+      WebEvent.checkoutError.track(WebPlacement.premium);
+      DesktopAccessAnalytics.operationalError(
+        widget.decision,
+        context: widget.accessContext,
+        surface: widget.surface,
+        stage: 'checkout_open',
+      );
+      if (mounted) {
+        _error =
+            error is PremiumCheckoutProblem
+                ? error.message
+                : PremiumCheckoutProblem.unavailable.message;
+      }
+    } finally {
+      if (mounted) setState(() => _phase = _PaywallPhase.idle);
+    }
+  }
+
   void _openPlansInApp() {
     WebEvent.premiumClick.track(WebPlacement.premium);
     DesktopAccessAnalytics.upgradeStarted(
@@ -700,16 +744,32 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if ((kIsWeb || !isMacAppStore) &&
         (shown.outcome == DesktopAccess.premiumRequired ||
             shown.outcome == DesktopAccess.quotaExceeded)) {
+      final general =
+          copy.planTitle == null && copy.title == 'Choose your plan';
       return WebPremiumPaywall(
-        headline: copy.planTitle ?? copy.title,
-        detail: copy.capacityLine ?? copy.planDetail,
+        // A plan overview names no feature to lead with.
+        headline: general ? 'Every tool' : copy.planTitle ?? copy.title,
+        emphasis: general ? 'one plan.' : 'and a lot more.',
+        capacity: copy.capacityLine,
+        detail: copy.planDetail,
+        reason: shown.reason,
+        footer: _pricingFooter(),
         children: [
           ..._pricingBody(),
+          // Beside the button that failed, not below everything else.
           if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _error!,
-              style: TextStyle(color: context.chessColors.error, fontSize: 12),
+            const SizedBox(height: 10),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
             ),
           ],
         ],
@@ -825,7 +885,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ];
       case DesktopAccess.premiumRequired:
       case DesktopAccess.quotaExceeded:
-        return _pricingBody();
+        return [..._pricingBody(), ..._pricingFooter()];
     }
   }
 
@@ -856,25 +916,71 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ];
     }
     final pendingTrial = _pendingTrialCheckout;
-    final browserCheckout = ref.watch(sitePremiumCheckoutProvider) != null;
-    final visitor = ref.watch(webVisitorProvider);
-    final canCheckout =
-        _phase == _PaywallPhase.idle && pendingTrial == null && pricing != null;
+    final checkout = ref.watch(sitePremiumCheckoutProvider);
+    final idle = _phase == _PaywallPhase.idle && pendingTrial == null;
+    // The browser sells at the website's own regional quote. A desktop build
+    // opens its own checkout, which takes no sale code, so it never quotes
+    // the sale.
+    final sitePrices =
+        checkout == null ? null : ref.watch(sitePremiumPricesProvider);
+    final sale =
+        checkout != null &&
+        HolidayPhase.at(ref.watch(sitePremiumClockProvider)()) ==
+            HolidayPhase.sale &&
+        !readPremiumAttribution().hasPromo;
+    final enterCode = sale && !ref.watch(saleAppliedAtCheckoutProvider);
+    final tier =
+        checkout == null ? pricing?.pricing : sitePrices!.valueOrNull?.pricing;
+    final currency = checkout == null ? pricing?.currencyCode ?? 'USD' : 'USD';
+    PremiumQuote quote(String interval, double amount) => PremiumQuote(
+      interval: interval,
+      regular: amount,
+      sale: sale,
+      money: (value) => DesktopPricing.formatAmount(value, currency),
+    );
+    final quotes =
+        tier == null
+            ? null
+            : (
+              month: quote('month', tier.monthlyAmount),
+              year: quote('year', tier.annualAmount),
+            );
+    final selected = _interval == 'year' ? quotes?.year : quotes?.month;
+    final plan = _interval == 'year' ? 'Annual' : 'Monthly';
+    // The website's checkout prices the plan itself and Stripe shows the
+    // amount before payment, so a slow quote never blocks it there.
+    final canCheckout = idle && (checkout != null || pricing != null);
+    final tone = PremiumTone.of(context);
     return [
       WebPremiumPlans(
-        pricing: pricing,
+        quotes: quotes,
         interval: _interval,
-        showsTrial: showsTrial,
+        sale: sale,
+        savings: tier?.annualSavingsPercent ?? 0,
+        trialNote:
+            showsTrial && DesktopPricing.trialDays > 0
+                ? '${DesktopPricing.trialDays} days free before your first payment.'
+                : null,
+        unpriced:
+            sitePrices?.hasError == true && !sitePrices!.isLoading
+                ? _PriceProblem(
+                  onRetry: () => ref.invalidate(sitePremiumPricesProvider),
+                )
+                : null,
         onChanged:
-            _phase == _PaywallPhase.idle && pendingTrial == null
+            idle
                 ? (interval) {
                   WebEvent.planSelect.track(WebPlacement.premium);
                   setState(() => _interval = interval);
                 }
                 : null,
       ),
-      const SizedBox(height: 16),
-      if (pricing == null && pricingState.hasError) ...[
+      const SizedBox(height: 18),
+      if (enterCode && quotes != null) ...[
+        PremiumSaleCode(tone: tone),
+        const SizedBox(height: 10),
+      ],
+      if (checkout == null && pricing == null && pricingState.hasError) ...[
         DesktopDialogButton(
           label: 'Could not load prices. Retry',
           fillWidth: true,
@@ -883,27 +989,45 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         const SizedBox(height: 10),
       ],
       WebPremiumCheckoutButton(
+        tone: tone,
         label:
             _phase == _PaywallPhase.openingCheckout
                 ? 'Opening checkout'
-                : pricing == null
+                : checkout == null && pricing == null
                 ? 'Loading prices'
-                : browserCheckout
-                ? _interval == 'month'
-                    ? 'Continue with Monthly'
-                    : 'Continue with Annual'
-                : 'Continue to checkout',
-        isPlanAction: true,
+                // Never name an amount the payment page would not open with.
+                : selected == null || enterCode
+                ? 'Get $plan'
+                : 'Get $plan for ${selected.price}',
         onPress:
             !canCheckout
                 ? null
-                : browserCheckout
-                ? _openPlansInApp
+                : checkout != null
+                ? () => _buyInBrowser(checkout)
                 : () => _purchase(pricing),
       ),
-      const SizedBox(height: 5),
+      const SizedBox(height: 10),
+      PremiumTerms(selected?.terms ?? 'Cancel anytime.', tone: tone),
+    ];
+  }
+
+  /// What follows the offer: proof, membership help and the ad.
+  List<Widget> _pricingFooter() {
+    if ((!kIsWeb && isMacAppStore) ||
+        _phase == _PaywallPhase.awaitingCheckout) {
+      return const [];
+    }
+    final tone = PremiumTone.of(context);
+    final pendingTrial = _pendingTrialCheckout;
+    final checkout = ref.watch(sitePremiumCheckoutProvider);
+    final visitor = ref.watch(webVisitorProvider);
+    return [
+      PremiumStoreRatings(
+        tone: tone,
+        padding: const EdgeInsets.only(top: 18, bottom: 2),
+      ),
+      const SizedBox(height: 6),
       WebPremiumRefresh(
-        showsTrial: showsTrial,
         refreshing: _phase == _PaywallPhase.refreshing,
         // A browser visitor has no membership to refresh. Signing in binds
         // the flow to the account, and a Premium account closes the dialog
@@ -914,7 +1038,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? (visitor ? _signIn : _refresh)
                 : null,
       ),
-      if (browserCheckout &&
+      if (checkout != null &&
           _phase == _PaywallPhase.idle &&
           widget.permitsAdOffer)
         _adOffer(ref.watch(desktopEntitlementProvider)),
@@ -928,6 +1052,31 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ],
     ];
   }
+}
+
+/// The website's regional price did not load. Checkout still works: Stripe
+/// shows the exact amount before payment.
+class _PriceProblem extends StatelessWidget {
+  const _PriceProblem({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 8,
+    children: [
+      Text(
+        'Couldn’t load your local price. Checkout shows it before you pay.',
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 14,
+          height: 1.45,
+        ),
+      ),
+      DesktopDialogButton(label: 'Retry', onPress: onRetry),
+    ],
+  );
 }
 
 class _Header extends StatelessWidget {
