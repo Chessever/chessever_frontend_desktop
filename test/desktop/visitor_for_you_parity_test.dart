@@ -261,6 +261,9 @@ class _NoFavoriteEvents extends FavoriteEventsNotifier {
 
 class _StaticForYou extends StateNotifier<ForYouState>
     implements ForYouNotifier {
+  @override
+  Future<void> keepListCurrent({DateTime? now}) async {}
+
   _StaticForYou(super.state);
 
   @override
