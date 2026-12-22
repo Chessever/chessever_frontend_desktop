@@ -233,9 +233,8 @@ Widget _banner(
 class _WholeNarrowPicture extends StatefulWidget {
   const _WholeNarrowPicture({required this.image, required this.child});
 
-  /// Logos and posters are at most 1.43 wide per unit of height. Landscape
-  /// photographs and banners start at 3:2.
-  static const maxAspect = 1.45;
+  /// Below a 4:3 photograph, which looks better filling the box.
+  static const maxAspect = 1.3;
 
   final ImageProvider image;
   final Widget child;
