@@ -75,6 +75,16 @@ def split(files, total, root=ROOT):
     return [sorted(shard[1]) for shard in shards]
 
 
+BUNDLED = re.compile(r'^(test/\S+_test\.dart) (?=\S)')
+
+
+def identify(test, suites, root):
+    """Return (file, name); in a bundle the file is the outermost group."""
+    name = one_line(test['name'].replace(f'{root}/', ''))
+    bundled = BUNDLED.match(name)
+    return (bundled.group(1), name[bundled.end():]) if bundled else (suites.get(test['suiteID'], '?'), name)
+
+
 def one_line(text):
     return ' '.join(str(text).split())
 
@@ -116,9 +126,10 @@ def parse_flutter(lines, root=ROOT):
         elif kind == 'testDone':
             test, begun = started.pop(event['testID'])
             failed = event['result'] != 'success'
+            file, name = identify(test, suites, root)
             ended[event['testID']] = record = {
-                'file': suites[test['suiteID']],
-                'name': one_line(test['name'].replace(f'{root}/', '')),
+                'file': file,
+                'name': name,
                 'result': 'fail' if failed else 'skip' if event['skipped'] else 'pass',
                 'ms': event['time'] - begun,
                 'error': '\n'.join([*filter(None, [printed.get(event['testID'])]),
@@ -129,9 +140,8 @@ def parse_flutter(lines, root=ROOT):
         elif kind == 'done':
             done, success = True, event.get('success')
     for test, _ in started.values():
-        tests.append({'file': suites.get(test['suiteID'], '?'),
-                      'name': one_line(test['name'].replace(f'{root}/', '')),
-                      'result': 'unfinished', 'ms': 0, 'error': ''})
+        file, name = identify(test, suites, root)
+        tests.append({'file': file, 'name': name, 'result': 'unfinished', 'ms': 0, 'error': ''})
     return tests, bool(done), success
 
 
