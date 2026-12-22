@@ -165,7 +165,9 @@ class _PhoneRepertoireFeedState extends ConsumerState<_PhoneRepertoireFeed> {
                 itemBuilder: (context, index) {
                   final game = group.games[index];
                   return LiveDesktopGameCard(
-                    key: ValueKey('repertoire:${game.gameId}'),
+                    // A card keeps its callbacks until its game changes, so unlocking
+                    // needs a new one, with every game behind it.
+                    key: ValueKey(('repertoire', game.gameId, feed.open)),
                     game: game,
                     tournamentTitle:
                         game.tourName ?? game.eventName ?? 'Repertoire',

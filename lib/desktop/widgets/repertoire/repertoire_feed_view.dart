@@ -416,7 +416,9 @@ class _RepertoireFeedViewState extends ConsumerState<RepertoireFeedView>
                 ...group.games.take(shown[index]),
           ];
           Widget card(GamesTourModel game) => LiveDesktopGameCard(
-            key: ValueKey<String>('repertoire:${game.gameId}'),
+            // A card keeps its callbacks until its game changes, so unlocking
+            // needs a new one, with every game behind it.
+            key: ValueKey(('repertoire', game.gameId, widget.open)),
             game: game,
             tournamentTitle: game.tourName ?? game.eventName ?? 'Repertoire',
             routeTitle: widget.entry?.title ?? 'Repertoire',

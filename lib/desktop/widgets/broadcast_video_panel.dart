@@ -30,6 +30,7 @@ import 'package:chessever/desktop/widgets/library/game_video_submission.dart'
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
+import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
@@ -287,12 +288,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     _exitWindowsFullscreen(leavePage: false);
     final controller = _controller;
     if (controller != null) {
+      releaseBrowserBroadcastVideo(controller);
       unawaited(
         controller
             .loadRequest(Uri.parse('about:blank'))
             .catchError((Object _) {}),
       );
     }
+    _playerShown();
     if (mounted) setState(() {});
   }
 
@@ -426,7 +429,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           // normalized trailing slash) would no longer match the url we asked
           // for and the frame check would never run, leaving a dead embed with
           // no fallback. Staleness is handled inside the check instead.
-          onPageFinished: (_) => unawaited(_verifyEmbedDocument()),
+          onPageFinished: (_) {
+            _playerShown();
+            unawaited(_verifyEmbedDocument());
+          },
         ),
       ),
     );
@@ -456,12 +462,52 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   /// No WebView2 runtime is a failed frame like any other: the rail offers
   /// a retry instead of crashing.
-  Future<void> _loadEmbed(Uri url) async {
+  Future<void> _loadEmbed(Uri url, BroadcastVideoStream? stream) async {
     try {
-      await _ensureController().loadRequest(url);
+      final controller = _ensureController();
+      final shown =
+          stream == null ||
+                  stream.isAnalysis ||
+                  stream.publication?.madeForKids == true
+              ? BrowserBroadcastVideoShow.unsupported
+              : showBrowserBroadcastVideo(
+                controller,
+                provider: stream.provider,
+                sourceId: stream.sourceId,
+                play: widget.watch == null,
+                onShown: _playerShown,
+              );
+      // A player that changes its own stream shows that itself.
+      if (shown == BrowserBroadcastVideoShow.switched) {
+        _playerShown();
+        return;
+      }
+      _showLoading(stream?.label);
+      if (shown == BrowserBroadcastVideoShow.loading) return;
+      releaseBrowserBroadcastVideo(controller);
+      await controller.loadRequest(url);
     } catch (_) {
       if (mounted && _loadedEmbedUrl == url.toString()) _markFrameFailed();
     }
+  }
+
+  /// The stream a new player is being loaded for, named over its slot until
+  /// the player draws itself.
+  String? _loadingLabel;
+  Timer? _loadingTimer;
+
+  void _showLoading(String? label) {
+    if (!mounted || label == null) return;
+    _loadingTimer?.cancel();
+    // A player that never reports back must not stay covered.
+    _loadingTimer = Timer(const Duration(seconds: 3), _playerShown);
+    setState(() => _loadingLabel = label);
+  }
+
+  void _playerShown() {
+    _loadingTimer?.cancel();
+    _loadingTimer = null;
+    if (mounted && _loadingLabel != null) setState(() => _loadingLabel = null);
   }
 
   WebViewController _createController() {
@@ -667,8 +713,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void _scheduleEmbedLoad(
     Uri url, {
     BroadcastVideoStreamIdentity? streamIdentity,
-    String? streamId,
+    BroadcastVideoStream? stream,
   }) {
+    final streamId = stream?.id;
     final key = url.toString();
     if (!shouldReloadBroadcastVideoEmbed(
       loadedEmbedUrl: _loadedEmbedUrl,
@@ -696,7 +743,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         _loadedStreamId = null;
         return;
       }
-      unawaited(_loadEmbed(url));
+      unawaited(_loadEmbed(url, stream));
     });
   }
 
@@ -723,6 +770,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A load that landed in the same frame must survive the queued stop.
       if (!mounted || _loadedEmbedUrl != null) return;
+      releaseBrowserBroadcastVideo(controller);
+      _playerShown();
       _ignoreWebViewFailure(controller.loadRequest(Uri.parse('about:blank')));
     });
   }
@@ -731,9 +780,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void dispose() {
     _retryTimer?.cancel();
     _stopTimer?.cancel();
+    _loadingTimer?.cancel();
     _exitWindowsFullscreen(leavePage: false, rebuild: false);
     final controller = _controller;
     if (controller != null) {
+      releaseBrowserBroadcastVideo(controller);
       final platform = controller.platform;
       if (platform is WindowsWebViewController) {
         // Windows keeps a native controller alive until it is disposed; do
@@ -1426,7 +1477,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           _scheduleEmbedLoad(
             embedUrl,
             streamIdentity: streamIdentity,
-            streamId: stream?.id,
+            stream: stream,
           );
         }
         // 16:9 for the rail width, never below the provider's minimum player
@@ -1449,10 +1500,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   color: kBlackColor,
                   // While the Windows fullscreen overlay holds the player,
                   // the slot stays black so the rail keeps its layout.
-                  child:
-                      _fullscreenEntry != null
-                          ? null
-                          : _playerView(_ensureController()),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_fullscreenEntry == null)
+                        _playerView(_ensureController()),
+                      if (_loadingLabel case final label?)
+                        _PlayerLoading(label: label),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1469,6 +1525,48 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       },
     );
   }
+}
+
+/// Covers the last stream, or an empty slot, while a new player loads.
+class _PlayerLoading extends StatelessWidget {
+  const _PlayerLoading({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: ColoredBox(
+      color: kBlackColor,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 14,
+        children: [
+          SizedBox.square(
+            dimension: 22,
+            child: DesktopSpinner(
+              fixedArc: true,
+              color: context.chessColors.accent,
+              strokeWidth: 2.5,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Loading $label',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFD6D6D6),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _VideoPlayerFallback extends StatelessWidget {
