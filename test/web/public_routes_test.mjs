@@ -484,7 +484,7 @@ test('legacy game, player, broadcast, likes, profile, and legal aliases redirect
     ['/app/calendar?date=2026-12-14', '/calendar?date=2026-12-14', 307],
     ['/likes', '/app/likes', 308],
     ['/likes/week?view=players', '/app/likes/week?view=players', 308],
-    ['/app', '/mobile', 308],
+    ['/app', '/mobile', 302],
     ['/gtc', '/privacy-policy', 308],
     ['/profile', '/app/profile', 307],
     ['/prep', '/players', 308],

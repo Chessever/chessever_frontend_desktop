@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/shell/desktop_shell.dart';
+import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'dart:convert';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
@@ -198,6 +199,35 @@ void main() {
         findsNothing,
       );
     });
+  });
+
+  testWidgets('a screen reader opens a tab, and closes it only with its X', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    tabs.open(TabKind.rankings, title: 'Rankings');
+    tabs.open(TabKind.library, title: 'Library');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: SizedBox(height: 46, child: DesktopTabBar())),
+        ),
+      ),
+    );
+
+    tester.semantics.tap(find.semantics.byLabel('Rankings'));
+    await tester.pump();
+    expect(tabs.currentState.active?.title, 'Rankings');
+    expect(tabs.currentState.tabs, hasLength(2));
+
+    tester.semantics.tap(find.semantics.byLabel('Close Library'));
+    await tester.pump(const Duration(seconds: 5));
+    expect(tabs.currentState.tabs.single.title, 'Rankings');
+    semantics.dispose();
   });
 }
 
