@@ -243,6 +243,7 @@ class DesktopUpdaterService {
     // A tab left in the background for hours checks the moment it is back.
     // The binding keeps the listener for the life of the page.
     AppLifecycleListener(onResume: () => unawaited(watcher.checkIfStale()));
+    onPageShown(() => unawaited(watcher.checkIfStale()));
     print('[updater] web: watching for deploys newer than $_currentVersion');
   }
 

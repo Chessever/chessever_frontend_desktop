@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:js_interop';
 
+import 'package:dartchess/dartchess.dart' show Chess, kInitialBoardFEN;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
@@ -27,6 +28,7 @@ import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
+import 'package:chessever/screens/board_editor/board_editor_state.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever/utils/unfinished_work.dart';
@@ -221,10 +223,9 @@ class WebAutoUpdate {
     if (_asking || _reloading) return;
     _asking = true;
     try {
-      await UnfinishedWork.settled().timeout(
-        const Duration(seconds: 3),
-        onTimeout: () {},
-      );
+      for (var i = 0; i < 30 && _stillSending; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
       final saved = await _save(const Duration(seconds: 3));
       final losses = webReloadLosses(_work(saved: saved));
       if (losses.isNotEmpty && !await askToLose(losses)) return;
@@ -234,9 +235,39 @@ class WebAutoUpdate {
         webReturningTabs(work),
         byHand: true,
       );
+      // The browser may ask by itself (an import is running) and be told to
+      // stay: the button has to work again then.
+      Timer(const Duration(seconds: 10), () => _reloading = false);
     } finally {
       _asking = false;
     }
+  }
+
+  /// Whether something the reader did is still on its way to the server.
+  static bool get _stillSending =>
+      UnfinishedWork.any ||
+      switch (_sending) {
+        final sending? => (sending.callAsFunction() as JSBoolean).toDart,
+        null => true,
+      };
+
+  /// Whether [tabId] shows a game that its address does not name.
+  bool _gameWithoutAddress(String tabId) {
+    T read<T>(ProviderListenable<T> provider) => _container.read(provider);
+    if (Uri.parse(read(desktopWebTabLocationProvider(tabId))).path !=
+        '/analysis') {
+      return false;
+    }
+    final args = read(boardTabGameArgsByTabIdProvider)[tabId];
+    if (args != null && (args.gameId != null || args.pgn.trim().isNotEmpty)) {
+      return true;
+    }
+    final session =
+        read(boardPaneSnapshotReadersProvider)[tabId]?.call().session ??
+        read(boardPaneSessionByTabIdProvider)[tabId];
+    final game = session?.game;
+    return game != null &&
+        (game.mainline.isNotEmpty || game.startingFen != Chess.initial.fen);
   }
 
   void _leave(String version, List<WebOpenTab> open, {bool byHand = false}) {
@@ -342,13 +373,20 @@ class WebAutoUpdate {
           screen.bracket,
       unsavedMoves:
           read(boardAnalysisRecoveryProvider).isNotEmpty ||
-          ids.any(
-            (id) =>
-                boardTabHasUnsavedAnalysis(tabId: id, read: read) ||
-                read(
-                  boardAnnotationsProvider(id),
-                ).annotatedPositionKeys.isNotEmpty,
-          ),
+          ids.any((id) => boardTabHasUnsavedAnalysis(tabId: id, read: read)),
+      drawings: ids.any(
+        (id) =>
+            read(boardAnnotationsProvider(id)).annotatedPositionKeys.isNotEmpty,
+      ),
+      gameWithoutAddress: tabs.tabs.any(
+        (tab) => tab.kind == TabKind.board && _gameWithoutAddress(tab.id),
+      ),
+      editorPosition:
+          _container.exists(boardEditorProvider) &&
+          !const [
+            '8/8/8/8/8/8/8/8',
+            kInitialBoardFEN,
+          ].contains(read(boardEditorProvider).boardFen),
       engineGame: read(
         playSessionArgsByTabIdProvider,
       ).keys.any((id) => !read(playSessionProviderFor(id)).isGameOver),
@@ -373,23 +411,19 @@ class WebAutoUpdate {
           library.treeBuilds.isNotEmpty,
       chatInUse:
           read(botvinnikDockProvider).open ||
+          (chat?.messages.isNotEmpty ?? false),
+      chatDraft:
           chat != null &&
-              (chat.sending ||
-                  chat.messages.isNotEmpty ||
-                  read(
-                    botvinnikChatControllerProvider.notifier,
-                  ).draft.text.trim().isNotEmpty),
+          (chat.sending ||
+              read(
+                botvinnikChatControllerProvider.notifier,
+              ).draft.text.trim().isNotEmpty),
       accountStep: accountWindowOpen || BillingReturnWatch.instance.isOpen,
       unsavedFiles: storage.storage != WebFileStorage.saved,
       filesOnlyHere:
           storage.hasUnsavedFiles &&
           (!saved || storage.storage != WebFileStorage.saved),
-      sending:
-          UnfinishedWork.any ||
-          switch (_sending) {
-            final sending? => (sending.callAsFunction() as JSBoolean).toDart,
-            null => true,
-          },
+      sending: _stillSending,
     );
   }
 
@@ -411,6 +445,8 @@ class WebAutoUpdate {
       if (widget is DesktopTournamentBracketViewport) bracket = true;
       if (widget is EditableText &&
           !widget.readOnly &&
+          // Number fields come filled in (the board editor's move counters).
+          widget.keyboardType.index != TextInputType.number.index &&
           widget.controller.text.trim().isNotEmpty) {
         text = true;
       }

@@ -65,6 +65,9 @@ class WebFileSystem {
       fs._db = await _openDatabase();
       final writer = await _becomeWriter();
       await fs._loadAll();
+      fs._hadLocalDatabase = fs._nodes.keys.any(
+        (path) => path.endsWith(_localDatabase),
+      );
       if (!writer) {
         // ignore: avoid_print
         print(
@@ -163,9 +166,19 @@ class WebFileSystem {
   /// change after [mount], which is how a full browser quota shows up.
   WebFileStorage get storage => _storage;
 
-  /// Whether files changed that this tab has not stored: for good when it is
-  /// not the one saving, for a moment otherwise.
-  bool get hasUnsavedFiles => _dirty.isNotEmpty || _deleted.isNotEmpty;
+  bool _hadLocalDatabase = false;
+
+  /// Whether the reader's files changed and this tab has not stored them: for
+  /// good when it is not the one saving, for a moment otherwise. Folders,
+  /// caches and a local database the app only just set up are not the reader's.
+  bool get hasUnsavedFiles => {..._dirty, ..._deleted.keys}.any(
+    (path) =>
+        !(_nodes[path]?.isDirectory ?? false) &&
+        !path.contains('/cache/') &&
+        (_hadLocalDatabase || !path.contains(_localDatabase)),
+  );
+
+  static const String _localDatabase = '/chessever_local_chess.db';
 
   void Function(WebFileStorage storage)? onStorageChanged;
 

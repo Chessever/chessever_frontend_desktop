@@ -214,6 +214,10 @@ void main() {
 
     for (final work in const [
       WebPageWork(unsavedMoves: true),
+      WebPageWork(unsavedMoves: true, gameWithoutAddress: true),
+      WebPageWork(gameWithoutAddress: true),
+      WebPageWork(drawings: true),
+      WebPageWork(editorPosition: true),
       WebPageWork(filesOnlyHere: true),
       WebPageWork(engineGame: true),
       WebPageWork(jobRunning: true),

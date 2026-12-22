@@ -2,3 +2,5 @@
 void reloadPage() {}
 
 bool get pageHidden => false;
+
+void onPageShown(void Function() callback) {}

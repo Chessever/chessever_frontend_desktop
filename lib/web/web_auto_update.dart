@@ -42,6 +42,9 @@ class WebPageWork {
     this.activeId,
     this.boardOpen = false,
     this.unsavedMoves = false,
+    this.drawings = false,
+    this.gameWithoutAddress = false,
+    this.editorPosition = false,
     this.engineGame = false,
     this.floatingBoard = false,
     this.streamPlaying = false,
@@ -51,6 +54,7 @@ class WebPageWork {
     this.homeChanged = false,
     this.jobRunning = false,
     this.chatInUse = false,
+    this.chatDraft = false,
     this.accountStep = false,
     this.unsavedFiles = false,
     this.filesOnlyHere = false,
@@ -63,8 +67,16 @@ class WebPageWork {
   /// Any board in an open tab, or one that Back would show again.
   final bool boardOpen;
 
-  /// Moves, notes or drawings on a board that are saved nowhere.
+  /// Moves or notes on a board that are saved nowhere.
   final bool unsavedMoves;
+  final bool drawings;
+
+  /// A pasted game, or one from a collection or database: the address of its
+  /// board opens an empty one.
+  final bool gameWithoutAddress;
+
+  /// A position set up in the board editor.
+  final bool editorPosition;
 
   /// A game against the engine that is not over.
   final bool engineGame;
@@ -84,6 +96,9 @@ class WebPageWork {
   /// An import, export or upload.
   final bool jobRunning;
   final bool chatInUse;
+
+  /// A message to Botvinnik not sent, or still being answered.
+  final bool chatDraft;
 
   /// A sign-in or purchase.
   final bool accountStep;
@@ -106,12 +121,13 @@ class WebPageWork {
 /// analysis are not in the address), nor is a game against the engine.
 String? webReloadBlocker(WebPageWork work) {
   if (work.boardOpen || work.unsavedMoves || work.engineGame) return 'board';
+  if (work.drawings || work.editorPosition) return 'board';
   if (work.floatingBoard) return 'floating board';
   if (work.streamPlaying) return 'stream';
   if (work.dialogOpen) return 'dialog';
   if (work.typedText) return 'text';
   if (work.jobRunning) return 'job';
-  if (work.chatInUse) return 'chat';
+  if (work.chatInUse || work.chatDraft) return 'chat';
   if (work.accountStep) return 'account';
   if (work.unsavedFiles) return 'files';
   if (work.sending) return 'sending';
@@ -131,7 +147,12 @@ String? webReloadBlocker(WebPageWork work) {
 /// What the Update button would throw away, each as one plain sentence. Empty
 /// when nothing would be lost: then it reloads without a question.
 List<String> webReloadLosses(WebPageWork work) => [
-  if (work.unsavedMoves) 'You have unsaved moves on a board.',
+  if (work.unsavedMoves)
+    'You have unsaved moves on a board.'
+  else if (work.gameWithoutAddress)
+    'The game on your board will not come back.',
+  if (work.drawings) 'Arrows you drew on a board will be gone.',
+  if (work.editorPosition) 'The position in your board editor will be gone.',
   if (work.filesOnlyHere)
     'Databases you added in this browser tab are not saved and will be gone.',
   if (work.engineGame) 'Your game against the computer will end.',
@@ -139,7 +160,7 @@ List<String> webReloadLosses(WebPageWork work) => [
   if (work.jobRunning) 'An import is still running.',
   if (work.sending) 'Your last change is still being saved.',
   if (work.accountStep) 'Your sign-in or purchase is not finished.',
-  if (work.typedText || work.chatInUse) 'Text you typed will be gone.',
+  if (work.typedText || work.chatDraft) 'Text you typed will be gone.',
   if (work.streamPlaying) 'The video will stop.',
   if (webReturningTabs(work).length < work.tabs.length)
     'Some of your open tabs will close.',
