@@ -26,7 +26,15 @@ export const EVENT_API_ORIGIN = 'https://chessever.com';
 const TTL_HEADER = 'X-ChessEver-Event-Edge-TTL';
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';
 const CACHEABLE_TTLS = new Set([10, 600]);
-const PATHS = new Set(['/api/events/directory', '/api/events/detail']);
+const PATHS = new Set(['/api/events/directory', '/api/events/detail', '/api/events/resolve']);
+// A broadcast's event address (/api/events/resolve?slug&id) changes only when
+// the catalog is edited, yet the website reads it from Postgres on every call
+// (3-5 s) and marks no TTL. Opening an event from Home or search waits for it
+// before the address bar and the event's sections can be shown, so the apex
+// keeps it itself: fresh for 10 minutes, then answered at once for a day
+// while one read replaces it. Only a 200 with a same-site event path is kept.
+const RESOLVE_PATH = '/api/events/resolve';
+const RESOLVE_TTL = 600;
 // Bump when the stored form changes.
 const KEY_PREFIX = `${EVENT_API_ORIGIN}/.chessever-apex-cache/events/v1`;
 const MAX_BODY = 4_000_000;
@@ -60,6 +68,7 @@ export function settleBudget(request, path, age) {
 // event page has no such refresh, so it is only served briefly past its TTL.
 export function staleSeconds(path, ttl) {
   if (path === '/api/events/directory') return 600;
+  if (path === RESOLVE_PATH) return 86_400;
   return ttl === 10 ? 30 : 3600;
 }
 
@@ -70,6 +79,11 @@ export function eventApiCacheKey(request) {
   if (origin && origin !== EVENT_API_ORIGIN) return null;
   const url = new URL(request.url);
   if (!PATHS.has(url.pathname)) return null;
+  // Legacy paths (?path=) are rare redirects; only the broadcast form is kept.
+  if (url.pathname === RESOLVE_PATH &&
+      (!url.searchParams.get('slug') || !url.searchParams.get('id') || url.searchParams.has('path'))) {
+    return null;
+  }
   const query = new URLSearchParams(url.searchParams);
   query.sort();
   const search = query.toString();
@@ -95,7 +109,9 @@ async function readUpstream(site, entry) {
   }
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > MAX_BODY) throw new Error('Event API response too large');
-  const ttl = Number(response.headers.get(TTL_HEADER));
+  const ttl = entry.path === RESOLVE_PATH
+    ? (response.status === 200 && resolvedEventPath(bytes) ? RESOLVE_TTL : null)
+    : Number(response.headers.get(TTL_HEADER));
   const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
   const cacheable = response.status === 200 && type === 'application/json' &&
     !response.headers.has('Set-Cookie') && CACHEABLE_TTLS.has(ttl);
@@ -112,13 +128,33 @@ async function readUpstream(site, entry) {
   };
 }
 
+function resolvedEventPath(bytes) {
+  try {
+    const path = JSON.parse(new TextDecoder().decode(bytes))?.path;
+    return typeof path === 'string' && /^\/events\/[^/?#]+(?:\/[a-z]+)?(?:\?[^#]*)?$/.test(path);
+  } catch {
+    return false;
+  }
+}
+
 function refresh(site, entry, cache) {
   let pending = inflight.get(entry.key);
   if (pending) return pending;
   pending = readUpstream(site, entry).then(async (result) => {
+    // A broadcast that lost its event address must stop opening that page at
+    // once, not after a day of stale answers. Only a server failure keeps it.
+    if (entry.path === RESOLVE_PATH && result.ttl === null && result.status < 500 && cache) {
+      try {
+        await cache.delete(entry.key);
+      } catch {
+        // An unavailable cache has nothing to remove.
+      }
+    }
     if (result.ttl !== null && cache) {
       const headers = new Headers(result.headers);
       headers.set(STORED_AT, String(result.storedAt));
+      // Resolve answers carry no TTL of their own; record the apex's.
+      headers.set(TTL_HEADER, String(result.ttl));
       headers.set('Cache-Control',
         `public, max-age=${result.ttl + staleSeconds(entry.path, result.ttl) + ERROR_GRACE_SECONDS}`);
       headers.delete('Set-Cookie');
