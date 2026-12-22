@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
@@ -270,24 +270,29 @@ void main() {
     },
   );
 
-  test('Reports history restores or clears both type and day', () async {
+  test('Reports history restores or clears type, day and filters', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     const shared = '/app/reports/brilliant?date=2026-10-20';
     await openDesktopWebLocation(Uri.parse(shared), container);
     final filtered = captureDesktopWebPage(container);
-    container.read(reportsGameTypeProvider.notifier).state = null;
-    container.read(reportsDateProvider.notifier).state = null;
+    container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+      q: 'carlsen',
+    );
     final all = captureDesktopWebPage(container);
 
     filtered();
-    expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
-    expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 20));
+    final restored = container.read(reportsQueryProvider);
+    expect(restored.types, ['brilliant']);
+    expect(restored.dateFrom, DateTime.utc(2026, 10, 20));
+    expect(restored.dateTo, DateTime.utc(2026, 10, 20));
     expect(container.read(desktopWebLocationProvider), shared);
     all();
-    expect(container.read(reportsGameTypeProvider), isNull);
-    expect(container.read(reportsDateProvider), isNull);
-    expect(container.read(desktopWebLocationProvider), '/app/reports');
+    expect(container.read(reportsQueryProvider), ReportsQuery(q: 'carlsen'));
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/app/reports/all?q=carlsen',
+    );
   });
 
   test('Likes view/day are navigable state', () async {

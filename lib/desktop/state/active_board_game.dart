@@ -10,6 +10,7 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
 import 'package:chessever/desktop/auth/web_prep_source_access.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
@@ -685,9 +686,9 @@ class BoardTabGamesContinuation {
     : kind = BoardTabGamesContinuationKind.localPgn,
       argument = source;
 
-  const BoardTabGamesContinuation.reports(Object reportsFeedKey)
+  const BoardTabGamesContinuation.reports(ReportsQuery query)
     : kind = BoardTabGamesContinuationKind.reports,
-      argument = reportsFeedKey;
+      argument = query;
 
   final BoardTabGamesContinuationKind kind;
 

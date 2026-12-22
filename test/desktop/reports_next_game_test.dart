@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_open.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -34,18 +35,20 @@ class _QueuedReportsRepository extends ReportsRepository {
   int _nextIndex = 0;
 
   @override
-  Future<ReportsPage> fetchPage({
+  ReportsPageRequest requestPage({
+    required ReportsQuery query,
     int pageSize = kReportsPageSize,
     ReportsCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
-  }) async {
+  }) {
     requestedCursors.add(after);
-    if (_nextIndex >= pages.length) {
-      return const ReportsPage(items: []);
-    }
-    return pages[_nextIndex++];
+    final page =
+        _nextIndex >= pages.length
+            ? const ReportsPage(items: [])
+            : pages[_nextIndex++];
+    return ReportsPageRequest(
+      future: Future<ReportsPage>.value(page),
+      cancel: () {},
+    );
   }
 }
 
@@ -163,7 +166,7 @@ void main() {
   testWidgets(
     'Reports sidebar loads further pages past the 28-game first page and skips filtered-out pages',
     (tester) async {
-      const feedKey = ReportsFeedKey(gameType: ReportGameType.brilliant);
+      final feedKey = ReportsQuery(types: const ['brilliant']);
       final page1Games = [
         for (var i = 0; i < 28; i++)
           _reportGame(
@@ -210,9 +213,7 @@ void main() {
         revealReportOnOpen: true,
         routeTitle: 'Reports · Brilliant',
         routeGames: initialSummaries,
-        routeGamesContinuation: const BoardTabGamesContinuation.reports(
-          feedKey,
-        ),
+        routeGamesContinuation: BoardTabGamesContinuation.reports(feedKey),
         gameListSelectedId: first.id,
       );
 
@@ -275,7 +276,7 @@ void main() {
   testWidgets(
     'Next game in Reports · Brilliant preserves revealReportOnOpen, seeks to each game story moment, and avoids redundant PGN fetches',
     (tester) async {
-      const feedKey = ReportsFeedKey(gameType: ReportGameType.brilliant);
+      final feedKey = ReportsQuery(types: const ['brilliant']);
       final g1 = _reportGame(
         'g1',
         finishedAt: day1,
@@ -328,9 +329,7 @@ void main() {
         viewSource: ChessboardView.forYou,
         routeTitle: 'Reports · Brilliant',
         routeGames: summaries,
-        routeGamesContinuation: const BoardTabGamesContinuation.reports(
-          feedKey,
-        ),
+        routeGamesContinuation: BoardTabGamesContinuation.reports(feedKey),
         gameListSelectedId: 'g1',
       );
 
@@ -388,7 +387,7 @@ void main() {
   testWidgets(
     'Next game in Reports · All keeps initialFen null instead of jumping to openGame.fen',
     (tester) async {
-      const feedKey = ReportsFeedKey();
+      const feedKey = ReportsQuery.empty;
       final g1 = _reportGame(
         'a1',
         finishedAt: day1,
@@ -473,7 +472,7 @@ void main() {
   testWidgets(
     'Next game at the last loaded report crosses page boundaries even when intermediate page sorts higher on the same day',
     (tester) async {
-      const feedKey = ReportsFeedKey(gameType: ReportGameType.brilliant);
+      final feedKey = ReportsQuery(types: const ['brilliant']);
       final lastOfPage1 = _reportGame(
         'day1-low',
         finishedAt: day1,
@@ -526,9 +525,7 @@ void main() {
         viewSource: ChessboardView.forYou,
         routeTitle: 'Reports · Brilliant',
         routeGames: [TournamentGameSummary.fromGamesTourModel(lastOfPage1)],
-        routeGamesContinuation: const BoardTabGamesContinuation.reports(
-          feedKey,
-        ),
+        routeGamesContinuation: BoardTabGamesContinuation.reports(feedKey),
         gameListSelectedId: 'day1-low',
       );
 
@@ -597,9 +594,11 @@ void main() {
   test(
     'DesktopBoardWindowPayload round-trips Reports continuation, reveal flag, and story plies',
     () {
-      final feedKey = ReportsFeedKey.normalized(
-        gameType: ReportGameType.brilliant,
-        day: DateTime.utc(2026, 12, 15, 14, 30),
+      final feedKey = ReportsQuery(
+        types: const ['brilliant'],
+        q: 'carlsen',
+        dateFrom: DateTime.utc(2026, 12, 15, 14, 30),
+        dateTo: DateTime.utc(2026, 12, 15, 14, 30),
       );
       final args = BoardTabGameArgs(
         gameId: 'g1',
@@ -629,7 +628,7 @@ void main() {
   test(
     'reportsFeedProvider stays alive while a Board tab holds its continuation and disposes when closed',
     () async {
-      const feedKey = ReportsFeedKey(gameType: ReportGameType.brilliant);
+      final feedKey = ReportsQuery(types: const ['brilliant']);
       final g1 = _reportGame('keep-1', finishedAt: day1, rating: 2800);
       final repository = _QueuedReportsRepository([
         ReportsPage(items: [g1], storyPlies: const {'keep-1': 7}),
@@ -647,7 +646,7 @@ void main() {
       // Attach a Board tab referencing this feed key, then release the pane
       // listener (as happens when clicking a card replaces the Reports tab).
       container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
-        'board-1': const BoardTabGameArgs(
+        'board-1': BoardTabGameArgs(
           gameId: 'keep-1',
           pgn: _pgnGame1,
           label: 'Alpha vs Beta',

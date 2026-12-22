@@ -1,103 +1,27 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
-/// The active report type: null browses every saved report. Top level (not
-/// auto-disposed) so the web URL (`/app/reports/<key>`) can read and write it
-/// and a reopened Reports tab keeps the reader's choice.
-final reportsGameTypeProvider = StateProvider<ReportGameType?>((ref) => null);
-
-/// UTC calendar day (from a shared date link); null browses every day.
-final reportsDateProvider = StateProvider<DateTime?>((ref) => null);
-
-/// Stable identity for one Reports feed stream (type + optional UTC day),
-/// shared between the Reports pane and any Board tab opened from it.
-@immutable
-class ReportsFeedKey {
-  const ReportsFeedKey({this.gameType, DateTime? day}) : _dayUtc = day;
-
-  factory ReportsFeedKey.normalized({ReportGameType? gameType, DateTime? day}) {
-    final utc = day?.toUtc();
-    return ReportsFeedKey(
-      gameType: gameType,
-      day: utc == null ? null : DateTime.utc(utc.year, utc.month, utc.day),
-    );
-  }
-
-  final ReportGameType? gameType;
-  final DateTime? _dayUtc;
-
-  DateTime? get day => _dayUtc;
-
-  String? get dayIso =>
-      _dayUtc == null
-          ? null
-          : '${_dayUtc.year.toString().padLeft(4, '0')}-'
-              '${_dayUtc.month.toString().padLeft(2, '0')}-'
-              '${_dayUtc.day.toString().padLeft(2, '0')}';
-
-  String get signature => '${gameType?.key ?? 'all'}:${dayIso ?? 'any'}';
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    if (gameType != null) 'gameType': gameType!.key,
-    if (dayIso != null) 'day': dayIso,
-  };
-
-  static ReportsFeedKey fromJson(Map<String, Object?> json) {
-    final rawType = json['gameType']?.toString();
-    final rawDay = json['day']?.toString().trim();
-    DateTime? parsedDay;
-    if (rawDay != null && rawDay.isNotEmpty) {
-      final dateOnly = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(rawDay);
-      if (dateOnly != null) {
-        parsedDay = DateTime.utc(
-          int.parse(dateOnly.group(1)!),
-          int.parse(dateOnly.group(2)!),
-          int.parse(dateOnly.group(3)!),
-        );
-      } else {
-        parsedDay = DateTime.tryParse(rawDay);
-      }
-    }
-    return ReportsFeedKey.normalized(
-      gameType: ReportGameType.fromKey(rawType),
-      day: parsedDay,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ReportsFeedKey &&
-          other.gameType == gameType &&
-          other._dayUtc == _dayUtc;
-
-  @override
-  int get hashCode => Object.hash(gameType, _dayUtc);
-
-  @override
-  String toString() => signature;
-}
-
-final reportsFeedKeyProvider = Provider<ReportsFeedKey>((ref) {
-  return ReportsFeedKey.normalized(
-    gameType: ref.watch(reportsGameTypeProvider),
-    day: ref.watch(reportsDateProvider),
-  );
-});
+/// The active Reports search and filters. Top level (not auto-disposed) so
+/// the web URL (`/app/reports/<key>?…`) and browser Back/Forward can read and
+/// write it. Filters do not persist across visits: Home's Reports door resets
+/// it, and only the address (a link, a reload, Back) brings a query back.
+final reportsQueryProvider = StateProvider<ReportsQuery>(
+  (ref) => ReportsQuery.empty,
+);
 
 const kReportsFirstPageMaxAge = Duration(minutes: 2);
 
-/// The All list's first page, cards parsed, kept for two idle minutes so a
-/// Home tile can warm it before the click and a reopened tab paints at once.
-/// Failures are released immediately so a later visit retries.
+/// The default list's first page, cards parsed, kept for two idle minutes so
+/// a reopened tab paints at once. Failures are released immediately so a
+/// later visit retries.
 final reportsFirstPageProvider = FutureProvider.autoDispose<ReportsPage>((
   ref,
 ) async {
@@ -105,7 +29,9 @@ final reportsFirstPageProvider = FutureProvider.autoDispose<ReportsPage>((
   final expiry = Timer(kReportsFirstPageMaxAge, link.close);
   ref.onDispose(expiry.cancel);
   try {
-    return await ref.watch(reportsRepositoryProvider).fetchPage();
+    return await ref
+        .watch(reportsRepositoryProvider)
+        .fetchPage(query: ReportsQuery.empty);
   } catch (_) {
     expiry.cancel();
     link.close();
@@ -115,44 +41,76 @@ final reportsFirstPageProvider = FutureProvider.autoDispose<ReportsPage>((
 
 class ReportsPaginationState {
   const ReportsPaginationState({
+    this.query = ReportsQuery.empty,
     this.items = const [],
     this.storyPlies = const {},
+    this.storyTypes = const {},
     this.isLoading = false,
     this.isRefreshing = false,
     this.hasMore = true,
     this.error,
+    this.errorRetryable = true,
     this.typesUnavailable = false,
+    this.searchUnavailable = false,
+    this.legacyFallback = false,
   });
 
+  final ReportsQuery query;
   final List<GamesTourModel> items;
 
-  /// Where the filtered story starts in each loaded game.
+  /// Where each loaded game's story starts in one-based plies.
   final Map<String, int> storyPlies;
+
+  /// Which selected report type each loaded game's story tells.
+  final Map<String, ReportGameType> storyTypes;
   final bool isLoading;
   final bool isRefreshing;
   final bool hasMore;
   final String? error;
 
+  /// False when retrying [error] would fail the same way (the server
+  /// rejected the query's parameters).
+  final bool errorRetryable;
+
   /// The backend cannot filter by report type yet; only All can load.
   final bool typesUnavailable;
+
+  /// The backend has no search RPC; only All, one type and one day load.
+  final bool searchUnavailable;
+
+  /// This list came from the legacy read, so search and filters are off.
+  final bool legacyFallback;
+
+  /// This list while another query's first page loads: still shown (the
+  /// pane dims it) but loading, and without its own error or Retry.
+  ReportsPaginationState asStale() => ReportsPaginationState(
+    query: query,
+    items: items,
+    storyPlies: storyPlies,
+    storyTypes: storyTypes,
+    isLoading: true,
+    hasMore: hasMore,
+    legacyFallback: legacyFallback,
+  );
 }
 
-/// Per-filter Reports pagination stream shared by [DesktopReportsPane] and any
-/// Board tab opened from it. Stays alive while an open Board tab references
-/// this key (even if the sidebar is collapsed or the Reports tab was replaced)
-/// and disposes once both the Reports pane and those Board tabs are gone.
+/// One Reports query's pagination stream, shared by the Reports pane and any
+/// Board tab opened from it (the board rail pages through the same server
+/// query). It stays alive while an open Board tab holds this query as its
+/// continuation, even after the Reports tab closed or moved on to another
+/// query, and disposes once neither the pane nor such a tab watches it.
 final reportsFeedProvider = StateNotifierProvider.autoDispose.family<
   ReportsPaginationNotifier,
   ReportsPaginationState,
-  ReportsFeedKey
->((ref, key) {
+  ReportsQuery
+>((ref, query) {
   KeepAliveLink? boardHold;
   void syncBoardHold(Map<String, BoardTabGameArgs> tabs) {
     final heldByBoard = tabs.values.any(
       (args) =>
           args.routeGamesContinuation?.kind ==
               BoardTabGamesContinuationKind.reports &&
-          args.routeGamesContinuation?.argument == key,
+          args.routeGamesContinuation?.argument == query,
     );
     if (heldByBoard) {
       boardHold ??= ref.keepAlive();
@@ -172,11 +130,10 @@ final reportsFeedProvider = StateNotifierProvider.autoDispose.family<
     boardHold = null;
   });
 
-  final useFirstPageCache = key.gameType == null && key.day == null;
+  final useFirstPageCache = query.isDefault;
   return ReportsPaginationNotifier(
     ref.watch(reportsRepositoryProvider),
-    gameType: key.gameType,
-    day: key.day,
+    query: query,
     firstPage:
         useFirstPageCache ? ref.read(reportsFirstPageProvider.future) : null,
     reloadFirstPage:
@@ -186,12 +143,36 @@ final reportsFeedProvider = StateNotifierProvider.autoDispose.family<
   );
 });
 
-final reportsPaginationProvider = Provider.autoDispose<ReportsPaginationState>((
-  ref,
-) {
-  final key = ref.watch(reportsFeedKeyProvider);
-  return ref.watch(reportsFeedProvider(key));
-});
+/// What the Reports pane shows for the active query. While a new query's
+/// first page is on its way, the list on screen stays (with its own query, so
+/// the pane dims it and a card opened from it keeps its own continuation)
+/// instead of a blank spinner. Its feed stays watched, so a Board tab opened
+/// from it attaches to the pages already loaded.
+final reportsPaginationProvider = NotifierProvider.autoDispose<
+  ReportsShownListNotifier,
+  ReportsPaginationState
+>(ReportsShownListNotifier.new);
+
+class ReportsShownListNotifier
+    extends AutoDisposeNotifier<ReportsPaginationState> {
+  /// The query whose list is on screen.
+  ReportsQuery? _shown;
+
+  @override
+  ReportsPaginationState build() {
+    final query = ref.watch(reportsQueryProvider);
+    final current = ref.watch(reportsFeedProvider(query));
+    final shown = _shown;
+    final waiting =
+        current.isLoading && current.items.isEmpty && current.error == null;
+    if (waiting && shown != null && shown != query) {
+      final previous = ref.watch(reportsFeedProvider(shown));
+      if (previous.items.isNotEmpty) return previous.asStale();
+    }
+    _shown = query;
+    return current;
+  }
+}
 
 /// Newest day first, then the highest average rating within the day, as on
 /// the phone. Every loaded card sorts together so a page boundary never
@@ -254,36 +235,43 @@ Map<String, int> reportBoardMovesBeforeMoment(Map<String, int> storyPlies) => {
     key: math.max(-1, value - 2),
 };
 
-/// One in-flight page at a time. Refresh supersedes earlier requests without
-/// letting a late response replace the fresh list or advance its cursor.
+/// One query's pages, one in flight at a time. A refresh or retry cancels the
+/// previous HTTP request and ignores its late answer.
 class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
   ReportsPaginationNotifier(
     this._repository, {
+    required ReportsQuery query,
     Future<ReportsPage>? firstPage,
-    this.reloadFirstPage,
-    this.gameType,
-    this.day,
-  }) : super(const ReportsPaginationState()) {
+    Future<ReportsPage> Function()? reloadFirstPage,
+  }) : _query = query,
+       _reloadFirstPage = reloadFirstPage,
+       super(ReportsPaginationState(query: query)) {
     unawaited(_fetch(reset: true, firstPage: firstPage));
   }
 
   final ReportsRepository _repository;
-  final ReportGameType? gameType;
-  final DateTime? day;
-  final Future<ReportsPage> Function()? reloadFirstPage;
+  final ReportsQuery _query;
+  final Future<ReportsPage> Function()? _reloadFirstPage;
+  ReportsPageRequest? _inFlight;
+  Future<void>? _inFlightFetch;
   ReportsCursor? _cursor;
   final Set<String> _seenIds = {};
   int _request = 0;
   bool _retryRefresh = true;
-  Future<void>? _inFlightFetch;
+
+  ReportsQuery get query => _query;
 
   Future<void> refresh() => _fetch(reset: true);
 
-  /// Waits for an already running fetch so a caller (such as Next Game at the
-  /// end of the loaded list) observes the incoming page instead of dropping.
+  /// Waits until no page is on its way, so a caller (such as Next Game at
+  /// the end of the loaded list) sees it arrive instead of giving up. A
+  /// refresh that cancels the awaited page is waited for too.
   Future<void> waitForInFlight() async {
-    final inFlight = _inFlightFetch;
-    if (inFlight != null) await inFlight;
+    while (mounted) {
+      final inFlight = _inFlightFetch;
+      if (inFlight == null) return;
+      await inFlight;
+    }
   }
 
   Future<void> loadNextPage() async {
@@ -293,9 +281,7 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
       await inFlight;
       return;
     }
-    if (state.isLoading || !state.hasMore || state.error != null) {
-      return;
-    }
+    if (state.isLoading || !state.hasMore || state.error != null) return;
     await _fetch(reset: false);
   }
 
@@ -304,27 +290,19 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
     await _fetch(reset: _retryRefresh);
   }
 
+  @override
+  void dispose() {
+    _inFlight?.cancel();
+    _inFlight = null;
+    super.dispose();
+  }
+
   Future<void> _fetch({
     required bool reset,
     Future<ReportsPage>? firstPage,
   }) async {
     if (!mounted) return;
-    final request = ++_request;
-    final after = reset ? null : _cursor;
-    _retryRefresh = reset;
-    state = ReportsPaginationState(
-      items: state.items,
-      storyPlies: state.storyPlies,
-      isLoading: true,
-      isRefreshing: reset && state.items.isNotEmpty,
-      hasMore: state.hasMore,
-    );
-    final run = _runFetch(
-      request: request,
-      reset: reset,
-      after: after,
-      firstPage: firstPage,
-    );
+    final run = _runFetch(reset: reset, firstPage: firstPage);
     _inFlightFetch = run;
     try {
       await run;
@@ -334,38 +312,42 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
   }
 
   Future<void> _runFetch({
-    required int request,
     required bool reset,
-    required ReportsCursor? after,
     Future<ReportsPage>? firstPage,
   }) async {
+    final request = ++_request;
+    final query = _query;
+    final after = reset ? null : _cursor;
+    final sameQuery = state.query == query;
+    final keepLegacy = sameQuery && state.legacyFallback;
+    _retryRefresh = reset;
+    _inFlight?.cancel();
+    _inFlight = null;
+    state = ReportsPaginationState(
+      query: query,
+      items: state.items,
+      storyPlies: state.storyPlies,
+      storyTypes: state.storyTypes,
+      isLoading: true,
+      isRefreshing: reset && state.items.isNotEmpty,
+      hasMore: reset ? true : state.hasMore,
+      legacyFallback: keepLegacy,
+    );
     try {
-      final selectedDay = day;
-      final page =
-          await (firstPage ??
-              (reset && reloadFirstPage != null
-                  ? reloadFirstPage!()
-                  : _repository.fetchPage(
-                    after: after,
-                    gameType: gameType,
-                    since:
-                        selectedDay == null
-                            ? null
-                            : DateTime.utc(
-                              selectedDay.year,
-                              selectedDay.month,
-                              selectedDay.day,
-                            ),
-                    until:
-                        selectedDay == null
-                            ? null
-                            : DateTime.utc(
-                              selectedDay.year,
-                              selectedDay.month,
-                              selectedDay.day + 1,
-                            ),
-                  )));
-      if (!mounted || request != _request) return;
+      final future =
+          firstPage ??
+          (reset && _reloadFirstPage != null
+              ? _reloadFirstPage()
+              : () {
+                final request = _repository.requestPage(
+                  query: query,
+                  after: after,
+                );
+                _inFlight = request;
+                return request.future;
+              }());
+      final page = await future;
+      if (!mounted || request != _request || query != _query) return;
       if (page.nextCursor != null && page.nextCursor == after) {
         throw StateError('Report pagination did not advance');
       }
@@ -377,28 +359,50 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
       ];
       _cursor = page.nextCursor;
       state = ReportsPaginationState(
+        query: query,
         items: List.unmodifiable(items),
         storyPlies: Map.unmodifiable({
           if (!reset) ...state.storyPlies,
           ...page.storyPlies,
         }),
+        storyTypes: Map.unmodifiable({
+          if (!reset) ...state.storyTypes,
+          ...page.storyTypes,
+        }),
         hasMore: page.nextCursor != null,
+        legacyFallback: page.legacyFallback,
       );
     } catch (error) {
-      if (!mounted || request != _request) return;
+      if (!mounted || request != _request || query != _query) return;
+      if (error is ReportRequestCancelled) return;
+      final typesUnavailable = error is ReportGameTypesUnavailable;
+      final searchUnavailable = error is ReportSearchUnavailable;
+      final requestError = error is ReportsRequestException ? error : null;
+      final message =
+          typesUnavailable
+              ? 'Report filters are not available yet. Choose All to browse reports.'
+              : searchUnavailable
+              ? "Search isn't available right now"
+              : requestError != null && !requestError.retryable
+              ? requestError.message
+              : state.items.isEmpty
+              ? requestError?.message ?? "Couldn't load reports"
+              : reset
+              ? "Couldn't refresh reports"
+              : "Couldn't load more reports";
+      // A failed refresh keeps the list it was refreshing (a Board tab may be
+      // paging through it); only the error is new.
       state = ReportsPaginationState(
+        query: query,
         items: state.items,
         storyPlies: state.storyPlies,
+        storyTypes: state.storyTypes,
         hasMore: state.hasMore,
-        typesUnavailable: error is ReportGameTypesUnavailable,
-        error:
-            error is ReportGameTypesUnavailable
-                ? 'Report filters are not available yet. Choose All to browse reports.'
-                : state.items.isEmpty
-                ? "Couldn't load reports"
-                : reset
-                ? "Couldn't refresh reports"
-                : "Couldn't load more reports",
+        typesUnavailable: typesUnavailable,
+        searchUnavailable: searchUnavailable,
+        legacyFallback: keepLegacy,
+        error: message,
+        errorRetryable: requestError?.retryable ?? true,
       );
     }
   }

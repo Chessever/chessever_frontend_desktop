@@ -9,6 +9,7 @@ import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -279,16 +280,14 @@ void main() {
       const players = '/app/likes/week?view=players';
       expect(path(), players);
       await visit('/app/reports/brilliant?date=2026-10-20');
-      container.read(reportsGameTypeProvider.notifier).state = null;
-      container.read(reportsDateProvider.notifier).state = null;
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery.empty;
       await flush();
       expect(path(), '/app/reports');
       await traverse(() => history.back());
       expect(path(), players);
       await traverse(() => history.forward());
       expect(path(), '/app/reports');
-      expect(container.read(reportsGameTypeProvider), isNull);
-      expect(container.read(reportsDateProvider), isNull);
+      expect(container.read(reportsQueryProvider).isDefault, isTrue);
       await headerBack();
       expect(path(), players);
       await headerBack();
@@ -331,7 +330,9 @@ void main() {
     'a shared report still has a Home fallback after changing filters',
     () async {
       await start('/app/reports/brilliant?date=2026-10-20');
-      container.read(reportsDateProvider.notifier).state = null;
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        types: const ['brilliant'],
+      );
       await flush();
       expect(path(), '/app/reports/brilliant');
       expect(WebUrlSync.goBackFromWorkspace(), isFalse);

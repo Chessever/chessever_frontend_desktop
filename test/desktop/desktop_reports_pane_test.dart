@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -12,7 +13,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/panes/desktop_reports_pane.dart';
 import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/reports/reports_name_lookup.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/reports/reports_repository.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
@@ -36,31 +39,152 @@ const _kFen =
     'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
 
 class _FakeReportsRepository extends ReportsRepository {
-  _FakeReportsRepository(this.pages)
+  _FakeReportsRepository(this.pages, {this.legacyFallback = false})
     : super(client: () => throw UnimplementedError('no network in tests'));
 
-  /// Pages by type; a missing type answers an empty last page.
-  final Map<ReportGameType?, ReportsPage> pages;
-  final List<ReportGameType?> requested = [];
+  /// Pages by type (or queryKey); a missing key answers an empty last page.
+  final Map<Object?, ReportsPage> pages;
+  final bool legacyFallback;
+  final List<ReportsQuery> requested = [];
   final List<ReportsCursor?> cursors = [];
 
   /// Pages answered after a cursor, in order.
   List<ReportsPage> laterPages = const [];
 
+  Object? _key(ReportsQuery query) {
+    final onlyType =
+        query.q.isEmpty &&
+        query.types.length <= 1 &&
+        // One type is a tab, not a filter.
+        query.activeFilterCount == 0;
+    if (onlyType) {
+      if (query.types.isEmpty) return null;
+      return ReportGameType.fromKey(query.types.single);
+    }
+    return query.queryKey;
+  }
+
   @override
-  Future<ReportsPage> fetchPage({
+  ReportsPageRequest requestPage({
+    required ReportsQuery query,
     int pageSize = kReportsPageSize,
     ReportsCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
-  }) async {
-    requested.add(gameType);
+  }) {
+    return ReportsPageRequest(future: _answer(query, after), cancel: () {});
+  }
+
+  Future<ReportsPage> _answer(ReportsQuery query, ReportsCursor? after) async {
+    requested.add(query);
     cursors.add(after);
     if (after != null) {
       return laterPages[cursors.whereType<Object>().length - 1];
     }
-    return pages[gameType] ?? const ReportsPage(items: []);
+    final page = pages[_key(query)] ?? const ReportsPage(items: []);
+    return legacyFallback
+        ? ReportsPage(
+          items: page.items,
+          nextCursor: page.nextCursor,
+          storyPlies: page.storyPlies,
+          storyTypes: page.storyTypes,
+          legacyFallback: true,
+        )
+        : page;
+  }
+}
+
+class _UnavailableSearchRepository extends _FakeReportsRepository {
+  _UnavailableSearchRepository(super.pages);
+
+  @override
+  ReportsPageRequest requestPage({
+    required ReportsQuery query,
+    int pageSize = kReportsPageSize,
+    ReportsCursor? after,
+  }) {
+    if (query.isDefault) {
+      return super.requestPage(query: query, pageSize: pageSize, after: after);
+    }
+    return ReportsPageRequest(
+      future: Future<ReportsPage>.error(const ReportSearchUnavailable()),
+      cancel: () {},
+    );
+  }
+}
+
+/// Holds chosen first pages until the test answers them, and fails chosen
+/// requests.
+class _ScriptedReportsRepository extends _FakeReportsRepository {
+  _ScriptedReportsRepository(super.pages);
+
+  /// First pages by queryKey, answered when the test completes them.
+  final Map<String, Completer<ReportsPage>> gates = {};
+
+  /// The error a request fails with, or null to answer it.
+  Object? Function(ReportsQuery query, ReportsCursor? after)? failWith;
+
+  @override
+  ReportsPageRequest requestPage({
+    required ReportsQuery query,
+    int pageSize = kReportsPageSize,
+    ReportsCursor? after,
+  }) {
+    final error = failWith?.call(query, after);
+    if (error != null) {
+      requested.add(query);
+      cursors.add(after);
+      return ReportsPageRequest(
+        future: Future<ReportsPage>.error(error),
+        cancel: () {},
+      );
+    }
+    final gate = gates[query.queryKey];
+    if (gate != null && after == null) {
+      requested.add(query);
+      cursors.add(after);
+      return ReportsPageRequest(future: gate.future, cancel: () {});
+    }
+    return super.requestPage(query: query, pageSize: pageSize, after: after);
+  }
+}
+
+class _FakeNameLookup implements ReportsNameLookup {
+  _FakeNameLookup({
+    this.events = const [],
+    this.tours = const {},
+    this.eventLabel,
+  });
+
+  final List<ReportsEventOption> events;
+  final Map<String, List<String>> tours;
+  final String? eventLabel;
+
+  /// When set, player lookups wait for it.
+  Completer<String?>? playerGate;
+  final List<int> playerCalls = [];
+  final List<List<String>> eventCalls = [];
+
+  @override
+  Future<String?> playerName(int fideId) async {
+    playerCalls.add(fideId);
+    final gate = playerGate;
+    if (gate != null) return gate.future;
+    return null;
+  }
+
+  @override
+  Future<List<ReportsEventOption>> searchEvents(String query) async => [
+    for (final event in events)
+      if (event.name.toLowerCase().contains(query.toLowerCase())) event,
+  ];
+
+  @override
+  Future<List<String>> tourIdsForEvent(String eventId) async =>
+      tours[eventId] ?? const [];
+
+  @override
+  Future<String?> eventName(List<String> tourIds) async {
+    eventCalls.add(tourIds);
+    return eventLabel;
   }
 }
 
@@ -133,7 +257,7 @@ GamesTourModel _game(String id, DateTime finished, {int rating = 2700}) =>
 
 Future<(_FakeReportsRepository, ProviderContainer)> _pump(
   WidgetTester tester, {
-  required Map<ReportGameType?, ReportsPage> pages,
+  required Map<Object?, ReportsPage> pages,
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
 }) async {
   return _pumpWith(tester, _FakeReportsRepository(pages), viewMode: viewMode);
@@ -144,6 +268,7 @@ Future<(_FakeReportsRepository, ProviderContainer)> _pumpWith(
   _FakeReportsRepository repository, {
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
   Size? phoneSize,
+  ReportsNameLookup? names,
 }) async {
   tester.view.physicalSize = phoneSize ?? const Size(1440, 900);
   tester.view.devicePixelRatio = 1;
@@ -160,6 +285,7 @@ Future<(_FakeReportsRepository, ProviderContainer)> _pumpWith(
           () => _NoEvalBoardSettings(viewMode),
         ),
         engineSettingsProviderNew.overrideWith(_NoGaugeEngineSettings.new),
+        if (names != null) reportsNameLookupProvider.overrideWithValue(names),
       ],
       child: MaterialApp(
         builder:
@@ -202,7 +328,7 @@ Future<(_FakeReportsRepository, ProviderContainer)> _pumpWith(
 Future<ProviderContainer> _pumpGrid(
   WidgetTester tester,
   double width,
-  Map<ReportGameType?, ReportsPage> pages,
+  Map<Object?, ReportsPage> pages,
 ) async {
   final phone = width < 600;
   tester.view.physicalSize = Size(width, phone ? 760 : 860);
@@ -361,7 +487,7 @@ void main() {
       await tester.ensureVisible(find.text('Brilliant'));
       await tester.tap(find.text('Brilliant'));
       await tester.pumpAndSettle();
-      expect(repository.requested.last, ReportGameType.brilliant);
+      expect(repository.requested.last.types, ['brilliant']);
       expect(find.byType(LiveDesktopGameCard), findsOneWidget);
       if (shots != null) {
         tester.view.physicalSize = const Size(390, 800);
@@ -369,10 +495,10 @@ void main() {
       }
       await tester.tap(find.text('Brilliant'));
       await tester.pumpAndSettle();
-      expect(container.read(reportsGameTypeProvider), isNull);
+      expect(container.read(reportsQueryProvider).types, isEmpty);
       await tester.tap(find.text('Missed Chance'));
       await tester.pumpAndSettle();
-      expect(repository.requested.last, ReportGameType.missedChance);
+      expect(repository.requested.last.types, ['missed_chance']);
       expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
       if (shots != null) {
         await capturePhoneShot(tester, shots, 'reports-missed');
@@ -380,12 +506,18 @@ void main() {
       await _settle(tester);
     });
 
-    testWidgets('search expands matching folds, then restores prior folds', (
+    testWidgets('search asks the server and restores prior folds on close', (
       tester,
     ) async {
+      final carlsen = ReportsQuery(q: 'Carlsen');
+      final nobody = ReportsQuery(q: 'nobody');
       await _pumpWith(
         tester,
-        _FakeReportsRepository({null: ReportsPage(items: games)}),
+        _FakeReportsRepository({
+          null: ReportsPage(items: games),
+          carlsen.queryKey: ReportsPage(items: [games.first]),
+          nobody.queryKey: const ReportsPage(items: []),
+        }),
         phoneSize: const Size(390, 800),
       );
       await tester.tap(find.text('Today'));
@@ -397,6 +529,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('event-search')));
       await tester.pump(const Duration(milliseconds: 240));
       await tester.enterText(find.byType(EditableText), 'Carlsen');
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
       final match = tester.widget<LiveDesktopGameCard>(
         find.byType(LiveDesktopGameCard),
@@ -406,6 +539,7 @@ void main() {
         await capturePhoneShot(tester, shots, 'reports-search');
       }
       await tester.enterText(find.byType(EditableText), 'nobody');
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
       expect(find.text('No reports with "nobody"'), findsOneWidget);
       await tester.tap(
@@ -413,6 +547,7 @@ void main() {
           (w) => w is PhoneEventButton && w.label == 'Close search',
         ),
       );
+      await tester.pump();
       await tester.pump();
       expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
       expect(find.byType(EditableText), findsNothing);
@@ -469,18 +604,16 @@ void main() {
           }),
           phoneSize: const Size(320, 568),
         );
-        container.read(reportsGameTypeProvider.notifier).state =
-            ReportGameType.marathon;
+        container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+          types: const ['marathon'],
+        );
         await tester.pumpAndSettle();
         final chip = find.text('Marathon');
         expect(chip.hitTestable(), findsOneWidget);
         await tester.longPress(chip);
         await tester.pumpAndSettle();
         expect(find.text('Share reports'), findsOneWidget);
-        expect(
-          container.read(reportsGameTypeProvider),
-          ReportGameType.marathon,
-        );
+        expect(container.read(reportsQueryProvider).types, ['marathon']);
         await _settle(tester);
       },
     );
@@ -495,7 +628,8 @@ void main() {
       repository.pages[null] = ReportsPage(items: games);
       await tester.dragFrom(const Offset(120, 140), const Offset(0, 320));
       await tester.pumpAndSettle();
-      expect(repository.requested, [null, null]);
+      expect(repository.requested, hasLength(2));
+      expect(repository.requested.every((q) => q.isDefault), isTrue);
       expect(find.byType(LiveDesktopGameCard), findsNWidgets(4));
       await _settle(tester);
     });
@@ -508,12 +642,10 @@ void main() {
         _FakeReportsRepository({}),
         phoneSize: const Size(320, 568),
       );
-      container.read(reportsGameTypeProvider.notifier).state =
-          ReportGameType.brilliant;
-      container.read(reportsDateProvider.notifier).state = DateTime.utc(
-        2026,
-        1,
-        9,
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        types: const ['brilliant'],
+        dateFrom: DateTime.utc(2026, 1, 9),
+        dateTo: DateTime.utc(2026, 1, 9),
       );
       await tester.pumpAndSettle();
       expect(find.text('Jan 9, 2026'), findsOneWidget);
@@ -521,12 +653,38 @@ void main() {
       repository.pages[ReportGameType.brilliant] = ReportsPage(
         items: [games.first],
       );
-      await tester.tap(find.byKey(const ValueKey('reports_clear_date')));
+      await tester.tap(find.byKey(const ValueKey('reports_filter_chip_date')));
       await tester.pumpAndSettle();
-      expect(container.read(reportsDateProvider), isNull);
-      expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
+      expect(container.read(reportsQueryProvider).dateFrom, isNull);
+      expect(container.read(reportsQueryProvider).types, ['brilliant']);
       expect(find.text('Jan 9, 2026'), findsNothing);
       expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('Clear all keeps the chosen category chip', (tester) async {
+      final (_, container) = await _pumpWith(
+        tester,
+        _FakeReportsRepository({}),
+        phoneSize: const Size(390, 800),
+      );
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        types: const ['brilliant'],
+        timeControls: const ['blitz'],
+        dateFrom: DateTime.utc(2026, 1, 9),
+        dateTo: DateTime.utc(2026, 1, 9),
+      );
+      await tester.pumpAndSettle();
+      final clearAll = find.byKey(const ValueKey('reports_clear_all_filters'));
+      await tester.ensureVisible(clearAll);
+      await tester.pumpAndSettle();
+      await tester.tap(clearAll);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(reportsQueryProvider),
+        ReportsQuery(types: const ['brilliant']),
+      );
+      expect(find.text('No Brilliant reports yet'), findsOneWidget);
       await _settle(tester);
     });
   });
@@ -548,7 +706,8 @@ void main() {
           ),
         },
       );
-      expect(repository.requested, [null]);
+      expect(repository.requested, hasLength(1));
+      expect(repository.requested.single.isDefault, isTrue);
       expect(tester.takeException(), isNull);
       final cards =
           tester
@@ -559,7 +718,6 @@ void main() {
       expect(cards.every((c) => !c.streamingEnabled), isTrue);
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('Yesterday'), findsOneWidget);
-      expect(find.text('2 reports'), findsOneWidget);
       expect(find.byType(DesktopGameCardsSliverFlow), findsNWidgets(2));
       if (mode == GamesListViewMode.gamesCard) {
         // Board cards are tall; the end of the list is built only near it.
@@ -605,8 +763,8 @@ void main() {
     await tester.tap(find.text('Brilliant'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
-    expect(repository.requested.last, ReportGameType.brilliant);
+    expect(container.read(reportsQueryProvider).types, ['brilliant']);
+    expect(repository.requested.last.types, ['brilliant']);
     expect(find.text(ReportGameType.brilliant.description), findsNothing);
     final cards = tester.widgetList<LiveDesktopGameCard>(
       find.byType(LiveDesktopGameCard),
@@ -617,31 +775,43 @@ void main() {
     // The active type pressed again goes back to All.
     await tester.tap(find.text('Brilliant'));
     await tester.pump();
-    expect(container.read(reportsGameTypeProvider), isNull);
+    expect(container.read(reportsQueryProvider).types, isEmpty);
     await _settle(tester);
   });
 
-  testWidgets('player search filters loaded reports and can be cleared', (
+  testWidgets('search asks the server after the debounce and can be cleared', (
     tester,
   ) async {
-    await _pump(
+    final whiteTwo = ReportsQuery(q: 'White two');
+    final nobody = ReportsQuery(q: 'nobody');
+    final (repository, container) = await _pump(
       tester,
       pages: {
         null: ReportsPage(items: [_game('one', today), _game('two', today)]),
+        whiteTwo.queryKey: ReportsPage(items: [_game('two', today)]),
+        nobody.queryKey: const ReportsPage(items: []),
       },
     );
     await tester.enterText(find.byType(EditableText), 'White two');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(container.read(reportsQueryProvider).q, isEmpty);
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.pump();
+    expect(container.read(reportsQueryProvider).q, 'White two');
+    expect(repository.requested.last.q, 'White two');
     final cards = tester.widgetList<LiveDesktopGameCard>(
       find.byType(LiveDesktopGameCard),
     );
     expect(cards.map((c) => c.game.gameId), ['two']);
 
     await tester.enterText(find.byType(EditableText), 'nobody');
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
     expect(find.text('No reports with "nobody"'), findsOneWidget);
     await tester.tap(find.text('Clear search'));
     await tester.pump();
+    await tester.pump();
+    expect(container.read(reportsQueryProvider).q, isEmpty);
     expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
     await _settle(tester);
   });
@@ -671,19 +841,19 @@ void main() {
   testWidgets('the report types fold into a bar while the list scrolls', (
     tester,
   ) async {
+    final dayQuery = ReportsQuery(
+      dateFrom: DateTime.utc(today.year, today.month, today.day),
+      dateTo: DateTime.utc(today.year, today.month, today.day),
+    );
     final (_, container) = await _pump(
       tester,
       pages: {
-        null: ReportsPage(
+        dayQuery.queryKey: ReportsPage(
           items: [for (var i = 0; i < 40; i++) _game('g$i', today)],
         ),
       },
     );
-    container.read(reportsDateProvider.notifier).state = DateTime.utc(
-      today.year,
-      today.month,
-      today.day,
-    );
+    container.read(reportsQueryProvider.notifier).state = dayQuery;
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(CollapsingHeaderLayout), findsOneWidget);
@@ -717,7 +887,9 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('reports_clear_date_collapsed')).hitTestable(),
+      find
+          .byKey(const ValueKey('reports_clear_filters_collapsed'))
+          .hitTestable(),
       findsOneWidget,
     );
 
@@ -754,19 +926,19 @@ void main() {
         tester,
       ) async {
         final phone = width < 600;
+        final dayQuery = ReportsQuery(
+          dateFrom: DateTime.utc(today.year, today.month, today.day),
+          dateTo: DateTime.utc(today.year, today.month, today.day),
+        );
         final container = await _pumpGrid(tester, width, {
-          null: ReportsPage(
+          dayQuery.queryKey: ReportsPage(
             items: [
               for (var i = 0; i < 6; i++) _game('t$i', today),
               for (var i = 0; i < 6; i++) _game('y$i', yesterday),
             ],
           ),
         });
-        container.read(reportsDateProvider.notifier).state = DateTime.utc(
-          today.year,
-          today.month,
-          today.day,
-        );
+        container.read(reportsQueryProvider.notifier).state = dayQuery;
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pump(const Duration(milliseconds: 300));
         final name = '${width.toInt()}';
@@ -784,7 +956,7 @@ void main() {
             final title = tester.getRect(find.text('Reports').first);
             final card = tester.getRect(find.byType(LiveDesktopGameCard).first);
             final pinned = tester.getRect(
-              find.byKey(const ValueKey('reports_clear_date')),
+              find.byKey(const ValueKey('reports_filter_chip_date')),
             );
             expect(title.left, closeTo(inset, 0.5));
             expect(card.left, closeTo(inset, 0.5));
@@ -805,5 +977,597 @@ void main() {
     await _pump(tester, pages: const {});
     expect(find.text('No reports yet'), findsOneWidget);
     await _settle(tester);
+  });
+
+  testWidgets('the filter dialog applies types and filters as one query', (
+    tester,
+  ) async {
+    final query = ReportsQuery(
+      types: const ['brilliant', 'comeback'],
+      timeControls: const ['blitz'],
+    );
+    final (repository, container) = await _pump(
+      tester,
+      pages: {query.queryKey: const ReportsPage(items: [])},
+    );
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('reports_filter_type_brilliant')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('reports_filter_type_comeback')),
+    );
+    await tester.ensureVisible(find.text('Blitz'));
+    await tester.tap(find.text('Blitz'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(container.read(reportsQueryProvider).types, [
+      'brilliant',
+      'comeback',
+    ]);
+    expect(container.read(reportsQueryProvider).timeControls, ['blitz']);
+    expect(repository.requested.last.types, ['brilliant', 'comeback']);
+    expect(find.text('No reports match these filters'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reports_filter_chip_types')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('reports_filter_chip_tc')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('reports_filter_chip_tc')));
+    await tester.pumpAndSettle();
+    expect(container.read(reportsQueryProvider).timeControls, isEmpty);
+    expect(container.read(reportsQueryProvider).types, [
+      'brilliant',
+      'comeback',
+    ]);
+    await _settle(tester);
+  });
+
+  testWidgets('a backend without the RPC says search is unavailable', (
+    tester,
+  ) async {
+    final repository = _FakeReportsRepository({
+      null: ReportsPage(items: [_game('one', today)]),
+    }, legacyFallback: true);
+    await _pumpWith(tester, repository);
+    expect(
+      find.byKey(const ValueKey('reports_search_unavailable')),
+      findsOneWidget,
+    );
+    expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+    // The filter button is disabled, so no dialog opens.
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('REPORT TYPES'), findsNothing);
+    await _settle(tester);
+  });
+
+  testWidgets('a filtered query on a backend without the RPC asks to clear', (
+    tester,
+  ) async {
+    final repository = _UnavailableSearchRepository({
+      null: ReportsPage(items: [_game('one', today)]),
+    });
+    await _pumpWith(tester, repository);
+    await tester.enterText(find.byType(EditableText), 'carlsen');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(find.text("Search isn't available right now"), findsOneWidget);
+    expect(find.text('Clear search and filters'), findsOneWidget);
+    await tester.tap(find.text('Clear search and filters'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+    await _settle(tester);
+  });
+
+  group('Reports search and filter audit', () {
+    Finder dialogField(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byType(EditableText),
+    );
+
+    testWidgets('Clear all keeps a single report type and drops several', (
+      tester,
+    ) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        types: const ['brilliant'],
+        timeControls: const ['blitz'],
+        feds: const ['NOR'],
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reports_clear_all_filters')));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(reportsQueryProvider),
+        ReportsQuery(types: const ['brilliant']),
+      );
+      // One type is a tab: the empty list names it.
+      expect(find.text('No Brilliant reports yet'), findsOneWidget);
+
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        types: const ['brilliant', 'comeback'],
+        timeControls: const ['blitz'],
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reports_clear_all_filters')));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsQueryProvider), ReportsQuery.empty);
+      await _settle(tester);
+    });
+
+    testWidgets("the dialog's Clear all keeps the search and the type tab", (
+      tester,
+    ) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        q: 'carlsen',
+        types: const ['brilliant'],
+        timeControls: const ['blitz'],
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(reportsQueryProvider),
+        ReportsQuery(q: 'carlsen', types: const ['brilliant']),
+      );
+      await _settle(tester);
+    });
+
+    testWidgets('the active filters stay while an empty list loads', (
+      tester,
+    ) async {
+      final repository = _ScriptedReportsRepository({});
+      final filtered = ReportsQuery(
+        timeControls: const ['blitz'],
+        feds: const ['NOR'],
+      );
+      repository.gates[filtered.queryKey] = Completer<ReportsPage>();
+      final (_, container) = await _pumpWith(tester, repository);
+      container.read(reportsQueryProvider.notifier).state = filtered;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(container.read(reportsPaginationProvider).isLoading, isTrue);
+      expect(find.byKey(const ValueKey('reports_filter_chip_tc')), findsOne);
+      expect(find.byKey(const ValueKey('reports_filter_chip_fed')), findsOne);
+      expect(
+        find.byKey(const ValueKey('reports_clear_all_filters')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('reports_clear_all_filters')));
+      await tester.pump();
+      expect(container.read(reportsQueryProvider), ReportsQuery.empty);
+      await _settle(tester);
+    });
+
+    testWidgets('a search that is off cannot be focused or typed into', (
+      tester,
+    ) async {
+      final repository = _FakeReportsRepository({
+        null: ReportsPage(items: [_game('one', today)]),
+      }, legacyFallback: true);
+      final (_, container) = await _pumpWith(tester, repository);
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      field.focusNode.requestFocus();
+      await tester.pump();
+      expect(field.focusNode.hasFocus, isFalse);
+      await tester.tap(find.byType(EditableText), warnIfMissed: false);
+      await tester.pump();
+      expect(field.focusNode.hasFocus, isFalse);
+      expect(container.read(reportsQueryProvider).q, isEmpty);
+      expect(repository.requested, hasLength(1));
+      await _settle(tester);
+    });
+
+    testWidgets('federation and title codes are checked before Apply', (
+      tester,
+    ) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(dialogField('reports_filter_fed'));
+      await tester.enterText(dialogField('reports_filter_fed'), 'NORWAY, US');
+      await tester.enterText(dialogField('reports_filter_title'), 'GM1');
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      // Still open, each field saying what is wrong.
+      expect(find.text('REPORT TYPES'), findsOneWidget);
+      expect(
+        find.text('Use three-letter federation codes, e.g. NOR, USA'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Use titles of letters only, e.g. GM, WIM'),
+        findsOneWidget,
+      );
+      expect(container.read(reportsQueryProvider), ReportsQuery.empty);
+
+      // Commas and spaces both split.
+      await tester.enterText(dialogField('reports_filter_fed'), 'nor usa,ind');
+      await tester.enterText(dialogField('reports_filter_title'), 'gm wgm');
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(find.text('REPORT TYPES'), findsNothing);
+      expect(container.read(reportsQueryProvider).feds, ['IND', 'NOR', 'USA']);
+      expect(container.read(reportsQueryProvider).titles, ['GM', 'WGM']);
+      await _settle(tester);
+    });
+
+    testWidgets('a linked player is named once without reloading the list', (
+      tester,
+    ) async {
+      final names = _FakeNameLookup()..playerGate = Completer<String?>();
+      final linked = ReportsQuery(fideId: 1503014);
+      final repository = _FakeReportsRepository({
+        linked.queryKey: ReportsPage(items: [_game('a', today)]),
+      });
+      final (_, container) = await _pumpWith(tester, repository, names: names);
+      container.read(reportsQueryProvider.notifier).state = linked;
+      await tester.pumpAndSettle();
+      expect(find.text('Player 1503014'), findsOneWidget);
+      final requests = repository.requested.length;
+
+      names.playerGate!.complete('Carlsen, Magnus');
+      await tester.pumpAndSettle();
+      expect(
+        container.read(reportsQueryProvider).playerName,
+        'Carlsen, Magnus',
+      );
+      expect(find.text('Player: Carlsen, Magnus'), findsOneWidget);
+      expect(names.playerCalls, [1503014]);
+      expect(repository.requested, hasLength(requests));
+      expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('a player Gamebase cannot name is named by a loaded game', (
+      tester,
+    ) async {
+      final names = _FakeNameLookup();
+      final linked = ReportsQuery(fideId: 1503014);
+      final game = _game('a', today).copyWith(
+        whitePlayer: PlayerCard(
+          name: 'Magnus Carlsen',
+          federation: 'NOR',
+          title: 'GM',
+          rating: 2831,
+          countryCode: 'NOR',
+          fideId: 1503014,
+          team: null,
+        ),
+      );
+      final repository = _FakeReportsRepository({
+        linked.queryKey: ReportsPage(items: [game]),
+      });
+      final (_, container) = await _pumpWith(tester, repository, names: names);
+      container.read(reportsQueryProvider.notifier).state = linked;
+      await tester.pumpAndSettle();
+      expect(container.read(reportsQueryProvider).playerName, 'Magnus Carlsen');
+      expect(find.text('Player: Magnus Carlsen'), findsOneWidget);
+      expect(names.playerCalls, [1503014]);
+      await _settle(tester);
+    });
+
+    testWidgets('the event picker filters by every tour of the event', (
+      tester,
+    ) async {
+      final names = _FakeNameLookup(
+        events: const [
+          ReportsEventOption(id: 'gb1', name: 'Norway Chess 2026'),
+          ReportsEventOption(id: 'gb2', name: 'Tata Steel 2026'),
+        ],
+        tours: const {
+          'gb1': ['tourB', 'tourA'],
+        },
+      );
+      final (repository, container) = await _pumpWith(
+        tester,
+        _FakeReportsRepository({}),
+        names: names,
+      );
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      final search = dialogField('reports_filter_event_search');
+      await tester.ensureVisible(search);
+      await tester.enterText(search, 'norway');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Tata Steel 2026'), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reports_filter_event_gb1')),
+      );
+      await tester.tap(find.byKey(const ValueKey('reports_filter_event_gb1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reports_filter_event_selected')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      final query = container.read(reportsQueryProvider);
+      expect(query.tourIds, ['tourA', 'tourB']);
+      expect(query.eventName, 'Norway Chess 2026');
+      expect(repository.requested.last.tourIds, ['tourA', 'tourB']);
+      expect(find.text('Event: Norway Chess 2026'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('reports_filter_chip_event')));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsQueryProvider).tourIds, isEmpty);
+      expect(container.read(reportsQueryProvider).eventName, isNull);
+      await _settle(tester);
+    });
+
+    testWidgets('a linked event is named from its tours', (tester) async {
+      final names = _FakeNameLookup(eventLabel: 'Norway Chess 2026');
+      final (_, container) = await _pumpWith(
+        tester,
+        _FakeReportsRepository({}),
+        names: names,
+      );
+      container.read(reportsQueryProvider.notifier).state = parseReportsQuery(
+        Uri.parse('/app/reports/all?event=tourB,tourA'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(reportsQueryProvider).eventName,
+        'Norway Chess 2026',
+      );
+      expect(find.text('Event: Norway Chess 2026'), findsOneWidget);
+      expect(names.eventCalls, [
+        ['tourA', 'tourB'],
+      ]);
+      await _settle(tester);
+    });
+
+    testWidgets('a refused search offers to clear it instead of Retry', (
+      tester,
+    ) async {
+      final repository = _ScriptedReportsRepository({
+        null: ReportsPage(items: [_game('one', today)]),
+      });
+      repository.failWith =
+          (query, _) =>
+              query.q.isEmpty
+                  ? null
+                  : const ReportsRequestException(
+                    "This search can't be run. Shorten it or change the filters.",
+                    retryable: false,
+                  );
+      final (_, container) = await _pumpWith(tester, repository);
+      await tester.enterText(find.byType(EditableText), 'x' * 40);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          "This search can't be run. Shorten it or change the filters.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), findsNothing);
+      await tester.tap(find.text('Clear search and filters'));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsQueryProvider), ReportsQuery.empty);
+      expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('a refused next page offers to clear instead of Retry', (
+      tester,
+    ) async {
+      const cursor = (lastMoveTime: '2026-12-06T10:00:00+00:00', gameId: 'a');
+      final filtered = ReportsQuery(timeControls: const ['blitz']);
+      final repository = _ScriptedReportsRepository({
+        filtered.queryKey: ReportsPage(
+          items: [_game('a', today)],
+          nextCursor: cursor,
+        ),
+      });
+      repository.failWith =
+          (query, after) =>
+              after == null
+                  ? null
+                  : const ReportsRequestException(
+                    "This search can't be run. Shorten it or change the filters.",
+                    retryable: false,
+                  );
+      final (_, container) = await _pumpWith(tester, repository);
+      container.read(reportsQueryProvider.notifier).state = filtered;
+      await tester.pumpAndSettle();
+      expect(find.byType(LiveDesktopGameCard), findsOneWidget);
+      expect(
+        find.text(
+          "This search can't be run. Shorten it or change the filters.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), findsNothing);
+      expect(find.text('Clear search and filters'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    testWidgets('rating bounds typed digit by digit apply as typed', (
+      tester,
+    ) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      final min = dialogField('reports_filter_rating_min');
+      final max = dialogField('reports_filter_rating_max');
+      await tester.ensureVisible(min);
+      // Each keystroke is its own edit, as a reader types.
+      for (final text in ['2', '25', '250', '2500']) {
+        await tester.enterText(min, text);
+        await tester.pump();
+      }
+      for (final text in ['2', '27', '270', '2700']) {
+        await tester.enterText(max, text);
+        await tester.pump();
+      }
+      expect(
+        tester.widget<EditableText>(min).controller.text,
+        '2500',
+        reason: 'a partial Max never rewrites Min',
+      );
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      final applied = container.read(reportsQueryProvider);
+      expect(applied.ratingMin, 2500);
+      expect(applied.ratingMax, 2700);
+      expect(
+        find.byKey(const ValueKey('reports_filter_chip_rating')),
+        findsOne,
+      );
+
+      // Whole numbers the wrong way round are put in order on Apply.
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(min);
+      await tester.enterText(min, '2700');
+      await tester.enterText(max, '2500');
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsQueryProvider).ratingMin, 2500);
+      expect(container.read(reportsQueryProvider).ratingMax, 2700);
+      await _settle(tester);
+    });
+
+    testWidgets('Max basis chosen before a bound is kept', (tester) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      final maxBasis = find.byKey(const ValueKey('reports_filter_basis_max'));
+      await tester.ensureVisible(maxBasis);
+      await tester.tap(maxBasis);
+      await tester.pump();
+      final min = dialogField('reports_filter_rating_min');
+      await tester.enterText(min, '2700');
+      await tester.pump();
+      // Clearing the only bound and typing it again keeps the choice too.
+      await tester.enterText(min, '');
+      await tester.pump();
+      await tester.enterText(min, '2700');
+      await tester.pump();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      final applied = container.read(reportsQueryProvider);
+      expect(applied.ratingMin, 2700);
+      expect(applied.ratingBasis, 'max');
+      await _settle(tester);
+    });
+
+    testWidgets('search text in its debounce survives a tab and the filters', (
+      tester,
+    ) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      final field = find.byType(EditableText).first;
+
+      // A type tab pressed inside the debounce keeps the text and sends it.
+      await tester.enterText(field, 'carls');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Brilliant'));
+      await tester.pump();
+      expect(tester.widget<EditableText>(field).controller.text, 'carls');
+      expect(container.read(reportsQueryProvider).q, 'carls');
+      expect(container.read(reportsQueryProvider).types, ['brilliant']);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(container.read(reportsQueryProvider).q, 'carls');
+
+      // The filters opened inside the debounce start from the typed text,
+      // and Apply keeps it.
+      await tester.enterText(field, 'carlsen');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(container.read(reportsQueryProvider).q, 'carlsen');
+      expect(tester.widget<EditableText>(field).controller.text, 'carlsen');
+      await _settle(tester);
+    });
+
+    testWidgets('a looked-up name does not erase text being typed', (
+      tester,
+    ) async {
+      final names = _FakeNameLookup()..playerGate = Completer<String?>();
+      final linked = ReportsQuery(fideId: 1503014);
+      final repository = _FakeReportsRepository({
+        linked.queryKey: ReportsPage(items: [_game('a', today)]),
+      });
+      final (_, container) = await _pumpWith(tester, repository, names: names);
+      container.read(reportsQueryProvider.notifier).state = linked;
+      await tester.pumpAndSettle();
+      final field = find.byType(EditableText).first;
+      await tester.enterText(field, 'sicil');
+      await tester.pump(const Duration(milliseconds: 100));
+      names.playerGate!.complete('Carlsen, Magnus');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(reportsQueryProvider).playerName,
+        'Carlsen, Magnus',
+      );
+      expect(tester.widget<EditableText>(field).controller.text, 'sicil');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(container.read(reportsQueryProvider).q, 'sicil');
+      expect(container.read(reportsQueryProvider).fideId, 1503014);
+      expect(tester.widget<EditableText>(field).controller.text, 'sicil');
+      await _settle(tester);
+    });
+
+    testWidgets('a new query keeps the previous list, dimmed, until it lands', (
+      tester,
+    ) async {
+      final repository = _ScriptedReportsRepository({
+        null: ReportsPage(items: [_game('a', today), _game('b', today)]),
+      });
+      final searched = ReportsQuery(q: 'carlsen');
+      final gate =
+          repository.gates[searched.queryKey] = Completer<ReportsPage>();
+      final (_, container) = await _pumpWith(tester, repository);
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
+
+      container.read(reportsQueryProvider.notifier).state = searched;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final shown = container.read(reportsPaginationProvider);
+      expect(shown.query, ReportsQuery.empty);
+      expect(shown.isLoading, isTrue);
+      expect(find.byType(LiveDesktopGameCard), findsNWidgets(2));
+      double listOpacity() =>
+          tester
+              .widget<AnimatedOpacity>(
+                find
+                    .ancestor(
+                      of: find.byType(LiveDesktopGameCard).first,
+                      matching: find.byType(AnimatedOpacity),
+                    )
+                    .first,
+              )
+              .opacity;
+      expect(listOpacity(), 0.55);
+
+      gate.complete(ReportsPage(items: [_game('c', today)]));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final cards = tester.widgetList<LiveDesktopGameCard>(
+        find.byType(LiveDesktopGameCard),
+      );
+      expect(cards.map((c) => c.game.gameId), ['c']);
+      expect(listOpacity(), 1);
+      await _settle(tester);
+    });
   });
 }
