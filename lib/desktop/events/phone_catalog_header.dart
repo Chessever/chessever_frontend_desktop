@@ -28,7 +28,7 @@ List<PhoneEventTab> phoneCatalogTabs({
 }) {
   final section = details.sectionFor(location);
   final games = details.sections.contains(EventSection.games);
-  final active = details.activeTab(location, section);
+  final active = details.activeTab(location, section, started: started);
   final labels = <String, String>{
     'about': 'About',
     'games': 'Games',
@@ -51,12 +51,19 @@ List<PhoneEventTab> phoneCatalogTabs({
   };
   if (games) {
     for (final tab in details.navigationCoverage) {
-      destinations.putIfAbsent(tab, () => eventCoverageLocation(location, tab));
+      destinations.putIfAbsent(
+        tab,
+        () => eventCoverageLocation(
+          location,
+          tab,
+          started: started ?? details.started,
+        ),
+      );
     }
   }
   return [
     for (final entry in labels.entries)
-      if (details.showTab(entry.key, section))
+      if (details.showTab(entry.key))
         if (destinations[entry.key] case final destination?)
           PhoneEventTab(
             label: entry.value,

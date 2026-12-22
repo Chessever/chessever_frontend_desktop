@@ -575,12 +575,14 @@ test('other origins remain disabled', () => {
 test('event panels, game rounds and collection sections are distinct from opens', () => {
   const b = boot('https://chessever.com/events/PRIVATE/games');
   for (const route of ['events/PRIVATE/games?tab=standings', 'events/PRIVATE/players?tab=roster',
+    'events/PRIVATE/player-standings', 'events/PRIVATE/bracket', 'events/PRIVATE/board-prizes', 'events/PRIVATE/roster', 'events/PRIVATE/standings',
     'broadcast/PRIVATE/123', 'broadcast/PRIVATE/123/round/XYZ',
     'collections/PRIVATE', 'collections/PRIVATE?tab=games', 'collections/SECOND?tab=games']) {
     b.location.href = 'https://chessever.com/' + route;
     b.window.chesseverWebEvent('page_view', 'navigate');
   }
   assert.deepEqual(views(b), ['event_games', 'event_standings', 'event_roster',
+    'event_player_standings', 'event_bracket', 'event_board_prizes', 'event_roster', 'event_standings',
     'event_games', 'collection', 'collection_games', 'collection_games']);
   assert.equal(hits(b).filter(x => x[1] === 'collection_open').length, 2);
   assert.doesNotMatch(JSON.stringify(b.commands()), /PRIVATE|123|XYZ|SECOND/);

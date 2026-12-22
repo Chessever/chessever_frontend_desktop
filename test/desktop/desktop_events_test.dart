@@ -408,7 +408,58 @@ void main() {
     );
   });
 
-  testWidgets('an open roster picks up a newly linked live broadcast', (
+  testWidgets('upcoming standings keeps its URL and Players opens the field', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        eventDetailsProvider.overrideWith(
+          (_, request) async => EventDetails({
+            'card': {'slug': 'cup', 'title': 'Cup', 'state': 'upcoming'},
+            'edition': request.edition,
+            'sections': ['about', 'games', 'players'],
+            'initialSection': 'about',
+            'coverage': ['standings'],
+            'entries': [
+              {'title': 'Announced field'},
+            ],
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    const address = '/events/cup/standings?edition=2026';
+    final id = openEventLocation(
+      container,
+      parseEventLocation(Uri.parse(address))!,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: DesktopEventDetailPane(tabId: id)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(desktopWebLocationProvider), address);
+    expect(container.read(desktopPageTitleProvider), 'Cup Standings');
+    expect(find.text('Standings'), findsNothing);
+    expect(
+      find.text('Standings will be available after the event starts.'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+    await tester.tap(find.text('Players'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/cup/players?edition=2026',
+    );
+    expect(find.text('Announced field'), findsOneWidget);
+  });
+
+  testWidgets('the Players tab picks up a newly linked live broadcast', (
     tester,
   ) async {
     var calls = 0;
@@ -445,7 +496,10 @@ void main() {
     const address = '/events/open/players';
     final id = openEventLocation(
       container,
-      parseEventLocation(Uri.parse(address))!,
+      selectEventSection(
+        parseEventLocation(Uri.parse('/events/open'))!,
+        EventSection.players,
+      ),
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -457,13 +511,17 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Players'), findsOneWidget);
+    expect(container.read(desktopWebLocationProvider), address);
     await tester.pump(const Duration(minutes: 1));
     await tester.pump();
     expect(find.text('Announced field'), findsOneWidget);
     await tester.pump(const Duration(minutes: 1));
     await tester.pump();
     expect(find.text('Standings'), findsOneWidget);
-    expect(container.read(desktopWebLocationProvider), address);
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/open/standings',
+    );
     await tester.pumpWidget(const SizedBox());
     // Let the deliberately pending broadcast lookup time out after unmount.
     await tester.pump(const Duration(seconds: 11));
@@ -1132,11 +1190,51 @@ void main() {
     expect(invalid, defaultEventDirectory);
   });
 
+  test('roster aliases open the same player list and share /players', () {
+    const path = '/events/cup/players?edition=2026&tour=A';
+    final players = parseEventLocation(Uri.parse(path))!;
+    for (final alias in [
+      '/events/cup/roster?edition=2026&tour=A',
+      '$path&tab=roster',
+    ]) {
+      final location = parseEventLocation(Uri.parse(alias))!;
+      expect(location, players);
+      expect(location.isPlayerList, isTrue);
+      expect(eventLocationUri(location).toString(), path);
+    }
+  });
+
+  test('dedicated event paths reopen the same panel as old query links', () {
+    for (final (section, tab) in [
+      ('games', 'board-prizes'),
+      ('games', 'players'),
+      ('games', 'standings'),
+      ('games', 'bracket'),
+    ]) {
+      const filters = 'edition=2026&tour=A&round=R1&combined=1';
+      final legacy =
+          parseEventLocation(
+            Uri.parse('/events/cup/$section?$filters&tab=$tab'),
+          )!;
+      final view = tab == 'players' ? 'player-standings' : tab;
+      final canonical = '/events/cup/$view?$filters';
+      expect(eventLocationUri(legacy).toString(), canonical);
+      expect(parseEventLocation(Uri.parse(canonical)), legacy);
+      expect(parseEventLocation(Uri.parse('$canonical&tab=players')), legacy);
+    }
+  });
+
   test('website event sections preserve edition, tour, round and coverage', () {
     const path =
         '/events/open~TourId/games?edition=2026&tour=TourId&round=R1&tab=bracket';
     final location = parseEventLocation(Uri.parse(path))!;
-    expect(eventLocationUri(location).toString(), path);
+    const canonical =
+        '/events/open~TourId/bracket?edition=2026&tour=TourId&round=R1';
+    expect(eventLocationUri(location).toString(), canonical);
+    expect(parseEventLocation(Uri.parse(canonical)), location);
+    final games = selectEventSection(location, EventSection.games);
+    expect(eventCoverageLocation(games, 'bracket'), location);
+    expect(eventLocationUri(games).path, '/events/open~TourId/games');
     expect(
       eventLocationUri(
         selectEventSection(location, EventSection.results),
@@ -1219,9 +1317,15 @@ void main() {
             ? 'R1'
             : null,
       );
+      if (tab.label == 'Board Prizes') {
+        expect(eventLocationUri(next).path, '/events/cup/board-prizes');
+      }
       if (tab.label == 'About') expect(next.section, EventSection.about);
       if (tab.label == 'Games') expect(next.coverage, isNull);
-      if (tab.label == 'Standings') expect(next.section, EventSection.players);
+      if (tab.label == 'Standings') {
+        expect(next.section, EventSection.players);
+        expect(eventLocationUri(next).path, '/events/cup/standings');
+      }
     }
   });
 
@@ -1305,6 +1409,17 @@ void main() {
     addTearDown(container.dispose);
     expect(
       await openDesktopWebLocation(
+        Uri.parse('/broadcast/old-open/TourId?tab=standings'),
+        container,
+      ),
+      isTrue,
+    );
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/new-open/standings?edition=2026&tour=TourId',
+    );
+    expect(
+      await openDesktopWebLocation(
         Uri.parse('/broadcast/old-open/TourId/round/R1?tab=standings'),
         container,
       ),
@@ -1312,7 +1427,7 @@ void main() {
     );
     expect(
       container.read(desktopWebLocationProvider),
-      '/events/new-open/games?edition=2026&tour=TourId&round=R1&tab=standings',
+      '/events/new-open/standings?edition=2026&tour=TourId&round=R1',
     );
   });
 
@@ -2268,7 +2383,8 @@ void main() {
       );
       await render();
       checkContent();
-      final path = '/events/league/${openEarly.name}?tour=league-open';
+      final path =
+          '/events/league/${standings ? 'standings' : openEarly.name}?tour=league-open';
       expect(container.read(desktopWebLocationProvider), path);
       catalog.complete(
         http.Response(
@@ -2443,12 +2559,13 @@ void main() {
       expect(find.text('Standings'), findsOneWidget);
       expect(find.text('Players'), findsNothing);
       expect(container.read(desktopPageTitleProvider), 'League Standings');
-      expect(container.read(desktopWebLocationProvider), address);
+      final scoresUrl = address.replaceFirst('/players', '/standings');
+      expect(container.read(desktopWebLocationProvider), scoresUrl);
       if (phone) expect(find.byType(PhoneStandingRow), findsNWidgets(2));
       live.add([]);
       await render();
       expect(find.text('Standings'), findsOneWidget);
-      expect(container.read(desktopWebLocationProvider), address);
+      expect(container.read(desktopWebLocationProvider), scoresUrl);
       await unmountBoards();
       return;
     }
@@ -2896,7 +3013,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       container.read(desktopWebLocationProvider),
-      '/events/league/games?round=round-1&tab=players',
+      '/events/league/player-standings?round=round-1',
     );
     await tester.tap(sectionPicker);
     await tester.pumpAndSettle();

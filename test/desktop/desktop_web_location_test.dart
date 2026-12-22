@@ -851,6 +851,20 @@ void main() {
   });
 
   group('shouldReplaceWebHistoryEntry', () {
+    test('the start of play replaces Players in the same event visit', () {
+      expect(
+        shouldReplaceWebHistoryEntry(
+          previousKind: TabKind.eventDetail,
+          nextKind: TabKind.eventDetail,
+          previousPath: '/events/cup/players?tour=open&round=R1',
+          nextPath: '/events/cup/standings?tour=open&round=R1',
+          previousBoard: null,
+          nextBoard: null,
+        ),
+        isTrue,
+      );
+    });
+
     test('another edition of an event gets its own Back step', () {
       bool replaces(String from, String to) => shouldReplaceWebHistoryEntry(
         previousKind: TabKind.eventDetail,

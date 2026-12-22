@@ -54,7 +54,7 @@ const MIGRATED_DETAILS = [
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/auxnews\/[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
-  /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,
+  /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
   /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
   /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(?:overview|about|games|events|news))?$/i,
@@ -182,7 +182,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
   } else if (/^\/app\/(?:news(?:\/.*)?|books\/[^/]+|player\/.+|broadcast\/.+)$/.test(path)) {
     location = path.replace(/^\/app\/broadcast\/([\w~-]+)$/, '/broadcast/event/$1');
     if (location === path) location = path.slice('/app'.length);
-  } else if (/^\/event\/[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/.test(path)) {
+  } else if (/^\/event\/[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/.test(path)) {
     location = path.replace('/event/', '/events/');
   } else if (/^\/player\/[a-z0-9][a-z0-9-]{0,199}\/[1-9]\d{0,15}\/(?:classical|rapid|blitz)$/.test(path)) {
     // The website treats these old rating suffixes as the default profile.
@@ -214,16 +214,21 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     }
   }
 
-  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games))?$/.exec(path);
-  if (legacyEventTab && !isStaticFilePath(path) && (
-    legacyEventTab[2] === 'home' ||
-    (!legacyEventTab[2] && ['home', 'about'].includes(query.get('tab'))) ||
-    (legacyEventTab[2] === 'games' && query.get('tab') === 'about')
-  )) {
-    location = `/events/${legacyEventTab[1]}/about`;
-    query = new URLSearchParams(query);
-    query.delete('tab');
-    status = 307;
+  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games|players|roster))?$/.exec(path);
+  if (legacyEventTab && !isStaticFilePath(path)) {
+    const [, slug, section] = legacyEventTab;
+    const tab = query.get('tab');
+    let view;
+    if (section === 'home' || (!section && ['home', 'about'].includes(tab))) view = 'about';
+    if (section === 'games' && ['about', 'bracket', 'board-prizes', 'standings'].includes(tab)) view = tab;
+    if (section === 'games' && tab === 'players') view = 'player-standings';
+    if (section === 'roster' || (section === 'players' && tab === 'roster')) view = 'players';
+    if (view) {
+      location = `/events/${slug}/${view}`;
+      query = new URLSearchParams(query);
+      query.delete('tab');
+      status = 307;
+    }
   }
 
   // The former website also accepts the Lichess broadcast share format and

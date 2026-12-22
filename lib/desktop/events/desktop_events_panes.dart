@@ -656,7 +656,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       }
       if (sameHome &&
           active &&
-          location.coverage == null &&
+          (location.coverage == null || location.coverage == 'standings') &&
           !location.combined &&
           const {
             EventSection.games,
@@ -1023,17 +1023,20 @@ class _EventPage extends HookConsumerWidget {
     final participantPage =
         section == EventSection.players &&
         details.hasStandings &&
-        location.coverage != 'roster';
+        !location.isPlayerList;
+    final awaitingStandings =
+        location.coverage == 'standings' && !started && !details.started;
     final showStandings =
+        !awaitingStandings &&
         participantPage &&
         (started || !details.sections.contains(EventSection.players));
     final canSelectCombined = isGames && details.canCombine;
     final coverageTabs = details.navigationCoverage;
     final visibleSections = [
       for (final item in details.sections)
-        if (details.showTab(item.name, section)) item,
+        if (details.showTab(item.name)) item,
     ];
-    final selectedTab = details.activeTab(location, section);
+    final selectedTab = details.activeTab(location, section, started: started);
     const combinedOption = '';
     final normalized =
         provisional || pendingContent != null
@@ -1055,10 +1058,12 @@ class _EventPage extends HookConsumerWidget {
                           as String?)
                       : null,
               coverage:
-                  section == EventSection.players &&
-                          location.coverage == 'roster'
-                      ? 'roster'
-                      : isGames && details.coverage.contains(location.coverage)
+                  location.isPlayerList
+                      ? location.coverage
+                      : awaitingStandings || participantPage && started
+                      ? 'standings'
+                      : isGames &&
+                          details.navigationCoverage.contains(location.coverage)
                       ? location.coverage
                       : null,
               combined: isGames && location.combined && details.canCombine,
@@ -1170,30 +1175,18 @@ class _EventPage extends HookConsumerWidget {
                       : null,
               related: [
                 if ((target.section ?? data.initialSection) ==
-                    EventSection.about)
-                  for (final item in [
-                    EventSection.players,
-                    EventSection.results,
-                  ])
-                    if (data.sections.contains(item) &&
-                        !data.showTab(item.name, EventSection.about) &&
-                        (item == EventSection.players
-                            ? data.hasPlayerRoster && started
-                            : data.card.state != 'upcoming' || data.isSeries))
-                      DesktopEventTab(
-                        label:
-                            item == EventSection.players
-                                ? 'View roster'
-                                : 'View results',
-                        onPress:
-                            () => navigate(
-                              item == EventSection.players
-                                  ? eventCoverageLocation(target, 'roster')
-                                  : selectEventSection(target, item),
-                            ),
-                      ),
+                        EventSection.about &&
+                    data.sections.contains(EventSection.players) &&
+                    !data.showTab('players') &&
+                    data.hasPlayerRoster &&
+                    started)
+                  DesktopEventTab(
+                    label: 'View roster',
+                    onPress:
+                        () => navigate(eventCoverageLocation(target, 'roster')),
+                  ),
               ],
-              entries: data.entries,
+              entries: data.entriesFor(target.section ?? data.initialSection),
               section: target.section ?? data.initialSection,
               nextEditionLabel: data.nextEditionLabel,
               nextEditionHref: data.nextEditionHref,
@@ -1223,6 +1216,7 @@ class _EventPage extends HookConsumerWidget {
                     .valueOrNull;
         final standings =
             target.section == EventSection.players &&
+            !target.isPlayerList &&
             details.hasStandings &&
             (started || !details.sections.contains(EventSection.players));
         if (standings ||
@@ -1261,6 +1255,7 @@ class _EventPage extends HookConsumerWidget {
     // While a section request is pending, use only data known to belong
     // to this section. Never paint the previous section's entries in it.
     final panelReady =
+        !awaitingStandings &&
         normalized.coverage != 'board-prizes' &&
         (isGames || showStandings) &&
         tour != null;
@@ -1306,7 +1301,7 @@ class _EventPage extends HookConsumerWidget {
           ),
           if (item == EventSection.games)
             for (final tab in coverageTabs)
-              if (details.showTab(tab, section) &&
+              if (details.showTab(tab) &&
                   !details.sections.any((s) => s.name == tab))
                 DesktopEventTab(
                   label:
@@ -1317,7 +1312,13 @@ class _EventPage extends HookConsumerWidget {
                           : _capitalized(tab),
                   selected: selectedTab == tab,
                   onPress:
-                      () => navigate(eventCoverageLocation(normalized, tab)),
+                      () => navigate(
+                        eventCoverageLocation(
+                          normalized,
+                          tab,
+                          started: started,
+                        ),
+                      ),
                 ),
         ],
       ],
@@ -1529,6 +1530,12 @@ class _EventPage extends HookConsumerWidget {
     } else {
       Widget content() {
         if (pendingContent == null) {
+          if (awaitingStandings) {
+            return const _EventsMessage(
+              'Standings will be available after the event starts.',
+              icon: Icons.schedule_rounded,
+            );
+          }
           return directoryContent(details, normalized);
         }
         if (provisional &&
@@ -3260,7 +3267,8 @@ class _EventsLoading extends StatelessWidget {
 }
 
 class _EventsMessage extends StatelessWidget {
-  const _EventsMessage(this.text, {this.onRetry, this.action});
+  const _EventsMessage(this.text, {this.onRetry, this.action, this.icon});
+  final IconData? icon;
   final String text;
   final VoidCallback? onRetry;
   final Widget? action;
@@ -3271,6 +3279,10 @@ class _EventsMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (icon != null) ...[
+            Icon(icon, size: 36, color: context.chessColors.accent),
+            const SizedBox(height: 12),
+          ],
           Semantics(
             liveRegion: true,
             child: DesktopFeedbackTransition(
