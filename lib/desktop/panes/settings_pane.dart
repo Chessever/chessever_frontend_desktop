@@ -89,6 +89,20 @@ class SettingsPane extends HookConsumerWidget {
     final jumpGeneration = useRef(0);
     // Height of the band the floating jump control covers on narrow panes.
     final topBand = useRef(0.0);
+    // The page opens with the sections that fill the window and adds one more
+    // each frame, because building all of them at once made one long frame.
+    final built = useState(
+      initialSection == null || initialSection == sections.first
+          ? 2
+          : sections.length,
+    );
+    useEffect(() {
+      if (built.value >= sections.length) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) built.value++;
+      });
+      return null;
+    }, [built.value]);
     final sectionNodes = useMemoized(
       () => {
         for (final id in sections)
@@ -131,6 +145,11 @@ class SettingsPane extends HookConsumerWidget {
     }
 
     Future<void> jumpTo(SettingsSectionId id, {bool animate = true}) async {
+      if (built.value < sections.length) {
+        built.value = sections.length;
+        await WidgetsBinding.instance.endOfFrame;
+        if (!context.mounted) return;
+      }
       if (!controller.hasClients) return;
       final top = topOf(id);
       if (top == null) return;
@@ -242,7 +261,7 @@ class SettingsPane extends HookConsumerWidget {
                     ),
                   ),
                 ),
-              for (final id in shown)
+              for (final id in shown.take(built.value))
                 Padding(
                   key: keys[id],
                   padding: const EdgeInsets.only(bottom: 44),
