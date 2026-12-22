@@ -3,8 +3,15 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
     show ImageRenderMethodForWeb;
+import 'package:country_flags/country_flags.dart' show FlagCode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/location_service_provider.dart';
+import 'package:chessever/widgets/event_card/event_image_provider.dart'
+    show extractCountryFromLocation;
+import 'package:chessever/widgets/raster_country_flag.dart';
 
 const _bucket = 128;
 const _maxWidth = 900;
@@ -25,6 +32,76 @@ String? eventArtworkUrl(String? raw) {
     return null;
   }
   return url.toString();
+}
+
+// Online broadcasts can carry a PGN Site URL in the venue field.
+String eventLocationLabel(String? raw) {
+  final value = raw?.trim() ?? '';
+  if (value.isEmpty || value == '?') return '';
+  final locations = LocationService();
+  if (!locations.isOnlinePlatform(value)) return value;
+  final label = locations.prettifyPlatformName(value);
+  return label.contains('.') && label != 'Chess.com' ? 'Online' : label;
+}
+
+/// Stands in for an event without a picture, or with one that fails to load:
+/// the host country's flag, else the title's initials, else the logo. The
+/// Events list and the open event share it.
+class EventFallbackArtwork extends StatelessWidget {
+  const EventFallbackArtwork({
+    super.key,
+    required this.title,
+    required this.location,
+    required this.width,
+    required this.height,
+  });
+
+  final String title;
+  final String? location;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final country = extractCountryFromLocation(eventLocationLabel(location));
+    if (country != null && FlagCode.fromCountryCode(country) != null) {
+      return RasterCountryFlag(country, width: width, height: height);
+    }
+    final initials =
+        RegExp(r'\p{L}+', unicode: true)
+            .allMatches(title.split('|').first)
+            .take(2)
+            .map((word) => word[0]!.characters.first.toUpperCase())
+            .join();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.chessColors.popup,
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: .06),
+        ),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Center(
+        child:
+            initials.isEmpty
+                ? Image.asset(
+                  'assets/pngs/chessever-logo-mark.png',
+                  width: height * .28,
+                  cacheWidth: 96,
+                )
+                : Text(
+                  initials,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: height * .21,
+                    fontWeight: FontWeight.w600,
+                    color: context.chessColors.secondary,
+                    letterSpacing: .6,
+                  ),
+                ),
+      ),
+    );
+  }
 }
 
 ResizeImage eventBannerImage(String url, int width) => ResizeImage(
@@ -65,9 +142,13 @@ class EventHeroArtwork extends HookWidget {
     super.key,
     required this.image,
     required this.width,
+    required this.title,
+    required this.location,
     this.tourImage,
   });
 
+  final String title;
+  final String? location;
   final String? image;
   final String? tourImage;
   final double width;
@@ -93,8 +174,14 @@ class EventHeroArtwork extends HookWidget {
         cacheHeight: 128,
       ),
     );
+    final missing = EventFallbackArtwork(
+      title: title,
+      location: location,
+      width: width,
+      height: width * 9 / 16,
+    );
     Widget artwork() {
-      if (url == null) return logo;
+      if (url == null) return missing;
       final source =
           cached != null && cached.width! >= target
               ? cached
@@ -114,7 +201,15 @@ class EventHeroArtwork extends HookWidget {
         image: source,
         fit: BoxFit.cover,
         frameBuilder: (_, child, frame, _) => frame == null ? fallback : child,
-        errorBuilder: (_, _, _) => fallback,
+        errorBuilder:
+            (_, _, _) =>
+                tour == null || tour == url
+                    ? missing
+                    : Image(
+                      image: eventBannerImage(tour, target),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => missing,
+                    ),
       );
     }
 

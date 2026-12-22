@@ -50,6 +50,8 @@ const RELAY_HOSTS = new Set([
 // Shared hosts where only one bucket is relayed.
 const RELAY_PREFIXES = [
   { host: 'storage.googleapis.com', path: '/cdn.chessmanager.com/' },
+  // The FIDE calendar's event pictures (calendar_events.image_url).
+  { host: 'calendar.fide.com', path: '/event_photos/' },
 ];
 // image.lichess1.org now answers every request with a 301 to the same path on
 // image.lichess.org; going there directly saves a round trip per image.
