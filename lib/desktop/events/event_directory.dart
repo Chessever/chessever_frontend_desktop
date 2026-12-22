@@ -582,6 +582,7 @@ List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
 
 // Match the directory's UTC date fields. An event spanning two months
 // belongs once, under the month it finishes in Past or starts in Upcoming.
+// Events pinned by admins lead Upcoming in their own section, newest pin first.
 Map<String, List<EventCardData>> _monthSections(
   EventPeriod period,
   Iterable<EventCardData> cards,
@@ -589,7 +590,12 @@ Map<String, List<EventCardData>> _monthSections(
   final past = period == EventPeriod.past;
   final dated = <DateTime, List<EventCardData>>{};
   final undated = <EventCardData>[];
+  final pinned = <EventCardData>[];
   for (final card in cards) {
+    if (!past && card.pinnedAt != null) {
+      pinned.add(card);
+      continue;
+    }
     final start = card.start ?? card.startsAt;
     final raw = past ? card.end ?? start : start ?? card.end;
     final day = raw == null ? null : DateTime.tryParse(raw.split('T').first);
@@ -599,9 +605,11 @@ Map<String, List<EventCardData>> _monthSections(
       (dated[DateTime.utc(day.year, day.month)] ??= []).add(card);
     }
   }
+  pinned.sort((a, b) => b.pinnedAt!.compareTo(a.pinnedAt!));
   final months = dated.keys.toList()..sort();
   final label = DateFormat.yMMMM('en_US');
   return {
+    if (pinned.isNotEmpty) 'Pinned': pinned,
     for (final month in past ? months.reversed : months)
       label.format(month): dated[month]!,
     if (undated.isNotEmpty) 'Dates to be confirmed': undated,

@@ -633,8 +633,8 @@ const TextStyle _kListText = TextStyle(
 /// row of one list makes the same choices and the columns line up.
 ///
 /// The two player halves mirror each other about a fixed result slot. A
-/// half is, from the result outward: Elo, (match-play mark), flag, then
-/// the name slot (title, name, running clock). Every slot is fixed except
+/// half is, from the result outward: Elo, (match-play mark), then the
+/// player (flag, title, name, running clock). Every slot is fixed except
 /// the name slot. When the row is wide
 /// enough for the opening, the name slot is a step constant and the
 /// opening takes the rest; below that the halves share the row flexibly.
@@ -1055,13 +1055,11 @@ class _HorizontalEvalBar extends StatelessWidget {
 
 /// One player's half of the list row's scoreboard, mirrored about the
 /// result: from the result outward it reads Elo, colour mark (match play),
-/// flag, title and name, and a running clock just past the name. The left
-/// half is the mirror image, its name right-aligned so it ends against its
-/// own flag and rating, just as the right half's name starts against its
-/// own. Every slot is fixed except the name, so flags, ratings and the
-/// inner edge of every name line up down the list, whatever the title,
-/// name length or game state. The winner's name is bold, the loser's
-/// dimmed.
+/// the player, and a running clock just past them. Both players read flag,
+/// title, name; the left one is right-aligned, so the name ends against its
+/// rating. Every slot is fixed except the name, so ratings and the inner
+/// edge of both players line up down the list, whatever the title, name
+/// length or game state. The winner's name is bold, the loser's dimmed.
 class _ListPlayerUnit extends StatelessWidget {
   const _ListPlayerUnit({
     required this.data,
@@ -1106,13 +1104,22 @@ class _ListPlayerUnit extends StatelessWidget {
         if (mirrored) const SizedBox(width: _ListColumns.clockGap),
       ],
     ];
+    // A pair's flags sit with each member's name.
+    final flag =
+        pair == null
+            ? BackfilledFederationFlag(
+              federation: isWhite ? data.whiteFederation : data.blackFederation,
+              fideId: isWhite ? data.whiteFideId : data.blackFideId,
+              width: _ListColumns.flagWidth,
+              height: 14,
+              borderRadius: BorderRadius.circular(2),
+            )
+            : null;
     final identity = Row(
-      mainAxisAlignment:
-          mirrored ? MainAxisAlignment.end : MainAxisAlignment.start,
+      mainAxisSize: mirrored ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        if (mirrored) ...clockParts,
         if (pair == null && columns.showTitle && title.isNotEmpty) ...[
           DesktopPlainPlayerTitle(
             title: title,
@@ -1171,18 +1178,26 @@ class _ListPlayerUnit extends StatelessWidget {
         MatchPlayColorMark(isWhite: isWhite),
         const SizedBox(width: _ListColumns.markGap),
       ],
-      // A pair's flags sit with each member's name.
-      if (pair == null) ...[
-        BackfilledFederationFlag(
-          federation: isWhite ? data.whiteFederation : data.blackFederation,
-          fideId: isWhite ? data.whiteFideId : data.blackFideId,
-          width: _ListColumns.flagWidth,
-          height: 14,
-          borderRadius: BorderRadius.circular(2),
-        ),
+      if (!mirrored && flag != null) ...[
+        flag,
         const SizedBox(width: _ListColumns.flagGap),
       ],
-      Expanded(child: identity),
+      Expanded(
+        child:
+            mirrored
+                ? Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    ...clockParts,
+                    if (flag != null) ...[
+                      flag,
+                      const SizedBox(width: _ListColumns.flagGap),
+                    ],
+                    Flexible(child: identity),
+                  ],
+                )
+                : identity,
+      ),
     ];
     return Row(children: mirrored ? outward.reversed.toList() : outward);
   }
