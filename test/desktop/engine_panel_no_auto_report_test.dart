@@ -3,6 +3,7 @@ import 'package:chessever/desktop/services/engine/game_analysis_report_store.dar
 import 'package:chessever/desktop/services/engine/game_report_allowance.dart';
 import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
@@ -32,6 +33,9 @@ class _LegacyAutoReportSettings extends EngineSettingsNotifierNew {
 }
 
 void main() {
+  // The paywall's heading font, loaded before a frame can wait for it.
+  setUpAll(loadPremiumSerif);
+
   testWidgets(
     'a loaded finished game never starts a report on its own, even with the '
     'legacy automatic setting on',
@@ -105,7 +109,7 @@ void main() {
       await tester.tap(find.text('Analyze Game'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Get unlimited game reports'), findsOneWidget);
+      expect(find.textContaining('Get unlimited game reports'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 

@@ -260,12 +260,14 @@ class WebUrlSync {
     final kind = tabs.active?.kind;
     final waiting = _waitingForEvent(container);
     final id = switch (kind) {
+      // While an event resolves, a location the tab still holds belongs to
+      // the event before it.
       TabKind.eventDetail =>
-        container.read(eventLocationByTabProvider)[tabs.activeId]?.slug ??
-            container
+        container
                 .read(eventPreviewByTabProvider)[tabs.activeId]
                 ?.opening
-                ?.groupId,
+                ?.groupId ??
+            container.read(eventLocationByTabProvider)[tabs.activeId]?.slug,
       TabKind.tournamentDetail =>
         container.read(tournamentByTabIdProvider)[tabs.activeId]?.id,
       TabKind.collectionWorkspace =>

@@ -540,6 +540,17 @@ Future<void> setActiveTournament(
       ),
       primaryTour: null,
     );
+    // The tab may still hold the event it showed before. That one is kept in
+    // the tab's history; until this address is known the tab has none, or the
+    // next lookup, title or Back step would take this page for the old event.
+    if (container.read(eventLocationByTabProvider).containsKey(tabId)) {
+      locations.update((values) => {...values}..remove(tabId));
+    }
+    if (container.read(homeEventSourceByTabProvider).containsKey(tabId)) {
+      container
+          .read(homeEventSourceByTabProvider.notifier)
+          .update((sources) => {...sources}..remove(tabId));
+    }
     previews.update((values) => {...values, tabId: preview});
     bool stillOpening() =>
         previews.mounted &&

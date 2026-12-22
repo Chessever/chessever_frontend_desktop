@@ -31,6 +31,20 @@ class PremiumCheckoutProblem implements Exception {
   static const unavailable = PremiumCheckoutProblem(
     'Could not open checkout. Please try again.',
   );
+  static const promoRefused = PremiumCheckoutProblem(
+    'Your partner code is not valid for this plan. '
+    'Try again to continue without it.',
+  );
+}
+
+/// Checkout refuses a partner code it knows but can no longer apply.
+bool _refusedPromoCode(String body) {
+  try {
+    final data = jsonDecode(body);
+    return data is Map && data['error'] == 'invalid_promo_code';
+  } on FormatException {
+    return false;
+  }
 }
 
 class SitePremiumCheckout {
@@ -87,6 +101,7 @@ class SitePremiumCheckout {
       }
     }
 
+    final applied = attribution.forPlan(interval);
     checkAccount();
     final current = await membership();
     checkAccount();
@@ -116,11 +131,9 @@ class SitePremiumCheckout {
             'return_to': 'web',
             'currency': 'usd',
             'cancel_url': 'https://chessever.com/premium',
-            if (saleCode != null &&
-                interval != 'lifetime' &&
-                !attribution.hasPromo)
+            if (saleCode != null && interval != 'lifetime' && !applied.hasPromo)
               'promo_code': saleCode.toLowerCase(),
-            ...attribution.checkoutFields,
+            ...applied.checkoutFields,
           });
     final response = await send(request).timeout(const Duration(seconds: 20));
     checkAccount();
@@ -143,6 +156,12 @@ class SitePremiumCheckout {
           'Could not check Lifetime availability. Please try again.',
         );
       }
+    }
+    if (response.statusCode == 400 &&
+        applied.hasPromo &&
+        _refusedPromoCode(response.body)) {
+      attribution.refusePromo(interval);
+      throw PremiumCheckoutProblem.promoRefused;
     }
     if (response.statusCode != 200) throw PremiumCheckoutProblem.unavailable;
     final data = jsonDecode(response.body);

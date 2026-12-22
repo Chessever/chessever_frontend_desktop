@@ -927,7 +927,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         checkout != null &&
         HolidayPhase.at(ref.watch(sitePremiumClockProvider)()) ==
             HolidayPhase.sale &&
-        !readPremiumAttribution().hasPromo;
+        !readPremiumAttribution().forPlan(_interval).hasPromo;
     final enterCode = sale && !ref.watch(saleAppliedAtCheckoutProvider);
     final tier =
         checkout == null ? pricing?.pricing : sitePrices!.valueOrNull?.pricing;

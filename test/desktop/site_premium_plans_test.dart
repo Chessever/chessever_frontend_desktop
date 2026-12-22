@@ -17,6 +17,7 @@ import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/premium_attribution.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -353,6 +354,78 @@ void main() {
     expect(opened, isEmpty);
   });
 
+  test('a refused partner code is dropped for that plan only', () async {
+    final stored = {
+      'chessever_web_promo_code': jsonEncode({
+        'code': 'rook-expired',
+        'captured_at': '2026-12-10T00:00:00.000Z',
+      }),
+      'chessever_web_affiliate_attribution': jsonEncode({
+        'affiliate_code': 'rook',
+        'af_status': 'Non-organic',
+        'captured_at': '2026-12-10T00:00:00.000Z',
+        'af_sub2': 'rook-expired',
+      }),
+    };
+    PremiumAttribution attribution() => PremiumAttribution.fromStorage(
+      read: (key) => stored[key],
+      write: (_, _) {},
+      now: DateTime.utc(2026, 12, 15),
+    );
+    final checkout = _Checkout();
+    Future<Uri> create(String interval) => checkout.create(
+      account: 'example-account',
+      interval: interval,
+      attribution: attribution(),
+      stillHere: () => true,
+      saleCode: 'HOLIDAYS27',
+    );
+    Map<String, dynamic> sent() =>
+        jsonDecode(checkout.requests.last.body) as Map<String, dynamic>;
+
+    checkout
+      ..status = 400
+      ..reply = {
+        'error': 'invalid_promo_code',
+        'message': 'Discount code has expired',
+        'reason': 'expired',
+      };
+    await expectLater(
+      create('year'),
+      throwsA(
+        isA<PremiumCheckoutProblem>().having(
+          (problem) => problem.message,
+          'message',
+          contains('partner code is not valid for this plan'),
+        ),
+      ),
+    );
+    expect(sent()['promo_code'], 'rook-expired');
+
+    checkout
+      ..status = 200
+      ..reply = null;
+    expect(await create('year'), Uri.parse(_Checkout.destination));
+    // The running sale takes the code's place; the partner stays credited.
+    expect(sent()['promo_code'], 'holidays27');
+    expect(sent()['affiliate_attribution'], containsPair('af_sub1', 'rook'));
+    expect(sent()['affiliate_attribution'], isNot(contains('af_sub2')));
+
+    // The code may still cover the other plan.
+    await create('month');
+    expect(sent()['promo_code'], 'rook-expired');
+
+    // Any other failure keeps the code.
+    checkout.status = 500;
+    await expectLater(
+      create('month'),
+      throwsA(same(PremiumCheckoutProblem.unavailable)),
+    );
+    checkout.status = 200;
+    await create('month');
+    expect(sent()['promo_code'], 'rook-expired');
+  });
+
   for (final size in [
     const Size(1440, 940),
     const Size(1036, 850),
@@ -673,6 +746,7 @@ class _Checkout extends SitePremiumCheckout {
   bool active = false;
   int status = 200;
   String url = destination;
+  Map<String, Object?>? reply;
   Completer<void>? pending;
   final requests = <http.Request>[];
   final opened = <Uri>[];
@@ -686,7 +760,7 @@ class _Checkout extends SitePremiumCheckout {
   Future<http.Response> send(http.Request request) async {
     requests.add(request);
     await pending?.future;
-    return http.Response(jsonEncode({'url': url}), status);
+    return http.Response(jsonEncode(reply ?? {'url': url}), status);
   }
 
   @override

@@ -1444,6 +1444,46 @@ void main() {
       await _settle(tester);
     });
 
+    testWidgets('moving a date range applies both dates as typed', (
+      tester,
+    ) async {
+      final (_, container) = await _pump(tester, pages: const {});
+      final from = dialogField('reports_filter_date_from');
+      final to = dialogField('reports_filter_date_to');
+      Future<void> move(
+        (String, String) old,
+        List<(Finder, String)> edits,
+      ) async {
+        container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+          dateFrom: DateTime.utc(2026, 12, int.parse(old.$1)),
+          dateTo: DateTime.utc(2026, 12, int.parse(old.$2)),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Filters'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(to);
+        for (final (field, text) in edits) {
+          await tester.enterText(field, text);
+          await tester.pump();
+        }
+        await tester.tap(find.text('Apply'));
+        await tester.pumpAndSettle();
+      }
+
+      // Later, From first: the new From is past the old To.
+      await move(('01', '01'), [(from, '2026-12-05'), (to, '2026-12-10')]);
+      var applied = container.read(reportsQueryProvider);
+      expect(applied.dateFrom, DateTime.utc(2026, 12, 5));
+      expect(applied.dateTo, DateTime.utc(2026, 12, 10));
+
+      // Earlier, To first: the new To is before the old From.
+      await move(('20', '25'), [(to, '2026-12-10'), (from, '2026-12-05')]);
+      applied = container.read(reportsQueryProvider);
+      expect(applied.dateFrom, DateTime.utc(2026, 12, 5));
+      expect(applied.dateTo, DateTime.utc(2026, 12, 10));
+      await _settle(tester);
+    });
+
     testWidgets('Max basis chosen before a bound is kept', (tester) async {
       final (_, container) = await _pump(tester, pages: const {});
       await tester.tap(find.text('Filters'));
