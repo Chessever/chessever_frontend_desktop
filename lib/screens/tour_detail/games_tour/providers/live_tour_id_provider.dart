@@ -1,6 +1,11 @@
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/repository/supabase/settings/settings_repository.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 final liveTourIdProvider = AutoDisposeStreamProvider<List<String>>(
-  (ref) => ref.read(settingsRepositoryProvider).subscribeToLiveTourIds(),
+  (ref) => keepLiveStream(
+    ref,
+    ref.read(settingsRepositoryProvider).subscribeToLiveTourIds,
+  ).distinct(listEquals),
 );

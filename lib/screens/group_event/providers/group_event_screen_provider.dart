@@ -16,12 +16,17 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/providers/live_refresh.dart';
+import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/providers/event_favorite_players_provider.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+
+/// How old the open Current or Upcoming list may get.
+const Duration _kListStaleAfter = Duration(minutes: 10);
 
 final selectedPlayerNameProvider = StateProvider<String?>((ref) => null);
 final isSearchingProvider = StateProvider<bool>((ref) => false);
@@ -111,6 +116,7 @@ class _GroupEventScreenController
   }) : _liveFirst = liveFirst,
        super(const AsyncValue.loading()) {
     loadTours();
+    _keepListCurrent();
     if (tourEventCategory == GroupEventCategory.upcoming) return;
     _listenToLiveIds();
     _listenToFavorites();
@@ -142,6 +148,49 @@ class _GroupEventScreenController
       const <GroupEventCardModel>[];
   int _liveFirstGeneration = 0;
   bool _isLoadingTours = false;
+  Timer? _currencyTimer;
+  DateTime? _listReadAt;
+  bool _showsGivenList = false;
+  final LiveRetryGate _emptyListGate = LiveRetryGate();
+
+  /// Re-reads the list in place while it stays open: when it is old, and
+  /// sooner when it came back empty, which is what a failed read looks like.
+  /// Past only grows and is paged, so it is left alone.
+  void _keepListCurrent() {
+    if (tourEventCategory != GroupEventCategory.current &&
+        tourEventCategory != GroupEventCategory.upcoming) {
+      return;
+    }
+    void check() {
+      if (!mounted || _isLoadingTours || _showsGivenList) return;
+      if (!ref.read(liveGameStreamingLifecycleProvider)) return;
+      final now = DateTime.now();
+      final readAt = _listReadAt;
+      final empty = state.valueOrNull?.isEmpty ?? true;
+      final due =
+          empty
+              ? _emptyListGate.isOpen(now)
+              : readAt == null ||
+                  now.difference(readAt).abs() >= _kListStaleAfter;
+      if (!due) return;
+      empty ? _emptyListGate.failed(now) : _emptyListGate.reset();
+      unawaited(loadTours(inPlace: true));
+    }
+
+    _currencyTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => check(),
+    );
+    ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, visible) {
+      if (visible) check();
+    });
+  }
+
+  @override
+  void dispose() {
+    _currencyTimer?.cancel();
+    super.dispose();
+  }
 
   GroupEventCardModel _cardFromBroadcast(
     GroupBroadcast broadcast,
@@ -566,10 +615,15 @@ class _GroupEventScreenController
   Future<void> loadTours({
     List<GroupBroadcast>? inputBroadcast,
     List<String>? liveIds,
+    bool inPlace = false,
   }) async {
     _isLoadingTours = true;
+    _listReadAt = DateTime.now();
+    _showsGivenList =
+        inputBroadcast != null &&
+        tourEventCategory != GroupEventCategory.upcoming;
     try {
-      state = const AsyncValue.loading();
+      if (!inPlace) state = const AsyncValue.loading();
 
       final Future<List<GroupBroadcast>?>? prefetchedLiveCohort =
           _supportsLiveFirst && _liveFirst
@@ -580,7 +634,8 @@ class _GroupEventScreenController
 
       if (inputBroadcast != null) {
         tour = inputBroadcast;
-      } else if (appliedFilter.hasEloFilter ||
+      } else if (inPlace ||
+          appliedFilter.hasEloFilter ||
           appliedFilter.formatsAndStates.any(
             const {'live', 'completed'}.contains,
           )) {
@@ -598,6 +653,8 @@ class _GroupEventScreenController
       }
 
       if (!mounted) return;
+      // An empty answer to a background read is a failed one.
+      if (inPlace && tour.isEmpty && state.hasValue) return;
       if (tourEventCategory == GroupEventCategory.upcoming) {
         final upcoming = upcomingBroadcastCards(
           _applyClientFilter(tour, liveIds: const []),
@@ -664,7 +721,9 @@ class _GroupEventScreenController
 
       state = AsyncValue.data(_present(sortedTours, liveIds: strictLiveIds));
     } catch (error, stackTrace) {
-      if (mounted) state = AsyncValue.error(error, stackTrace);
+      if (mounted && !(inPlace && state.hasValue)) {
+        state = AsyncValue.error(error, stackTrace);
+      }
     } finally {
       _isLoadingTours = false;
     }

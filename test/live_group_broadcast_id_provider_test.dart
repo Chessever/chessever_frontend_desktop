@@ -285,6 +285,7 @@ ProviderContainer _sweepContainer(
     roundRepositoryProvider.overrideWithValue(_FakeRoundRepository()),
     gameRepositoryProvider.overrideWithValue(games),
     liveBoardActivityProvider.overrideWithValue(LiveBoardActivity(now: now)),
+    liveLedgerResolveGapProvider.overrideWithValue(Duration.zero),
   ],
 );
 

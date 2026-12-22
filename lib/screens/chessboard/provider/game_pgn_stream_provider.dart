@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -211,7 +212,6 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
     Duration(milliseconds: 250),
     Duration(seconds: 1),
     Duration(seconds: 3),
-    Duration(seconds: 10),
   ];
   const stableConnectionWindow = Duration(seconds: 10);
 
@@ -220,12 +220,14 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
   void scheduleReconnect(int epoch) {
     if (disposed || !lifecycleActive || epoch != activityEpoch) return;
     reconnectTimer?.cancel();
-    final delayIndex =
+    // Quick at first, then the shared growing, randomised waits, so an
+    // outage is not met by every board on every tab each ten seconds.
+    final delay =
         reconnectAttempt < reconnectDelays.length
-            ? reconnectAttempt
-            : reconnectDelays.length - 1;
+            ? reconnectDelays[reconnectAttempt]
+            : liveRetryDelay(reconnectAttempt - 1);
     reconnectAttempt++;
-    reconnectTimer = Timer(reconnectDelays[delayIndex], () {
+    reconnectTimer = Timer(delay, () {
       reconnectTimer = null;
       if (disposed || !lifecycleActive || epoch != activityEpoch) return;
       startRemoteSynchronously(epoch);
@@ -397,7 +399,6 @@ Stream<T> _lifecycleRetainedStream<T>({
     Duration(milliseconds: 250),
     Duration(seconds: 1),
     Duration(seconds: 3),
-    Duration(seconds: 10),
   ];
   const stableConnectionWindow = Duration(seconds: 10);
 
@@ -406,12 +407,14 @@ Stream<T> _lifecycleRetainedStream<T>({
   void scheduleReconnect(int epoch) {
     if (disposed || !lifecycleActive || epoch != activityEpoch) return;
     reconnectTimer?.cancel();
-    final delayIndex =
+    // Quick at first, then the shared growing, randomised waits, so an
+    // outage is not met by every board on every tab each ten seconds.
+    final delay =
         reconnectAttempt < reconnectDelays.length
-            ? reconnectAttempt
-            : reconnectDelays.length - 1;
+            ? reconnectDelays[reconnectAttempt]
+            : liveRetryDelay(reconnectAttempt - 1);
     reconnectAttempt++;
-    reconnectTimer = Timer(reconnectDelays[delayIndex], () {
+    reconnectTimer = Timer(delay, () {
       reconnectTimer = null;
       if (disposed || !lifecycleActive || epoch != activityEpoch) return;
       startRemoteSynchronously(epoch);
