@@ -419,9 +419,8 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         '${positions.length} ${positions.length == 1 ? 'position' : 'positions'}',
     ].join(' · ');
     final title = !games ? 'Saved lines' : shown?.title ?? 'All games';
-    final canFilter = games && open;
     final current = games ? shown : null;
-    final hint = canFilter ? 'Search games or lines' : 'Search saved lines';
+    final hint = games ? 'Search games or lines' : 'Search saved lines';
     Widget navigation() => Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 4,
@@ -547,7 +546,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                             onSelect: _select,
                           ),
                           gamesControls:
-                              canFilter ? const GameViewModeToggle() : null,
+                              games ? const GameViewModeToggle() : null,
                         ),
                         Divider(height: 1, color: context.chessColors.divider),
                         ColoredBox(
@@ -557,7 +556,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               DesktopEventToolbar(navigation: navigation()),
-                              if (canFilter)
+                              if (games)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
@@ -595,7 +594,6 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
                       entries: entries,
                       selectedId: shown?.id,
                       subscribed: subscribed,
-                      unionOpen: unionOpen,
                       onSelect: _select,
                       onRemove: (entry) => unawaited(_remove(entry)),
                       onRemoveMany: (list) => unawaited(_removeMany(list)),

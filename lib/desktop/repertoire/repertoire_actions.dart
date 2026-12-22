@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -19,8 +20,34 @@ import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/widgets/paywall/premium_paywall_sheet.dart';
 
-/// Whether the reader may see and open Repertoire games: Premium, or on
-/// the web an active watch-an-ad pass. Read access only; every save and
+/// Where every Repertoire card's game comes from. The access policy asks for
+/// Premium on it however the game is opened: a tap, the card's menu, a drag
+/// or a new window (Trello #1529, #1564).
+const DesktopAccessContext kRepertoireAccessContext = DesktopAccessContext(
+  feature: DesktopFeature.repertoire,
+  action: DesktopAction.openContent,
+  origin: DesktopDiscoveryOrigin.broadcast,
+);
+
+/// How many games a reader without Premium sees in one feed (the phone's
+/// `kRepertoireFreePreviewGames`).
+const int kRepertoireFreePreviewGames = 20;
+
+/// How many games of each group, in order, a preview shows.
+List<int> repertoirePreviewCounts(Iterable<int> counts) {
+  var room = kRepertoireFreePreviewGames;
+  return [
+    for (final count in counts)
+      () {
+        final shown = count < room ? count : room;
+        room -= shown;
+        return shown;
+      }(),
+  ];
+}
+
+/// Whether the reader may open Repertoire games and read past the preview:
+/// Premium, or on the web an active watch-an-ad pass. Read access only; every save and
 /// the allowance counter use billing state.
 final repertoireOpeningAccessProvider = Provider<bool>((ref) {
   if (kIsWeb) return ref.watch(webToolAccessProvider) == DesktopAccess.allowed;

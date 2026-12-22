@@ -69,21 +69,12 @@ RepertoirePosition get _iqp =>
 class _EmptyFeed extends RepertoireFeedNotifier {
   @override
   RepertoireFeedState build(RepertoireFeedKey arg) {
-    _feedReads++;
     return const RepertoireFeedState(loaded: true);
   }
 }
 
-/// How many Repertoire feeds were built: a locked feed reads no game.
-int _feedReads = 0;
-
-const _locked = 'Games in Repertoire are Premium';
-
-/// The lock on one saved row.
-Finder _rowLock(String id) => find.descendant(
-  of: find.byKey(ValueKey('repertoire_row:$id')),
-  matching: find.byIcon(Icons.lock_outline_rounded),
-);
+/// How often Premium was asked for.
+int _asks = 0;
 
 Future<SharedPreferences> _prefs({
   List<RepertoireOpening> openings = const [],
@@ -120,6 +111,10 @@ Future<ProviderContainer> _pump(
       ),
       if (rewarded) repertoireOpeningAccessProvider.overrideWithValue(true),
       repertoireFeedProvider.overrideWith(_EmptyFeed.new),
+      repertoirePremiumPromptProvider.overrideWithValue((_, _) async {
+        _asks++;
+        return false;
+      }),
     ],
   );
   addTearDown(container.dispose);
@@ -159,51 +154,33 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    _feedReads = 0;
+    _asks = 0;
   });
 
-  testWidgets(
-    'wide: a free reader lands on the locked note; every row is locked',
-    (tester) async {
-      await _prefs(openings: [_najdorf], positions: [_iqp]);
-      await _pump(tester, size: const Size(1400, 900));
+  testWidgets('wide: a free reader sees the feeds, not a wall', (tester) async {
+    await _prefs(openings: [_najdorf], positions: [_iqp]);
+    await _pump(tester, size: const Size(1400, 900));
 
-      // Trello #1529: no landing on a saved position's games any more.
-      expect(find.text(_locked), findsOneWidget);
-      expect(find.text('View plans'), findsOneWidget);
-      expect(find.text('Remove'), findsNothing);
-      expect(_feedReads, 0);
-      await _showSaved(tester);
-      expect(
-        find.bySemanticsLabel('All games in your repertoire'),
-        findsOneWidget,
-      );
-      expect(find.text('Openings'), findsOneWidget);
-      expect(find.text('Positions'), findsOneWidget);
-      expect(
-        find.textContaining('2 of $freeRepertoireEntries free'),
-        findsOneWidget,
-      );
-      expect(_rowLock(_najdorf.id), findsOneWidget);
-      expect(_rowLock(_iqp.id), findsOneWidget);
-
-      // The opening and the position ask for Premium, inline.
-      await tester.tap(find.text('Sicilian Najdorf'));
-      await tester.pumpAndSettle();
-      expect(find.text(_locked), findsOneWidget);
-      // The opening's name, code and where its line stops.
-      expect(find.text('B90 · After 5...a6'), findsWidgets);
-
-      await _showSaved(tester);
-      await tester.tap(find.text('My IQP'));
-      await tester.pumpAndSettle();
-      expect(find.text(_locked), findsOneWidget);
-      expect(find.text('View plans'), findsOneWidget);
-      expect(find.text('No recent games here yet.'), findsNothing);
-      expect(find.text('Every game that reached this position'), findsNothing);
-      expect(_feedReads, 0);
-    },
-  );
+    expect(
+      find.text('No recent games in your repertoire yet.'),
+      findsOneWidget,
+    );
+    expect(find.text('Filter'), findsOneWidget);
+    await _showSaved(tester);
+    expect(
+      find.textContaining('2 of $freeRepertoireEntries free'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('My IQP'));
+    await tester.pumpAndSettle();
+    expect(find.text('No recent games here yet.'), findsOneWidget);
+    // Every game Gamebase holds for the position is Premium.
+    expect(find.text('Every game that reached this position'), findsOneWidget);
+    await tester.tap(find.text('All games').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(_asks, 1);
+    expect(find.text('Close'), findsNothing);
+  });
 
   testWidgets('save several positions and return to the filtered Saved tab', (
     tester,
@@ -290,8 +267,7 @@ void main() {
     );
     await tester.pump();
 
-    // A free reader keeps Remove on a locked position.
-    expect(find.text(_locked), findsOneWidget);
+    // A free reader can remove a position from its own page.
     await tester.tap(find.text('Remove'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Remove from Repertoire?'), findsOneWidget);

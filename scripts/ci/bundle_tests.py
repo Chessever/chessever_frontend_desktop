@@ -46,13 +46,16 @@ SHARED = """  TestWidgetsFlutterBinding.ensureInitialized();
     await loadPremiumSerif();
   });
 """
-# Widget tests have no database. Finding that out takes real file access the
-# first time, which races their fake clock, so it happens here once.
+# Widget tests have no database. Finding that out takes real file access and
+# plugin calls, which race their fake clock, so the plugins answer at once and
+# the folder is looked up here.
 NO_DATABASE = """  setUpAll(() async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('com.tekartik.sqflite'),
-      (_) async => throw MissingPluginException(),
-    );
+    for (final plugin in ['com.tekartik.sqflite', 'plugins.flutter.io/path_provider']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        MethodChannel(plugin),
+        (_) async => throw MissingPluginException(),
+      );
+    }
     try {
       await AppDatabase.instance.database;
     } catch (_) {}
