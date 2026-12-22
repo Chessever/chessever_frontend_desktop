@@ -2,6 +2,7 @@
 library;
 
 import 'package:chessever/desktop/panes/settings_pane.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
