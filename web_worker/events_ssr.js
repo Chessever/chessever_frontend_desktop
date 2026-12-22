@@ -119,7 +119,9 @@ export function eventCards(data, period) {
       }
       const path = eventPath(card?.slug);
       return path ? `<li>${cover(sized(card.image, 216), card.title?.slice(0, 1))}<div>${link(path, card.title)}${eventFacts(card, false)}` +
-        (card.round ? `<p>${escape(card.round)}</p>` : '') + '</div></li>' : '';
+        (card.round ? `<p>${escape(card.round)}</p>` : '') +
+        (card.state === 'upcoming' && list(card.groupIds).length
+          ? link(`${path}/standings`, 'Event standings') : '') + '</div></li>' : '';
     }).join('');
     return cards ? `<section><h2>${escape(group.title === 'Playing later today' ? 'Scheduled rounds' : group.title)}</h2><ul class="grid">${cards}</ul></section>` : '';
   }).join('');
@@ -280,6 +282,13 @@ async function detail(data, event, site) {
     ? 'standings' : selected;
   const participantView = label === 'Standings' ? 'standings' : 'players';
   const records = [];
+  const upcoming = !['live', 'past'].includes(data.card.state);
+  const pendingStandings = event.view === 'standings' && upcoming;
+  // Keep the Players tab until play starts. Link the future standings
+  // alongside the other event records even before rounds are published.
+  if (upcoming && !pendingStandings && (sections.includes('games') || sections.includes('players'))) {
+    records.push(link(href('standings'), 'Event standings'));
+  }
   const tabs = sections.map((key) => {
     if (participants && key === 'players') {
       if (data.hasPlayerRoster && label === 'Standings') records.push(link(href('players'), 'View roster', active === 'players'));
@@ -310,7 +319,12 @@ async function detail(data, event, site) {
     return route('games', next);
   }) : '';
   const showStandings = active === 'standings' && label === 'Standings';
-  const boards = showStandings ? await standings(site, event, data)
+  const boards = pendingStandings
+    ? '<section class="panel"><h2>Standings</h2><p>' +
+      '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+      '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> ' +
+      'Standings will be available after the event starts.</p></section>'
+    : showStandings ? await standings(site, event, data)
     : games ? await liveBoards(site, data, event) : '';
   const tools = editions + tour + rounds;
   return `<div class="toolbar"><div><h1>${escape(data.card.title)}</h1>${eventFacts(data.card)}</div>` +
@@ -322,7 +336,7 @@ async function detail(data, event, site) {
       next.set('round', round.id);
       return `<li>${link(route('games', next), round.title, query.get('round') === round.id)}</li>`;
     }).join('')}</ul>` : '')) +
-    (showStandings && boards ? '' : eventRows(data.entries, path, selection)) +
+    (pendingStandings || (showStandings && boards) ? '' : eventRows(data.entries, path, selection)) +
     (records.length ? `<p>${records.join(' · ')}</p>` : '');
 }
 

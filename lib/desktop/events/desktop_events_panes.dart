@@ -980,7 +980,10 @@ class _EventPage extends HookConsumerWidget {
         section == EventSection.players &&
         details.hasStandings &&
         !location.isPlayerList;
+    final awaitingStandings =
+        location.coverage == 'standings' && !started && !details.started;
     final showStandings =
+        !awaitingStandings &&
         participantPage &&
         (started || !details.sections.contains(EventSection.players));
     final canSelectCombined = isGames && details.canCombine;
@@ -1013,7 +1016,7 @@ class _EventPage extends HookConsumerWidget {
               coverage:
                   location.isPlayerList
                       ? location.coverage
-                      : participantPage && started
+                      : awaitingStandings || participantPage && started
                       ? 'standings'
                       : isGames &&
                           details.navigationCoverage.contains(location.coverage)
@@ -1436,6 +1439,7 @@ class _EventPage extends HookConsumerWidget {
     // While a section request is pending, use only data known to belong
     // to this section. Never paint the previous section's entries in it.
     final panelReady =
+        !awaitingStandings &&
         normalized.coverage != 'board-prizes' &&
         (isGames || showStandings) &&
         tour != null;
@@ -1466,6 +1470,12 @@ class _EventPage extends HookConsumerWidget {
     } else {
       Widget content() {
         if (pendingContent == null) {
+          if (awaitingStandings) {
+            return const _EventsMessage(
+              'Standings will be available after the event starts.',
+              icon: Icons.schedule_rounded,
+            );
+          }
           return directoryContent(details, normalized);
         }
         if (provisional &&
@@ -3039,7 +3049,8 @@ class _EventsLoading extends StatelessWidget {
 }
 
 class _EventsMessage extends StatelessWidget {
-  const _EventsMessage(this.text, {this.onRetry, this.action});
+  const _EventsMessage(this.text, {this.onRetry, this.action, this.icon});
+  final IconData? icon;
   final String text;
   final VoidCallback? onRetry;
   final Widget? action;
@@ -3050,6 +3061,10 @@ class _EventsMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (icon != null) ...[
+            Icon(icon, size: 36, color: context.chessColors.accent),
+            const SizedBox(height: 12),
+          ],
           Semantics(
             liveRegion: true,
             child: DesktopFeedbackTransition(

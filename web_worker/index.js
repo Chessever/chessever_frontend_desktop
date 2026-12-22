@@ -294,7 +294,9 @@ async function serveAppDocument(request, url, env, ctx) {
 
   // Country standings also stream a live table to browsers below.
   const publicPage = event
-    ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
+    ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true,
+      // The metadata service still serves standings under Games.
+      ...(event.view === 'standings' ? { shareUrl: event.canonical, canonical: event.canonical } : {}) }
     : page?.source ? { ...page, metadataOnly: !crawler } : null;
   if (!crawler && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);

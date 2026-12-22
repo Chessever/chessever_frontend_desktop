@@ -753,21 +753,30 @@ class EventDetails {
 
   /// Results of a broadcast with standings are those standings: /results
   /// opens the Standings tab instead of a separate, often empty, page.
-  EventSection sectionFor(EventLocation location) =>
-      location.isPlayerList ||
-              (location.section == EventSection.players ||
-                      location.section == EventSection.results) &&
-                  hasStandings
-          ? EventSection.players
-          : sections.contains(location.section)
-          ? location.section!
-          : initialSection;
+  EventSection sectionFor(EventLocation location) {
+    final section = location.section;
+    if (section == EventSection.players &&
+        (location.isPlayerList ||
+            location.coverage == 'standings' ||
+            hasStandings)) {
+      return EventSection.players;
+    }
+    if (section == EventSection.results && hasStandings) {
+      return EventSection.players;
+    }
+    return sections.contains(section) ? section! : initialSection;
+  }
 
-  String activeTab(
+  String? activeTab(
     EventLocation location,
     EventSection section, {
     bool? started,
   }) {
+    // A direct link can show the pre-event notice before the Standings
+    // tab exists. Leave Players available to open the announced field.
+    if (location.coverage == 'standings' && !(started ?? this.started)) {
+      return null;
+    }
     if (section == EventSection.players && hasStandings) {
       if (location.isPlayerList && (started ?? this.started)) {
         return 'about';

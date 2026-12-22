@@ -175,6 +175,17 @@ test('directory bootstrap matches Flutter and keeps API switches out of visitor 
   }
 });
 
+test('the upcoming directory links directly to broadcast standings', async () => {
+  const { env } = fixture(() => Response.json({
+    view: 'timeline', groups: [{ title: 'Upcoming', cards: [
+      { ...detail.card, state: 'upcoming', groupIds: ['cup'] },
+    ] }],
+  }), true);
+  const response = await worker.fetch(new Request('https://chessever.com/events?status=upcoming',
+    { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+  assert.match(await response.text(), /href="events\/world-championship\/standings">Event standings</);
+});
+
 test('a scheduled broadcast does not advertise an empty result or a duplicate player list', async () => {
   const { env } = fixture(() => Response.json({
     ...detail, card: { ...detail.card, state: 'upcoming' },
@@ -184,10 +195,34 @@ test('a scheduled broadcast does not advertise an empty result or a duplicate pl
   const response = await worker.fetch(new Request(url), env, ctx);
   const html = await response.text();
   assert.match(html, /href="events\/world-championship\/players">Players/);
-  assert.doesNotMatch(html, /href="events\/world-championship\/results|>Standings</);
+  const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+  assert.doesNotMatch(tabs, /\/standings|\/results/);
+  assert.match(html, /href="events\/world-championship\/standings">Event standings</);
   const direct = await worker.fetch(new Request(url + '/results'), env, ctx);
   assert.equal(direct.status, 200);
   assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
+});
+
+test('upcoming standings are discoverable before rounds and keep their own canonical', async t => {
+  modelMetadata(t, championship + '/games', []);
+  const { env, calls } = fixture(() => Response.json({
+    ...detail, card: { ...detail.card, state: 'upcoming' }, coverage: [], rounds: [],
+    entries: [{ title: 'Unrelated row' }],
+  }), true, publicHtml);
+  const get = suffix => worker.fetch(new Request(championship + suffix,
+    { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+  const about = await (await get('/about?edition=2026&tour=Open')).text();
+  assert.match(about, /href="events\/world-championship\/standings\?edition=2026&amp;tour=Open"/);
+  const response = await get('/standings');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Link'), `<${championship}/standings>; rel="canonical"`);
+  const html = await response.text();
+  assert.ok(html.includes(`<link rel="canonical" href="${championship}/standings">`));
+  const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+  assert.match(main, /Standings will be available after the event starts[.]/);
+  assert.match(main, /<svg aria-hidden="true"/);
+  assert.doesNotMatch(main, /Unrelated row/);
+  assert.equal(calls.api.length, 2);
 });
 
 test('direct player lists stay separate from live and past standings', async () => {

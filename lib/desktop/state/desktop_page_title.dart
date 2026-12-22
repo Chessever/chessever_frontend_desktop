@@ -27,6 +27,7 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
     eventLocationByTabProvider.select((locations) => locations[tab.id]),
   );
   final section = location?.section;
+  if (location?.coverage == 'standings') return '${tab.title} Standings';
   if (location != null &&
       section == EventSection.players &&
       !location.isPlayerList) {

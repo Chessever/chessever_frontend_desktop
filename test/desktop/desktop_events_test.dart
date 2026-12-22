@@ -408,6 +408,57 @@ void main() {
     );
   });
 
+  testWidgets('upcoming standings keeps its URL and Players opens the field', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        eventDetailsProvider.overrideWith(
+          (_, request) async => EventDetails({
+            'card': {'slug': 'cup', 'title': 'Cup', 'state': 'upcoming'},
+            'edition': request.edition,
+            'sections': ['about', 'games', 'players'],
+            'initialSection': 'about',
+            'coverage': ['standings'],
+            'entries': [
+              {'title': 'Announced field'},
+            ],
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    const address = '/events/cup/standings?edition=2026';
+    final id = openEventLocation(
+      container,
+      parseEventLocation(Uri.parse(address))!,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: DesktopEventDetailPane(tabId: id)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(desktopWebLocationProvider), address);
+    expect(container.read(desktopPageTitleProvider), 'Cup Standings');
+    expect(find.text('Standings'), findsNothing);
+    expect(
+      find.text('Standings will be available after the event starts.'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+    await tester.tap(find.text('Players'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/cup/players?edition=2026',
+    );
+    expect(find.text('Announced field'), findsOneWidget);
+  });
+
   testWidgets('the Players tab picks up a newly linked live broadcast', (
     tester,
   ) async {
