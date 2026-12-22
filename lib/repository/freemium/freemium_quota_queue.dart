@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/utils/unfinished_work.dart';
+
 /// Serializes quota admission within one process, first in first out.
 ///
 /// Lifted from PR #238. The previous tail is snapshotted before this operation
@@ -15,6 +17,7 @@ class FreemiumQuotaQueue {
   Future<void> _tail = Future<void>.value();
 
   Future<T> run<T>(Future<T> Function() action) async {
+    final finished = UnfinishedWork.begin();
     final previous = _tail;
     final done = Completer<void>();
     _tail = done.future;
@@ -23,6 +26,7 @@ class FreemiumQuotaQueue {
       return await action();
     } finally {
       done.complete();
+      finished();
     }
   }
 }

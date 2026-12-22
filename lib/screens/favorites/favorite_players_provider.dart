@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/local_storage/favorite/favourate_standings_player_services.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
@@ -81,6 +82,7 @@ class FavoritePlayersNotifier
         currentState.players.where((p) => p.name != player.name).toList();
     state = AsyncValue.data(currentState.copyWith(players: updatedPlayers));
 
+    final done = UnfinishedWork.begin();
     try {
       // STEP 2: Sync to Supabase in background
       await _favoritesService.toggleFavorite(player);
@@ -96,6 +98,8 @@ class FavoritePlayersNotifier
 
       // STEP 3: Revert optimistic update on error (without loading state)
       state = AsyncValue.data(currentState);
+    } finally {
+      done();
     }
   }
 
@@ -140,6 +144,7 @@ class FavoritePlayersNotifier
       ..add(player);
     state = AsyncValue.data(currentState.copyWith(players: updatedPlayers));
 
+    final done = UnfinishedWork.begin();
     try {
       // STEP 2: Sync to Supabase in background
       await _favoritesService.toggleFavorite(player);
@@ -155,6 +160,8 @@ class FavoritePlayersNotifier
 
       // STEP 3: Revert optimistic update on error (without loading state)
       state = AsyncValue.data(currentState);
+    } finally {
+      done();
     }
   }
 

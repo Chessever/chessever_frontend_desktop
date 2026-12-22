@@ -1,0 +1,3 @@
+# The newest website version whose changes open tabs should not wait for, as in
+# pubspec.yaml (1.2.3+45). Tabs on an older version show the Update button at
+# once instead of after 24 hours. Leave it in place for later deploys.

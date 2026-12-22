@@ -125,30 +125,27 @@ window.__chesseverNewBuildReady = function () {
   }).catch(function () { return false; });
 };
 
-// Notes what the page is sending from now on, so that the same reload never
-// cuts off a favourite or a like that is still on its way.
-var pendingWrites = null;
+// Counts the changes on their way to the database, so that a reload never cuts
+// one off. Reads through database functions are also POST and are left out;
+// the app counts the actions behind those itself (lib/utils/unfinished_work.dart).
+var pendingWrites = 0;
 window.__chesseverTrackWrites = function () {
-  if (pendingWrites) return;
-  pendingWrites = new Set();
   var send = window.fetch;
+  window.__chesseverTrackWrites = function () {};
   window.fetch = function (input, init) {
-    var method = (init && init.method) || (input && input.method) || "GET";
+    var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+    var url = String((input && input.url) || input);
     var response = send.apply(window, arguments);
-    if (!/^(GET|HEAD)$/i.test(method)) {
-      var write = { at: Date.now() };
-      var done = function () { pendingWrites.delete(write); };
-      pendingWrites.add(write);
+    if (/^(PUT|PATCH|DELETE)$/.test(method) ||
+        (method === "POST" && /\/rest\/v1\/(?!rpc\/)/.test(url))) {
+      pendingWrites++;
+      var done = function () { pendingWrites--; };
       response.then(done, done);
     }
     return response;
   };
 };
-window.__chesseverSendingSince = function (time) {
-  return !pendingWrites || Array.from(pendingWrites).some(function (write) {
-    return write.at <= time;
-  });
-};
+window.__chesseverSending = function () { return pendingWrites > 0; };
 
 // A deploy replaces the hashed main.dart.<hash>.wasm/.mjs files, and for up to
 // about a minute some Cloudflare servers still run the version before it. A

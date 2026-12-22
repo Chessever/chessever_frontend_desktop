@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'dart:convert';
 import 'package:chessever/web/shims/isolate.dart';
@@ -229,7 +230,7 @@ Future<int> _saveAndToast({
   required List<ChessGame> games,
   required String verb,
   bool Function()? isCurrentOwner,
-}) async {
+}) => UnfinishedWork.track(() async {
   try {
     final saved = await _bulkSave(
       context: context,
@@ -262,7 +263,7 @@ Future<int> _saveAndToast({
     }
     return 0;
   }
-}
+});
 
 Future<int> _bulkSave({
   required BuildContext context,

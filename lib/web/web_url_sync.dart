@@ -9,6 +9,7 @@ import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_analytics_navigation.dart';
 import 'package:chessever/web/web_auto_update_browser.dart';
+import 'package:chessever/web/web_update_question.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
@@ -363,7 +364,6 @@ class WebUrlSync {
     );
     if (_container case final container? when !overlay) {
       _autoUpdate?.pageChanged(
-        historyIndex: _index,
         moved: !replace,
         settled: !_waitingForEvent(container),
       );
@@ -658,8 +658,12 @@ class WebUrlSync {
           unawaited(_restores);
         }).toJS;
     web.window.addEventListener('popstate', _onPopState);
-    _autoUpdate = WebAutoUpdate(container, boardWorkInHistory: _boardInHistory)
-      ..start();
+    _autoUpdate = WebAutoUpdate(
+      container,
+      boardInHistory: _boardInHistory,
+      historyIndex: () => _index,
+      askToLose: confirmWebUpdate,
+    )..start();
     // An overlay opened while the arrival was still routing (`/search`).
     _pushOverlayEntry();
   }

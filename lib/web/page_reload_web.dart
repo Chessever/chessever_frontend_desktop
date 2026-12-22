@@ -5,3 +5,6 @@ import 'package:web/web.dart' as web;
 void reloadPage() {
   web.window.location.reload();
 }
+
+/// Whether the browser tab is in the background.
+bool get pageHidden => web.document.hidden;

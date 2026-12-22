@@ -7,12 +7,14 @@ import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
+import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
 import 'package:chessever/desktop/services/desktop_updater.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart'
     show PhoneHomePage, phoneHomePageProvider;
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/botvinnik_chat.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
@@ -27,6 +29,7 @@ import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/account_window_web.dart' show accountWindowOpen;
 import 'package:chessever/web/page_reload.dart';
 import 'package:chessever/web/web_auto_update.dart';
@@ -38,13 +41,18 @@ external JSFunction? get _newBuildReady;
 @JS('__chesseverTrackWrites')
 external JSFunction? get _trackWrites;
 
-@JS('__chesseverSendingSince')
-external JSFunction? get _sendingSince;
+@JS('__chesseverSending')
+external JSFunction? get _sending;
 
 /// Moves a long-open browser tab to the newest build at a page change.
 /// WebUrlSync tells it about page changes; see web_auto_update.dart.
 class WebAutoUpdate {
-  WebAutoUpdate(this._container, {required this.boardWorkInHistory});
+  WebAutoUpdate(
+    this._container, {
+    required this.boardInHistory,
+    required this.historyIndex,
+    required this.askToLose,
+  });
 
   static const _handoffKey = 'chessever.auto_reload.v1';
 
@@ -55,7 +63,13 @@ class WebAutoUpdate {
   final ProviderContainer _container;
 
   /// Whether Back would show a board again.
-  final bool Function() boardWorkInHistory;
+  final bool Function() boardInHistory;
+
+  /// This page's place among the browser's Back entries.
+  final int Function() historyIndex;
+
+  /// Tells the reader what the Update button would throw away. True to go on.
+  final Future<bool> Function(List<String> losses) askToLose;
 
   DateTime? _hiddenAt;
   DateTime? _backAt;
@@ -69,7 +83,7 @@ class WebAutoUpdate {
   /// The tabs that were open before the page change.
   Set<String> _tabsBefore = const {};
   Set<String> _tabsNow = const {};
-  DateTime _changedAt = DateTime.now();
+  bool _asking = false;
   JSFunction? _onVisibility;
 
   Set<String> _openTabs() => {
@@ -90,14 +104,16 @@ class WebAutoUpdate {
           if (hiddenAt != null &&
               DateTime.now().difference(hiddenAt) >= webAutoUpdateHiddenFor) {
             _backAt = DateTime.now();
-            _trackWrites?.callAsFunction();
             unawaited(_prepare());
           }
         }).toJS;
     _onVisibility = listener;
     web.document.addEventListener('visibilitychange', listener);
+    _trackWrites?.callAsFunction();
+    final updater = DesktopUpdaterService.instance;
     // The check for a new build may answer only after the reader is back.
-    DesktopUpdaterService.instance.state.addListener(_updateChanged);
+    updater.waitingWebRelease.addListener(_updateChanged);
+    updater.reloadWebPage = reloadByHand;
   }
 
   void stop() {
@@ -106,7 +122,9 @@ class WebAutoUpdate {
       web.document.removeEventListener('visibilitychange', listener);
     }
     _onVisibility = null;
-    DesktopUpdaterService.instance.state.removeListener(_updateChanged);
+    final updater = DesktopUpdaterService.instance;
+    updater.waitingWebRelease.removeListener(_updateChanged);
+    updater.reloadWebPage = null;
   }
 
   void _updateChanged() => unawaited(_prepare());
@@ -119,13 +137,13 @@ class WebAutoUpdate {
         DateTime.now().difference(backAt) > webAutoUpdateWithin) {
       return null;
     }
-    final update = DesktopUpdaterService.instance.state.value;
-    if (!update.isReadyToApply || update.version.isEmpty) return null;
+    final waiting = DesktopUpdaterService.instance.waitingWebRelease.value;
+    if (waiting == null) return null;
     try {
       final last = WebReloadHandoff.decode(
         web.window.sessionStorage.getItem(_handoffKey),
       );
-      return last?.version == update.version ? null : update.version;
+      return last?.version == waiting ? null : waiting;
     } catch (_) {
       return null; // No storage: no loop guard, so no reload.
     }
@@ -153,11 +171,7 @@ class WebAutoUpdate {
 
   /// The reader went to another page; its address is in the address bar.
   /// [settled] is false while an event is still finding its own address.
-  void pageChanged({
-    required int historyIndex,
-    required bool moved,
-    required bool settled,
-  }) {
+  void pageChanged({required bool moved, required bool settled}) {
     if (moved) {
       _pageChangedAt = DateTime.now();
       _tabsBefore = _tabsNow;
@@ -171,15 +185,12 @@ class WebAutoUpdate {
     }
     if (!settled) return;
     _pageChangedAt = null;
-    _changedAt = changedAt;
     // The page it left is still mounted until this frame is drawn.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(_reload(historyIndex)),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_reload()));
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  Future<void> _reload(int historyIndex) async {
+  Future<void> _reload() async {
     final version = _version;
     if (version == null || web.document.hidden) return;
     if (_readyVersion != version) return _prepare();
@@ -189,10 +200,8 @@ class WebAutoUpdate {
     }
     final path = web.window.location.href;
     // Settings and lists changed a moment ago are written to disk first.
-    final saved = await WebFileSystem.saveNow().timeout(
-      const Duration(seconds: 1),
-      onTimeout: () => false,
-    );
+    final saved = await _save(const Duration(seconds: 1));
+    // Nothing may be awaited from here to the reload.
     final work = _work();
     if (!saved ||
         _version != version ||
@@ -200,27 +209,57 @@ class WebAutoUpdate {
         webReloadBlocker(work) != null) {
       return;
     }
+    _leave(version, work.tabs);
+  }
+
+  static Future<bool> _save(Duration limit) =>
+      WebFileSystem.saveNow().timeout(limit, onTimeout: () => false);
+
+  /// The Update button. Finishes and saves what it can, asks when something
+  /// would still be lost, and brings back every tab whose address is enough.
+  Future<void> reloadByHand() async {
+    if (_asking || _reloading) return;
+    _asking = true;
+    try {
+      await UnfinishedWork.settled().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
+      final saved = await _save(const Duration(seconds: 3));
+      final losses = webReloadLosses(_work(saved: saved));
+      if (losses.isNotEmpty && !await askToLose(losses)) return;
+      final work = _work();
+      _leave(
+        DesktopUpdaterService.instance.waitingWebRelease.value ?? '',
+        webReturningTabs(work),
+        byHand: true,
+      );
+    } finally {
+      _asking = false;
+    }
+  }
+
+  void _leave(String version, List<WebOpenTab> open, {bool byHand = false}) {
     final tabs = _container.read(desktopTabsProvider);
-    int place(String? id) => work.tabs.indexWhere((tab) => tab.id == id);
+    int place(String? id) => open.indexWhere((tab) => tab.id == id);
     final handoff = WebReloadHandoff(
       version: version,
       savedAt: DateTime.now(),
-      address: path,
-      tabs: [
-        for (final tab in work.tabs) (address: tab.address, title: tab.title),
-      ],
+      address: web.window.location.href,
+      tabs: [for (final tab in open) (address: tab.address, title: tab.title)],
       active: place(tabs.activeId),
       recent: [
         for (final id in tabs.activationHistory)
           if (place(id) >= 0) place(id),
       ],
-      historyIndex: historyIndex,
+      historyIndex: historyIndex(),
       homePage: _container.read(phoneHomePageProvider).name,
     );
     try {
       web.window.sessionStorage.setItem(_handoffKey, handoff.encode());
     } catch (_) {
-      return;
+      // Without storage there is no loop guard: only the button may go on.
+      if (!byHand) return;
     }
     _reloading = true;
     print('[updater] web: reloading for $version');
@@ -261,11 +300,12 @@ class WebAutoUpdate {
     }
   }
 
-  WebPageWork _work() {
+  WebPageWork _work({bool saved = true}) {
     T read<T>(ProviderListenable<T> provider) => _container.read(provider);
     final tabs = read(desktopTabsProvider);
     final ids = _openTabs();
     final screen = _readScreen();
+    final storage = WebFileSystem.instance;
     final library = read(localChessLibraryProvider);
     final chat =
         _container.exists(botvinnikChatControllerProvider)
@@ -293,14 +333,26 @@ class WebAutoUpdate {
                     DesktopKnockoutGamesPresentation.matchSeries,
           ),
       ],
-      boardWork:
-          boardWorkInHistory() ||
+      activeId: tabs.activeId,
+      boardOpen:
+          boardInHistory() ||
           read(boardTabGameArgsByTabIdProvider).keys.any(ids.contains) ||
           read(boardPaneSessionByTabIdProvider).keys.any(ids.contains) ||
-          read(boardAnalysisRecoveryProvider).isNotEmpty ||
           read(playSessionArgsByTabIdProvider).isNotEmpty ||
-          WebPictureInPicture.instance.isOpen ||
           screen.bracket,
+      unsavedMoves:
+          read(boardAnalysisRecoveryProvider).isNotEmpty ||
+          ids.any(
+            (id) =>
+                boardTabHasUnsavedAnalysis(tabId: id, read: read) ||
+                read(
+                  boardAnnotationsProvider(id),
+                ).annotatedPositionKeys.isNotEmpty,
+          ),
+      engineGame: read(
+        playSessionArgsByTabIdProvider,
+      ).keys.any((id) => !read(playSessionProviderFor(id)).isGameOver),
+      floatingBoard: WebPictureInPicture.instance.isOpen,
       streamPlaying:
           read(tabStreamSoundProvider).isNotEmpty ||
           read(streamsLeftProvider).values.any((stream) => stream.playing) ||
@@ -328,14 +380,16 @@ class WebAutoUpdate {
                     botvinnikChatControllerProvider.notifier,
                   ).draft.text.trim().isNotEmpty),
       accountStep: accountWindowOpen || BillingReturnWatch.instance.isOpen,
-      unsavedFiles: WebFileSystem.instance.storage != WebFileStorage.saved,
-      sending: switch (_sendingSince) {
-        final sending? =>
-          (sending.callAsFunction(null, _changedAt.millisecondsSinceEpoch.toJS)
-                  as JSBoolean)
-              .toDart,
-        null => true,
-      },
+      unsavedFiles: storage.storage != WebFileStorage.saved,
+      filesOnlyHere:
+          storage.hasUnsavedFiles &&
+          (!saved || storage.storage != WebFileStorage.saved),
+      sending:
+          UnfinishedWork.any ||
+          switch (_sending) {
+            final sending? => (sending.callAsFunction() as JSBoolean).toDart,
+            null => true,
+          },
     );
   }
 

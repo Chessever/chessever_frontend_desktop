@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
@@ -201,6 +202,7 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
     // a tag write started while the like is mid-flight can wait for the liked
     // row to be created instead of racing ahead of the optimistic insert.
     final op = Completer<void>();
+    final done = UnfinishedWork.begin();
     _localMutation++;
     _toggleOps[likeId] = op.future;
 
@@ -314,6 +316,7 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
         _toggleOps.remove(likeId);
       }
       op.complete();
+      done();
     }
   }
 
@@ -435,6 +438,7 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
   /// Removing a like is never gated.
   Future<bool> removeAnalysis(SavedAnalysis analysis) async {
     final op = Completer<void>();
+    final done = UnfinishedWork.begin();
     _removalOps.add(op.future);
     _localMutation++;
     try {
@@ -443,6 +447,7 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
       _localMutation++;
       _removalOps.remove(op.future);
       op.complete();
+      done();
     }
   }
 
@@ -482,8 +487,10 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
         .then((_) => _persistTagsForLikeId(likeId, normalized));
 
     _tagWriteChains[likeId] = write;
+    final done = UnfinishedWork.begin();
     unawaited(
       write.whenComplete(() {
+        done();
         if (identical(_tagWriteChains[likeId], write)) {
           _tagWriteChains.remove(likeId);
         }

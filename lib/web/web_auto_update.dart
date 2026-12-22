@@ -39,7 +39,11 @@ typedef WebOpenTab =
 class WebPageWork {
   const WebPageWork({
     this.tabs = const [],
-    this.boardWork = false,
+    this.activeId,
+    this.boardOpen = false,
+    this.unsavedMoves = false,
+    this.engineGame = false,
+    this.floatingBoard = false,
     this.streamPlaying = false,
     this.dialogOpen = false,
     this.typedText = false,
@@ -49,13 +53,24 @@ class WebPageWork {
     this.chatInUse = false,
     this.accountStep = false,
     this.unsavedFiles = false,
+    this.filesOnlyHere = false,
     this.sending = false,
   });
 
   final List<WebOpenTab> tabs;
+  final String? activeId;
 
-  /// Analysis kept for a board that Back would show again.
-  final bool boardWork;
+  /// Any board in an open tab, or one that Back would show again.
+  final bool boardOpen;
+
+  /// Moves, notes or drawings on a board that are saved nowhere.
+  final bool unsavedMoves;
+
+  /// A game against the engine that is not over.
+  final bool engineGame;
+
+  /// A board in its own small window.
+  final bool floatingBoard;
   final bool streamPlaying;
   final bool dialogOpen;
   final bool typedText;
@@ -77,7 +92,10 @@ class WebPageWork {
   /// private window, a full disk): they are gone once the page reloads.
   final bool unsavedFiles;
 
-  /// Something sent before the page change, such as a like, has no answer yet.
+  /// The same, and the reader has added or changed files here.
+  final bool filesOnlyHere;
+
+  /// Something the reader did, such as a like, is not saved yet.
   final bool sending;
 }
 
@@ -87,7 +105,8 @@ class WebPageWork {
 /// back as it was. Boards never are (the position, the game list and the
 /// analysis are not in the address), nor is a game against the engine.
 String? webReloadBlocker(WebPageWork work) {
-  if (work.boardWork) return 'analysis';
+  if (work.boardOpen || work.unsavedMoves || work.engineGame) return 'board';
+  if (work.floatingBoard) return 'floating board';
   if (work.streamPlaying) return 'stream';
   if (work.dialogOpen) return 'dialog';
   if (work.typedText) return 'text';
@@ -109,27 +128,65 @@ String? webReloadBlocker(WebPageWork work) {
   return null;
 }
 
+/// What the Update button would throw away, each as one plain sentence. Empty
+/// when nothing would be lost: then it reloads without a question.
+List<String> webReloadLosses(WebPageWork work) => [
+  if (work.unsavedMoves) 'You have unsaved moves on a board.',
+  if (work.filesOnlyHere)
+    'Databases you added in this browser tab are not saved and will be gone.',
+  if (work.engineGame) 'Your game against the computer will end.',
+  if (work.floatingBoard) 'Your floating board will close.',
+  if (work.jobRunning) 'An import is still running.',
+  if (work.sending) 'Your last change is still being saved.',
+  if (work.accountStep) 'Your sign-in or purchase is not finished.',
+  if (work.typedText || work.chatInUse) 'Text you typed will be gone.',
+  if (work.streamPlaying) 'The video will stop.',
+  if (webReturningTabs(work).length < work.tabs.length)
+    'Some of your open tabs will close.',
+];
+
+/// The tabs a reload for the Update button brings back: the one shown, which
+/// the address bar names, and every other whose address is enough.
+List<WebOpenTab> webReturningTabs(WebPageWork work) {
+  final pages = <String>{
+    for (final tab in work.tabs)
+      if (tab.id == work.activeId)
+        if (_pageOf(tab, view: false) case final page?) page,
+  };
+  return [
+    for (final tab in work.tabs)
+      if (tab.id == work.activeId ||
+          switch (_pageOf(tab, view: false)) {
+            final page? => pages.add(page),
+            null => false,
+          })
+        tab,
+  ];
+}
+
 /// The page [tab]'s address opens again, or null when it opens another page
 /// or drops part of this one.
-String? _pageOf(WebOpenTab tab) {
+///
+/// Some pages keep choices of their own (the order, a group, a filter). With
+/// [view] those count too, so only the page being opened qualifies.
+String? _pageOf(WebOpenTab tab, {bool view = true}) {
+  final whole = tab.fresh || !view;
   final uri = Uri.tryParse(tab.address);
   if (uri == null) return null;
   switch (tab.kind) {
-    // These keep choices of their own (the order, a group, a filter), so only
-    // as the page being opened.
-    case TabKind.events when tab.fresh:
+    case TabKind.events when whole:
       return webEventFilters(uri) == null && legacyEventDirectory(uri) != null
           ? 'events'
           : null;
     case TabKind.eventDetail:
       final event = parseEventLocation(uri);
       return event == null ? null : 'event ${event.slug}';
-    case TabKind.rankings when tab.fresh:
+    case TabKind.rankings when whole:
       final rankings = parseRankingsLocation(uri);
       return rankings == null || rankings.page == RankingsPage.memorial
           ? null
           : 'rankings';
-    case TabKind.news when tab.fresh:
+    case TabKind.news when whole:
       return NewsLink.fromAppLocation(uri) == null ? null : 'news';
     case TabKind.sitePage:
       if (isPositionSearchLocation(uri)) return null;

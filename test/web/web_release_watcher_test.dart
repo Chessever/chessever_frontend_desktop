@@ -173,7 +173,10 @@ void main() {
     );
 
     for (final work in const [
-      WebPageWork(boardWork: true),
+      WebPageWork(boardOpen: true),
+      WebPageWork(unsavedMoves: true),
+      WebPageWork(engineGame: true),
+      WebPageWork(floatingBoard: true),
       WebPageWork(streamPlaying: true),
       WebPageWork(dialogOpen: true),
       WebPageWork(typedText: true),
@@ -188,4 +191,64 @@ void main() {
       expect(webReloadBlocker(work), isNotNull);
     }
   });
+
+  test('the Update button names what it would throw away', () {
+    WebOpenTab tab(String id, TabKind kind, String address) => (
+      id: id,
+      kind: kind,
+      address: address,
+      title: '',
+      fresh: false,
+      changed: false,
+    );
+    final event = tab('a', TabKind.eventDetail, '/events/tata-steel');
+    final board = tab('b', TabKind.board, '/games/abc');
+
+    // The board shown comes back by its address, one behind it does not.
+    WebPageWork shown(String id) =>
+        WebPageWork(tabs: [event, board], activeId: id, boardOpen: true);
+    expect(webReloadLosses(shown('b')), isEmpty);
+    expect(webReturningTabs(shown('b')), [event, board]);
+    expect(webReloadLosses(shown('a')), hasLength(1));
+    expect(webReturningTabs(shown('a')), [event]);
+
+    for (final work in const [
+      WebPageWork(unsavedMoves: true),
+      WebPageWork(filesOnlyHere: true),
+      WebPageWork(engineGame: true),
+      WebPageWork(jobRunning: true),
+      WebPageWork(sending: true),
+      WebPageWork(accountStep: true),
+    ]) {
+      expect(webReloadLosses(work), hasLength(1));
+    }
+  });
+
+  test(
+    'the Update button waits a day unless a newer build is important',
+    () async {
+      final built = DateTime(2026, 12, 22);
+      Future<bool> due(Duration age, {String? important}) async {
+        final watcher = WebReleaseWatcher(
+          runningVersion: '23.19.42+1166',
+          builtAt: built,
+          onNewerRelease: (_) {},
+          onCurrent: () {},
+          fetchVersionJson:
+              () async =>
+                  '{"version":"23.19.50","build_number":"1174"'
+                  '${important == null ? '' : ',"important":"$important"'}}',
+          now: () => built.add(age),
+        );
+        await watcher.check();
+        return watcher.buttonDue;
+      }
+
+      expect(await due(const Duration(hours: 3)), isFalse);
+      expect(await due(const Duration(hours: 25)), isTrue);
+      const early = Duration(hours: 1);
+      expect(await due(early, important: '23.19.45+1169'), isTrue);
+      expect(await due(early, important: '23.19.42+1166'), isFalse);
+    },
+  );
 }

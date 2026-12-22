@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
@@ -341,7 +342,7 @@ class SmartEventSpacePinsNotifier
   /// Pins [request] in My Space, first in its order. No-op when it is pinned
   /// already: the row another device wrote stays as written. Throws when the
   /// write fails, with the list unchanged.
-  Future<void> add(SmartEventRequest request) async {
+  Future<void> add(SmartEventRequest request) => UnfinishedWork.track(() async {
     final uid = _store.userId;
     if (uid == null) throw StateError('No signed-in account');
     final current = await future;
@@ -363,11 +364,11 @@ class SmartEventSpacePinsNotifier
       for (final other in latest)
         if (other.targetId != key) other,
     ]);
-  }
+  });
 
   /// Takes the smart event keyed [criteriaKey] out of My Space. Its star, if
   /// any, is untouched. Throws when the write fails, with the list unchanged.
-  Future<void> remove(String criteriaKey) async {
+  Future<void> remove(String criteriaKey) => UnfinishedWork.track(() async {
     final uid = _store.userId;
     if (uid == null) throw StateError('No signed-in account');
     await _store.delete(uid, criteriaKey);
@@ -376,7 +377,7 @@ class SmartEventSpacePinsNotifier
       for (final pin in latest)
         if (pin.targetId != criteriaKey) pin,
     ]);
-  }
+  });
 
   /// Moves the pin keyed [previousKey] onto [updated]'s criteria, keeping
   /// its place and every other key of its `params`. When [updated] is pinned
@@ -384,7 +385,7 @@ class SmartEventSpacePinsNotifier
   Future<void> rekey({
     required String previousKey,
     required SmartEventRequest updated,
-  }) async {
+  }) => UnfinishedWork.track(() async {
     final uid = _store.userId;
     if (uid == null) throw StateError('No signed-in account');
     final current = await future;
@@ -410,5 +411,5 @@ class SmartEventSpacePinsNotifier
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
     await refresh();
-  }
+  });
 }

@@ -76,6 +76,13 @@ class DesktopUpdaterService {
   int _retryAttempt = 0;
   WebReleaseWatcher? _webWatcher;
 
+  /// The newer website build that is live, whether or not the button shows.
+  final ValueNotifier<String?> waitingWebRelease = ValueNotifier<String?>(null);
+
+  /// Reloads the page for the Update button after asking about anything that
+  /// would be lost. Set while the website's shell is running.
+  Future<void> Function()? reloadWebPage;
+
   bool get _isSupported => hostIsMacOS || hostIsWindows;
 
   /// The browser build (app.chessever.com) has nothing to download: a reload
@@ -140,6 +147,9 @@ class DesktopUpdaterService {
   Future<void> checkForUpdates() async {
     if (appliesByReload) {
       await _webWatcher?.check();
+      // Asked for by name: no reason to hold the button back.
+      final waiting = waitingWebRelease.value;
+      if (waiting != null) _showWebUpdate(waiting);
       return;
     }
     if (!_isSupported) return;
@@ -163,6 +173,8 @@ class DesktopUpdaterService {
   /// files, and relaunches the app.
   Future<void> applyUpdate() async {
     if (appliesByReload) {
+      final reload = reloadWebPage;
+      if (reload != null) return reload();
       state.value = state.value.copyInstalling();
       reloadPage();
       return;
@@ -205,34 +217,44 @@ class DesktopUpdaterService {
     }
     final watcher = WebReleaseWatcher(
       runningVersion: _currentVersion,
+      builtAt: WebReleaseWatcher.compiledAt(),
       onNewerRelease: (live) {
-        if (state.value.isReadyToApply && state.value.version == live) return;
-        print('[updater] web: $live is live (running $_currentVersion)');
-        // Always the chip, never the mandatory gate: the "update" is a
-        // reload, so even a major bump costs the user one click.
-        state.value =
-            DesktopUpdateState.available(
-              version: live,
-              releaseNotes: '',
-            ).copyDownloaded();
+        if (waitingWebRelease.value != live) {
+          print('[updater] web: $live is live (running $_currentVersion)');
+          waitingWebRelease.value = live;
+        }
+        if (_webWatcher?.buttonDue ?? false) _showWebUpdate(live);
       },
       onCurrent: () {
+        waitingWebRelease.value = null;
         if (state.value.status != DesktopUpdateStatus.idle) {
           state.value = const DesktopUpdateState.idle();
         }
       },
     );
     _webWatcher = watcher;
-    unawaited(watcher.check());
+    if (!pageHidden) unawaited(watcher.check());
     _checkTimer?.cancel();
     _checkTimer = Timer.periodic(
       _checkInterval,
-      (_) => unawaited(watcher.check()),
+      // A tab in the background checks once it is back.
+      (_) => pageHidden ? null : unawaited(watcher.check()),
     );
     // A tab left in the background for hours checks the moment it is back.
     // The binding keeps the listener for the life of the page.
     AppLifecycleListener(onResume: () => unawaited(watcher.checkIfStale()));
     print('[updater] web: watching for deploys newer than $_currentVersion');
+  }
+
+  void _showWebUpdate(String version) {
+    if (state.value.isReadyToApply && state.value.version == version) return;
+    // Always the chip, never the mandatory gate: the "update" is a
+    // reload, so even a major bump costs the user one click.
+    state.value =
+        DesktopUpdateState.available(
+          version: version,
+          releaseNotes: '',
+        ).copyDownloaded();
   }
 
   Future<void> _checkAndDownload({required bool silent}) async {
