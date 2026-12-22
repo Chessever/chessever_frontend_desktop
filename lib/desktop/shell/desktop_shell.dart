@@ -126,6 +126,7 @@ import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/desktop/state/play_session.dart';
@@ -1504,14 +1505,17 @@ class DesktopWorkspaceStack extends StatelessWidget {
             slotId: 'desktop-tab:${tab.id}:${tab.kind.name}',
             tabId: tab.id,
             lazy: identical(tab, home),
-            child: PaneKeyboardScroll(
-              // In a split several panes run tickers at once; only the
-              // focused one keeps the keyboard scroll fallback.
-              active:
-                  visibleSplit != null && visibleSplit.contains(tab.id)
-                      ? tab.id == activeId
-                      : null,
-              child: content(tab),
+            child: DesktopTabScope(
+              tabId: tab.id,
+              child: PaneKeyboardScroll(
+                // In a split several panes run tickers at once; only the
+                // focused one keeps the keyboard scroll fallback.
+                active:
+                    visibleSplit != null && visibleSplit.contains(tab.id)
+                        ? tab.id == activeId
+                        : null,
+                child: content(tab),
+              ),
             ),
           ),
       ],

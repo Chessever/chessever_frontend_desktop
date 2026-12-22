@@ -5,8 +5,10 @@ import 'package:chessever/utils/analysis_video_order.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/utils/youtube_video.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -37,6 +39,8 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
+import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/web/broadcast_video_frame.dart';
 
 /// Inline stream picker and player for the Board workspace.
@@ -234,6 +238,112 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   OverlayEntry? _fullscreenEntry;
   bool _restoreWindowFromFullscreen = false;
 
+  /// The app tab this player belongs to, for the speaker icon on it.
+  String? _tabId;
+  late final TabStreamSoundNotifier _tabSound = ref.read(
+    tabStreamSoundProvider.notifier,
+  );
+  StreamSound? _sound;
+
+  /// Native players only: the embed page's player as it reports itself.
+  StreamSoundReader _nativeSound = StreamSoundReader();
+  BroadcastVideoProvider? _nativeProvider;
+
+  void _onSound(StreamSound? sound) {
+    if (_sound == sound) return;
+    _sound = sound;
+    final tabId = _tabId;
+    if (tabId == null) return;
+    final tabs = _tabSound;
+    // Players are also stopped while widgets build or go away.
+    scheduleMicrotask(
+      () => tabs.report(
+        tabId,
+        this,
+        sound == null ? null : (sound: sound, toggle: _toggleSound),
+      ),
+    );
+  }
+
+  void _toggleSound() {
+    final controller = _controller;
+    final sound = _sound;
+    if (controller == null || sound == null) return;
+    final muted = sound == StreamSound.audible;
+    if (_nativeProvider case final provider?) {
+      for (final command in streamMuteCommands(
+        provider,
+        muted: muted,
+        turnedDown: _nativeSound.turnedDown,
+      )) {
+        final message = jsonEncode(
+          provider == BroadcastVideoProvider.youtube
+              ? jsonEncode(command)
+              : command,
+        );
+        _ignoreWebViewFailure(
+          controller.runJavaScript(
+            'document.querySelector("iframe")?.contentWindow'
+            '?.postMessage($message, "*");',
+          ),
+        );
+      }
+      return;
+    }
+    setBrowserBroadcastVideoMuted(controller, muted: muted);
+  }
+
+  void _releasePlayer(WebViewController controller) {
+    releaseBrowserBroadcastVideo(controller);
+    _nativeProvider = null;
+    _nativeSound = StreamSoundReader();
+    _onSound(null);
+  }
+
+  static const _soundChannel = 'ChessEverStreamSound';
+
+  /// Runs in the site's own embed page, which the providers report to, and
+  /// passes on what the tab's speaker icon needs. It goes in while the page
+  /// still loads, because YouTube gives its full state only once.
+  static const _soundScript = '''
+(() => {
+  if (window.__chesseverStreamSound) return;
+  window.__chesseverStreamSound = true;
+  let last = '';
+  addEventListener('message', (event) => {
+    const frame = document.querySelector('iframe');
+    if (!frame || event.source !== frame.contentWindow) return;
+    let data = event.data;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    const state = data && (data.eventName === 'UPDATE_STATE' ? data.params : data.info);
+    if (!state || typeof state !== 'object') return;
+    const report = JSON.stringify({
+      playback: state.playback,
+      playerState: state.playerState,
+      muted: state.muted,
+      volume: state.volume,
+    });
+    if (report === '{}' || report === last) return;
+    last = report;
+    $_soundChannel.postMessage(report);
+  });
+})();
+''';
+
+  void _followNativeSound(WebViewController controller) {
+    if (_nativeProvider == null) return;
+    _ignoreWebViewFailure(controller.runJavaScript(_soundScript));
+  }
+
+  void _onNativeSound(String message) {
+    if (_nativeProvider == null) return;
+    if (jsonDecode(message) case final Map<String, dynamic> report) {
+      _onSound(_nativeSound.read(report));
+    }
+  }
+
   void _markFrameFailed() {
     if (!mounted || _frameFailed) return;
     setState(() => _frameFailed = true);
@@ -288,7 +398,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     _exitWindowsFullscreen(leavePage: false);
     final controller = _controller;
     if (controller != null) {
-      releaseBrowserBroadcastVideo(controller);
+      _releasePlayer(controller);
       unawaited(
         controller
             .loadRequest(Uri.parse('about:blank'))
@@ -325,6 +435,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tabId = DesktopTabScope.maybeOf(context);
     final covered = BroadcastVideoFrameCover.coveredOf(context);
     if (covered == _coveredByOverlay) return;
     _coveredByOverlay = covered;
@@ -391,6 +502,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       controller.setJavaScriptMode(JavaScriptMode.unrestricted),
     );
     _ignoreWebViewFailure(controller.setBackgroundColor(kBlackColor));
+    if (!kIsWeb) {
+      _ignoreWebViewFailure(
+        controller.addJavaScriptChannel(
+          _soundChannel,
+          onMessageReceived: (message) => _onNativeSound(message.message),
+        ),
+      );
+    }
     _ignoreWebViewFailure(
       controller.setNavigationDelegate(
         NavigationDelegate(
@@ -421,6 +540,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             _maybeOpenExternally(uri);
             return NavigationDecision.prevent;
           },
+          onProgress: (_) => _followNativeSound(controller),
           onWebResourceError: (error) {
             if (error.isForMainFrame != true || !mounted) return;
             _markFrameFailed();
@@ -432,6 +552,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           onPageFinished: (_) {
             _playerShown();
             unawaited(_verifyEmbedDocument());
+            _followNativeSound(controller);
           },
         ),
       ),
@@ -476,6 +597,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 sourceId: stream.sourceId,
                 play: widget.watch == null,
                 onShown: _playerShown,
+                onSound: _onSound,
               );
       // A player that changes its own stream shows that itself.
       if (shown == BrowserBroadcastVideoShow.switched) {
@@ -484,7 +606,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       }
       _showLoading(stream?.label);
       if (shown == BrowserBroadcastVideoShow.loading) return;
-      releaseBrowserBroadcastVideo(controller);
+      _releasePlayer(controller);
+      if (!kIsWeb) _nativeProvider = stream?.provider;
       await controller.loadRequest(url);
     } catch (_) {
       if (mounted && _loadedEmbedUrl == url.toString()) _markFrameFailed();
@@ -770,7 +893,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // A load that landed in the same frame must survive the queued stop.
       if (!mounted || _loadedEmbedUrl != null) return;
-      releaseBrowserBroadcastVideo(controller);
+      _releasePlayer(controller);
       _playerShown();
       _ignoreWebViewFailure(controller.loadRequest(Uri.parse('about:blank')));
     });
@@ -784,7 +907,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     _exitWindowsFullscreen(leavePage: false, rebuild: false);
     final controller = _controller;
     if (controller != null) {
-      releaseBrowserBroadcastVideo(controller);
+      _releasePlayer(controller);
       final platform = controller.platform;
       if (platform is WindowsWebViewController) {
         // Windows keeps a native controller alive until it is disposed; do

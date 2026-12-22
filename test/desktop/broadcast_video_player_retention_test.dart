@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
+import 'package:chessever/desktop/services/stream_sound.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -226,5 +227,27 @@ void main() {
         );
       },
     );
+  });
+
+  test('a stream has sound only while its player says it plays unmuted', () {
+    // Twitch says "unmuted" while idle, and YouTube sends only what changed.
+    final twitch = StreamSoundReader();
+    expect(twitch.read({'playback': 'Idle', 'muted': false}), isNull);
+    expect(
+      twitch.read({'playback': 'Playing', 'muted': true}),
+      StreamSound.muted,
+    );
+    expect(twitch.read({'playback': 'Buffering'}), StreamSound.muted);
+    expect(twitch.read({'muted': false}), StreamSound.audible);
+    expect(twitch.read({'playback': 'Ended'}), isNull);
+
+    final youtube = StreamSoundReader();
+    expect(youtube.read({'playerState': 1}), isNull);
+    expect(youtube.read({'muted': false, 'volume': 100}), StreamSound.audible);
+    expect(youtube.read({'volume': 0}), StreamSound.muted);
+    youtube.nextStream();
+    expect(youtube.read({'volume': 40}), isNull);
+    expect(youtube.read({'playerState': 1}), StreamSound.audible);
+    expect(youtube.read({'playerState': 2}), isNull);
   });
 }
