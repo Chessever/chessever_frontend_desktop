@@ -295,8 +295,8 @@ async function serveAppDocument(request, url, env, ctx) {
   // Country standings also stream a live table to browsers below.
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true,
-      // The metadata service still serves these panels under Games.
-      ...(event.section === 'games' && event.view !== 'games'
+      // Keep the player list and coverage pages distinct from Games and Standings.
+      ...(event.view === 'players' || (event.section === 'games' && event.view !== 'games')
         ? { shareUrl: event.canonical, canonical: event.canonical } : {}) }
     : page?.source ? { ...page, metadataOnly: !crawler } : null;
   if (!crawler && !publicPage && !player && !page?.period) {

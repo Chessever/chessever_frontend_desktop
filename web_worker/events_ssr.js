@@ -307,11 +307,14 @@ async function detail(data, event, site) {
   if (upcoming && !pendingStandings && (sections.includes('games') || sections.includes('players'))) {
     records.push(link(href('standings'), 'Event standings'));
   }
+  // The catalog can advertise a Players section without a roster flag,
+  // or publish a roster after removing the section from the tab list.
+  const playersTab = participants ? participantView === 'players' : sections.includes('players');
+  if (!upcoming && !playersTab && (sections.includes('players') || data.hasPlayerRoster)) {
+    records.push(link(href('players'), 'View roster', active === 'players'));
+  }
   const tabs = sections.map((key) => {
-    if (participants && key === 'players') {
-      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href('players'), 'View roster', active === 'players'));
-      return '';
-    }
+    if (participants && key === 'players') return '';
     if (key === 'results' && (participants || (sections.includes('games') && data.card.state !== 'past'))) {
       if (data.card.state !== 'upcoming' || data.isSeries) records.push(link(href(key), 'View results', selected === key));
       return '';

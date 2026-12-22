@@ -143,6 +143,27 @@ for (const [name, origin, mount, apex] of [
   });
 }
 
+test('live and past events keep one crawlable player list outside the Standings tab', async () => {
+  for (const state of ['live', 'past']) {
+    for (const [section, roster] of [[true, false], [false, true], [true, true], [false, false]]) {
+      const { env } = fixture(() => Response.json({
+        ...detail, card: { ...detail.card, state }, hasPlayerRoster: roster,
+        sections: section ? detail.sections : ['about', 'games'],
+        coverage: ['standings', 'players'],
+      }), true);
+      const response = await worker.fetch(new Request(championship + '?edition=2026&tour=Open',
+        { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+      const main = (await response.text()).match(/<main>([\s\S]*?)<\/main>/)[1];
+      const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+      assert.match(tabs, /\/standings\?.*?>Standings</);
+      assert.doesNotMatch(tabs, /\/players/);
+      const href = 'href="events/world-championship/players?edition=2026&amp;tour=Open"';
+      assert.equal(main.split(href).length - 1, section || roster ? 1 : 0);
+      assert.match(main, /\/player-standings\?.*?>Player Standings</);
+    }
+  }
+});
+
 test('event records link only supported Games panels and leave navigation unchanged', async () => {
   const panels = [['bracket', 'bracket'], ['board-prizes', 'board-prizes'], ['player-standings', 'players']];
   for (const coverage of [[], ['bracket'], ['board-prizes', 'players'], ['standings', 'unknown']]) {
@@ -183,10 +204,10 @@ test('event landing pages use only matching Games coverage and keep the original
   }
 });
 
-test('coverage links keep their own canonical when Games supplies the metadata', async t => {
+test('player lists and coverage links keep their own canonical when Games supplies the metadata', async t => {
   modelMetadata(t, championship + '/games', []);
   const { env } = fixture(() => Response.json(detail), true, publicHtml);
-  for (const view of ['bracket', 'board-prizes', 'player-standings']) {
+  for (const view of ['players', 'bracket', 'board-prizes', 'player-standings']) {
     const url = championship + '/' + view;
     const response = await worker.fetch(new Request(url, { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
     assert.equal(response.headers.get('Link'), `<${url}>; rel="canonical"`);
