@@ -253,6 +253,7 @@ class _BroadcastPreview {
     entries: entries(location.section),
     tours: !withSections ? const [] : catalog?.tours ?? sections,
     // The website offers Combined for every group of several sections.
+    sectionCount: catalog?.sectionCount ?? groupTours.length,
     canCombine: withSections && (catalog?.canCombine ?? groupTours.length > 1),
   );
 
@@ -909,7 +910,17 @@ class _EventPage extends HookConsumerWidget {
     final tour = details.tour;
     final card = details.card;
     final isGames = section == EventSection.games;
-    final started = ref.watch(eventStandingsReadyProvider(details));
+    // The Home card and the Events list can disagree about an event between
+    // rounds. While the page is drawn from them, a tour that has started
+    // stays started, so Standings never turns back into Players. The
+    // event's own catalog then has the last word.
+    final startedTours = useRef(<String>{});
+    final started =
+        ref.watch(eventStandingsReadyProvider(details)) ||
+        provisional &&
+            details.hasStandings &&
+            startedTours.value.contains(tour);
+    if (started && tour != null) startedTours.value.add(tour);
     final waitingForTour =
         !details.hasStandings &&
         !provisional &&
