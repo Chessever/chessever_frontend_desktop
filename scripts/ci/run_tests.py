@@ -31,16 +31,16 @@ TEST_ON = re.compile(r'''^@TestOn\(\s*['"](.+?)['"]\s*\)''', re.M)
 
 
 def load_known(path=KNOWN):
-    """Return [(kind, file, name)]; name is None for a hang."""
+    """Return [(kind, file, name)]."""
     entries = []
     for number, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line.strip() or line.startswith('#'):
             continue
         kind, _, rest = line.partition(' ')
         file, separator, name = rest.partition(' :: ')
-        if kind not in KINDS or not file or (kind == 'hang') == bool(separator):
+        if kind not in KINDS or not file or not separator:
             raise SystemExit(f'{path}:{number}: cannot read: {line}')
-        entries.append((kind, file.strip(), name if separator else None))
+        entries.append((kind, file, name))
     return entries
 
 
@@ -86,7 +86,7 @@ def relative(path, root=ROOT):
 
 def parse_flutter(lines, root=ROOT):
     """Turn package:test JSON events into (tests, saw_done, success)."""
-    suites, started, errors, printed, tests = {}, {}, {}, {}, []
+    suites, started, errors, printed, ended, tests = {}, {}, {}, {}, {}, []
     done = success = None
     for line in lines:
         try:
@@ -101,24 +101,30 @@ def parse_flutter(lines, root=ROOT):
         elif kind == 'testStart':
             started[event['test']['id']] = (event['test'], event['time'])
         elif kind == 'error':
-            errors.setdefault(event['testID'], []).append(
-                f"{event['error']}\n{event.get('stackTrace', '')}")
+            message = f"{event['error']}\n{event.get('stackTrace', '')}"
+            errors.setdefault(event['testID'], []).append(message)
+            late = ended.get(event['testID'])
+            if late:
+                # It failed after it had finished, or its process died then.
+                if late not in tests:
+                    tests.append(late)
+                late.update(result='fail', error=f"{late['error']}\nAfter the test ended: {message}"[-3000:])
         elif kind == 'print' and 'EXCEPTION CAUGHT' in event['message']:
             # testWidgets prints the exception; its error only says "see above".
             printed.setdefault(event['testID'], event['message'])
         elif kind == 'testDone':
             test, begun = started.pop(event['testID'])
             failed = event['result'] != 'success'
-            if event['hidden'] and not failed:
-                continue
-            tests.append({
+            ended[event['testID']] = record = {
                 'file': suites[test['suiteID']],
                 'name': one_line(test['name'].replace(f'{root}/', '')),
                 'result': 'fail' if failed else 'skip' if event['skipped'] else 'pass',
                 'ms': event['time'] - begun,
                 'error': '\n'.join([*filter(None, [printed.get(event['testID'])]),
-                                    *errors.get(event['testID'], [])])[:3000],
-            })
+                                    *errors.get(event['testID'], [])])[:3000] if failed else '',
+            }
+            if failed or not event['hidden']:
+                tests.append(record)
         elif kind == 'done':
             done, success = True, event.get('success')
     for test, _ in started.values():
@@ -138,10 +144,13 @@ def parse_node(lines, root=ROOT):
         if event['type'] == 'done':
             done = True
             continue
-        tests.append({'file': relative(event['file'], root),
-                      'name': one_line(relative(event['name'], root)),
-                      'result': event['result'], 'ms': event['ms'],
-                      'error': event['error'][:3000]})
+        test = {'file': relative(event['file'], root),
+                'name': one_line(relative(event['name'], root)),
+                'result': event['result'], 'ms': event['ms'], 'error': event['error'][:3000]}
+        if test['name'] == test['file'] and test['result'] != 'fail':
+            # Node passes a file that exits before it reports any test.
+            test.update(result='fail', error='The file ended without reporting a test.')
+        tests.append(test)
     success = not any(test['result'] == 'fail' for test in tests)
     return tests, done, success
 

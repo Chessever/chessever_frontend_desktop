@@ -3,12 +3,12 @@
 #
 #   fail <file> :: <test name>    fails every time
 #   flaky <file> :: <test name>   fails sometimes
-#   hang <file>                   never finishes; run alone with a time limit
+#   hang <file> :: <test name>    never finishes; its file runs alone with a time limit
 #
-# Remove a line when its test is fixed. Never add one to get a branch green:
-# a new line needs a run of main that shows the same failure.
-hang test/desktop/steady_engine_session_test.dart
-hang test/widgets/raster_country_flag_test.dart
+# Remove a line when its test is fixed. A line added on a branch excuses nothing
+# until it is on main, and needs a run of main that shows the same failure.
+hang test/desktop/steady_engine_session_test.dart :: a stop timeout retires its process and ignores late info
+hang test/widgets/raster_country_flag_test.dart :: covers a square slot without transparent letterboxing
 fail test/desktop/adaptive_games_table_footer_test.dart :: header divider resizes a column and double-click resets it
 fail test/desktop/board_annotation_layer_test.dart :: left click clears persistent PGN-backed shapes
 fail test/desktop/board_chrome_placement_test.dart :: Board event tabs underline selection and retain keyboard semantics

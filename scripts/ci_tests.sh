@@ -32,6 +32,7 @@ retry() {
 }
 
 run_id=""
+started=""
 case "${1:-}" in
   "") ;;
   --run) run_id="${2:-}"; [[ "$run_id" =~ ^[0-9]+$ ]] || die "--run needs a run id" ;;
@@ -47,6 +48,7 @@ if [[ -z "$run_id" ]]; then
   [[ -f ".github/workflows/$WORKFLOW" ]] || die "this branch predates the test workflow: merge origin/main first"
   [[ -z "$(git status --porcelain)" ]] || echo "Note: uncommitted changes are not part of this run." >&2
 
+  started="$head"
   request="$(date +%s)-$$"
   gh workflow run "$WORKFLOW" --ref "$branch" -f request_id="$request" >/dev/null || die "GitHub did not accept the run"
   for _ in $(seq 1 30); do
@@ -61,6 +63,8 @@ fi
 fields="$(retry gh run view "$run_id" --json url,headSha,headBranch --jq '[.url,.headSha,.headBranch]|@tsv')" \
   || die "cannot read run $run_id"
 IFS=$'\t' read -r url sha branch <<<"$fields"
+[[ -z "$started" || "$sha" == "$started" ]] || die "$branch moved to ${sha:0:9} while starting; this run is not your commit: $url"
+here="$(git rev-parse HEAD)"
 echo "Testing $branch at ${sha:0:9}: $url"
 echo "Attach again with: scripts/ci_tests.sh --run $run_id"
 
@@ -91,4 +95,5 @@ else
   verdict=""
 fi
 echo "$url"
+[[ "$sha" == "$here" ]] || echo "NOTE: this run tested ${sha:0:9}, but you were at ${here:0:9}."
 [[ "$conclusion" == success && "$verdict" == PASS* ]] || exit 1

@@ -10,8 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/ci'))
 
-from merge_test_results import judge, render
-from run_tests import parse_flutter
+from merge_test_results import judge, render, split_known
+from run_tests import parse_flutter, parse_node
 
 A, B = 'test/a_test.dart', 'test/b_test.dart'
 OK = {'flutter': 'success', 'worker': 'success'}
@@ -63,11 +63,19 @@ class Verdict(unittest.TestCase):
 
     def test_hang_entry_excuses_a_timeout_but_not_a_failure(self):
         good = record([test(A, 'x')])
-        known = [('hang', B, None)]
+        known = [('hang', B, 'y')]
         stuck = record([test(B, 'y', 'unfinished')], 'timeout', [B], 'hang-b')
         self.assertTrue(judge([good, stuck], known, [A, B], OK)['ok'])
         failed = record([test(B, 'z', 'fail'), test(B, 'y', 'unfinished')], 'timeout', [B], 'hang-b')
         self.assertFalse(judge([good, failed], known, [A, B], OK)['ok'])
+        for tests in ([], [test(B, 'earlier', 'unfinished')]):
+            other = record(tests, 'timeout', [B], 'hang-b')
+            self.assertFalse(judge([good, other], known, [A, B], OK)['ok'])
+
+    def test_line_added_by_the_branch_excuses_nothing(self):
+        kept, added = split_known([('flaky', A, 'x'), ('fail', A, 'new')], [('fail', A, 'x')])
+        self.assertEqual((kept, added), ([('flaky', A, 'x')], [('fail', A, 'new')]))
+        self.assertFalse(judge([record([test(A, 'new', 'fail'), test(A, 'y')])], kept, [A], OK)['ok'])
 
     def test_fixed_known_failure_is_reported_but_green(self):
         verdict = judge([record([test(A, 'x')])], [('fail', A, 'x'), ('fail', A, 'old')], [A], OK)
@@ -91,6 +99,26 @@ class Parsing(unittest.TestCase):
             {'type': 'done', 'time': 4, 'success': False}), self.ROOT)
         self.assertEqual((tests[0]['file'], tests[0]['name'], tests[0]['result']), (A, 'loading ' + A, 'fail'))
         self.assertEqual((done, success), (True, False))
+
+    def test_error_after_the_test_ended_is_a_failure(self):
+        done = {'type': 'testDone', 'time': 3, 'testID': 1, 'result': 'success', 'skipped': False}
+        error = {'type': 'error', 'time': 4, 'testID': 1, 'error': 'late', 'stackTrace': ''}
+        for hidden in (True, False):
+            tests, *_ = parse_flutter(self.events({**done, 'hidden': hidden}, error), self.ROOT)
+            self.assertEqual([t['result'] for t in tests], ['fail'])
+            self.assertIn('late', tests[0]['error'])
+
+    def test_error_of_a_retried_test_that_passed_is_not_a_failure(self):
+        tests, *_ = parse_flutter(self.events(
+            {'type': 'error', 'time': 2, 'testID': 1, 'error': 'first try', 'stackTrace': ''},
+            {'type': 'testDone', 'time': 3, 'testID': 1, 'result': 'success', 'hidden': False, 'skipped': False}),
+            self.ROOT)
+        self.assertEqual([t['result'] for t in tests], ['pass'])
+
+    def test_node_file_that_exits_early_is_a_failure(self):
+        event = {'type': 'test', 'file': '/repo/web/a_test.mjs', 'name': '/repo/web/a_test.mjs',
+                 'result': 'pass', 'ms': 1, 'error': ''}
+        self.assertEqual(parse_node([json.dumps(event)], self.ROOT)[0][0]['result'], 'fail')
 
     def test_cut_off_run_has_an_unfinished_test_and_no_total(self):
         tests, done, _ = parse_flutter([*self.events(), '{"type":"testDo'], self.ROOT)

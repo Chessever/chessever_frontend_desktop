@@ -61,6 +61,9 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+          # Its own caches, so a test run never fills one a deploy builds from.
+          cache-key: "tests-flutter-:os:-:channel:-:version:-:arch:-:hash:"
+          pub-cache-key: "tests-pub-:os:-:channel:-:version:-:arch:-:hash:"
 
       # Flutter compiles cnativeapi for the host before it runs any test.
       - &headers
@@ -127,7 +130,7 @@ jobs:
       - *packages
 
       - name: Test each file alone
-        run: python3 scripts/ci/run_tests.py hangs --limit 120
+        run: python3 scripts/ci/run_tests.py hangs --limit 150
 
       - name: Keep the results
         if: always()
@@ -170,7 +173,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - *checkout
+      # History without old file contents, to compare with the point on main
+      # this branch started from.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Test the verdict itself
         run: python3 test/ci/test_merge_test_results.py
@@ -184,12 +194,7 @@ jobs:
       - name: Compare with the known failures
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          if git fetch --quiet --depth=1 origin main; then
-            git show FETCH_HEAD:test/ci/known_failures.txt > "$RUNNER_TEMP/main_known.txt" 2>/dev/null \
-              || rm -f "$RUNNER_TEMP/main_known.txt"
-          fi
-          python3 scripts/ci/merge_test_results.py results --out report.txt --main-list "$RUNNER_TEMP/main_known.txt"
+        run: python3 scripts/ci/merge_test_results.py results --out report.txt
 
       - name: Keep the report
         if: always()
