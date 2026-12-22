@@ -183,6 +183,45 @@ test('event records link only supported Games panels and leave navigation unchan
   }
 });
 
+test('partial event pages link each supported destination once across event stages', async () => {
+  for (const state of ['upcoming', 'current', 'live', 'past']) {
+    const page = {
+      ...detail, card: { ...detail.card, state }, initialSection: 'about',
+      sections: ['about', 'games', 'schedule', 'news'],
+      edition: '2026', tour: 'Open', rounds: [], hasPlayerRoster: true,
+      coverage: ['bracket'],
+    };
+    const { env, calls } = fixture(request => Response.json(
+      request.url.includes('section=games')
+        ? { ...page, sections: [...page.sections, 'results'], coverage: ['standings', 'board-prizes', 'players'] } : page
+    ), true);
+    const response = await worker.fetch(new Request(championship + '?edition=2026&tour=Open',
+      { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+    const html = await response.text();
+    const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+    const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+    assert.doesNotMatch(tabs, /\/(players|standings|bracket|board-prizes|player-standings)\?/);
+    for (const view of [...page.sections, 'results', 'players', 'standings', 'bracket', 'board-prizes', 'player-standings']) {
+      const href = `href="events/world-championship/${view}?edition=2026&amp;tour=Open"`;
+      assert.equal(main.split(href).length - 1, 1, `${state} /${view}`);
+    }
+    assert.equal(calls.api.length, 2);
+    assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), page);
+  }
+});
+
+test('a failed coverage lookup keeps known links without inventing panels', async () => {
+  const { env } = fixture(request => request.url.includes('section=games')
+    ? new Response(null, { status: 503 })
+    : Response.json({ ...detail, coverage: ['board-prizes'], sections: ['about', 'games'] }), true);
+  const html = await (await worker.fetch(new Request(championship,
+    { headers: { 'User-Agent': 'Googlebot' } }), env, ctx)).text();
+  const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+  assert.match(main, /\/board-prizes"/);
+  assert.match(main, /\/standings"/);
+  assert.doesNotMatch(main, /\/(players|results|bracket|player-standings)"/);
+});
+
 test('event landing pages use only matching Games coverage and keep the original bootstrap', async () => {
   const page = { ...detail, initialSection: 'about', coverage: [], tour: 'Open', edition: '2026' };
   for (const change of [{}, { tour: 'Other' }, { edition: '2025' }, { card: { slug: 'other' } }, null]) {
@@ -260,7 +299,7 @@ test('the upcoming directory links directly to broadcast standings', async () =>
   assert.match(await response.text(), /href="events\/world-championship\/standings">Event standings</);
 });
 
-test('a scheduled broadcast does not advertise an empty result or a duplicate player list', async () => {
+test('a scheduled broadcast links Results and Standings outside the tab strip', async () => {
   const { env } = fixture(() => Response.json({
     ...detail, card: { ...detail.card, state: 'upcoming' },
     sections: [...detail.sections, 'results'], entries: [],
@@ -271,6 +310,7 @@ test('a scheduled broadcast does not advertise an empty result or a duplicate pl
   assert.match(html, /href="events\/world-championship\/players">Players/);
   const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
   assert.doesNotMatch(tabs, /\/standings|\/results/);
+  assert.match(html, /href="events\/world-championship\/results">View results</);
   assert.match(html, /href="events\/world-championship\/standings">Event standings</);
   const direct = await worker.fetch(new Request(url + '/results'), env, ctx);
   assert.equal(direct.status, 200);
@@ -710,7 +750,8 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
       assert.equal(reads.length, 1);
       assert.equal(reads[0].url, root + '/' + (tab || 'about') + '?edition=2026');
       assert.equal(reads[0].headers.get('Cookie'), null);
-      assert.equal(calls.api.length, ua === 'Googlebot' ? 1 : 0);
+      const sections = calls.api.map(r => new URL(r.url).searchParams.get('section'));
+      assert.deepEqual(sections, ua !== 'Googlebot' ? [] : tab === 'games' ? ['games'] : [tab || null, 'games']);
       assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
       assert.ok(head.includes('<link rel="canonical" href="' + canonical + '">'));
       assert.equal(head.match(/<title>/g).length, 1);

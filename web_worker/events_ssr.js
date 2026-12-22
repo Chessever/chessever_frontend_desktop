@@ -291,32 +291,44 @@ async function detail(data, event, site) {
     ? 'standings' : selected;
   const participantView = label === 'Standings' ? 'standings' : 'players';
   const records = [];
-  if (sections.includes('games')) {
-    const available = coverage.length || event.section === 'games'
-      ? coverage : list((await relatedSection(site, event, data, 'games'))?.data.coverage);
+  const upcoming = !['live', 'past'].includes(data.card.state);
+  const pendingStandings = event.view === 'standings' && upcoming;
+  const hasGames = sections.includes('games');
+  // The landing page can name just some panels. Supplement those links
+  // from the same edition and tour without changing the visible tabs.
+  const available = new Set(coverage);
+  let gamesData;
+  if (hasGames && event.section !== 'games' &&
+      [...GAME_PANELS.keys()].some(view => view !== 'standings' && !available.has(coverageTab(view)))) {
+    gamesData = (await relatedSection(site, event, data, 'games'))?.data;
+    for (const tab of list(gamesData?.coverage)) available.add(tab);
+  }
+  if (hasGames) {
     for (const [view, title] of GAME_PANELS) {
-      if (view !== 'standings' && available.includes(coverageTab(view))) {
+      if (view !== 'standings' && available.has(coverageTab(view))) {
         records.push(link(href(view), title, event.view === view));
       }
     }
   }
-  const upcoming = !['live', 'past'].includes(data.card.state);
-  const pendingStandings = event.view === 'standings' && upcoming;
-  // Keep the Players tab until play starts. Link the future standings
-  // alongside the other event records even before rounds are published.
-  if (upcoming && !pendingStandings && (sections.includes('games') || sections.includes('players'))) {
+  // A broadcast can omit round data even after play starts. Keep its
+  // standings linked whenever the participant tab doesn't already do so.
+  const standingsTab = participants && participantView === 'standings';
+  if (!standingsTab && !pendingStandings && (hasGames || (upcoming && sections.includes('players')))) {
     records.push(link(href('standings'), 'Event standings'));
   }
-  // The catalog can advertise a Players section without a roster flag,
-  // or publish a roster after removing the section from the tab list.
+  const gamesSections = list(gamesData?.sections);
   const playersTab = participants ? participantView === 'players' : sections.includes('players');
-  if (!upcoming && !playersTab && (sections.includes('players') || data.hasPlayerRoster)) {
+  if (!playersTab && (sections.includes('players') || data.hasPlayerRoster ||
+      gamesData?.hasPlayerRoster || gamesSections.includes('players'))) {
     records.push(link(href('players'), 'View roster', active === 'players'));
+  }
+  if (!sections.includes('results') && gamesSections.includes('results')) {
+    records.push(link(href('results'), 'View results'));
   }
   const tabs = sections.map((key) => {
     if (participants && key === 'players') return '';
-    if (key === 'results' && (participants || (sections.includes('games') && data.card.state !== 'past'))) {
-      if (data.card.state !== 'upcoming' || data.isSeries) records.push(link(href(key), 'View results', selected === key));
+    if (key === 'results' && (participants || (hasGames && data.card.state !== 'past'))) {
+      records.push(link(href(key), 'View results', selected === key));
       return '';
     }
     const tab = link(href(key), SECTIONS[key], key === active);
