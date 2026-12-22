@@ -15,6 +15,7 @@ import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
@@ -123,6 +124,7 @@ class BoardTabGameArgs {
     this.allowGameCopy,
     this.allowGameSave,
     this.gameCopyLevels = const <String, CollectionCopyLevel>{},
+    this.collectionVideos,
   }) : _timeControlText = timeControlText;
 
   /// Supabase game id, when this tab is bound to a tournament game. Null
@@ -311,6 +313,11 @@ class BoardTabGameArgs {
   /// steps to reads its own level. Empty everywhere else.
   final Map<String, CollectionCopyLevel> gameCopyLevels;
 
+  /// The author's videos of a published collection's games, by collection
+  /// game id like [gameCopyLevels]: every game the board steps to reads its
+  /// own, or none. Null everywhere else.
+  final CollectionGameVideos? collectionVideos;
+
   /// The copy level of the game [id]: its entry in [gameCopyLevels], else
   /// `full` (an older server, or a game that is not a collection's).
   CollectionCopyLevel copyLevelForGame(String? id) =>
@@ -498,6 +505,7 @@ class BoardTabGameArgs {
     bool? allowGameCopy,
     bool? allowGameSave,
     Map<String, CollectionCopyLevel>? gameCopyLevels,
+    CollectionGameVideos? collectionVideos,
   }) {
     return BoardTabGameArgs(
       gameId: gameId ?? this.gameId,
@@ -574,6 +582,7 @@ class BoardTabGameArgs {
       allowGameSave: allowGameSave ?? this.allowGameSave,
       // Keyed by game, so a copy that changes the game reads the new one's.
       gameCopyLevels: gameCopyLevels ?? this.gameCopyLevels,
+      collectionVideos: collectionVideos ?? this.collectionVideos,
     );
   }
 }

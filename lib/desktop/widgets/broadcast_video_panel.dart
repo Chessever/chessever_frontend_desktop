@@ -23,6 +23,7 @@ import 'package:chessever/web/shims/window_manager.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/desktop/widgets/library/game_video_submission.dart'
     show sendGameVideoForReview;
@@ -70,6 +71,7 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.onAvailabilityChanged,
     this.onAddVideo,
     this.analysisLookup,
+    this.collectionVideo,
     this.localVideoKey,
     this.localVideoPgn,
     this.localVideosSendForReview = false,
@@ -96,6 +98,10 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   /// app's lookup rules: a private game sends nothing (empty id, no PGN),
   /// so neither its PGN nor any video metadata leaves the device for it.
   final ({String gameId, String? pgn})? analysisLookup;
+
+  /// The video a published collection attached to the game on the board, for
+  /// a reader who may watch it. Never looked up: it came with the game.
+  final CollectionGameVideo? collectionVideo;
 
   /// Where this game's reader-added videos are kept on the device
   /// ([desktopLocalGameVideoKey]). Null shows remote videos only.
@@ -262,6 +268,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     if ((oldWidget.gameId != widget.gameId ||
             oldWidget.localVideoKey != widget.localVideoKey) &&
         (_loadedEmbedUrl?.contains('/embed/analysis-video') ?? false)) {
+      _stopPlaybackNow();
+    }
+    // Another game's collection video, or one this reader may no longer
+    // watch (signed out, Premium ended), stops at once.
+    if (oldWidget.collectionVideo != null &&
+        oldWidget.collectionVideo != widget.collectionVideo &&
+        _loadedStreamId == oldWidget.collectionVideo!.streamId) {
       _stopPlaybackNow();
     }
   }
@@ -971,13 +984,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       _retryUnsentLocalVideos(localVideos);
     }
     final analysisStreams =
-        analyses.isLoading && localVideos.isEmpty
+        analyses.isLoading &&
+                localVideos.isEmpty &&
+                widget.collectionVideo == null
             ? <BroadcastVideoStream>[]
             : [
-              for (final raw in withLocalGameVideos(
-                analyses.valueOrNull ?? const <Map<String, dynamic>>[],
-                localVideos,
-              ))
+              for (final raw in withLocalGameVideos([
+                ...?analyses.valueOrNull,
+                if (widget.collectionVideo case final video?) video.toStream(),
+              ], localVideos))
                 if (BroadcastVideoStream.fromJson(raw)
                     case final BroadcastVideoStream stream)
                   stream,

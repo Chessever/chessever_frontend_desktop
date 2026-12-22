@@ -17,6 +17,7 @@ import 'package:chessever/desktop/services/billing/collection_purchase_client.da
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_text.dart';
@@ -147,6 +148,9 @@ Future<void> openCollectionGame(
 }) async {
   final container = ProviderScope.containerOf(ref.context, listen: false);
   final sourceGame = savedAnalysisToCardGame(row);
+  // Read before any wait: [games] were answered for this reader, and an
+  // account that changes meanwhile must not inherit their videos.
+  final videoViewer = container.read(collectionVideoViewerProvider);
   final access = await resolveDesktopGameEventAccess(
     container,
     game: sourceGame,
@@ -188,6 +192,24 @@ Future<void> openCollectionGame(
           collection == null
               ? collectionGameCopyLevels(games, collection: collectionCopyLevel)
               : collectionEffectiveGameCopyLevels(games, collection),
+      collectionVideos:
+          collection == null
+              ? null
+              : CollectionGameVideos.of(
+                games.map((game) => game.card),
+                gameIds: {
+                  row.id,
+                  if (!singleGame)
+                    for (final other in displayed) other.id,
+                },
+                collection: collection,
+                viewer: videoViewer,
+                owned: collectionIsOwned(
+                  collection,
+                  container.read(ownedCollectionIdsProvider).valueOrNull ??
+                      const <String>{},
+                ),
+              ),
     ),
     reuseExisting: false,
   );

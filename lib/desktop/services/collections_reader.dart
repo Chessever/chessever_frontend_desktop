@@ -16,6 +16,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
@@ -438,15 +439,39 @@ final collectionsReaderProvider = Provider<CollectionsReader>(
   (ref) => CollectionsReader(ref.watch(gamebaseRepositoryProvider)),
 );
 
+/// How many times a known membership ended while the app ran. What the
+/// server opened for that membership is then read again, not kept.
+final _premiumLossesProvider = NotifierProvider<_PremiumLosses, int>(
+  _PremiumLosses.new,
+);
+
+class _PremiumLosses extends Notifier<int> {
+  bool _held = false;
+
+  @override
+  int build() {
+    ref.listen(desktopPremiumAccessProvider, (_, next) {
+      if (next == DesktopAccess.allowed) {
+        _held = true;
+      } else if (next == DesktopAccess.premiumRequired && _held) {
+        _held = false;
+        state++;
+      }
+    }, fireImmediately: true);
+    return 0;
+  }
+}
+
 /// The account these reads are made for. What is locked depends on who
-/// asks, so a sign-in, a sign-out or a switch of account reads again instead
-/// of showing the previous account's answer.
+/// asks, so a sign-in, a sign-out, a switch of account or the end of a
+/// membership reads again instead of showing the previous answer.
 final _collectionViewerProvider = Provider((ref) {
   final identity = ref.watch(
     desktopEntitlementProvider.select((e) => (e.accountId, e.generation)),
   );
   return (
     identity,
+    premiumLosses: ref.watch(_premiumLossesProvider),
     reward: kIsWeb ? ref.watch(verifiedCollectionPassProvider) : null,
   );
 });

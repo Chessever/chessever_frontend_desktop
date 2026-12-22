@@ -175,6 +175,7 @@ import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
 import 'package:chessever/desktop/services/archive_board_player.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/e2e/e2e_ids.dart';
@@ -3602,6 +3603,15 @@ class _BoardPaneContent extends HookConsumerWidget {
     final videoSourceGame = boardArgs?.sourceGame;
     final videoAccess = boardArgs?.accessContext;
     final videoIsCollection = videoAccess?.isCollectionContent ?? false;
+    // The video the collection itself attached to this game, while this
+    // reader may watch it. It came with the PGN: nothing is looked up.
+    final collectionVideo =
+        videoIsCollection
+            ? boardArgs?.collectionVideos?.videoFor(
+              boardArgs.gameListSelectedId,
+              ref.watch(collectionVideoViewerProvider),
+            )
+            : null;
     final videoIsPrivate = isPrivateDesktopVideoContext(
       accessContext: videoAccess,
       hasLibrarySaveOrigin: boardArgs?.librarySaveOrigin != null,
@@ -7295,6 +7305,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       storageId: videoStorageId,
       active: isForegroundSurface,
       analysisLookup: analysisVideoLookup,
+      collectionVideo: collectionVideo,
       localVideoKey: localVideoKey,
       localVideoPgn: videoKeyPgn,
       localVideosSendForReview: videoSendsForReview,
@@ -7322,6 +7333,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       onAvailabilityChanged: onAvailabilityChanged,
       onAddVideo: attachVideoAction,
       analysisLookup: analysisVideoLookup,
+      collectionVideo: collectionVideo,
       localVideoKey: localVideoKey,
       localVideoPgn: videoKeyPgn,
       localVideosSendForReview: videoSendsForReview,
@@ -13969,6 +13981,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           allowGameCopy: args.allowGameCopy,
           allowGameSave: args.allowGameSave,
           gameCopyLevels: args.gameCopyLevels,
+          collectionVideos: args.collectionVideos,
         ),
         focus: true,
         reuseExisting: false,
