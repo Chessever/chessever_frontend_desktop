@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_players.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -18,7 +19,8 @@ import 'package:chessever/utils/event_liveness.dart';
 enum EventDirectoryFilter {
   // Keep shared URLs compatible with existing /events links.
   all('Major Events'),
-  fide('All Events');
+  fide('All Events'),
+  chesscom('Chess.com');
 
   const EventDirectoryFilter(this.label);
   final String label;
@@ -41,6 +43,11 @@ typedef EventDirectorySelection =
       String? date,
       String? month,
       int page,
+      // The Chess.com choice alone: one series, the prize money leaderboard
+      // instead of a list of events, and the year of an older shared link.
+      String? series,
+      bool leaderboard,
+      String? year,
     });
 
 const EventDirectorySelection defaultEventDirectory = (
@@ -50,10 +57,21 @@ const EventDirectorySelection defaultEventDirectory = (
   date: null,
   month: null,
   page: 0,
+  series: null,
+  leaderboard: false,
+  year: null,
 );
 
 EventDirectorySelection parseEventDirectory(Uri uri) {
   final query = uri.queryParameters;
+  // The Chess.com choice lives at /events/chesscom, the address its results
+  // and earnings have always had.
+  final chesscom = chesscomArchiveLocation(
+    query['filter'] == 'chesscom'
+        ? uri.replace(path: chesscomArchiveRoot)
+        : uri,
+  );
+  final leaderboard = chesscom?.view == ChesscomArchiveView.earnings;
   final rawDate = query['date'];
   final parsed = rawDate == null ? null : DateTime.tryParse(rawDate);
   final date =
@@ -72,6 +90,8 @@ EventDirectorySelection parseEventDirectory(Uri uri) {
           : null;
   final now = DateTime.now().toUtc();
   final period = switch (query['status'] ?? query['tab']) {
+    _ when leaderboard => EventPeriod.current,
+    _ when chesscom?.view == ChesscomArchiveView.results => EventPeriod.past,
     'past' => EventPeriod.past,
     'upcoming' => EventPeriod.upcoming,
     null when date != null => eventPeriodForDay(date, now),
@@ -82,16 +102,34 @@ EventDirectorySelection parseEventDirectory(Uri uri) {
     _ => EventPeriod.current,
   };
   final rawPage = query['page'] ?? '';
+  final rawYear = query['year'] ?? '';
+  final selectedMonth = period == EventPeriod.current ? null : month;
+  final year =
+      (leaderboard ||
+                  chesscom != null &&
+                      period == EventPeriod.past &&
+                      date == null &&
+                      selectedMonth == null) &&
+              RegExp(r'^[1-9]\d{3}$').hasMatch(rawYear)
+          ? rawYear
+          : null;
   return (
     filter: switch (query['filter']) {
+      _ when chesscom != null => EventDirectoryFilter.chesscom,
       'fide' => EventDirectoryFilter.fide,
       _ => EventDirectoryFilter.all,
     },
     period: period,
     query: String.fromCharCodes((query['q'] ?? '').trim().runes.take(100)),
-    date: date,
-    month: period == EventPeriod.current ? null : month,
-    page: RegExp(r'^\d{1,4}$').hasMatch(rawPage) ? int.parse(rawPage) : 0,
+    date: leaderboard ? null : date,
+    month: selectedMonth,
+    page:
+        !leaderboard && RegExp(r'^\d{1,4}$').hasMatch(rawPage)
+            ? int.parse(rawPage)
+            : 0,
+    series: chesscom?.series,
+    leaderboard: leaderboard,
+    year: year,
   );
 }
 
@@ -110,6 +148,8 @@ Map<String, String> eventDirectoryQuery(EventDirectorySelection selection) => {
   if (selection.date case final date?) 'date': date,
   if (selection.month case final month?) 'month': month,
   if (selection.page > 0) 'page': '${selection.page}',
+  if (selection.series case final series?) 'series': series,
+  if (selection.year case final year?) 'year': year,
 };
 
 Uri _path(List<String> segments, Map<String, String> query) => Uri(
@@ -117,8 +157,28 @@ Uri _path(List<String> segments, Map<String, String> query) => Uri(
   queryParameters: query.isEmpty ? null : query,
 );
 
-Uri eventDirectoryUri(EventDirectorySelection selection) =>
-    _path(['events'], eventDirectoryQuery(selection));
+Uri eventDirectoryUri(EventDirectorySelection selection) {
+  final query = eventDirectoryQuery(selection);
+  if (selection.filter != EventDirectoryFilter.chesscom) {
+    return _path(['events'], query);
+  }
+  final view =
+      selection.leaderboard
+          ? ChesscomArchiveView.earnings
+          : selection.period == EventPeriod.past
+          ? ChesscomArchiveView.results
+          : ChesscomArchiveView.overview;
+  query.remove('filter');
+  // The website serves an address of its own only for the archive's series;
+  // on any other, a reload would find no page.
+  final own = chesscomArchiveSeries.contains(selection.series);
+  if (own) query.remove('series');
+  if (view != ChesscomArchiveView.overview) query.remove('status');
+  return Uri(
+    path: chesscomArchivePath(view, own ? selection.series : null),
+    queryParameters: query.isEmpty ? null : query,
+  );
+}
 
 /// The old broadcast and calendar indexes are views of the same catalog.
 EventDirectorySelection? legacyEventDirectory(Uri uri) {
@@ -126,6 +186,9 @@ EventDirectorySelection? legacyEventDirectory(Uri uri) {
       uri.path.endsWith('/')
           ? uri.path.substring(0, uri.path.length - 1)
           : uri.path;
+  if (chesscomArchiveLocation(uri) case final chesscom?) {
+    return chesscom.detail == null ? parseEventDirectory(uri) : null;
+  }
   final query = uri.queryParameters;
   final filter = switch (path) {
     '/events' => query['filter'],
@@ -466,8 +529,18 @@ class EventCardData {
       },
       maxAvgElo = (json['maxAvgElo'] as num?)?.round() ?? 0,
       pinnedAt = DateTime.tryParse(json['pinnedAt'] as String? ?? ''),
+      winner = switch (json['winner']) {
+        {'name': final String name} && final Map winner => (
+          name: name,
+          title: winner['title'] as String?,
+          federation: winner['federation'] as String?,
+        ),
+        _ => null,
+      },
+      section = EventSection.values.asNameMap()[json['section']],
       round = json['round'] as String?,
-      nextRoundAt = json['nextRoundAt'] as String?;
+      nextRoundAt = json['nextRoundAt'] as String?,
+      nextRoundDateOnly = json['nextRoundDateOnly'] == true;
 
   const EventCardData.preview({
     required this.slug,
@@ -482,8 +555,11 @@ class EventCardData {
        _opening = null,
        maxAvgElo = 0,
        pinnedAt = null,
+       winner = null,
+       section = null,
        round = null,
        nextRoundAt = null,
+       nextRoundDateOnly = false,
        edition = null;
 
   final String slug;
@@ -493,6 +569,9 @@ class EventCardData {
   final String? startsAt;
   final String? round;
   final String? nextRoundAt;
+
+  /// The next round's day is known, its time is not.
+  final bool nextRoundDateOnly;
   final String? end;
   final String? location;
   final String? edition;
@@ -519,6 +598,12 @@ class EventCardData {
 
   final int maxAvgElo;
   final DateTime? pinnedAt;
+
+  /// Where the card opens its event, when not on the event's own first page.
+  final EventSection? section;
+
+  /// Who won a finished edition, when its result is recorded.
+  final ({String name, String? title, String? federation})? winner;
 
   /// The shared Live rule ([isEventLive]) for this card: the server's
   /// `live`, or one of its groups among [liveEventIds]. The server reads

@@ -1,12 +1,22 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 
 typedef ChesscomArchiveData = ({List<ChesscomEdition> editions, bool fallback});
+
+final chesscomArchiveProvider = FutureProvider.autoDispose<ChesscomArchiveData>(
+  (ref) async {
+    final refresh = Timer(const Duration(minutes: 30), ref.invalidateSelf);
+    ref.onDispose(refresh.cancel);
+    return loadChesscomArchive();
+  },
+);
 
 // Keep historical sources, game links, bonus awards and Chess.com Open in
 // the audited archive. New published editions are served by Events.

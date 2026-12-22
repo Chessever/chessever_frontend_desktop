@@ -1,5 +1,7 @@
 import 'package:chessever/desktop/auth/web_account.dart';
+
 import 'dart:async';
+
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 
@@ -7,6 +9,8 @@ import 'package:chessever/desktop/panes/repertoire_pane.dart'
     show RepertoireFocusRequest, repertoireFocusRequestProvider;
 import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 // import 'package:chessever/desktop/head_to_head/versus_models.dart';
@@ -66,6 +70,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
@@ -193,6 +198,64 @@ Future<bool> _openLocation(
   return false;
 }
 
+/// The addresses of the retired edition and player records: an edition opens
+/// its event's results, a player their profile. A record that no longer resolves
+/// opens the Chess.com list or leaderboard it belonged to.
+Future<bool> _openChesscomRecord(
+  ChesscomArchiveView view,
+  String id,
+  ProviderContainer container, {
+  required bool browserNavigation,
+}) async {
+  final Uri target;
+  if (view == ChesscomArchiveView.edition) {
+    final series = chesscomEditionSeries(id);
+    target =
+        chesscomEventSeries.contains(series)
+            ? Uri(
+              path: '/events/$series/results',
+              queryParameters: {'edition': id},
+            )
+            : Uri.parse(
+              chesscomArchivePath(ChesscomArchiveView.results, series),
+            );
+  } else {
+    ChesscomAward? player;
+    try {
+      final archive = await container.read(chesscomArchiveProvider.future);
+      player =
+          archive.editions
+              .expand((edition) => edition.awards)
+              .where((award) => award.id == id && award.fideId != null)
+              .firstOrNull;
+    } on Object {
+      // The leaderboard has its own retry.
+    }
+    final fideId = int.tryParse(player?.fideId ?? '');
+    if (player != null && fideId != null) {
+      openPlayerProfileFromContainer(
+        container,
+        PlayerProfileArgs(
+          playerName: player.name,
+          fideId: fideId,
+          title: player.title,
+          federation: player.federation,
+        ),
+      );
+      return true;
+    }
+    target = Uri(
+      path: chesscomArchivePath(ChesscomArchiveView.earnings),
+      queryParameters: {'q': id.replaceAll('-', ' ')},
+    );
+  }
+  return _openWorkspaceLocation(
+    target,
+    container,
+    browserNavigation: browserNavigation,
+  );
+}
+
 Future<bool> _openWorkspaceLocation(
   Uri current,
   ProviderContainer container, {
@@ -227,6 +290,18 @@ Future<bool> _openWorkspaceLocation(
         filters.filters;
     container.read(eventVideoOnlyProvider.notifier).state = filters.video;
     return true;
+  }
+  if (parseChesscomArchivePath(current.path) case (
+    :final view,
+    detail: final id?,
+    series: _,
+  )) {
+    return _openChesscomRecord(
+      view,
+      id,
+      container,
+      browserNavigation: browserNavigation,
+    );
   }
   if (legacyEventDirectory(current) case final selection?) {
     final id = container

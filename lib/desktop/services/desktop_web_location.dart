@@ -19,6 +19,7 @@ import 'package:chessever/desktop/shell/phone_web_home.dart'
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -111,6 +112,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/calendar' ||
     '/events' ||
     '/event' => TabKind.events,
+    _ when parseChesscomArchivePath(path) != null => TabKind.events,
     '/games/search' => TabKind.smartGames,
     '/library' || '/databases' || '/folders' || '/books' => TabKind.library,
     '/favorites' => TabKind.favorites,
@@ -165,7 +167,8 @@ bool isRetiredWebLocation(Uri uri) {
       segments.firstOrNull == 'app'
           ? segments.elementAtOrNull(1)
           : segments.firstOrNull;
-  return root == 'miniatures';
+  return root == 'miniatures' ||
+      parseChesscomArchivePath(uri.path)?.detail != null;
 }
 
 /// Settings sections the phone opens from `/app/settings/<section>` that
@@ -773,7 +776,9 @@ bool shouldReplaceWebHistoryEntry({
   return switch (nextKind!) {
     TabKind.board => previousBoard != null && previousBoard == nextBoard,
     TabKind.tournaments => true,
-    TabKind.events => prevUri.path == '/events' && nextUri.path == '/events',
+    TabKind.events =>
+      legacyEventDirectory(prevUri) != null &&
+          legacyEventDirectory(nextUri) != null,
     TabKind.eventDetail => () {
       final prevEvent = parseEventLocation(prevUri);
       final nextEvent = parseEventLocation(nextUri);

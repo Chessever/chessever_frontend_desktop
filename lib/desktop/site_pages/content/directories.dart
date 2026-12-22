@@ -22,17 +22,3 @@ const kCreatorsPage = SitePageDocument(
       'YouTube subscribers, Twitch followers and FIDE classical ratings.',
   blocks: [SiteCallToAction(label: 'Watch streams', href: '/watch')],
 );
-
-const kChesscomEventsPage = SitePageDocument(
-  page: SitePage.chesscomEvents,
-  title: 'Chess.com Events, Results & Prizes',
-  description:
-      'Explore documented Chess.com tournament results, winners, prize recipients '
-      'and available ChessEver games. Reported awards do not confirm payment.',
-  blocks: [
-    SiteLinks([
-      SiteLink(label: 'All ChessEver events', href: '/events'),
-      SiteLink(label: 'Player earnings', href: '/events/chesscom/earnings'),
-    ]),
-  ],
-);

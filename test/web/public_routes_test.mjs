@@ -126,9 +126,9 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
   assert.ok(paths.includes('/premium'));
   assert.ok(paths.includes('/watch/about'));
-  assert.ok(paths.includes('/events/chesscom'));
-  for (const path of [...paths, '/', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
+  for (const path of [...paths, '/', '/events/chesscom', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
     '/events/chesscom/titled-tuesday', '/events/chesscom/results',
+    '/events/chesscom/results?series=speed-chess-championship',
     '/events/chesscom/earnings', '/events/chesscom/thursday/results?year=all',
     '/events/chesscom/titled-tuesday/earnings?q=Nakamura',
     '/events/chesscom/editions/titled-tuesday-2026-12-01',

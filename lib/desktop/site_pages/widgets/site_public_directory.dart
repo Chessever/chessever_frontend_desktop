@@ -17,7 +17,7 @@ import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 bool hasPublicSiteDirectory(SitePage page) => switch (page) {
-  SitePage.chesscomEvents || SitePage.learn => true,
+  SitePage.learn => true,
   _ => false,
 };
 
