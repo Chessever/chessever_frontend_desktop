@@ -1439,7 +1439,7 @@ String _localProgressTitle(String? phase) {
 }
 
 /// Home is a retained sibling of real tabs, never an item in their strip.
-class DesktopWorkspaceStack extends StatelessWidget {
+class DesktopWorkspaceStack extends StatefulWidget {
   const DesktopWorkspaceStack({
     super.key,
     required this.tabs,
@@ -1466,14 +1466,51 @@ class DesktopWorkspaceStack extends StatelessWidget {
   final ValueChanged<String>? onActivateCell;
 
   @override
+  State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
+}
+
+class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
+  /// The page widget of every open tab, made from the tab's id and kind
+  /// alone. Handing back the same instance when the shell rebuilds makes
+  /// Flutter skip the page. With new instances, one tab switch rebuilt every
+  /// open tab, hidden ones included, in the frame that shows the new one.
+  final _pages = <String, ({TabKind kind, GlobalKey key, Widget page})>{};
+
+  @override
+  void didUpdateWidget(DesktopWorkspaceStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The tab being shown gets a new page widget, so it still rebuilds once:
+    // the score cards claim the shared selected player and event in build.
+    if (oldWidget.activeId != widget.activeId) {
+      _pages.remove(widget.activeId ?? desktopHomeTabId);
+    }
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    // Hot reload: edited pages rebuild with their new code.
+    _pages.clear();
+  }
+
+  Widget _page(DesktopTab tab) {
+    final builder = widget.contentBuilder;
+    if (builder != null) return builder(tab);
+    final key = widget.feedbackScreenshotKey;
+    final kept = _pages[tab.id];
+    if (kept != null && kept.kind == tab.kind && kept.key == key) {
+      return kept.page;
+    }
+    final page = resolveDesktopTabContent(tab, feedbackScreenshotKey: key);
+    _pages[tab.id] = (kind: tab.kind, key: key, page: page);
+    return page;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tabs = widget.tabs;
+    final activeId = widget.activeId;
     final activeIndex = tabs.indexWhere((tab) => tab.id == activeId);
-    Widget content(DesktopTab tab) =>
-        contentBuilder?.call(tab) ??
-        resolveDesktopTabContent(
-          tab,
-          feedbackScreenshotKey: feedbackScreenshotKey,
-        );
     const home = DesktopTab(
       id: desktopHomeTabId,
       kind: TabKind.tournaments,
@@ -1482,7 +1519,10 @@ class DesktopWorkspaceStack extends StatelessWidget {
     );
     final pages = [home, ...tabs];
     final openIds = {for (final tab in tabs) tab.id};
-    final candidate = split;
+    _pages.removeWhere(
+      (id, _) => id != desktopHomeTabId && !openIds.contains(id),
+    );
+    final candidate = widget.split;
     final visibleSplit =
         candidate != null &&
                 candidate.isSplit &&
@@ -1492,13 +1532,13 @@ class DesktopWorkspaceStack extends StatelessWidget {
             : null;
     return DesktopWorkspaceSlots(
       activeIndex:
-          arrivalPending
+          widget.arrivalPending
               ? -1
               : activeIndex < 0
               ? 0
               : activeIndex + 1,
       split: visibleSplit,
-      onActivateCell: onActivateCell,
+      onActivateCell: widget.onActivateCell,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(
@@ -1514,7 +1554,7 @@ class DesktopWorkspaceStack extends StatelessWidget {
                     visibleSplit != null && visibleSplit.contains(tab.id)
                         ? tab.id == activeId
                         : null,
-                child: content(tab),
+                child: _page(tab),
               ),
             ),
           ),
