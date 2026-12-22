@@ -1319,6 +1319,10 @@ class _PositionSetupModalInspector extends StatelessWidget {
                       side: 'White',
                       label: 'O-O',
                       value: editorState.whiteKingsideCastle,
+                      available: editorState.canCastle(
+                        Side.white,
+                        kingside: true,
+                      ),
                       onChanged: (v) => onToggleCastling(whiteKingside: v),
                     ),
                   ),
@@ -1328,6 +1332,10 @@ class _PositionSetupModalInspector extends StatelessWidget {
                       side: 'White',
                       label: 'O-O-O',
                       value: editorState.whiteQueensideCastle,
+                      available: editorState.canCastle(
+                        Side.white,
+                        kingside: false,
+                      ),
                       onChanged: (v) => onToggleCastling(whiteQueenside: v),
                     ),
                   ),
@@ -1343,6 +1351,10 @@ class _PositionSetupModalInspector extends StatelessWidget {
                       side: 'Black',
                       label: 'O-O',
                       value: editorState.blackKingsideCastle,
+                      available: editorState.canCastle(
+                        Side.black,
+                        kingside: true,
+                      ),
                       onChanged: (v) => onToggleCastling(blackKingside: v),
                     ),
                   ),
@@ -1352,6 +1364,10 @@ class _PositionSetupModalInspector extends StatelessWidget {
                       side: 'Black',
                       label: 'O-O-O',
                       value: editorState.blackQueensideCastle,
+                      available: editorState.canCastle(
+                        Side.black,
+                        kingside: false,
+                      ),
                       onChanged: (v) => onToggleCastling(blackQueenside: v),
                     ),
                   ),
@@ -1497,73 +1513,86 @@ class _CastlingSymbolButton extends StatelessWidget {
     required this.side,
     required this.label,
     required this.value,
+    required this.available,
     required this.onChanged,
   });
 
   final String side;
   final String label;
   final bool value;
+
+  /// Whether king and rook stand on their castling squares. A right that is
+  /// already on (a loaded Chess960 position) can still be turned off.
+  final bool available;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final enabled = available || value;
     return Semantics(
       button: true,
+      enabled: enabled,
       toggled: value,
       label: '$side castling $label',
       child: PressableScale(
+        enabled: enabled,
         pressedScale: 0.97,
         hoveredScale: 1.01,
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => onChanged(!value),
-            child: AnimatedContainer(
+            onTap: enabled ? () => onChanged(!value) : null,
+            child: AnimatedOpacity(
               duration: const Duration(milliseconds: 120),
               curve: Curves.easeOutCubic,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color:
-                    value
-                        ? context.chessColors.accent.withValues(alpha: 0.15)
-                        : context.chessColors.background.withValues(
-                          alpha: 0.45,
-                        ),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
+              opacity: enabled ? 1 : 0.4,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOutCubic,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
                   color:
                       value
-                          ? context.chessColors.accent.withValues(alpha: 0.72)
-                          : context.chessColors.divider,
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Label fades on the fill's clock instead of snapping.
-                  TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(
-                      end:
-                          value
-                              ? context.chessColors.accent
-                              : context.chessColors.secondary,
-                    ),
-                    duration: const Duration(milliseconds: 120),
-                    curve: Curves.easeOutCubic,
-                    builder:
-                        (context, color, _) => Text(
-                          label,
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            height: 1,
+                          ? context.chessColors.accent.withValues(alpha: 0.15)
+                          : context.chessColors.background.withValues(
+                            alpha: 0.45,
                           ),
-                        ),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        value
+                            ? context.chessColors.accent.withValues(alpha: 0.72)
+                            : context.chessColors.divider,
                   ),
-                ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Label fades on the fill's clock instead of snapping.
+                    TweenAnimationBuilder<Color?>(
+                      tween: ColorTween(
+                        end:
+                            value
+                                ? context.chessColors.accent
+                                : context.chessColors.secondary,
+                      ),
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOutCubic,
+                      builder:
+                          (context, color, _) => Text(
+                            label,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              height: 1,
+                            ),
+                          ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1699,6 +1728,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'K',
                                   notation: 'O-O',
                                   value: editorState.whiteKingsideCastle,
+                                  available: editorState.canCastle(
+                                    Side.white,
+                                    kingside: true,
+                                  ),
                                   onChanged:
                                       (v) => onToggleCastling(whiteKingside: v),
                                 ),
@@ -1711,6 +1744,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'Q',
                                   notation: 'O-O-O',
                                   value: editorState.whiteQueensideCastle,
+                                  available: editorState.canCastle(
+                                    Side.white,
+                                    kingside: false,
+                                  ),
                                   onChanged:
                                       (v) =>
                                           onToggleCastling(whiteQueenside: v),
@@ -1728,6 +1765,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'K',
                                   notation: 'O-O',
                                   value: editorState.blackKingsideCastle,
+                                  available: editorState.canCastle(
+                                    Side.black,
+                                    kingside: true,
+                                  ),
                                   onChanged:
                                       (v) => onToggleCastling(blackKingside: v),
                                 ),
@@ -1740,6 +1781,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'Q',
                                   notation: 'O-O-O',
                                   value: editorState.blackQueensideCastle,
+                                  available: editorState.canCastle(
+                                    Side.black,
+                                    kingside: false,
+                                  ),
                                   onChanged:
                                       (v) =>
                                           onToggleCastling(blackQueenside: v),
@@ -2195,6 +2240,7 @@ class _CastlingSwitch extends StatelessWidget {
     required this.badge,
     required this.notation,
     required this.value,
+    required this.available,
     required this.onChanged,
   });
 
@@ -2203,10 +2249,15 @@ class _CastlingSwitch extends StatelessWidget {
   final String badge;
   final String notation;
   final bool value;
+
+  /// Whether king and rook stand on their castling squares. A right that is
+  /// already on (a loaded Chess960 position) can still be turned off.
+  final bool available;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final enabled = available || value;
     final accent =
         value ? context.chessColors.accent : context.chessColors.muted;
     final sideIsWhite = side == 'White';
@@ -2215,159 +2266,165 @@ class _CastlingSwitch extends StatelessWidget {
 
     return Semantics(
       button: true,
+      enabled: enabled,
       toggled: value,
       label: '$side $flank castling $notation',
       child: PressableScale(
+        enabled: enabled,
         pressedScale: 0.96,
         hoveredScale: 1.01,
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => onChanged(!value),
-            child: AnimatedContainer(
+            onTap: enabled ? () => onChanged(!value) : null,
+            child: AnimatedOpacity(
               duration: const Duration(milliseconds: 120),
               curve: Curves.easeOutCubic,
-              height: 44,
-              padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
-              decoration: BoxDecoration(
-                color:
-                    value
-                        ? context.chessColors.accent.withValues(alpha: 0.12)
-                        : context.chessColors.hover.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
+              opacity: enabled ? 1 : 0.4,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOutCubic,
+                height: 44,
+                padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+                decoration: BoxDecoration(
                   color:
                       value
-                          ? context.chessColors.accent.withValues(alpha: 0.62)
-                          : context.chessColors.divider,
+                          ? context.chessColors.accent.withValues(alpha: 0.12)
+                          : context.chessColors.hover.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        value
+                            ? context.chessColors.accent.withValues(alpha: 0.62)
+                            : context.chessColors.divider,
+                  ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color:
-                            sideIsWhite
-                                ? context.chessColors.foreground.withValues(
-                                  alpha: 0.2,
-                                )
-                                : context.chessColors.foreground.withValues(
-                                  alpha: 0.12,
-                                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color:
+                              sideIsWhite
+                                  ? context.chessColors.foreground.withValues(
+                                    alpha: 0.2,
+                                  )
+                                  : context.chessColors.foreground.withValues(
+                                    alpha: 0.12,
+                                  ),
+                        ),
+                      ),
+                      child: Text(
+                        badge,
+                        style: TextStyle(
+                          color: badgeFg,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          height: 1,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        color: badgeFg,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        height: 1,
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Both lines fade on the card's 120 ms clock
+                          // instead of snapping while the fill eases.
+                          TweenAnimationBuilder<Color?>(
+                            tween: ColorTween(
+                              end:
+                                  value
+                                      ? context.chessColors.foreground
+                                      : context.chessColors.secondary,
+                            ),
+                            duration: const Duration(milliseconds: 120),
+                            curve: Curves.easeOutCubic,
+                            builder:
+                                (context, color, _) => Text(
+                                  side,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1,
+                                  ),
+                                ),
+                          ),
+                          const SizedBox(height: 4),
+                          TweenAnimationBuilder<Color?>(
+                            tween: ColorTween(
+                              end:
+                                  value
+                                      ? context.chessColors.foreground
+                                          .withValues(alpha: 0.78)
+                                      : context.chessColors.muted,
+                            ),
+                            duration: const Duration(milliseconds: 120),
+                            curve: Curves.easeOutCubic,
+                            builder:
+                                (context, color, _) => Text(
+                                  flank,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Both lines fade on the card's 120 ms clock
-                        // instead of snapping while the fill eases.
-                        TweenAnimationBuilder<Color?>(
-                          tween: ColorTween(
-                            end:
-                                value
-                                    ? context.chessColors.foreground
-                                    : context.chessColors.secondary,
-                          ),
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.easeOutCubic,
-                          builder:
-                              (context, color, _) => Text(
-                                side,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1,
-                                ),
-                              ),
-                        ),
-                        const SizedBox(height: 4),
-                        TweenAnimationBuilder<Color?>(
-                          tween: ColorTween(
-                            end:
-                                value
-                                    ? context.chessColors.foreground.withValues(
-                                      alpha: 0.78,
-                                    )
-                                    : context.chessColors.muted,
-                          ),
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.easeOutCubic,
-                          builder:
-                              (context, color, _) => Text(
-                                flank,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    curve: Curves.easeOutCubic,
-                    width: 16,
-                    height: 16,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color:
-                          value
-                              ? accent
-                              : context.chessColors.background.withValues(
-                                alpha: 0.7,
-                              ),
-                      border: Border.all(
+                    const SizedBox(width: 8),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOutCubic,
+                      width: 16,
+                      height: 16,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
                         color:
                             value
-                                ? context.chessColors.accent.withValues(
-                                  alpha: 0.9,
-                                )
-                                : context.chessColors.muted.withValues(
-                                  alpha: 0.38,
+                                ? accent
+                                : context.chessColors.background.withValues(
+                                  alpha: 0.7,
                                 ),
+                        border: Border.all(
+                          color:
+                              value
+                                  ? context.chessColors.accent.withValues(
+                                    alpha: 0.9,
+                                  )
+                                  : context.chessColors.muted.withValues(
+                                    alpha: 0.38,
+                                  ),
+                        ),
                       ),
+                      child:
+                          value
+                              ? Icon(
+                                Icons.check_rounded,
+                                size: 12,
+                                color: context.chessColors.background,
+                              )
+                              : null,
                     ),
-                    child:
-                        value
-                            ? Icon(
-                              Icons.check_rounded,
-                              size: 12,
-                              color: context.chessColors.background,
-                            )
-                            : null,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -3225,41 +3282,98 @@ class _RailPalettePiece extends StatelessWidget {
       pieceAssets: pieceAssets,
     );
 
-    return Draggable<Piece>(
-      data: piece,
-      affinity: dragAffinity,
-      feedback: PieceDragFeedback(
-        piece: piece,
-        squareSize: 50,
-        pieceAssets: pieceAssets,
+    return _PaletteTile(
+      piece: piece,
+      pieceAssets: pieceAssets,
+      feedbackSquareSize: 50,
+      dragAffinity: dragAffinity,
+      isSelected: isSelected,
+      onTap: onTap,
+      // A light square behind every piece, as on the board: black pieces
+      // drawn straight on the dark tile were near invisible.
+      child: Container(
+        width: extent,
+        height: extent,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: kBoardLightGrey,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: pieceWidget,
       ),
-      childWhenDragging: Opacity(opacity: 0.32, child: pieceWidget),
-      child: PressableScale(
-        pressedScale: 0.94,
-        hoveredScale: 1.03,
+    );
+  }
+}
+
+/// A palette piece: tap to select it, drag it onto the board.
+///
+/// The tile keeps one size and one hit area in every state, so hover, press
+/// and drag only change its colours and opacity. It also stays mounted while
+/// its piece is dragged: swapping in a bare piece shrank the tile and shifted
+/// the whole palette under the pointer.
+class _PaletteTile extends StatefulWidget {
+  const _PaletteTile({
+    required this.piece,
+    required this.pieceAssets,
+    required this.feedbackSquareSize,
+    required this.isSelected,
+    required this.onTap,
+    required this.child,
+    this.dragAffinity,
+    this.fillWidth = false,
+  });
+
+  final Piece piece;
+  final PieceAssets pieceAssets;
+  final double feedbackSquareSize;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final Widget child;
+  final Axis? dragAffinity;
+  final bool fillWidth;
+
+  @override
+  State<_PaletteTile> createState() => _PaletteTileState();
+}
+
+class _PaletteTileState extends State<_PaletteTile> {
+  bool _dragging = false;
+
+  void _setDragging(bool dragging) {
+    if (!mounted || _dragging == dragging) return;
+    setState(() => _dragging = dragging);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Draggable<Piece>(
+      data: widget.piece,
+      affinity: widget.dragAffinity,
+      // PieceDragFeedback places itself relative to the pointer, as it does
+      // for pieces dragged on the board.
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: PieceDragFeedback(
+        piece: widget.piece,
+        squareSize: widget.feedbackSquareSize,
+        pieceAssets: widget.pieceAssets,
+      ),
+      onDragStarted: () => _setDragging(true),
+      onDragEnd: (_) => _setDragging(false),
+      child: Opacity(
+        opacity: _dragging ? 0.32 : 1,
         child: _EditorHoverSpring(
           builder:
               (context, hover, onHoverChange) => FButton(
                 style: _pieceButtonStyle(
                   context,
-                  selected: isSelected,
+                  selected: widget.isSelected,
                   hover: hover,
                 ),
-                onPress: onTap,
+                onPress: widget.onTap,
                 onHoverChange: onHoverChange,
-                mainAxisSize: MainAxisSize.min,
-                // A light square behind every piece, as on the board: black
-                // pieces drawn straight on the dark tile were near invisible.
-                child: Container(
-                  width: extent,
-                  height: extent,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: kBoardLightGrey,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: pieceWidget,
-                ),
+                mainAxisSize:
+                    widget.fillWidth ? MainAxisSize.max : MainAxisSize.min,
+                child: widget.child,
               ),
         ),
       ),
@@ -3277,24 +3391,21 @@ class _PaletteDeleteButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return DesktopTooltip(
       message: selected ? 'Done deleting' : 'Delete pieces',
-      child: PressableScale(
-        pressedScale: 0.94,
-        hoveredScale: 1.03,
-        child: _EditorHoverSpring(
-          builder:
-              (context, hover, onHoverChange) => FButton.icon(
-                style: _editorIconButtonStyle(
-                  context,
-                  tone: _EditorButtonTone.danger,
-                  selected: selected,
-                  dense: true,
-                  hover: hover,
-                ),
-                onPress: onPress,
-                onHoverChange: onHoverChange,
-                child: const Icon(Icons.close_rounded, size: 26),
+      // No press or hover scale, like the piece tiles: the hit area stays put.
+      child: _EditorHoverSpring(
+        builder:
+            (context, hover, onHoverChange) => FButton.icon(
+              style: _editorIconButtonStyle(
+                context,
+                tone: _EditorButtonTone.danger,
+                selected: selected,
+                dense: true,
+                hover: hover,
               ),
-        ),
+              onPress: onPress,
+              onHoverChange: onHoverChange,
+              child: const Icon(Icons.close_rounded, size: 26),
+            ),
       ),
     );
   }
@@ -3368,32 +3479,14 @@ class _PalettePiece extends StatelessWidget {
       pieceAssets: pieceAssets,
     );
 
-    return Draggable<Piece>(
-      data: piece,
-      feedback: PieceDragFeedback(
-        piece: piece,
-        squareSize: 44,
-        pieceAssets: pieceAssets,
-      ),
-      childWhenDragging: Opacity(opacity: 0.32, child: pieceWidget),
-      child: PressableScale(
-        pressedScale: 0.96,
-        hoveredScale: 1.018,
-        child: _EditorHoverSpring(
-          builder:
-              (context, hover, onHoverChange) => FButton(
-                style: _pieceButtonStyle(
-                  context,
-                  selected: isSelected,
-                  hover: hover,
-                ),
-                onPress: onTap,
-                onHoverChange: onHoverChange,
-                mainAxisSize: MainAxisSize.max,
-                child: SizedBox(height: 38, child: Center(child: pieceWidget)),
-              ),
-        ),
-      ),
+    return _PaletteTile(
+      piece: piece,
+      pieceAssets: pieceAssets,
+      feedbackSquareSize: 44,
+      isSelected: isSelected,
+      onTap: onTap,
+      fillWidth: true,
+      child: SizedBox(height: 38, child: Center(child: pieceWidget)),
     );
   }
 }
