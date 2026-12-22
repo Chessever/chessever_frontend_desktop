@@ -255,6 +255,11 @@ class _EventCover extends StatelessWidget {
   final String location;
   final double width;
 
+  /// Series logos wider than the cover, which a crop would cut mid-word.
+  static final _wideLogo = RegExp(
+    r'/(?:chesscom-events/(?:bullet-brawl|thursday)|events/3_0_thursday)\.\w+$',
+  );
+
   @override
   Widget build(BuildContext context) {
     final url = eventArtworkUrl(card.image);
@@ -266,15 +271,25 @@ class _EventCover extends StatelessWidget {
         height: height,
         child:
             url != null
-                ? Image(
-                  image: eventBannerImage(
-                    url,
-                    desktopEventBannerDecodeWidth(
-                      width * MediaQuery.devicePixelRatioOf(context),
-                    ),
-                  ),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _fallback(context, height),
+                ? Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final fit in [
+                      BoxFit.cover,
+                      // The whole logo, over its own background.
+                      if (_wideLogo.hasMatch(card.image!)) BoxFit.contain,
+                    ])
+                      Image(
+                        image: eventBannerImage(
+                          url,
+                          desktopEventBannerDecodeWidth(
+                            width * MediaQuery.devicePixelRatioOf(context),
+                          ),
+                        ),
+                        fit: fit,
+                        errorBuilder: (_, _, _) => _fallback(context, height),
+                      ),
+                  ],
                 )
                 : _fallback(context, height),
       ),

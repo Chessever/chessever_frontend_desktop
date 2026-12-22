@@ -599,14 +599,17 @@ class _SeriesFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = chesscomCompetitions[series] ?? 'All series';
+    final name = chesscomCompetitions[series];
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: compact ? 136 : 230),
       child: Builder(
         builder:
             (anchor) => EventFilterButton(
-              label: label,
-              semanticsLabel: 'Filter Chess.com events by series, $label',
+              label: name ?? 'Series',
+              semanticsLabel:
+                  name == null
+                      ? 'Filter events by series'
+                      : 'Filter events by series, $name',
               active: series != null,
               compact: compact,
               onPress: () => _choose(anchor),
@@ -1059,13 +1062,16 @@ class _DirectoryResults extends HookConsumerWidget {
                         ),
                       ),
                     if (selection.year case final year?)
-                      SliverToBoxAdapter(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: _directoryPill(
-                            label: 'Clear $year',
-                            icon: FIcons.x,
-                            onPress: onClearDay,
+                      SliverPadding(
+                        padding: const EdgeInsets.only(bottom: PageGrid.space2),
+                        sliver: SliverToBoxAdapter(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: _directoryPill(
+                              label: 'Clear $year',
+                              icon: FIcons.x,
+                              onPress: onClearDay,
+                            ),
                           ),
                         ),
                       ),
