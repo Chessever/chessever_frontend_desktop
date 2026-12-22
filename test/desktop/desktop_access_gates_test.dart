@@ -25,6 +25,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -92,6 +93,9 @@ DesktopAccessDecision _decide(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadPremiumSerif);
+
   final events = <String>[];
 
   setUp(() {

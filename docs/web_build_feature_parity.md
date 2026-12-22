@@ -106,8 +106,10 @@ The four public installer links keep HTTPS and bypass the desktop updater.
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
 and Feedback. Learn and Chess.com Events open app pages from Important links.
 The sidebar, menu, Important links and direct `/premium` links show the
-illustrated comparison inside the workspace. It uses the site's regional
-pricing and holiday cutoffs. Selecting a plan only updates the comparison.
+Premium page inside the workspace. It uses the site's regional pricing and
+holiday cutoffs: the winter square until the sale ends, then the everyday page
+by itself. Annual is selected first. Selecting a plan only changes the price
+shown.
 In the browser, Upgrade asks guests to sign in within the app, checks for an
 existing membership and sends the chosen plan to the website's authenticated
 checkout endpoint. Only a validated Stripe URL opens. A full-page sign-in
@@ -116,12 +118,19 @@ During the holiday sale (`HolidayPhase.sale`), monthly and annual checkout
 asks for `promo_code: holidays27` unless a partner code is attached; Lifetime
 never does. The checkout service applies it only when the code exists in its
 discount-code table; otherwise the buyer enters it on Stripe, as the page says.
-A feature's Premium prompt in the browser sends the reader to this page with
-the chosen plan selected (it no longer opens the old website's
-`/premium?interval=…`, where the reader was signed out). The browser and
-direct-download apps use one compact dialog with both regional prices. Its
+`saleAppliedAtCheckoutProvider` follows that table. While it is false, the
+page and the paywall show the code to enter and their buttons name no amount.
+Turn it on only after checkout has been seen opening at the sale price.
+A feature's Premium prompt in the browser opens Stripe checkout itself for a
+signed-in reader. A visitor goes to the Premium page with the chosen plan
+selected, because a full-page sign-in would lose the prompt. The browser and
+direct-download apps use one paywall: what Premium adds beside the regional
+price of the selected plan. The browser shows the holiday price; the
+direct-download apps never do, because their checkout takes no code. Its
 headline names the action or game source that triggered it. A quota prompt
 shows measured usage, and a general upgrade prompt gives a short overview.
+Both show the App Store and Google Play averages with their review counts from
+`/_rankings/app-ratings`; a store without a verified average is left out.
 Neither app requests a first-month promotion. An older client that submits a
 retired offer must show the current price and get a new confirmation before
 checkout.
