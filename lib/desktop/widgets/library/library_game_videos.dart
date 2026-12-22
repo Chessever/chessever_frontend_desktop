@@ -33,6 +33,23 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
   final _opened = <String>{};
   final _languages = <String, TextEditingController>{};
   @override
+  void didUpdateWidget(covariant LibraryGameVideos oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A save can change a language from outside (a removed video loses its
+    // own). What the reader is typing already matches and is left alone.
+    for (final MapEntry(key: game, value: controller) in _languages.entries) {
+      final language = widget.languages[game] ?? '';
+      if (language != (oldWidget.languages[game] ?? '') &&
+          language != controller.text.trim()) {
+        // The field may rebuild its form, which is building now.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) controller.text = language;
+        });
+      }
+    }
+  }
+
+  @override
   void dispose() {
     for (final controller in _languages.values) {
       controller.dispose();
@@ -127,6 +144,10 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
                                               ? null
                                               : 'Use a language code such as en.',
                                   onChange: (v) {
+                                    if (v.trim() ==
+                                        (widget.languages[game.id] ?? '')) {
+                                      return;
+                                    }
                                     final next = Map<String, String>.of(
                                       widget.languages,
                                     );

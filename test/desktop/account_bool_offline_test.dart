@@ -189,6 +189,25 @@ void main() {
     expect(world.device, isFalse);
   });
 
+  test('a flip taken from another window is sent even when equal', () async {
+    final world =
+        _World()
+          ..account = true
+          ..device = true;
+    final sync = world.launch()..setUser('ann');
+    await sync.idle();
+    // The phone turned it off; a board window, offline, turns it on again.
+    world
+      ..account = false
+      ..offline = true;
+    sync.taken();
+    await sync.idle();
+    world.offline = false;
+    sync.pullAgain();
+    await sync.idle();
+    expect((world.device, world.account), (true, true));
+  });
+
   test('following another window writes nothing', () async {
     final (world, sync) = await online();
     world.heldRead = Completer<bool?>();

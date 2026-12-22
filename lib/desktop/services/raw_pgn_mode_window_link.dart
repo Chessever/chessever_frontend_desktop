@@ -11,7 +11,7 @@ const _channel = WindowMethodChannel(
 
 /// Main window only.
 Future<void> listenForRawPgnModeFlips(
-  void Function(String? reader, bool value) onFlip,
+  bool Function(String? reader, bool value) onFlip,
 ) async {
   try {
     await _channel.setMethodCallHandler((call) async {
@@ -19,22 +19,25 @@ Future<void> listenForRawPgnModeFlips(
         'reader': final String? reader,
         'value': final bool value,
       }) {
-        onFlip(reader, value);
+        return onFlip(reader, value);
       }
+      return false;
     });
   } catch (_) {
     // Multi-window support is optional.
   }
 }
 
-/// Detached windows only.
-Future<void> announceRawPgnModeFlip(String? reader, bool value) async {
+/// Detached windows only. Whether the main window took the flip as its own.
+Future<bool> announceRawPgnModeFlip(String? reader, bool value) async {
   try {
-    await _channel.invokeMethod<void>('flipped', {
-      'reader': reader,
-      'value': value,
-    });
+    return await _channel.invokeMethod<bool>('flipped', {
+          'reader': reader,
+          'value': value,
+        }) ??
+        false;
   } catch (_) {
     // The main window is gone. This window writes to the account itself.
+    return false;
   }
 }

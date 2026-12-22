@@ -416,6 +416,31 @@ void main() {
       },
     );
 
+    testWidgets(
+      'an edit undone after a save that failed to answer is still sent',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher =
+            _Publisher()
+              ..publication = _withVideos(const {'a': _clipA})
+              ..fail = true;
+        await _pump(tester, publisher);
+        LibraryGameVideos form() =>
+            tester.widget(find.byType(LibraryGameVideos));
+        form().onChanged(const {'a': _clipA, 'b': _clipB});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        // The server may have stored it. Taking it off again must say so.
+        publisher.fail = false;
+        form().onChanged(const {'a': _clipA});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        expect(publisher.saves.last.metadata.toJson()['gameVideos'], {
+          'b': null,
+        });
+      },
+    );
+
     test('a save names only what the author added, changed or removed', () {
       expect(
         gameVideoChanges(

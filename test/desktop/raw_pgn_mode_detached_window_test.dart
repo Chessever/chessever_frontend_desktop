@@ -145,6 +145,13 @@ void main() {
     account.offline = true;
     await board.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(false);
     await _settle(tester);
+    // It is the main window's to send now. The board window would undo
+    // whatever is chosen after it.
+    account.offline = false;
+    board.read(rawPgnModeSyncProvider).pullAgain();
+    await _settle(tester);
+    expect(account.value, isTrue);
+    account.offline = true;
     await tester.pumpWidget(const SizedBox.shrink());
     expect(_raw(main), isFalse);
     expect(account.value, isTrue);

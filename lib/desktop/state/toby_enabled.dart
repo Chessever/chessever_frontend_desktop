@@ -221,15 +221,21 @@ class TobyEnabledNotifier extends Notifier<bool> {
     state = value;
     _save(value);
     _sync.localChanged();
-    onFlip?.call(value);
+    final flip = _sync.lastFlip;
+    unawaited(
+      onFlip?.call(value).then((taken) {
+        if (taken) _sync.handedOver(flip);
+      }),
+    );
   }
 
   /// The same reader's flip in a board window, which counts as one made here
   /// even when this window already shows that value.
-  void take(bool value) => value == state ? _sync.localChanged() : set(value);
+  void take(bool value) => value == state ? _sync.taken() : set(value);
 
-  /// Told each time the reader flips the switch in this window.
-  void Function(bool value)? onFlip;
+  /// Told each time the reader flips the switch in this window. Answers
+  /// whether the main window took the flip as its own.
+  Future<bool> Function(bool value)? onFlip;
 
   /// Reads the account again: a choice made on another device, or one made
   /// here offline that still has to be sent.

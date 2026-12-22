@@ -194,8 +194,28 @@ class AccountBoolSync {
     _pull(id, afterWrites: true);
   }
 
+  int _flips = 0;
+
+  /// The flip [localChanged] just recorded, for [handedOver].
+  int get lastFlip => _flips;
+
+  /// The main window took [flip] as its own and answers for it now. Sent
+  /// again from here later, it could undo a newer choice.
+  void handedOver(int flip) {
+    final id = _userId;
+    if (id != null && flip == _flips) _record.markSent(id);
+  }
+
+  /// The reader's flip in another window, taken as one made here. It is sent
+  /// even when this window already shows that value: the account may not.
+  void taken() {
+    _remote = null;
+    localChanged();
+  }
+
   /// The device value was written by the reader.
   void localChanged() {
+    _flips += 1;
     _record.claim(_reader);
     if (_pulling) _editedDuringPull = true;
     final id = _userId;

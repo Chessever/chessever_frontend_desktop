@@ -155,6 +155,11 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
   /// server already had.
   Map<String, String>? _loadedGameVideos;
   Map<String, String>? _loadedGameVideoLanguages;
+
+  /// Games sent in a save that has not answered well. The server may have
+  /// stored them all the same, so the next save says where each stands.
+  final _unconfirmedVideos = <String>{};
+  final _unconfirmedLanguages = <String>{};
   final _form = GlobalKey<FormState>();
   final _fields = {for (final f in _Field.values) f: TextEditingController()};
   final _focus = {for (final f in _Field.values) f: FocusNode()};
@@ -295,6 +300,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
         m.gameVideoLanguages == null ? null : Map.of(m.gameVideoLanguages!);
     _loadedGameVideos = m.gameVideos;
     _loadedGameVideoLanguages = m.gameVideoLanguages;
+    _unconfirmedVideos.clear();
+    _unconfirmedLanguages.clear();
     final values = {
       _Field.title: m.title,
       _Field.subtitle: m.subtitle,
@@ -736,26 +743,30 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     bool publish = false,
     bool refreshGames = false,
   }) {
-    final videos = gameVideoChanges(
-      loaded: _loadedGameVideos,
-      edited: _gameVideos,
-    );
-    final languages = gameVideoChanges(
+    final videos = {
+      for (final game in _unconfirmedVideos) game: _gameVideos?[game],
+      ...?gameVideoChanges(loaded: _loadedGameVideos, edited: _gameVideos),
+    };
+    final languages = {
+      for (final game in _unconfirmedLanguages)
+        game: _gameVideoLanguages?[game],
+      ...?gameVideoChanges(
         loaded: _loadedGameVideoLanguages,
         edited: _gameVideoLanguages,
-      )
+      ),
       // A removed video takes its language with it.
-      ?..removeWhere(
-        (game, _) =>
-            videos != null && videos.containsKey(game) && videos[game] == null,
-      );
+    }..removeWhere(
+      (game, _) => videos.containsKey(game) && videos[game] == null,
+    );
+    _unconfirmedVideos.addAll(videos.keys);
+    _unconfirmedLanguages.addAll(languages.keys);
     return ref
         .read(libraryBookPublisherProvider)
         .save(
           widget.folder,
           _metadata.withVideoChanges(
-            videos: videos,
-            languages: languages?.isEmpty ?? true ? null : languages,
+            videos: videos.isEmpty ? null : videos,
+            languages: languages.isEmpty ? null : languages,
           ),
           publish: publish,
           refreshGames: refreshGames,

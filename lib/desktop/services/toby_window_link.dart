@@ -31,14 +31,16 @@ Future<void> initializeWindowToby(
     'reader': reader(),
     'value': value,
   };
-  void receive(Object? arguments, void Function(bool value) follow) {
-    if (stale()) return;
+  bool receive(Object? arguments, void Function(bool value) follow) {
+    if (stale()) return false;
     if (arguments case {
       'reader': final Object? from,
       'value': final bool value,
     } when from == reader()) {
       follow(value);
+      return true;
     }
+    return false;
   }
 
   try {
@@ -70,11 +72,15 @@ Future<void> initializeWindowToby(
       );
       toby.onFlip = (value) async {
         // A window left on a signed-out account keeps its flips to itself.
-        if (stale()) return;
+        if (stale()) return false;
         try {
-          await _channel('main').invokeMethod<void>('set', message(value));
+          return await _channel(
+                'main',
+              ).invokeMethod<bool>('set', message(value)) ??
+              false;
         } catch (_) {
           // The main window is gone. This window wrote the account itself.
+          return false;
         }
       };
     }

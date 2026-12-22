@@ -156,24 +156,27 @@ void toggleRawPgnMode(WidgetRef ref) {
 }
 
 /// The main window's side of a flip made in a detached board window: the same
-/// reader's flip counts as one made here.
-void takeRawPgnModeFlip(
+/// reader's flip counts as one made here. False when it is not taken.
+bool takeRawPgnModeFlip(
   ProviderContainer container,
   String? reader,
   bool value,
 ) {
   final identity = container.read(desktopAccountIdentityProvider);
-  if (identity.staleSession || accountSettingReader(identity) != reader) return;
+  if (identity.staleSession || accountSettingReader(identity) != reader) {
+    return false;
+  }
   final sync = container.read(rawPgnModeSyncProvider);
   final current =
       container.read(boardSettingsProviderNew).valueOrNull?.rawPgnMode;
   if (current == value) {
-    sync.localChanged();
+    sync.taken();
   } else {
     unawaited(
       container.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(value),
     );
   }
+  return true;
 }
 
 /// Keeps raw PGN mode in step with the signed-in account. Watched once per
@@ -231,7 +234,14 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
       final identity = ref.read(desktopAccountIdentityProvider);
       if (ref.read(desktopWindowRoleProvider) == DesktopWindowRole.detached &&
           !identity.staleSession) {
-        unawaited(announceRawPgnModeFlip(accountSettingReader(identity), next));
+        final flip = sync.lastFlip;
+        unawaited(
+          announceRawPgnModeFlip(accountSettingReader(identity), next).then((
+            taken,
+          ) {
+            if (taken) sync.handedOver(flip);
+          }),
+        );
       }
     },
   );
