@@ -631,7 +631,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       }
       if (sameHome &&
           active &&
-          location.coverage == null &&
+          (location.coverage == null || location.coverage == 'standings') &&
           !location.combined &&
           const {
             EventSection.games,
@@ -1014,7 +1014,10 @@ class _EventPage extends HookConsumerWidget {
                   section == EventSection.players &&
                           location.coverage == 'roster'
                       ? 'roster'
-                      : isGames && details.coverage.contains(location.coverage)
+                      : participantPage && started
+                      ? 'standings'
+                      : isGames &&
+                          details.navigationCoverage.contains(location.coverage)
                       ? location.coverage
                       : null,
               combined: isGames && location.combined && details.canCombine,
@@ -1242,7 +1245,13 @@ class _EventPage extends HookConsumerWidget {
                           : _capitalized(tab),
                   selected: selectedTab == tab,
                   onPress:
-                      () => navigate(eventCoverageLocation(normalized, tab)),
+                      () => navigate(
+                        eventCoverageLocation(
+                          normalized,
+                          tab,
+                          started: started,
+                        ),
+                      ),
                 ),
         ],
       ],

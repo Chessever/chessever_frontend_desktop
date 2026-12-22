@@ -104,7 +104,7 @@ for (const [name, origin, mount, apex] of [
         { '@type': 'ListItem', position: 4, name: 'Standings', item: 'https://chessever.com/events/world-championship/standings' },
       ],
     });
-    assert.match(html, /href="events\/world-championship\/players\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
+    assert.match(html, /href="events\/world-championship\/standings\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
     assert.doesNotMatch(html, />Players<\/a>|<script>alert\(1\)/);
     assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>World'));
     assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), detail);

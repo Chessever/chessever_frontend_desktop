@@ -290,7 +290,7 @@ async function detail(data, event, site) {
     }
     const tab = link(href(key), SECTIONS[key], key === active);
     return key === 'games' && participants
-      ? tab + link(href('players'), label, active === 'standings' && !event.roster) : tab;
+      ? tab + link(href(label === 'Standings' ? 'standings' : 'players'), label, active === 'standings' && !event.roster) : tab;
   }).join('');
   const editions = picker('Edition', list(data.editions), data.edition, id => route(selected, new URLSearchParams({ edition: id })));
   const tours = [...list(data.tours)];

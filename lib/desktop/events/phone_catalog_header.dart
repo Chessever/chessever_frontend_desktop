@@ -48,7 +48,14 @@ List<PhoneEventTab> phoneCatalogTabs({
   };
   if (games) {
     for (final tab in details.navigationCoverage) {
-      destinations.putIfAbsent(tab, () => eventCoverageLocation(location, tab));
+      destinations.putIfAbsent(
+        tab,
+        () => eventCoverageLocation(
+          location,
+          tab,
+          started: started ?? details.started,
+        ),
+      );
     }
   }
   return [

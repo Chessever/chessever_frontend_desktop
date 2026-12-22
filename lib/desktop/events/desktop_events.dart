@@ -211,7 +211,7 @@ EventLocation? parseEventLocation(Uri uri) {
   final query = uri.queryParameters;
   final view = parts.elementAtOrNull(2);
   final panel = _eventPanels[view];
-  final section =
+  final requestedSection =
       panel ??
       switch (view) {
         null => switch (query['tab']) {
@@ -221,18 +221,25 @@ EventLocation? parseEventLocation(Uri uri) {
         'home' => EventSection.about,
         _ => EventSection.values.asNameMap()[view],
       };
-  if (view != null && section == null) return null;
+  if (view != null && requestedSection == null) return null;
   final tab = query['tab'];
   final coverage = switch (view) {
     'player-standings' => 'players',
     _ when panel != null => view,
     _
-        when section == EventSection.games &&
+        when requestedSection == EventSection.games &&
             (tab == 'players' || tab == 'about') =>
       tab,
-    _ when section != null && _eventPanels[tab] == section => tab,
+    _ when requestedSection != null && _eventPanels[tab] == requestedSection =>
+      tab,
     _ => null,
   };
+  // The participant tab keeps its catalog request when play starts.
+  // Combined standings belong to Games and span multiple tours.
+  final section =
+      coverage == 'standings' && query['combined'] != '1'
+          ? EventSection.players
+          : requestedSection;
   return (
     slug: slug,
     section: section,
@@ -253,7 +260,8 @@ Uri eventLocationUri(EventLocation location) {
   // individual standings, called "players" in Games coverage.
   final view = coverage == 'players' ? 'player-standings' : coverage;
   final panel =
-      location.section != null && _eventPanels[view] == location.section;
+      location.section != null && _eventPanels[view] == location.section ||
+      location.section == EventSection.players && coverage == 'standings';
   return _path(
     [
       'events',
@@ -286,9 +294,11 @@ EventLocation selectEventSection(
   combined: section == EventSection.games && location.combined,
 );
 
-// Keep one shareable address throughout the event. The broadcast panel
-// uses a Games location internally, never as a replacement history entry.
-EventLocation eventCoverageLocation(EventLocation location, String tab) => (
+EventLocation eventCoverageLocation(
+  EventLocation location,
+  String tab, {
+  bool started = false,
+}) => (
   slug: location.slug,
   section:
       tab == 'standings' || tab == 'roster'
@@ -297,7 +307,7 @@ EventLocation eventCoverageLocation(EventLocation location, String tab) => (
   edition: location.edition,
   tour: location.tour,
   round: tab == 'roster' ? null : location.round,
-  coverage: tab == 'standings' ? null : tab,
+  coverage: tab == 'standings' && !started ? null : tab,
   combined: false,
 );
 

@@ -851,6 +851,20 @@ void main() {
   });
 
   group('shouldReplaceWebHistoryEntry', () {
+    test('the start of play replaces Players in the same event visit', () {
+      expect(
+        shouldReplaceWebHistoryEntry(
+          previousKind: TabKind.eventDetail,
+          nextKind: TabKind.eventDetail,
+          previousPath: '/events/cup/players?tour=open&round=R1',
+          nextPath: '/events/cup/standings?tour=open&round=R1',
+          previousBoard: null,
+          nextBoard: null,
+        ),
+        isTrue,
+      );
+    });
+
     test(
       'replaces in-page tabs, filters, rounds, dates, and same-board updates',
       () {

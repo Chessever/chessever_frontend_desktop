@@ -457,13 +457,17 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Players'), findsOneWidget);
+    expect(container.read(desktopWebLocationProvider), address);
     await tester.pump(const Duration(minutes: 1));
     await tester.pump();
     expect(find.text('Announced field'), findsOneWidget);
     await tester.pump(const Duration(minutes: 1));
     await tester.pump();
     expect(find.text('Standings'), findsOneWidget);
-    expect(container.read(desktopWebLocationProvider), address);
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/open/standings',
+    );
     await tester.pumpWidget(const SizedBox());
     // Let the deliberately pending broadcast lookup time out after unmount.
     await tester.pump(const Duration(seconds: 11));
@@ -1252,7 +1256,10 @@ void main() {
       }
       if (tab.label == 'About') expect(next.section, EventSection.about);
       if (tab.label == 'Games') expect(next.coverage, isNull);
-      if (tab.label == 'Standings') expect(next.section, EventSection.players);
+      if (tab.label == 'Standings') {
+        expect(next.section, EventSection.players);
+        expect(eventLocationUri(next).path, '/events/cup/standings');
+      }
     }
   });
 
@@ -2299,7 +2306,8 @@ void main() {
       );
       await render();
       checkContent();
-      final path = '/events/league/${openEarly.name}?tour=league-open';
+      final path =
+          '/events/league/${standings ? 'standings' : openEarly.name}?tour=league-open';
       expect(container.read(desktopWebLocationProvider), path);
       catalog.complete(
         http.Response(
@@ -2474,12 +2482,13 @@ void main() {
       expect(find.text('Standings'), findsOneWidget);
       expect(find.text('Players'), findsNothing);
       expect(container.read(desktopPageTitleProvider), 'League Standings');
-      expect(container.read(desktopWebLocationProvider), address);
+      final scoresUrl = address.replaceFirst('/players', '/standings');
+      expect(container.read(desktopWebLocationProvider), scoresUrl);
       if (phone) expect(find.byType(PhoneStandingRow), findsNWidgets(2));
       live.add([]);
       await render();
       expect(find.text('Standings'), findsOneWidget);
-      expect(container.read(desktopWebLocationProvider), address);
+      expect(container.read(desktopWebLocationProvider), scoresUrl);
       await unmountBoards();
       return;
     }
