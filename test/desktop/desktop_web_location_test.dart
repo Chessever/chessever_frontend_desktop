@@ -23,6 +23,14 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/models/player_workspace_models.dart';
+import 'package:chessever/desktop/services/local_chess_database_repository.dart';
+import 'package:chessever/desktop/services/player_workspace_repository.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 
 BoardTabGameArgs game(String id) => BoardTabGameArgs(
@@ -1231,4 +1239,216 @@ void main() {
       },
     );
   });
+  group('Prepare addresses', () {
+    const vasif = PlayerWorkspacePlayer(
+      id: 'local-secret-id',
+      displayName: 'Round 5, weak in the Caro',
+      createdAtMs: 2,
+      fideId: '13402935',
+      combinedPgnPath: '/Users/me/combined.pgn',
+      combinedGameCount: 3,
+      accounts: {
+        PlayerWorkspaceSource.chessever: PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.chessever,
+          username: 'Vasif Durarbayli',
+          displayName: 'GM Vasif Durarbayli',
+          pgnPath: '/Users/me/chessever.pgn',
+          gameCount: 1,
+        ),
+        PlayerWorkspaceSource.lichess: PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.lichess,
+          username: 'secret-handle',
+          pgnPath: '/Users/me/one.pgn',
+          gameCount: 1,
+        ),
+        PlayerWorkspaceSource.manual: PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.manual,
+          username: 'stolen-prep.pgn',
+          pgnPath: '/Users/me/stolen-prep.pgn',
+          gameCount: 1,
+        ),
+      },
+      additionalAccounts: [
+        PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.lichess,
+          username: 'second-handle',
+          pgnPath: '/Users/me/two.pgn',
+          gameCount: 1,
+        ),
+      ],
+    );
+    const private = PlayerWorkspacePlayer(
+      id: 'private-id',
+      displayName: 'Club rival',
+      createdAtMs: 1,
+    );
+
+    ProviderContainer open({String? selected}) {
+      final container = ProviderContainer(
+        overrides: [
+          playerWorkspaceProvider.overrideWith(
+            (ref) => PlayerWorkspaceNotifier(
+              workspaceRepository: _Roster(
+                PlayerWorkspaceSnapshot(
+                  players: const [vasif, private],
+                  selectedPlayerId: selected,
+                ),
+              ),
+              gamebaseRepository: ref.watch(gamebaseRepositoryProvider),
+              localRepository: ref.watch(localChessDatabaseRepositoryProvider),
+            ),
+          ),
+          chessPlayerRepositoryProvider.overrideWithValue(_Players()),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    String address(ProviderContainer container) =>
+        container.read(desktopWebLocationProvider);
+
+    test('every state reopens from its own address', () async {
+      const base = '/players/13402935-vasif-durarbayli';
+      for (final path in [
+        base,
+        '$base?tab=accounts',
+        '$base?tab=games',
+        '$base?tab=games&source=lichess-2',
+        '$base?tab=build-tree',
+        '$base?source=lichess&range=1y&tc=blitz',
+        '$base?range=30d',
+      ]) {
+        final container = open();
+        expect(
+          await openDesktopWebLocation(Uri.parse(path), container),
+          isTrue,
+        );
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.players,
+        );
+        expect(address(container), path);
+      }
+    });
+
+    test('names, handles, files and ids stay out of it', () async {
+      for (final player in [vasif, private]) {
+        for (final tab in PrepareTab.values) {
+          for (final source in prepareSourceKeys(player).keys) {
+            final uri = prepareUri(
+              player,
+              PrepareView(
+                playerId: player.id,
+                tab: tab,
+                source: source,
+                timeControl: 'my own label',
+              ),
+            );
+            expect(
+              uri.toString().toLowerCase(),
+              isNot(
+                matches('secret|second|stolen|caro|club|rival|private|label'),
+              ),
+            );
+          }
+        }
+      }
+      final container = open();
+      final tabId = openPlayerWorkspaceTabFromContainer(container, private);
+      await container.read(playerWorkspaceProvider.notifier).rosterReady;
+      expect(container.read(desktopTabsProvider).activeId, tabId);
+      expect(address(container), '/players/saved');
+      expect(container.read(desktopPageTitleProvider), 'Prepare');
+    });
+
+    test('a private address opens only the reader\'s own player', () async {
+      final owner = open(selected: private.id);
+      await openDesktopWebLocation(
+        Uri.parse('/players/saved?tab=games'),
+        owner,
+      );
+      expect(address(owner), '/players/saved?tab=games');
+      final other = open(selected: vasif.id);
+      await openDesktopWebLocation(Uri.parse('/players/saved'), other);
+      expect(address(other), '/players');
+    });
+
+    test('a player not saved here opens the public profile', () async {
+      final container = open();
+      await openDesktopWebLocation(
+        Uri.parse('/players/1503014-magnus-carlsen?tab=games&source=pgn'),
+        container,
+      );
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.playerProfile,
+      );
+      expect(address(container), '/player/magnus-carlsen/1503014/games');
+      expect(
+        container.read(playerWorkspaceProvider).players,
+        hasLength(2),
+        reason: 'a link never adds to the reader\'s own list',
+      );
+    });
+
+    test('Back restores the player and tab; filters replace', () async {
+      final container = open();
+      await openDesktopWebLocation(
+        Uri.parse('/players/13402935-vasif-durarbayli?range=1y'),
+        container,
+      );
+      final overview = captureDesktopWebPage(container);
+      updatePrepareView(
+        container.read(prepareViewByTabIdProvider.notifier),
+        container.read(desktopTabsProvider).activeId!,
+        vasif.id,
+        (view) => view.withTab(PrepareTab.games),
+      );
+      expect(address(container), endsWith('?tab=games'));
+      overview();
+      expect(address(container), endsWith('?range=1y'));
+
+      bool replaces(String from, String to) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.players,
+        nextKind: TabKind.players,
+        previousPath: from,
+        nextPath: to,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      expect(replaces('/players/1-a', '/players/1-a?range=1y'), isTrue);
+      expect(replaces('/players/1-a', '/players/1-a?tab=games'), isFalse);
+      expect(replaces('/players', '/players/1-a'), isFalse);
+      expect(replaces('/players/1-a', '/players/2-b'), isFalse);
+    });
+
+    test('the phone\'s bare FIDE link stays the public profile', () {
+      expect(parsePrepareLocation(Uri.parse('/players/1503014')), isNull);
+      expect(
+        desktopAttachmentLocation(
+          Uri.parse('https://chessever.com/players/1503014'),
+        )?.location.path,
+        '/player/1503014',
+      );
+    });
+  });
+}
+
+class _Players extends Fake implements ChessPlayerRepository {
+  @override
+  Future<ChessPlayer?> getPlayerByFideId(int fideId) async =>
+      ChessPlayer(fideid: fideId, name: 'Carlsen, Magnus');
+}
+
+class _Roster extends PlayerWorkspaceRepository {
+  _Roster(this.snapshot);
+  PlayerWorkspaceSnapshot snapshot;
+
+  @override
+  Future<PlayerWorkspaceSnapshot> loadSnapshot() async => snapshot;
+
+  @override
+  Future<void> saveSnapshot(PlayerWorkspaceSnapshot value) async =>
+      snapshot = value;
 }

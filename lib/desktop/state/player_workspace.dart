@@ -104,11 +104,6 @@ final playerWorkspaceRepositoryProvider = Provider<PlayerWorkspaceRepository>(
   ),
 );
 
-enum LinkedPrepSection { about, games, buildTree }
-
-final linkedPrepSectionProvider =
-    StateProvider.family<LinkedPrepSection?, String>((_, _) => null);
-
 /// The player each Players tab should reveal, keyed by [DesktopTab.id].
 ///
 /// The workspace's persisted selection remains the operation target, while
@@ -133,6 +128,12 @@ String? playerWorkspacePlayerIdFromTab(DesktopTab? tab) {
   final playerId =
       subtitle.substring(_playerWorkspaceRoutePrefix.length).trim();
   return playerId.isEmpty ? null : playerId;
+}
+
+/// The app tab's title while it shows [player].
+String playerWorkspaceTabTitle(PlayerWorkspacePlayer player) {
+  final name = player.displayName.trim();
+  return name.isEmpty ? TabKind.players.defaultTitle : name;
 }
 
 /// Opens a Players tab for [player], optionally focusing it. When
@@ -173,12 +174,15 @@ String openPlayerWorkspaceTabFromContainer(
       }
       if (existingTabId != null) break;
     }
+    // A tab restored from an earlier session knows its player by route only.
+    existingTabId ??=
+        tabs.tabs
+            .where((tab) => playerWorkspacePlayerIdFromTab(tab) == player.id)
+            .firstOrNull
+            ?.id;
   }
 
-  final title =
-      player.displayName.trim().isEmpty
-          ? TabKind.players.defaultTitle
-          : player.displayName.trim();
+  final title = playerWorkspaceTabTitle(player);
   final routeSubtitle = playerWorkspaceRouteSubtitle(player.id);
   final String tabId;
   if (existingTabId != null) {

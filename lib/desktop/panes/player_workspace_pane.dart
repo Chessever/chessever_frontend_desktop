@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart'
     show PhoneDiscoveryPage;
@@ -23,7 +24,9 @@ import 'package:chessever/desktop/auth/web_prep_access.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_button.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -71,7 +74,9 @@ import 'package:chessever/desktop/state/player_source_preview.dart';
 import 'package:chessever/desktop/models/player_source_preview.dart';
 import 'package:chessever/desktop/widgets/import_progress/import_progress_widgets.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/widgets/library/local_chess_files_view.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
@@ -96,6 +101,7 @@ import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
+
 import '../widgets/motion_translate.dart';
 
 part 'phone_prep_home.dart';
@@ -131,8 +137,6 @@ const playerWorkspaceSourceRailOrder = <PlayerWorkspaceSource>[
   PlayerWorkspaceSource.combined,
   PlayerWorkspaceSource.manual,
 ];
-
-enum _PlayerWorkspaceTab { overview, accounts, games, buildTree }
 
 final _cachedPlayerWorkspaceTreeIndexProvider = FutureProvider.autoDispose
     .family<PlayerOpeningTreeIndex?, String>((ref, path) async {
@@ -328,6 +332,9 @@ final _playerTreeBuildProvider =
       );
     });
 
+/// Where a pane outside the tab strip keeps its view.
+const _untabbedViewId = 'prepare';
+
 class PlayerWorkspacePane extends HookConsumerWidget {
   const PlayerWorkspacePane({
     super.key,
@@ -394,7 +401,7 @@ class PlayerWorkspacePane extends HookConsumerWidget {
       (_, __) => navigationGeneration.value++,
     );
     final compact = isCompactWebLayout(context);
-    _PlayerWorkspaceTab initialProfileTab() {
+    PrepareTab initialProfileTab() {
       final canOpen =
           compact
               ? ref
@@ -402,35 +409,67 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                   .isAllowed
               : !kIsWeb ||
                   readDesktopAccess(ref.read, webPrepContentAccess).isAllowed;
-      return canOpen
-          ? _PlayerWorkspaceTab.overview
-          : _PlayerWorkspaceTab.accounts;
+      return canOpen ? PrepareTab.overview : PrepareTab.accounts;
     }
 
-    final tab = useState(initialProfileTab());
-    final attachment =
-        activeTabId == null
-            ? null
-            : ref.watch(linkedPrepSectionProvider(activeTabId));
+    // What the page shows lives beside the tab, not in this widget, so the
+    // address, Back and Forward and a reload all agree with it.
+    final viewId = activeTabId ?? _untabbedViewId;
+    final openingTab = useMemoized(initialProfileTab, [visiblePlayerId]);
+    final shownTab =
+        ref.watch(
+          prepareViewByTabIdProvider.select((views) {
+            final view = views[viewId];
+            return view?.playerId == visiblePlayerId ? view?.tab : null;
+          }),
+        ) ??
+        openingTab;
+    void updateView(PrepareView Function(PrepareView view) change) {
+      if (visiblePlayerId == null) return;
+      updatePrepareView(
+        ref.read(prepareViewByTabIdProvider.notifier),
+        viewId,
+        visiblePlayerId,
+        change,
+      );
+    }
+
+    void showTab(PrepareTab next) => updateView((view) => view.withTab(next));
+    // One player's filters never carry over to the next.
+    final gamesFilter = useListenable(
+      useMemoized(() => ValueNotifier(LocalChessGameFilter()), [
+        visiblePlayerId,
+      ]),
+    );
+    final gamesFilterNonce = useListenable(
+      useMemoized(() => ValueNotifier(0), [visiblePlayerId]),
+    );
+    final tabTitle =
+        selected == null ? null : playerWorkspaceTabTitle(selected);
     useEffect(() {
-      if (attachment == null || activeTabId == null) return null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted ||
-            ref.read(linkedPrepSectionProvider(activeTabId)) != attachment) {
-          return;
-        }
-        tab.value = switch (attachment) {
-          LinkedPrepSection.about => _PlayerWorkspaceTab.overview,
-          LinkedPrepSection.games => _PlayerWorkspaceTab.games,
-          LinkedPrepSection.buildTree => _PlayerWorkspaceTab.buildTree,
-        };
-        ref.read(linkedPrepSectionProvider(activeTabId).notifier).state = null;
-      });
+      // A tab names its player, also after a rename or when it came back
+      // from an earlier session.
+      final id = tabId;
+      if (id == null || tabTitle == null) return null;
+      unawaited(
+        Future<void>(() {
+          if (!context.mounted) return;
+          final shown =
+              ref
+                  .read(desktopTabsProvider)
+                  .tabs
+                  .where((tab) => tab.id == id)
+                  .firstOrNull;
+          if (shown == null ||
+              shown.title == tabTitle ||
+              playerWorkspacePlayerIdFromTab(shown) != visiblePlayerId) {
+            return;
+          }
+          ref.read(desktopTabsProvider.notifier).rename(id, title: tabTitle);
+        }),
+      );
       return null;
-    }, [activeTabId, attachment]);
-    final gamesFilter = useState(LocalChessGameFilter());
-    final gamesSourcePath = useState<String?>(null);
-    final gamesFilterNonce = useState(0);
+    }, [tabId, visiblePlayerId, tabTitle]);
 
     useEffect(() {
       if (!isActiveTab || visiblePlayerId == null) return null;
@@ -457,13 +496,23 @@ class PlayerWorkspacePane extends HookConsumerWidget {
             .read(desktopTabsProvider.notifier)
             .navigateActive(
               TabKind.players,
+              title: switch (_playerById(
+                ref.read(playerWorkspaceProvider).players,
+                playerId,
+              )) {
+                final player? => playerWorkspaceTabTitle(player),
+                null => null,
+              },
               subtitle: playerWorkspaceRouteSubtitle(playerId),
             );
       }
-      tab.value = initialProfileTab();
-      gamesFilter.value = LocalChessGameFilter();
-      gamesSourcePath.value = null;
-      gamesFilterNonce.value = 0;
+      // Opened from the list, a player starts at the top with no filters.
+      updatePrepareView(
+        ref.read(prepareViewByTabIdProvider.notifier),
+        viewId,
+        playerId,
+        (_) => PrepareView(playerId: playerId),
+      );
       unawaited(
         ref.read(playerWorkspaceProvider.notifier).selectPlayer(playerId),
       );
@@ -471,11 +520,14 @@ class PlayerWorkspacePane extends HookConsumerWidget {
 
     void applyOverviewFilter(PlayerOverviewFilterRequest request) {
       gamesFilter.value = localChessGameFilterFromOverview(request);
-      if (request.sourcePath != null && request.sourcePath!.isNotEmpty) {
-        gamesSourcePath.value = request.sourcePath;
-      }
       gamesFilterNonce.value++;
-      tab.value = _PlayerWorkspaceTab.games;
+      final path = request.sourcePath;
+      updateView((view) {
+        final games = view.withTab(PrepareTab.games);
+        return path == null || path.isEmpty || selected == null
+            ? games
+            : games.withSource(prepareSourceKeyForPath(selected, path));
+      });
     }
 
     final body = ColoredBox(
@@ -542,8 +594,8 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                           : tabId == null
                           ? () => openedPlayerId.value = null
                           : () {
-                            // The list and its profile both live at /players.
-                            // A browser traversal here would skip the list.
+                            // Up to the list, wherever the page was opened
+                            // from; the browser's own Back still retraces.
                             final tabs = ref.read(desktopTabsProvider);
                             if (tabs.activeId != tabId) return;
                             final previous =
@@ -606,16 +658,15 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                           _runCancelAccountOperation(context, ref, account),
                         ),
                   ),
-                  selectedTab: tab.value,
-                  onTabChanged: (value) => tab.value = value,
+                  viewId: viewId,
+                  selectedTab: shownTab,
+                  onTabChanged: showTab,
                   player: selected,
-                  onGoToAccounts:
-                      () => tab.value = _PlayerWorkspaceTab.accounts,
+                  onGoToAccounts: () => showTab(PrepareTab.accounts),
                   onDownloadAccount:
                       (account) =>
                           unawaited(_runAccountSync(context, ref, account)),
                   gamesFilter: gamesFilter.value,
-                  gamesSourcePath: gamesSourcePath.value,
                   gamesFilterNonce: gamesFilterNonce.value,
                   onOverviewFilter: applyOverviewFilter,
                   onGamesFilterChanged: (next) {
@@ -791,81 +842,86 @@ class _PlayerLibraryHome extends HookWidget {
       tone: DesktopDialogButtonTone.primary,
       onPress: onAddPlayer,
     );
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1248),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final inset = PageGrid.inset(constraints.maxWidth);
+        final side = EdgeInsets.symmetric(horizontal: inset);
+        return PageInset(
+          value: inset,
           child: CollapsingHeaderLayout(
-            header: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Header(
-                  count: players.length,
-                  summary: summary,
-                  add: add,
-                  search: DesktopSearchField(
-                    controller: searchController,
-                    focusNode: searchFocus,
-                    hintText: 'Search players',
-                    hintColor: context.chessColors.hint,
-                    onChanged: (value) {
-                      addError.value = null;
-                      query.value = value;
-                    },
+            backgroundColor: context.chessColors.background,
+            header: Padding(
+              padding: side,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Header(
+                    count: players.length,
+                    summary: summary,
+                    add: add,
+                    search: DesktopSearchField(
+                      controller: searchController,
+                      focusNode: searchFocus,
+                      hintText: 'Search players',
+                      hintColor: context.chessColors.hint,
+                      onChanged: (value) {
+                        addError.value = null;
+                        query.value = value;
+                      },
+                    ),
                   ),
-                ),
-                for (final message in [error, addError.value])
-                  if (message != null) ...[
-                    _LibraryErrorBanner(message: message),
-                    const SizedBox(height: 12),
-                  ],
-              ],
+                  for (final message in [error, addError.value])
+                    if (message != null) ...[
+                      _LibraryErrorBanner(message: message),
+                      const SizedBox(height: 12),
+                    ],
+                ],
+              ),
             ),
             collapsedBar: CollapsedHeaderBar(
               title: 'Players',
-              horizontalPadding: 0,
+              horizontalPadding: inset,
               trailing: [add],
               searchFocus: searchFocus,
               searchTooltip: 'Search players',
               revealLabel: 'Show players overview',
             ),
-            body: Padding(
-              padding: const EdgeInsets.only(bottom: 24),
-              child:
-                  filtered.isNotEmpty
-                      ? _PlayerLibraryList(
-                        players: filtered,
-                        onOpenPlayer: onOpenPlayer,
-                        onRenamePlayer: onRenamePlayer,
-                        onRemovePlayer: onRemovePlayer,
-                      )
-                      : cleanQuery.isEmpty
-                      ? const _InlineEmpty(
-                        icon: Icons.person_search_outlined,
-                        title: 'No saved players',
-                        subtitle:
-                            'Search ChessEver by name or add a player manually.',
-                      )
-                      : cleanQuery.length < 2
-                      ? const _InlineEmpty(
-                        icon: Icons.search_outlined,
-                        title: 'No saved match',
-                        subtitle:
-                            'Type at least two characters to search ChessEver.',
-                      )
-                      : !isActive
-                      ? const SizedBox.shrink()
-                      : _ChessEverLibrarySearch(
-                        key: ValueKey(cleanQuery),
-                        query: cleanQuery,
-                        onAdd: adding.value ? null : addFromSearch,
-                      ),
-            ),
+            body:
+                filtered.isNotEmpty
+                    ? _PlayerLibraryList(
+                      players: filtered,
+                      onOpenPlayer: onOpenPlayer,
+                      onRenamePlayer: onRenamePlayer,
+                      onRemovePlayer: onRemovePlayer,
+                    )
+                    : Padding(
+                      padding: side.copyWith(bottom: 24),
+                      child:
+                          cleanQuery.isEmpty
+                              ? const _InlineEmpty(
+                                icon: Icons.person_search_outlined,
+                                title: 'No saved players',
+                                subtitle:
+                                    'Search ChessEver by name or add a player manually.',
+                              )
+                              : cleanQuery.length < 2
+                              ? const _InlineEmpty(
+                                icon: Icons.search_outlined,
+                                title: 'No saved match',
+                                subtitle:
+                                    'Type at least two characters to search ChessEver.',
+                              )
+                              : !isActive
+                              ? const SizedBox.shrink()
+                              : _ChessEverLibrarySearch(
+                                key: ValueKey(cleanQuery),
+                                query: cleanQuery,
+                                onAdd: adding.value ? null : addFromSearch,
+                              ),
+                    ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -887,20 +943,33 @@ class _PlayerLibraryList extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: _LibraryColumns(
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: PageInset.of(context),
+            vertical: 12,
+          ),
+          child: const _LibraryColumns(
             identity: _TableHeaderLabel('Player'),
             sources: _TableHeaderLabel('Sources'),
             games: _TableHeaderLabel('Games', alignRight: true),
             lastSync: _TableHeaderLabel('Last sync'),
           ),
         ),
-        Divider(height: 1, color: context.chessColors.divider),
+        Divider(
+          height: 1,
+          indent: PageInset.of(context),
+          endIndent: PageInset.of(context),
+          color: context.chessColors.divider,
+        ),
         Expanded(
           child: DesktopScrollHost(
             child: ListView.builder(
-              padding: EdgeInsets.zero,
+              padding: EdgeInsets.fromLTRB(
+                PageInset.of(context),
+                0,
+                PageInset.of(context),
+                PageGrid.space6,
+              ),
               itemCount: players.length,
               itemBuilder: (context, index) {
                 final player = players[index];
@@ -1550,7 +1619,12 @@ class _PlayerSourceRail extends ConsumerWidget {
     }
     return DesktopScrollHost(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
+        padding: EdgeInsets.fromLTRB(
+          PageInset.of(context),
+          PageGrid.space2,
+          PageInset.of(context),
+          PageGrid.space8,
+        ),
         children: [
           _WorkspaceSectionHeading(
             title: 'Connected accounts',
@@ -1648,16 +1722,19 @@ class _WorkspaceSectionHeading extends StatelessWidget {
 class _ProfileHeader extends ConsumerWidget {
   const _ProfileHeader({
     super.key,
+    required this.inset,
     required this.player,
     required this.onBack,
     required this.selected,
     required this.onSelect,
   });
 
+  final double inset;
+
   final PlayerWorkspacePlayer player;
   final VoidCallback? onBack;
-  final _PlayerWorkspaceTab selected;
-  final ValueChanged<_PlayerWorkspaceTab> onSelect;
+  final PrepareTab selected;
+  final ValueChanged<PrepareTab> onSelect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1680,8 +1757,8 @@ class _ProfileHeader extends ConsumerWidget {
           ),
           const SizedBox(width: 14),
         ],
-        _PlayerAvatar(player: player, size: 46),
-        const SizedBox(width: 14),
+        _PlayerAvatar(player: player, size: 44),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1743,94 +1820,48 @@ class _ProfileHeader extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (selected != _PlayerWorkspaceTab.accounts &&
-                  player.totalGames > 0)
+              if (selected != PrepareTab.accounts && player.totalGames > 0)
                 _PlayerJobLine(playerId: player.id),
             ],
           ),
         ),
       ],
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
+    final tabs = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DesktopSegmentedTabs<PrepareTab>(
+        selected: selected,
+        onChanged: onSelect,
+        tabs: _kPlayerWorkspaceTabs,
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final stacked = constraints.maxWidth < 900;
-            final tabs = Row(
-              mainAxisSize: MainAxisSize.min,
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        PageGrid.space5,
+        inset,
+        PageGrid.space5,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < PageGrid.stackTabsBelow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final tab in _kPlayerWorkspaceTabs)
-                  Semantics(
-                    selected: tab.value == selected,
-                    child: DesktopTappable(
-                      onPress: () => onSelect(tab.value),
-                      hoverColor: context.chessColors.hover,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Container(
-                        alignment: Alignment.center,
-                        height: stacked ? 44 : 84,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              width: 2,
-                              color:
-                                  tab.value == selected
-                                      ? context.chessColors.accent
-                                      : Colors.transparent,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          tab.label,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color:
-                                tab.value == selected
-                                    ? context.chessColors.foreground
-                                    : context.chessColors.secondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-            if (stacked) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14, bottom: 6),
-                    child: identity,
-                  ),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: tabs,
-                  ),
-                ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    child: identity,
-                  ),
-                ),
-                const SizedBox(width: 24),
+                identity,
+                const SizedBox(height: PageGrid.space4),
                 tabs,
               ],
             );
-          },
-        ),
+          }
+          return Row(
+            children: [
+              Expanded(child: identity),
+              const SizedBox(width: PageGrid.space6),
+              tabs,
+            ],
+          );
+        },
       ),
     );
   }
@@ -2854,7 +2885,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
     required this.onGoToAccounts,
     required this.onDownloadAccount,
     required this.gamesFilter,
-    required this.gamesSourcePath,
+    required this.viewId,
     required this.gamesFilterNonce,
     required this.onOverviewFilter,
     required this.onGamesFilterChanged,
@@ -2862,13 +2893,15 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
 
   final VoidCallback? onLocalBack;
   final _PlayerSourceRail sources;
-  final _PlayerWorkspaceTab selectedTab;
-  final ValueChanged<_PlayerWorkspaceTab> onTabChanged;
+  final PrepareTab selectedTab;
+  final ValueChanged<PrepareTab> onTabChanged;
   final PlayerWorkspacePlayer player;
   final VoidCallback onGoToAccounts;
   final ValueChanged<PlayerWorkspaceAccount> onDownloadAccount;
   final LocalChessGameFilter gamesFilter;
-  final String? gamesSourcePath;
+
+  /// The key of this page's [PrepareView].
+  final String viewId;
   final int gamesFilterNonce;
   final ValueChanged<PlayerOverviewFilterRequest> onOverviewFilter;
   final ValueChanged<LocalChessGameFilter> onGamesFilterChanged;
@@ -2880,12 +2913,12 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
             ? ref.watch(desktopAccessDecisionProvider(webPrepContentAccess))
             : null;
     final contentLocked =
-        selectedTab != _PlayerWorkspaceTab.accounts &&
+        selectedTab != PrepareTab.accounts &&
         decision != null &&
         !decision.isAllowed;
-    Future<void> select(_PlayerWorkspaceTab next) async {
+    Future<void> select(PrepareTab next) async {
       if (kIsWeb &&
-          next != _PlayerWorkspaceTab.accounts &&
+          next != PrepareTab.accounts &&
           !await showDesktopPremiumPaywall(
             context,
             accessContext: webPrepContentAccess,
@@ -2899,52 +2932,57 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
     // The tab strip keeps its element (and the focus of a tab chosen with
     // the keyboard) when the Games tab moves it into its folding header.
     final tabStripKey = useMemoized(GlobalKey.new);
-    final tabStrip = Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1280),
-        child: _ProfileHeader(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Every list spans the pane and takes this as its own padding: the
+        // wheel works over the margins and the scrollbar sits at the edge.
+        final inset = PageGrid.inset(constraints.maxWidth);
+        final tabStrip = _ProfileHeader(
           key: tabStripKey,
+          inset: inset,
           player: player,
           onBack: onLocalBack,
           selected: selectedTab,
           onSelect: select,
-        ),
-      ),
-    );
-    final Widget content;
-    if (!contentLocked && selectedTab == _PlayerWorkspaceTab.games) {
-      // Games folds the tabs and its source row into one bar while the
-      // table scrolls; the table's own search row stays.
-      content = _GamesTab(
-        player: player,
-        gamesFilter: gamesFilter,
-        preferredSourcePath: gamesSourcePath,
-        filterNonce: gamesFilterNonce,
-        onFilterChanged: onGamesFilterChanged,
-        onGoToAccounts: onGoToAccounts,
-        onDownloadAccount: onDownloadAccount,
-        header: tabStrip,
-        collapsedBar: CollapsedHeaderBar(
+        );
+        final bar = CollapsedHeaderBar(
           title: playerWorkspaceDisplayName(player),
           leading: _PlayerAvatar(player: player, size: 24),
-          navigation: DesktopSegmentedTabs<_PlayerWorkspaceTab>(
-            selected: selectedTab,
-            onChanged: select,
-            tabs: _kPlayerWorkspaceTabs,
+          // Its own height, not the bar's.
+          navigation: Center(
+            widthFactor: 1,
+            child: DesktopSegmentedTabs<PrepareTab>(
+              selected: selectedTab,
+              onChanged: select,
+              tabs: _kPlayerWorkspaceTabs,
+            ),
           ),
-          horizontalPadding: 16,
+          horizontalPadding: inset,
           titleMaxWidth: 240,
-          revealLabel: 'Show sources and tabs',
-        ),
-      );
-    } else {
-      content = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          tabStrip,
-          Expanded(
-            child:
+          revealLabel: 'Show full header',
+        );
+        final Widget content;
+        if (!contentLocked && selectedTab == PrepareTab.games) {
+          // Games folds its source row along with the tabs; the table's own
+          // search row stays.
+          content = _GamesTab(
+            viewId: viewId,
+            player: player,
+            gamesFilter: gamesFilter,
+            filterNonce: gamesFilterNonce,
+            onFilterChanged: onGamesFilterChanged,
+            onGoToAccounts: onGoToAccounts,
+            onDownloadAccount: onDownloadAccount,
+            header: tabStrip,
+            collapsedBar: bar,
+          );
+        } else {
+          content = CollapsingHeaderLayout(
+            resetKey: selectedTab,
+            backgroundColor: context.chessColors.background,
+            header: tabStrip,
+            collapsedBar: bar,
+            body:
                 contentLocked
                     ? Center(
                       child: Padding(
@@ -2964,66 +3002,45 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
                       ),
                     )
                     : switch (selectedTab) {
-                      _PlayerWorkspaceTab.overview => _OverviewTab(
+                      PrepareTab.accounts => sources,
+                      PrepareTab.buildTree => _BuildTreeTab(
+                        player: player,
+                        onGoToAccounts: onGoToAccounts,
+                      ),
+                      PrepareTab.overview || PrepareTab.games => _OverviewTab(
+                        viewId: viewId,
                         player: player,
                         onGoToAccounts: onGoToAccounts,
                         onDownloadAccount: onDownloadAccount,
                         onOverviewFilter: onOverviewFilter,
                       ),
-                      _PlayerWorkspaceTab.accounts => sources,
-                      _PlayerWorkspaceTab.games => _GamesTab(
-                        player: player,
-                        gamesFilter: gamesFilter,
-                        preferredSourcePath: gamesSourcePath,
-                        filterNonce: gamesFilterNonce,
-                        onFilterChanged: onGamesFilterChanged,
-                        onGoToAccounts: onGoToAccounts,
-                        onDownloadAccount: onDownloadAccount,
-                      ),
-                      _PlayerWorkspaceTab.buildTree => _BuildTreeTab(
-                        player: player,
-                        onGoToAccounts: onGoToAccounts,
-                      ),
                     },
-          ),
-        ],
-      );
-    }
-    // Use all available columns for the game database. Keep the player,
-    // charts and shorter account rows together on wider displays.
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth:
-              selectedTab == _PlayerWorkspaceTab.games && player.totalGames > 0
-                  ? double.infinity
-                  : 1280,
-        ),
-        child: content,
-      ),
+          );
+        }
+        return PageInset(value: inset, child: content);
+      },
     );
   }
 }
 
 const _kPlayerWorkspaceTabs = [
   DesktopSegmentedTab(
-    value: _PlayerWorkspaceTab.overview,
+    value: PrepareTab.overview,
     label: 'Overview',
     icon: Icons.dashboard_outlined,
   ),
   DesktopSegmentedTab(
-    value: _PlayerWorkspaceTab.accounts,
+    value: PrepareTab.accounts,
     label: 'Accounts',
     icon: Icons.link_outlined,
   ),
   DesktopSegmentedTab(
-    value: _PlayerWorkspaceTab.games,
+    value: PrepareTab.games,
     label: 'Games',
     icon: Icons.table_chart_outlined,
   ),
   DesktopSegmentedTab(
-    value: _PlayerWorkspaceTab.buildTree,
+    value: PrepareTab.buildTree,
     label: 'Build Tree',
     icon: Icons.account_tree_outlined,
   ),
@@ -3032,21 +3049,23 @@ const _kPlayerWorkspaceTabs = [
 /// Landing tab: the rich, locally-computed statistics dashboard. Pulls metrics
 /// from the selected source database via fast GROUP BY aggregates and renders
 /// them in the Play-profile visual language.
-class _OverviewTab extends StatelessWidget {
+class _OverviewTab extends ConsumerWidget {
   const _OverviewTab({
+    required this.viewId,
     required this.player,
     required this.onGoToAccounts,
     this.onDownloadAccount,
     required this.onOverviewFilter,
   });
 
+  final String viewId;
   final PlayerWorkspacePlayer player;
   final VoidCallback onGoToAccounts;
   final ValueChanged<PlayerWorkspaceAccount>? onDownloadAccount;
   final ValueChanged<PlayerOverviewFilterRequest> onOverviewFilter;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final sources = playerOverviewStatsSources(player, context: context);
     if (sources.isEmpty) {
       if (isCompactWebLayout(context)) {
@@ -3065,9 +3084,47 @@ class _OverviewTab extends StatelessWidget {
       revision: player.lastSyncAtMs ?? player.totalGames,
       onDownloadGames: onGoToAccounts,
       onOverviewFilter: onOverviewFilter,
+      scope: _watchStatsScope(ref, viewId, player),
+      onScope: (scope) => _setStatsScope(ref, viewId, player, scope),
     );
   }
 }
+
+PlayerStatsScope _watchStatsScope(
+  WidgetRef ref,
+  String viewId,
+  PlayerWorkspacePlayer player,
+) {
+  final view = ref.watch(
+    prepareViewByTabIdProvider.select((views) => views[viewId]),
+  );
+  if (view == null || view.playerId != player.id) {
+    return const PlayerStatsScope();
+  }
+  return PlayerStatsScope(
+    sourcePath: prepareSourceKeys(player)[view.source],
+    window: view.window,
+    timeControl: view.timeControl,
+  );
+}
+
+void _setStatsScope(
+  WidgetRef ref,
+  String viewId,
+  PlayerWorkspacePlayer player,
+  PlayerStatsScope scope,
+) => updatePrepareView(
+  ref.read(prepareViewByTabIdProvider.notifier),
+  viewId,
+  player.id,
+  (view) => view
+      .withSource(
+        scope.sourcePath == null
+            ? null
+            : prepareSourceKeyForPath(player, scope.sourcePath!),
+      )
+      .withFilters(window: scope.window, timeControl: scope.timeControl),
+);
 
 class _DownloadGamesView extends ConsumerWidget {
   const _DownloadGamesView({
@@ -3097,7 +3154,12 @@ class _DownloadGamesView extends ConsumerWidget {
     );
     return DesktopScrollHost(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
+        padding: EdgeInsets.fromLTRB(
+          PageInset.of(context),
+          PageGrid.space2,
+          PageInset.of(context),
+          PageGrid.space8,
+        ),
         children: [
           _WorkspaceSectionHeading(
             title:
@@ -3204,9 +3266,10 @@ class _GamesTab extends HookConsumerWidget {
     this.onChooseSource,
     this.event,
     this.clearEvent,
+    this.viewId,
     required this.player,
     required this.gamesFilter,
-    required this.preferredSourcePath,
+    this.preferredSourcePath,
     required this.filterNonce,
     required this.onFilterChanged,
     this.onDownloadAccount,
@@ -3226,7 +3289,10 @@ class _GamesTab extends HookConsumerWidget {
   final ValueChanged<String>? onChooseSource;
   final String? event;
   final VoidCallback? clearEvent;
+
+  /// The phone names its source; on desktop it is [viewId]'s.
   final String? preferredSourcePath;
+  final String? viewId;
   final int filterNonce;
   final ValueChanged<LocalChessGameFilter> onFilterChanged;
 
@@ -3247,16 +3313,9 @@ class _GamesTab extends HookConsumerWidget {
         children: [header, Expanded(child: empty)],
       );
     }
-    final selected = useState(0);
-    // Prefer the Overview source when a facet tap hands off a path.
-    useEffect(() {
-      final path = preferredSourcePath;
-      if (path == null || path.isEmpty) return null;
-      final i = sources.indexWhere((s) => s.path == path);
-      if (i >= 0) selected.value = i;
-      return null;
-    }, [preferredSourcePath, filterNonce, sources.length]);
-    final index = selected.value.clamp(0, sources.length - 1);
+    final viewId = this.viewId ?? _untabbedViewId;
+    final path = _watchStatsScope(ref, viewId, player).sourcePath;
+    final index = math.max(0, sources.indexWhere((s) => s.path == path));
     final source = sources[index];
     final saveController = useMemoized(LocalChessFilesViewController.new, [
       source.path,
@@ -3264,17 +3323,25 @@ class _GamesTab extends HookConsumerWidget {
     useEffect(() => saveController.dispose, [saveController]);
     final aliases = _statsAliases(player);
     final sourceRow = Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+      padding: EdgeInsets.symmetric(horizontal: PageInset.of(context)),
       child: Row(
-        // Buttons line up with the first row of sources, not with the
-        // middle of the sources plus their caption.
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: PlayerSourceSelector(
-              sources: sources,
-              selectedIndex: index,
-              onSelected: (i) => selected.value = i,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PlayerSourceTabs(
+                sources: sources,
+                selectedIndex: index,
+                onSelected:
+                    (i) => updatePrepareView(
+                      ref.read(prepareViewByTabIdProvider.notifier),
+                      viewId,
+                      player.id,
+                      (view) => view.withSource(
+                        prepareSourceKeyForPath(player, sources[i].path),
+                      ),
+                    ),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -3547,7 +3614,12 @@ class _BuildTreeTab extends HookConsumerWidget {
 
     return DesktopScrollHost(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
+        padding: EdgeInsets.fromLTRB(
+          PageInset.of(context),
+          PageGrid.space2,
+          PageInset.of(context),
+          PageGrid.space8,
+        ),
         children: [
           _WorkspaceSectionHeading(
             title: 'Opening trees',

@@ -32,16 +32,16 @@ class _PhonePrepProfile extends ConsumerStatefulWidget {
 class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
   _PlayerWorkspaceMain get profile => widget.layout.profile;
   PlayerWorkspacePlayer get player => profile.player;
-  bool get _sources => profile.selectedTab == _PlayerWorkspaceTab.accounts;
-  bool get _tree => profile.selectedTab == _PlayerWorkspaceTab.buildTree;
+  bool get _sources => profile.selectedTab == PrepareTab.accounts;
+  bool get _tree => profile.selectedTab == PrepareTab.buildTree;
   int? get _fideId {
     if (widget.layout.embedded) return null;
     final id = int.tryParse(player.fideId ?? '');
     return id != null && id > 0 ? id : null;
   }
 
-  _PlayerWorkspaceTab? _returnTo;
-  _PlayerWorkspaceTab? _treeReturn;
+  PrepareTab? _returnTo;
+  PrepareTab? _treeReturn;
   final _visited = <PlayerProfileSection>{};
   PlayerProfileSection _section = PlayerProfileSection.overview;
   String? _path;
@@ -52,13 +52,22 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
   @override
   void initState() {
     super.initState();
+    _path = _viewPath();
     _rememberSection();
+  }
+
+  /// The source this page's address names, if it has local games here.
+  String? _viewPath() {
+    final view = ref.read(prepareViewByTabIdProvider)[profile.viewId];
+    return view == null || view.playerId != player.id
+        ? null
+        : prepareSourceKeys(player)[view.source];
   }
 
   void _rememberSection() {
     if (_tree || _sources) return;
     _section =
-        profile.selectedTab == _PlayerWorkspaceTab.games
+        profile.selectedTab == PrepareTab.games
             ? PlayerProfileSection.games
             : PlayerProfileSection.overview;
     _visited.add(_section);
@@ -70,7 +79,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget.layout.profile;
     if (profile.gamesFilterNonce != old.gamesFilterNonce) {
-      _path = profile.gamesSourcePath;
+      _path = _viewPath();
       _event = null;
     }
     if (_fideId == null && _section == PlayerProfileSection.events) {
@@ -80,17 +89,17 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     if (_sources) {
       _returnTo = old.selectedTab;
     } else if (_tree) {
-      if (old.selectedTab != _PlayerWorkspaceTab.accounts) {
+      if (old.selectedTab != PrepareTab.accounts) {
         _treeReturn = old.selectedTab;
       }
     } else if (_section != PlayerProfileSection.events ||
-        (old.selectedTab != _PlayerWorkspaceTab.accounts &&
-            old.selectedTab != _PlayerWorkspaceTab.buildTree)) {
+        (old.selectedTab != PrepareTab.accounts &&
+            old.selectedTab != PrepareTab.buildTree)) {
       _rememberSection();
     }
   }
 
-  Future<void> _pick(_PlayerWorkspaceTab tab) async {
+  Future<void> _pick(PrepareTab tab) async {
     if (_asking) return;
     _asking = true;
     final from = profile.selectedTab;
@@ -118,8 +127,8 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     if (section != PlayerProfileSection.events) {
       profile.onTabChanged(
         section == PlayerProfileSection.games
-            ? _PlayerWorkspaceTab.games
-            : _PlayerWorkspaceTab.overview,
+            ? PrepareTab.games
+            : PrepareTab.overview,
       );
     }
   }
@@ -131,6 +140,13 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
       _event = null;
       _folded = false;
     });
+    // The public profile and an account with no games have no key: null.
+    updatePrepareView(
+      ref.read(prepareViewByTabIdProvider.notifier),
+      profile.viewId,
+      player.id,
+      (view) => view.withSource(prepareSourceKeyForPath(player, path)),
+    );
     profile.onGamesFilterChanged(LocalChessGameFilter.empty);
   }
 
@@ -150,7 +166,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
       PhoneEventAction(
         label: 'Build Tree',
         icon: Icons.account_tree_outlined,
-        onPress: () => _pick(_PlayerWorkspaceTab.buildTree),
+        onPress: () => _pick(PrepareTab.buildTree),
       ),
       if (!layout.embedded) ...[
         PhoneEventAction(
@@ -233,7 +249,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
 
   Widget _treeButton() => DesktopTappable(
     semanticsLabel: 'Build Tree',
-    onPress: () => _pick(_PlayerWorkspaceTab.buildTree),
+    onPress: () => _pick(PrepareTab.buildTree),
     child: Container(
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -374,6 +390,9 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
           playerFideId: player.fideId,
           revision: player.lastSyncAtMs ?? player.totalGames,
           onOverviewFilter: profile.onOverviewFilter,
+          scope: _watchStatsScope(ref, profile.viewId, player),
+          onScope:
+              (scope) => _setStatsScope(ref, profile.viewId, player, scope),
           phoneGames: (
             filter: profile.gamesFilter,
             update: profile.onGamesFilterChanged,
@@ -557,7 +576,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
                 _treeReturn != null ||
                 _sources &&
                     _returnTo != null &&
-                    _returnTo != _PlayerWorkspaceTab.buildTree))
+                    _returnTo != PrepareTab.buildTree))
           Offstage(
             offstage: !showRoot,
             child: TickerMode(enabled: showRoot, child: _sharedProfile()),
@@ -607,7 +626,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
                     label: 'Open profile',
                     icon: Icons.person_outline,
                     fillWidth: true,
-                    onPress: () => _pick(_PlayerWorkspaceTab.overview),
+                    onPress: () => _pick(PrepareTab.overview),
                   ),
                 ),
             ],

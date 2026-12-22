@@ -3,7 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
-import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart'
     show PlayerStatsSource;
 import 'package:chessever/theme/app_theme.dart';
@@ -19,101 +19,53 @@ const double kPlayerSourceLabelMaxWidth = 200;
 String playerSourceSummary(PlayerStatsSource source) =>
     '${source.description} · ${playerSourceGameCountLabel(source.gameCount)}';
 
-/// Picks which of a player's local databases a view reads: one segment per
-/// source, each the bare platform mark and the source's name, with the
-/// selected source's full identity on the line beneath. Shared by the
-/// Overview and Games tabs of a player and My Games' prep profile.
-class PlayerSourceSelector extends StatelessWidget {
-  const PlayerSourceSelector({
+/// Picks which of a player's local databases a view reads, on a toolbar row.
+/// A long PGN name is cut; many sources scroll sideways rather than fill the
+/// page. Shared by a player's Overview and Games.
+class PlayerSourceTabs extends StatelessWidget {
+  const PlayerSourceTabs({
     super.key,
     required this.sources,
     required this.selectedIndex,
     required this.onSelected,
-    this.showCaption = true,
   });
 
   final List<PlayerStatsSource> sources;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
-  final bool showCaption;
+
+  static String _short(String label) =>
+      label.characters.length <= 26
+          ? label
+          : '${label.characters.take(25)}\u2026';
 
   @override
-  Widget build(BuildContext context) {
-    if (sources.isEmpty) return const SizedBox.shrink();
-    final index = selectedIndex.clamp(0, sources.length - 1);
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: 'Game source',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FocusTraversalGroup(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (var i = 0; i < sources.length; i++)
-                  PlayerSourceSegment(
-                    key: ValueKey<String>('player-source-${sources[i].path}'),
-                    source: sources[i],
-                    selected: i == index,
-                    onTap: () => onSelected(i),
-                  ),
-              ],
-            ),
-          ),
-          if (showCaption) ...[
-            const SizedBox(height: 8),
-            ExcludeSemantics(
-              child: Text(
-                playerSourceSummary(sources[index]),
-                key: const ValueKey<String>('player-source-caption'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.chessColors.hint,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  height: 1.3,
-                  fontFeatures: [FontFeature.tabularFigures()],
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: 'Game source',
+    child: FocusTraversalGroup(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DesktopSegmentedTabs<int>(
+          selected: selectedIndex,
+          onChanged: onSelected,
+          tabs: [
+            for (final (i, source) in sources.indexed)
+              DesktopSegmentedTab(
+                value: i,
+                label: _short(source.label),
+                mark: PlayerSourceBrandMark(
+                  kind: source.kind,
+                  box: 14,
+                  selected: i == selectedIndex,
                 ),
               ),
-            ),
           ],
-        ],
+        ),
       ),
-    );
-  }
-}
-
-/// One source in [PlayerSourceSelector]: its bare platform mark and name on
-/// the shared [DesktopSelectorSegment], with the full summary as its tooltip
-/// and screen-reader label.
-class PlayerSourceSegment extends StatelessWidget {
-  const PlayerSourceSegment({
-    super.key,
-    required this.source,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final PlayerStatsSource source;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return DesktopSelectorSegment(
-      label: source.label,
-      selected: selected,
-      onTap: onTap,
-      tooltip: playerSourceSummary(source),
-      maxLabelWidth: kPlayerSourceLabelMaxWidth,
-      leading: PlayerSourceBrandMark(kind: source.kind, selected: selected),
-    );
-  }
+    ),
+  );
 }
 
 /// A source's platform mark inside one fixed [box], sized by eye rather

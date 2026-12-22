@@ -129,6 +129,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -469,6 +470,10 @@ class DesktopShell extends HookConsumerWidget {
           ref.read(playerWorkspacePlayerByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;
             return <String, String>{...m}..remove(t.id);
+          });
+          ref.read(prepareViewByTabIdProvider.notifier).update((m) {
+            if (!m.containsKey(t.id)) return m;
+            return <String, PrepareView>{...m}..remove(t.id);
           });
           ref.read(boardTabGameArgsByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;

@@ -22,6 +22,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart'
     show collectionWorkspaceArgsByTabIdProvider;
@@ -188,6 +189,7 @@ class WebUrlSync {
     final uri = Uri.parse(location);
     return _isEventsPath(location) ||
         _isReportsPath(uri) ||
+        isPreparePath(uri) ||
         isPositionSearchLocation(uri) ||
         parseRankingsLocation(uri) != null ||
         SitePage.ofPath(uri.path) != null ||
@@ -280,6 +282,7 @@ class WebUrlSync {
         container
             .read(collectionWorkspaceArgsByTabIdProvider)[tabs.activeId]
             ?.slug,
+      TabKind.players => tabs.active?.subtitle,
       TabKind.likes || TabKind.reports => tabs.activeId,
       _ => null,
     };
@@ -374,6 +377,8 @@ class WebUrlSync {
       if (await openDesktopWebLocation(arrival, container) &&
           // A retired address takes the address of the page shown instead.
           !isRetiredWebLocation(arrival) &&
+          // A shared Prepare link can open the public player.
+          !isPreparePath(arrival) &&
           (arrival.path != '/' ||
               arrival.host == chesseverComHost && _mount == '/') &&
           !_usesCanonicalPath(container.read(desktopWebLocationProvider))) {
@@ -610,7 +615,9 @@ class WebUrlSync {
       container.read(desktopWebPushNextLocationProvider.notifier).state = false;
       final generated = container.read(desktopWebLocationProvider);
       final restoredPath =
-          _usesCanonicalPath(generated) || isRetiredWebLocation(uri)
+          _usesCanonicalPath(generated) ||
+                  isRetiredWebLocation(uri) ||
+                  isPreparePath(uri)
               ? generated
               : path;
       _pin(container, restoredPath);
