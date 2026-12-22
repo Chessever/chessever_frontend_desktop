@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './index.js';
+import { publicRedirect } from './public_routes.js';
 
 const DETAIL = 'https://chessever.com/api/events/detail?slug=some-open-2026';
 const ctx = { waitUntil() {} };
@@ -85,4 +86,41 @@ test('3D and immersive frames load the versioned board index with exact asset pa
     assert.equal(response.status, 200, request.url);
     assert.equal(await response.text(), body);
   }
+});
+
+test('bare /app chooses the phone store without caching or leaking query parameters', async () => {
+  const apple = 'https://apps.apple.com/app/id6752567269';
+  const play = 'https://play.google.com/store/apps/details?id=com.chessEver.app';
+  for (const [ua, target] of [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', apple],
+    ['Mozilla/5.0 (iPad; CPU OS 17_0)', apple],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X) Mobile/15E148', apple],
+    ['Mozilla/5.0 (Linux; Android 15; Pixel 8)', play],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', '/mobile'],
+    ['Mozilla/5.0 (Linux; Android 10) Googlebot', '/mobile'],
+    ['facebookexternalhit/1.1', '/mobile'],
+  ]) {
+    for (const method of ['GET', 'HEAD']) {
+      const path = method === 'GET' ? '/app' : '/app/';
+      const req = new Request('https://chessever.com' + path + (target === '/mobile' ? '' : '?utm_source=push'), {
+        method, headers: { 'User-Agent': ua },
+      });
+      const res = await worker.fetch(req, apexEnv(), ctx);
+      assert.equal(res.status, 302);
+      assert.equal(res.headers.get('location'), target);
+      assert.match(res.headers.get('cache-control'), /no-store/);
+      assert.equal(res.headers.get('vary'), 'User-Agent');
+    }
+  }
+});
+
+test('phone store redirects leave nested app links and non-navigation requests alone', () => {
+  const headers = { 'User-Agent': 'Mozilla/5.0 (iPhone)' };
+  for (const path of ['/app/inbox', '/app/events', '/app/collections/example']) {
+    const url = new URL(path, 'https://chessever.com');
+    const res = publicRedirect(new Request(url, { headers }), url, { apex: true });
+    assert.equal(res?.headers.get('Location'), path.includes('collections') ? '/collections/example' : undefined);
+  }
+  const url = new URL('https://chessever.com/app');
+  assert.equal(publicRedirect(new Request(url, { headers, method: 'POST' }), url, { apex: true }), null);
 });

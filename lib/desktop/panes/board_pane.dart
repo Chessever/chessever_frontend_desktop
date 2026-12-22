@@ -3946,8 +3946,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       goNext();
     }
 
+    // Replay waits while nobody can see the board, and goes on from the same
+    // move: each step behind a tab still asked the server for an evaluation.
     useEffect(() {
-      if (!autoReplay.value) return null;
+      if (!autoReplay.value || !isOnScreenSurface) return null;
       final timer = Timer.periodic(const Duration(milliseconds: 700), (_) {
         if (!context.mounted) return;
         if (_nextPointer(chessGame.value, pointer.value) == null) {
@@ -3957,7 +3959,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         goNext();
       });
       return timer.cancel;
-    }, [autoReplay.value, chessGame.value, pointer.value]);
+    }, [autoReplay.value, isOnScreenSurface, chessGame.value, pointer.value]);
 
     void pushUndoSnapshot({Map<int, List<int>>? userNags}) {
       final stack = undoStack.value;
