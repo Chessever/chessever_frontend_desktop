@@ -542,15 +542,18 @@ class _EventStripState extends State<PhoneEventStrip> {
               fit: BoxFit.scaleDown,
               child: Opacity(
                 opacity: .72 + .28 * weight,
-                child: Text(
-                  item.label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: context.chessColors.foreground,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                  ),
-                ),
+                child:
+                    item.label.isEmpty
+                        ? const EventTabNamePending()
+                        : Text(
+                          item.label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
               ),
             ),
           ),
@@ -558,6 +561,25 @@ class _EventStripState extends State<PhoneEventStrip> {
       ),
     );
   }
+}
+
+/// Stands in for a tab's name, as wide as the usual one, until it is known
+/// whether the tab holds Standings or Players.
+class EventTabNamePending extends StatelessWidget {
+  const EventTabNamePending({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading tab name',
+    child: Container(
+      width: 62,
+      height: 9,
+      decoration: BoxDecoration(
+        color: context.chessColors.divider,
+        borderRadius: BorderRadius.circular(5),
+      ),
+    ),
+  );
 }
 
 void showPhoneEventSheet(BuildContext context, List<Widget> children) {

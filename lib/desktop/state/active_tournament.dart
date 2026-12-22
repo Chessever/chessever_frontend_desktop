@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:collection';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/web/web_analytics.dart';
@@ -308,6 +311,100 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   }
 }
 
+typedef _EventResolution =
+    ({
+      Future<String?> primaryTour,
+      Future<({EventLocation location, String tourId})?> canonical,
+    });
+
+final _eventResolutionsProvider = Provider((_) => <String, _EventResolution>{});
+
+/// Finds an event's address, or joins the lookup already running for it, and
+/// remembers a found address for the next opening.
+_EventResolution _eventResolution(
+  ProviderContainer container,
+  GroupEventCardModel tournament, {
+  ({String id, String slug})? preview,
+}) {
+  final running = container.read(_eventResolutionsProvider);
+  final cache = container.read(_homeEventLocationsProvider);
+  if (running[tournament.id] case final current?) return current;
+  final primary = Completer<String?>();
+  final canonical = _resolveTournamentEvent(
+    container,
+    tournament,
+    preview: preview,
+    onPrimaryTour: primary.complete,
+  ).then((found) {
+    if (!primary.isCompleted) primary.complete(null);
+    running.remove(tournament.id);
+    if (found != null) {
+      cache.remove(tournament.id);
+      cache[tournament.id] = (
+        location: found.location,
+        expires: DateTime.now().add(const Duration(minutes: 30)),
+        primaryTour: found.tourId,
+      );
+      if (cache.length > 128) cache.remove(cache.keys.first);
+    }
+    return found;
+  });
+  return running[tournament.id] = (
+    primaryTour: primary.future,
+    canonical: canonical,
+  );
+}
+
+/// Finds the addresses of event cards the reader is looking at, so opening
+/// one changes the address bar with the click. The website can take seconds
+/// to find an address nobody asked for recently.
+final eventAddressWarmupProvider = Provider(
+  (ref) => EventAddressWarmup(ref.container),
+);
+
+class EventAddressWarmup {
+  EventAddressWarmup(this._container);
+
+  /// Long enough that cards passed while scrolling are not looked up.
+  static const delay = Duration(milliseconds: 500);
+
+  // The website answers a burst of lookups with errors.
+  static const _maxRunning = 2;
+
+  final ProviderContainer _container;
+  final _queue = Queue<(GroupEventCardModel, bool Function())>();
+  int _running = 0;
+
+  /// [wanted] is asked again when the lookup's turn comes.
+  void request(GroupEventCardModel tournament, bool Function() wanted) {
+    if (tournament.eventSource != EventSource.lichessBroadcast) return;
+    _queue.add((tournament, wanted));
+    _next();
+  }
+
+  bool _known(String id) =>
+      _container.read(_eventResolutionsProvider).containsKey(id) ||
+      (_container
+              .read(_homeEventLocationsProvider)[id]
+              ?.expires
+              .isAfter(DateTime.now()) ??
+          false);
+
+  void _next() {
+    while (_running < _maxRunning && _queue.isNotEmpty) {
+      final (tournament, wanted) = _queue.removeFirst();
+      if (!wanted() || _known(tournament.id)) continue;
+      _running++;
+      unawaited(
+        _eventResolution(_container, tournament).canonical.whenComplete(() {
+          _running--;
+          _next();
+        }),
+      );
+    }
+  }
+}
+
 /// The one way to open an event. Every caller (Home's For You and Current /
 /// Past lists, global search, Countrymen, the calendar, player profiles, the
 /// smart-event pane) goes through here, so the same event always lands on the
@@ -479,56 +576,56 @@ Future<void> setActiveTournament(
           (route) => isThisOpening(route) ? change(route) : route,
         );
 
-    final canonical = await _resolveTournamentEvent(
+    void showPrimaryTour(String tour) {
+      if (!stillOpening()) {
+        final waiting = waitingInHistory();
+        if (waiting == null) return;
+        updateWaiting(
+          (route) => DesktopTabRoute(
+            kind: route.kind,
+            title: route.title,
+            subtitle: route.subtitle,
+            page: DesktopTabEventPage(
+              preview: (
+                card: waiting.card,
+                opening: waiting.opening,
+                primaryTour: tour,
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      previews.update(
+        (values) => {
+          ...values,
+          tabId: (
+            card: preview.card,
+            opening: preview.opening,
+            primaryTour: tour,
+          ),
+        },
+      );
+    }
+
+    final resolution = _eventResolution(
       container,
       tournament,
       preview:
           hint != null && slug != null && slug.isNotEmpty
               ? (id: hint, slug: slug)
               : null,
-      onPrimaryTour: (tour) {
-        if (!stillOpening()) {
-          final waiting = waitingInHistory();
-          if (waiting == null) return;
-          updateWaiting(
-            (route) => DesktopTabRoute(
-              kind: route.kind,
-              title: route.title,
-              subtitle: route.subtitle,
-              page: DesktopTabEventPage(
-                preview: (
-                  card: waiting.card,
-                  opening: waiting.opening,
-                  primaryTour: tour,
-                ),
-              ),
-            ),
-          );
-          return;
-        }
-        previews.update(
-          (values) => {
-            ...values,
-            tabId: (
-              card: preview.card,
-              opening: preview.opening,
-              primaryTour: tour,
-            ),
-          },
-        );
-      },
     );
+    unawaited(
+      resolution.primaryTour.then((tour) {
+        if (tour != null) showPrimaryTour(tour);
+      }),
+    );
+    final canonical = await resolution.canonical;
     final showing = stillOpening();
     final waiting = showing ? null : waitingInHistory();
     if (!showing && waiting == null) return;
     if (canonical != null) {
-      cache.remove(tournament.id);
-      cache[tournament.id] = (
-        location: canonical.location,
-        expires: DateTime.now().add(const Duration(minutes: 5)),
-        primaryTour: canonical.tourId,
-      );
-      if (cache.length > 128) cache.remove(cache.keys.first);
       // Early selections belong to this visit only. The cached Home link
       // remains Games. Never transfer selections across a redirected tour.
       final target = canonical.location;
