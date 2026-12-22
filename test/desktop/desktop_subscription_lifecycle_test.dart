@@ -26,9 +26,13 @@ class _Backend {
   int signOuts = 0;
   DateTime clock = DateTime(2026, 9, 10, 12);
   Duration maxTimerDelay = desktopMaxTimerDelay;
+  final resumes = StreamController<void>.broadcast();
+  bool billingPageOpen = false;
 
   DesktopSubscriptionDependencies deps() => DesktopSubscriptionDependencies(
     maxTimerDelay: maxTimerDelay,
+    appResumes: () => resumes.stream,
+    billingPageOpen: () => billingPageOpen,
     isBackendAvailable: () => true,
     currentAccount: () => account,
     authChanges: () => auth.stream,
@@ -39,23 +43,22 @@ class _Backend {
       return request.future;
     },
     readOfflineVerification: () async => stored,
-    recordEntitlement:
-        ({
-          required bool isActive,
-          String? accountId,
-          DateTime? expiresAt,
-          bool inBillingGracePeriod = false,
-          DateTime? verifiedAt,
-        }) async {
-          recordedAccounts.add(accountId);
-          stored = DesktopOfflineVerification(
-            accountId: accountId,
-            verifiedAt: verifiedAt,
-            wasActive: isActive,
-            knownExpiry: expiresAt,
-            inBillingGracePeriod: inBillingGracePeriod,
-          );
-        },
+    recordEntitlement: ({
+      required bool isActive,
+      String? accountId,
+      DateTime? expiresAt,
+      bool inBillingGracePeriod = false,
+      DateTime? verifiedAt,
+    }) async {
+      recordedAccounts.add(accountId);
+      stored = DesktopOfflineVerification(
+        accountId: accountId,
+        verifiedAt: verifiedAt,
+        wasActive: isActive,
+        knownExpiry: expiresAt,
+        inBillingGracePeriod: inBillingGracePeriod,
+      );
+    },
     signOut: () async {
       signOuts++;
       switchTo(null);
@@ -81,8 +84,14 @@ class _Backend {
   );
 }
 
-EntitlementSnapshot _active(DateTime now, {Duration term = const Duration(days: 30)}) =>
-    EntitlementSnapshot(isActive: true, expiresAt: now.add(term), willRenew: true);
+EntitlementSnapshot _active(
+  DateTime now, {
+  Duration term = const Duration(days: 30),
+}) => EntitlementSnapshot(
+  isActive: true,
+  expiresAt: now.add(term),
+  willRenew: true,
+);
 
 Future<void> _settle() async {
   for (var i = 0; i < 20; i++) {
@@ -95,8 +104,9 @@ void main() {
   late DesktopSubscriptionNotifier notifier;
   DesktopSubscriptionNotifier? started;
 
-  DesktopSubscriptionNotifier start() => started = notifier =
-      DesktopSubscriptionNotifier(dependencies: backend.deps());
+  DesktopSubscriptionNotifier start() =>
+      started =
+          notifier = DesktopSubscriptionNotifier(dependencies: backend.deps());
 
   setUp(() {
     backend = _Backend();
@@ -106,19 +116,86 @@ void main() {
     final current = started;
     if (current != null && current.mounted) current.dispose();
     await backend.auth.close();
+    await backend.resumes.close();
   });
 
-  test('launch does not force a session refresh; an account change does',
-      () async {
-    start();
-    await _settle();
-    expect(backend.forced, [false]);
+  test(
+    'launch does not force a session refresh; an account change does',
+    () async {
+      start();
+      await _settle();
+      expect(backend.forced, [false]);
 
-    backend.requests.first.complete(_active(backend.clock));
-    await _settle();
-    backend.switchTo(_b);
-    await _settle();
-    expect(backend.forced, [false, true]);
+      backend.requests.first.complete(_active(backend.clock));
+      await _settle();
+      backend.switchTo(_b);
+      await _settle();
+      expect(backend.forced, [false, true]);
+    },
+  );
+
+  group('coming back to the window', () {
+    Future<void> resume() async {
+      backend.resumes.add(null);
+      await _settle();
+    }
+
+    Future<void> answer(EntitlementSnapshot snapshot) async {
+      backend.requests.last.complete(snapshot);
+      await _settle();
+    }
+
+    setUp(() async {
+      start();
+      await _settle();
+      await answer(const EntitlementSnapshot(isActive: false));
+      expect(backend.requests, hasLength(1));
+    });
+
+    test('checks a membership at most once a minute', () async {
+      for (var i = 0; i < 10; i++) {
+        backend.clock = backend.clock.add(const Duration(seconds: 5));
+        await resume();
+      }
+      expect(backend.requests, hasLength(1));
+
+      backend.clock = backend.clock.add(const Duration(seconds: 10));
+      await resume();
+      expect(backend.requests, hasLength(2));
+      await answer(_active(backend.clock));
+      expect(notifier.state.isSubscribed, isTrue);
+      await resume();
+      expect(backend.requests, hasLength(2));
+    });
+
+    test('checks at once while a billing page is open', () async {
+      backend.billingPageOpen = true;
+      await resume();
+      expect(backend.requests, hasLength(2));
+      await answer(const EntitlementSnapshot(isActive: false));
+      // Looked in before paying; the next return still checks.
+      await resume();
+      expect(backend.requests, hasLength(3));
+      await answer(_active(backend.clock));
+      expect(notifier.state.isSubscribed, isTrue);
+    });
+
+    test('checks at once after a failed check', () async {
+      unawaited(notifier.refreshFromBackend());
+      await _settle();
+      backend.requests.last.completeError(StateError('offline'));
+      await _settle();
+      expect(notifier.state.error, isNotNull);
+      await resume();
+      expect(backend.requests, hasLength(3));
+    });
+
+    test('a sign-in checks at once', () async {
+      backend.switchTo(_b);
+      await _settle();
+      expect(backend.requests, hasLength(2));
+      expect(backend.forced.last, isTrue);
+    });
   });
 
   test('a stale response after logout is rejected', () async {
@@ -140,42 +217,48 @@ void main() {
     expect(notifier.entitlementSnapshot.accountId, isNull);
   });
 
-  test('a late response from the previous account cannot land after a switch',
-      () async {
-    start();
-    await _settle();
+  test(
+    'a late response from the previous account cannot land after a switch',
+    () async {
+      start();
+      await _settle();
 
-    backend.switchTo(_b);
-    await _settle();
-    // The switch starts a fresh request instead of joining the stale one.
-    expect(backend.requests, hasLength(2));
+      backend.switchTo(_b);
+      await _settle();
+      // The switch starts a fresh request instead of joining the stale one.
+      expect(backend.requests, hasLength(2));
 
-    backend.requests[0].complete(_active(backend.clock));
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
+      backend.requests[0].complete(_active(backend.clock));
+      await _settle();
+      expect(notifier.state.isSubscribed, isFalse);
 
-    backend.requests[1].complete(const EntitlementSnapshot(isActive: false));
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(notifier.state.isLoading, isFalse);
-    expect(backend.recordedAccounts, ['acct-b']);
-    expect(notifier.entitlementSnapshot.accountId, 'acct-b');
-  });
+      backend.requests[1].complete(const EntitlementSnapshot(isActive: false));
+      await _settle();
+      expect(notifier.state.isSubscribed, isFalse);
+      expect(notifier.state.isLoading, isFalse);
+      expect(backend.recordedAccounts, ['acct-b']);
+      expect(notifier.entitlementSnapshot.accountId, 'acct-b');
+    },
+  );
 
-  test('an active mobile or web purchase is Premium and recorded for the account',
-      () async {
-    start();
-    await _settle();
-    backend.requests.first.complete(_active(backend.clock));
-    await _settle();
+  test(
+    'an active mobile or web purchase is Premium and recorded for the account',
+    () async {
+      start();
+      await _settle();
+      backend.requests.first.complete(_active(backend.clock));
+      await _settle();
 
-    expect(notifier.state.isSubscribed, isTrue);
-    expect(desktopPremiumAccess(notifier.state, now: backend.clock),
-        DesktopAccess.allowed);
-    expect(backend.stored.accountId, 'acct-a');
-    expect(backend.stored.wasActive, isTrue);
-    expect(notifier.entitlementSnapshot.offline.accountId, 'acct-a');
-  });
+      expect(notifier.state.isSubscribed, isTrue);
+      expect(
+        desktopPremiumAccess(notifier.state, now: backend.clock),
+        DesktopAccess.allowed,
+      );
+      expect(backend.stored.accountId, 'acct-a');
+      expect(backend.stored.wasActive, isTrue);
+      expect(notifier.entitlementSnapshot.offline.accountId, 'acct-a');
+    },
+  );
 
   test('concurrent refreshes coalesce into one request', () async {
     start();
@@ -269,8 +352,7 @@ void main() {
     expect(backend.signOuts, 0);
   });
 
-  test('the offline grace is bound to the account that was verified',
-      () async {
+  test('the offline grace is bound to the account that was verified', () async {
     backend
       ..stored = backend.verifiedFor('acct-a')
       ..account = _b;
@@ -313,78 +395,83 @@ void main() {
     expect(notifier.state.isSubscribed, isFalse);
   });
 
-  test('an authoritative inactive result overrides the grace immediately',
-      () async {
-    backend.stored = backend.verifiedFor('acct-a');
-    start();
-    await _settle();
-    backend.requests.first.complete(const EntitlementSnapshot(isActive: false));
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(backend.stored.wasActive, isFalse);
+  test(
+    'an authoritative inactive result overrides the grace immediately',
+    () async {
+      backend.stored = backend.verifiedFor('acct-a');
+      start();
+      await _settle();
+      backend.requests.first.complete(
+        const EntitlementSnapshot(isActive: false),
+      );
+      await _settle();
+      expect(notifier.state.isSubscribed, isFalse);
+      expect(backend.stored.wasActive, isFalse);
 
-    unawaited(notifier.refreshFromBackend());
-    await _settle();
-    backend.requests.last.completeError(Exception('connection refused'));
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(notifier.isOfflineGraceActive, isFalse);
-  });
+      unawaited(notifier.refreshFromBackend());
+      await _settle();
+      backend.requests.last.completeError(Exception('connection refused'));
+      await _settle();
+      expect(notifier.state.isSubscribed, isFalse);
+      expect(notifier.isOfflineGraceActive, isFalse);
+    },
+  );
 
-  test('a sign-in failure without grace signs out; with grace it does not',
-      () async {
-    start();
-    await _settle();
-    backend.requests.first.completeError(
-      const DesktopBillingAuthException('expired'),
-    );
-    await _settle();
-    expect(backend.signOuts, 1);
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(notifier.entitlementSnapshot.accountId, isNull);
+  test(
+    'a sign-in failure without grace signs out; with grace it does not',
+    () async {
+      start();
+      await _settle();
+      backend.requests.first.completeError(
+        const DesktopBillingAuthException('expired'),
+      );
+      await _settle();
+      expect(backend.signOuts, 1);
+      expect(notifier.state.isSubscribed, isFalse);
+      expect(notifier.entitlementSnapshot.accountId, isNull);
 
-    notifier.dispose();
-    await backend.auth.close();
-    backend = _Backend()..stored = _Backend().verifiedFor('acct-a');
-    start();
-    await _settle();
-    backend.requests.first.completeError(
-      const DesktopBillingAuthException('expired'),
-    );
-    await _settle();
-    expect(backend.signOuts, 0);
-    expect(notifier.state.isSubscribed, isTrue);
-  });
+      notifier.dispose();
+      await backend.auth.close();
+      backend = _Backend()..stored = _Backend().verifiedFor('acct-a');
+      start();
+      await _settle();
+      backend.requests.first.completeError(
+        const DesktopBillingAuthException('expired'),
+      );
+      await _settle();
+      expect(backend.signOuts, 0);
+      expect(notifier.state.isSubscribed, isTrue);
+    },
+  );
 
-  test('cancellation through expiry, then access stops at the exact instant',
-      () async {
-    start();
-    await _settle();
-    backend.requests.first.complete(
-      EntitlementSnapshot(
-        isActive: true,
-        willRenew: false,
-        expiresAt: backend.clock.add(const Duration(milliseconds: 40)),
-      ),
-    );
-    await _settle();
-    expect(notifier.state.isSubscribed, isTrue);
-    expect(notifier.state.willRenew, isFalse);
+  test(
+    'cancellation through expiry, then access stops at the exact instant',
+    () async {
+      start();
+      await _settle();
+      backend.requests.first.complete(
+        EntitlementSnapshot(
+          isActive: true,
+          willRenew: false,
+          expiresAt: backend.clock.add(const Duration(milliseconds: 40)),
+        ),
+      );
+      await _settle();
+      expect(notifier.state.isSubscribed, isTrue);
+      expect(notifier.state.willRenew, isFalse);
 
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
-    expect(notifier.state.isLoading, isTrue);
-    expect(backend.requests, hasLength(2));
-  });
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await _settle();
+      expect(notifier.state.isSubscribed, isFalse);
+      expect(notifier.state.isLoading, isTrue);
+      expect(backend.requests, hasLength(2));
+    },
+  );
 
   test('the expiry timer never asks a browser for more than 2^31-1 ms', () {
     // setTimeout overflows past this and fires at once (app.chessever.com
     // looped on "Checking your membership" for annual members).
-    expect(
-      desktopMaxTimerDelay.inMilliseconds,
-      lessThanOrEqualTo(0x7FFFFFFF),
-    );
+    expect(desktopMaxTimerDelay.inMilliseconds, lessThanOrEqualTo(0x7FFFFFFF));
   });
 
   test('a far expiry is waited out in steps, without refetching', () async {
@@ -413,38 +500,42 @@ void main() {
     expect(backend.requests, hasLength(2));
   });
 
-  test('billing grace is Premium past the term; a lapsed term is not',
-      () async {
-    start();
-    await _settle();
-    backend.requests.first.complete(
-      EntitlementSnapshot(
-        isActive: true,
-        status: 'past_due',
-        inBillingGracePeriod: true,
-        expiresAt: backend.clock.subtract(const Duration(days: 2)),
-      ),
-    );
-    await _settle();
-    expect(notifier.state.isSubscribed, isTrue);
-    expect(notifier.state.inBillingGracePeriod, isTrue);
+  test(
+    'billing grace is Premium past the term; a lapsed term is not',
+    () async {
+      start();
+      await _settle();
+      backend.requests.first.complete(
+        EntitlementSnapshot(
+          isActive: true,
+          status: 'past_due',
+          inBillingGracePeriod: true,
+          expiresAt: backend.clock.subtract(const Duration(days: 2)),
+        ),
+      );
+      await _settle();
+      expect(notifier.state.isSubscribed, isTrue);
+      expect(notifier.state.inBillingGracePeriod, isTrue);
 
-    unawaited(notifier.refreshFromBackend());
-    await _settle();
-    backend.requests.last.complete(
-      EntitlementSnapshot(
-        isActive: true,
-        expiresAt: backend.clock.subtract(const Duration(seconds: 1)),
-      ),
-    );
-    await _settle();
-    expect(notifier.state.isSubscribed, isFalse);
-  });
+      unawaited(notifier.refreshFromBackend());
+      await _settle();
+      backend.requests.last.complete(
+        EntitlementSnapshot(
+          isActive: true,
+          expiresAt: backend.clock.subtract(const Duration(seconds: 1)),
+        ),
+      );
+      await _settle();
+      expect(notifier.state.isSubscribed, isFalse);
+    },
+  );
 
   test('an anonymous identity is a guest and bumps the generation', () async {
     start();
     await _settle();
-    backend.switchTo(const DesktopAccountIdentity(id: 'anon', isAnonymous: true));
+    backend.switchTo(
+      const DesktopAccountIdentity(id: 'anon', isAnonymous: true),
+    );
     await _settle();
     final snapshot = notifier.entitlementSnapshot;
     expect(snapshot.generation, 1);
@@ -474,65 +565,80 @@ void main() {
     );
   });
 
-  test('a background re-check keeps a known free result, never checking',
-      () async {
-    start();
-    await _settle();
-    backend.requests.first.complete(const EntitlementSnapshot(isActive: false));
-    await _settle();
-    expect(notifier.state.isLoading, isFalse);
-    expect(desktopPremiumAccess(notifier.state), DesktopAccess.premiumRequired);
+  test(
+    'a background re-check keeps a known free result, never checking',
+    () async {
+      start();
+      await _settle();
+      backend.requests.first.complete(
+        const EntitlementSnapshot(isActive: false),
+      );
+      await _settle();
+      expect(notifier.state.isLoading, isFalse);
+      expect(
+        desktopPremiumAccess(notifier.state),
+        DesktopAccess.premiumRequired,
+      );
 
-    final published = <SubscriptionState>[];
-    final removeListener = notifier.addListener(
-      published.add,
-      fireImmediately: false,
-    );
-    addTearDown(removeListener);
+      final published = <SubscriptionState>[];
+      final removeListener = notifier.addListener(
+        published.add,
+        fireImmediately: false,
+      );
+      addTearDown(removeListener);
 
-    // The periodic poll and Retry both land here.
-    unawaited(notifier.refreshFromBackend());
-    await _settle();
-    expect(backend.requests, hasLength(2));
-    expect(published, isEmpty, reason: 'a known denial must not blink');
-    expect(desktopPremiumAccess(notifier.state), DesktopAccess.premiumRequired);
+      // The periodic poll and Retry both land here.
+      unawaited(notifier.refreshFromBackend());
+      await _settle();
+      expect(backend.requests, hasLength(2));
+      expect(published, isEmpty, reason: 'a known denial must not blink');
+      expect(
+        desktopPremiumAccess(notifier.state),
+        DesktopAccess.premiumRequired,
+      );
 
-    // A purchase made elsewhere still unlocks as soon as the response lands.
-    backend.requests.last.complete(_active(backend.clock));
-    await _settle();
-    expect(desktopPremiumAccess(notifier.state, now: backend.clock),
-        DesktopAccess.allowed);
-  });
+      // A purchase made elsewhere still unlocks as soon as the response lands.
+      backend.requests.last.complete(_active(backend.clock));
+      await _settle();
+      expect(
+        desktopPremiumAccess(notifier.state, now: backend.clock),
+        DesktopAccess.allowed,
+      );
+    },
+  );
 
-  test('a re-check after a failed lookup shows checking, never Premium',
-      () async {
-    start();
-    await _settle();
-    backend.requests.first.completeError(Exception('offline'));
-    await _settle();
-    expect(
-      desktopPremiumAccess(notifier.state),
-      DesktopAccess.temporarilyUnavailable,
-    );
+  test(
+    'a re-check after a failed lookup shows checking, never Premium',
+    () async {
+      start();
+      await _settle();
+      backend.requests.first.completeError(Exception('offline'));
+      await _settle();
+      expect(
+        desktopPremiumAccess(notifier.state),
+        DesktopAccess.temporarilyUnavailable,
+      );
 
-    unawaited(notifier.refreshFromBackend());
-    await _settle();
-    expect(notifier.state.isLoading, isTrue);
-    expect(desktopPremiumAccess(notifier.state), DesktopAccess.checking);
-    expect(notifier.state.isSubscribed, isFalse);
+      unawaited(notifier.refreshFromBackend());
+      await _settle();
+      expect(notifier.state.isLoading, isTrue);
+      expect(desktopPremiumAccess(notifier.state), DesktopAccess.checking);
+      expect(notifier.state.isSubscribed, isFalse);
 
-    backend.requests.last.complete(const EntitlementSnapshot(isActive: false));
-    await _settle();
-    expect(desktopPremiumAccess(notifier.state), DesktopAccess.premiumRequired);
-  });
+      backend.requests.last.complete(
+        const EntitlementSnapshot(isActive: false),
+      );
+      await _settle();
+      expect(
+        desktopPremiumAccess(notifier.state),
+        DesktopAccess.premiumRequired,
+      );
+    },
+  );
 
   test('providers expose the lifecycle to access decisions', () async {
     final container = ProviderContainer(
-      overrides: [
-        subscriptionProvider.overrideWith(
-          (ref) => start(),
-        ),
-      ],
+      overrides: [subscriptionProvider.overrideWith((ref) => start())],
     );
     addTearDown(container.dispose);
     const paid = DesktopAccessContext(
@@ -540,7 +646,10 @@ void main() {
       action: DesktopAction.openContent,
       origin: DesktopDiscoveryOrigin.gamebase,
     );
-    final sub = container.listen(desktopAccessDecisionProvider(paid), (previous, next) {});
+    final sub = container.listen(
+      desktopAccessDecisionProvider(paid),
+      (previous, next) {},
+    );
     addTearDown(sub.close);
 
     expect(sub.read().outcome, DesktopAccess.checking);

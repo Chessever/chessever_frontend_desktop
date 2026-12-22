@@ -45,6 +45,36 @@ class LiveGameActivity {
   final Map<String, String?> timeControlByEvent;
 }
 
+/// The event and time control of tours already looked up. Both almost never
+/// change, so a repeated activity read asks only about tours it has not met.
+class LiveTourDirectory {
+  LiveTourDirectory({DateTime Function() now = DateTime.now}) : _now = now;
+
+  /// A tour moved to another event, or a corrected time control, is picked
+  /// up after this long.
+  static const maxAge = Duration(minutes: 10);
+
+  final DateTime Function() _now;
+  final Map<String, ({String eventId, String? timeControl, DateTime readAt})>
+  _tours = {};
+
+  ({String eventId, String? timeControl})? operator [](String tourId) {
+    final tour = _tours[tourId];
+    if (tour == null) return null;
+    final age = _now().difference(tour.readAt);
+    if (age.isNegative || age >= maxAge) return null;
+    return (eventId: tour.eventId, timeControl: tour.timeControl);
+  }
+
+  void remember(String tourId, {required String eventId, String? timeControl}) {
+    _tours[tourId] = (
+      eventId: eventId,
+      timeControl: timeControl,
+      readAt: _now(),
+    );
+  }
+}
+
 /// Whether an unfinished game with a move at [latestMove] keeps its event
 /// live at [now]. A move stamped slightly in the future (clock skew) counts.
 bool isEventLiveFromGameActivity({

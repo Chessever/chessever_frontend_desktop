@@ -293,3 +293,38 @@ test('a page the website could not read just now keeps its copy', async () => {
     Date.now = real;
   }
 });
+
+test('click ids from social and ad links reuse the clean address\'s head', async t => {
+  withRewriter(t);
+  const previous = globalThis.caches;
+  globalThis.caches = { default: new MemoryCache() };
+  try {
+    const reads = [];
+    const open = async path => {
+      const ctx = context();
+      const html = await (await worker.fetch(new Request('https://chessever.com' + path, {
+        headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 Chrome/140' },
+      }), env(reads), ctx)).text();
+      await ctx.settle();
+      return html.split('</head>')[0];
+    };
+    for (const path of ['/games/abcd1234', '/collections/my-book', '/openings/B90', '/app/collections']) {
+      const before = reads.length;
+      await open(path);
+      assert.equal(reads.length, before + 1, path);
+      for (const query of ['?fbclid=one', '?fbclid=two', '?gclid=x&utm_source=ad']) {
+        assert.match(await open(path + query), /Chess creators ranked by audience/, path + query);
+      }
+      assert.equal(reads.length, before + 1, path);
+    }
+    // A query the website does render keeps its own head.
+    const before = reads.length;
+    await open('/app/collections?tab=players&fbclid=one');
+    await open('/app/collections?tab=players&fbclid=two');
+    assert.equal(reads.length, before + 1);
+    assert.ok([...globalThis.caches.default.entries.keys()]
+      .some(key => key.endsWith('/document-head/v1/app/collections?tab=players')));
+  } finally {
+    globalThis.caches = previous;
+  }
+});

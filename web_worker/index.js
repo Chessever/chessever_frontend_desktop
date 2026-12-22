@@ -370,9 +370,11 @@ async function serveAppDocument(request, url, env, ctx) {
           ? cachedPageHead('page', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
             globalThis.caches?.default, browserHead)
           // Every other browser page (/app/*, openings, ...) reads only the
-          // head, keyed by its own address: the share URL is part of it.
+          // head, keyed by its own path (the share URL is part of it) and the
+          // query the website is asked with. A raw query would make every
+          // click id from a social or ad link its own cold entry.
           : !crawler && publicPage?.metadataOnly
-            ? cachedPageHead('document', new URL(documentPath + url.search, url.origin),
+            ? cachedPageHead('document', new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;

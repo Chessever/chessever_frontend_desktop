@@ -2,7 +2,7 @@
   "contract": "_hubs/chessever/contracts/knockout-round-names-contract.md",
   "version": 1,
   "notes": [
-    "Byte-identical in chessever-frontend, chessever_frontend_desktop and chessever_web_frontend. Change it in one, copy it to the others.",
+    "This repo's own shape: results are flat keys, while chessever-frontend and the hub nest them under 'expect'. Never copy the file between repos; add each case by hand.",
     "stageKey: final, third-place, semifinal, quarterfinal, round-of-N, round-N; custom:<slug> for an unknown prefix before a separator (contract 4.2), where slug is the folded prefix with every run of characters outside a-z, 0-9 and Cyrillic replaced by one '-'; null when the name names no stage (a bare leg, or a lane alone).",
     "lane: upper (Upper/Winners), lower (Lower/Losers), reset (Grand Final Reset), else null.",
     "legKind: none, game, time-control, tiebreak, decider. With several legs the strongest wins (decider > tiebreak > time-control > game).",

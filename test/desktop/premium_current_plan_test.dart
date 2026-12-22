@@ -192,6 +192,18 @@ void main() {
       final own = _offer(gift, PremiumPlanPeriod.annual);
       expect(own.isCurrent, isTrue);
       expect(own.renewal, 'Ends Jan 12, 2027');
+      // No Stripe customer: the billing page would only show an error.
+      for (final plan in PremiumPlanPeriod.values) {
+        for (final selling in PremiumStore.values) {
+          final offer = _offer(gift, plan, selling: selling);
+          expect(offer.manage, isNull, reason: '$plan on $selling');
+          expect(offer.note ?? '', isNot(contains('manage it there')));
+        }
+      }
+      expect(
+        _offer(_stripe('year'), PremiumPlanPeriod.annual).manage,
+        isNotNull,
+      );
       expect(
         _offer(gift, PremiumPlanPeriod.monthly).status,
         PremiumPlanStatus.afterCurrentPlan,

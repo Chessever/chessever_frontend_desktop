@@ -126,6 +126,7 @@ void main() {
     expect(_getPremium, findsOneWidget);
 
     // Bought on the phone while this window was in the background.
+    backend.clock = backend.clock.add(const Duration(minutes: 2));
     backend.resumes.add(null);
     await tester.pump();
     expect(backend.requests, hasLength(2));
