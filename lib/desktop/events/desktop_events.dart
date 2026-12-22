@@ -662,7 +662,21 @@ class EventDetails {
       ticketUrl = json['ticketUrl'] as String?,
       boardPrizes = json['boardPrizes'] as Map<String, dynamic>?,
       coverage =
-          (json['coverage'] as List? ?? const []).whereType<String>().toList();
+          (json['coverage'] as List? ?? const []).whereType<String>().toList() {
+    // Games supplies the ordered tab list. Other sections return an empty
+    // list, even for a tour that supports Bracket or Board Prizes.
+    final tour = this.tour;
+    if (tour != null &&
+        coverage.isNotEmpty &&
+        sections.contains(EventSection.games)) {
+      final key = _coverageKey(card.slug, edition, tour);
+      if (coverage.contains('bracket') || coverage.contains('board-prizes')) {
+        _panelTabsByTour[key] = List.unmodifiable(coverage);
+      } else {
+        _panelTabsByTour.remove(key);
+      }
+    }
+  }
 
   /// The page drawn from the broadcast records the app already holds, while
   /// the website's catalog is still loading. [tours] are the group's
@@ -712,7 +726,7 @@ class EventDetails {
        hasPlayerRoster = event.hasPlayerRoster,
        partnerNewsUnavailable = false,
        edition = event.edition,
-       coverage = event.coverage,
+       coverage = tour == event.tour ? event.coverage : const [],
        canCombine = event.canCombine,
        isSeries = event.isSeries,
        nextEditionLabel = event.nextEditionLabel,
@@ -722,12 +736,21 @@ class EventDetails {
        ticketUrl = event.ticketUrl,
        boardPrizes = null;
 
-  // The API only sends coverage on Games. Broadcasts with rounds always
-  // have standings, so keep the same destination on About and Schedule.
-  List<String> get navigationCoverage =>
-      hasStandings && !coverage.contains('standings')
-          ? ['standings', ...coverage]
-          : coverage;
+  // Resolve at display time so even an About or Schedule page cached
+  // before the Games response picks up the same tabs. Keep panel data local.
+  List<String> get navigationCoverage {
+    final tour = this.tour;
+    final tabs =
+        coverage.isEmpty &&
+                tour != null &&
+                sections.contains(EventSection.games)
+            ? _panelTabsByTour[_coverageKey(card.slug, edition, tour)] ??
+                coverage
+            : coverage;
+    return hasStandings && !tabs.contains('standings')
+        ? ['standings', ...tabs]
+        : tabs;
+  }
 
   /// Each section's response carries a different slice of the event: only
   /// Games sends coverage and some sections omit the rounds. Once one
@@ -739,7 +762,7 @@ class EventDetails {
     if (!sections.contains(EventSection.games)) return false;
     final tour = this.tour;
     if (tour == null) return coverage.contains('standings');
-    final key = _standingsKey(card.slug, edition, tour);
+    final key = _coverageKey(card.slug, edition, tour);
     if (coverage.contains('standings') ||
         rounds.isNotEmpty ||
         card.state == 'live') {
@@ -828,15 +851,19 @@ class EventDetails {
   final Map<String, dynamic>? boardPrizes;
 }
 
-/// Tours seen with standings in this session, by [_standingsKey].
+/// Tours seen with standings in this session, by [_coverageKey].
 final _toursWithStandings = <String>{};
+final _panelTabsByTour = <String, List<String>>{};
 
-String _standingsKey(String slug, String? edition, String tour) =>
+String _coverageKey(String slug, String? edition, String tour) =>
     '$slug\u0000${edition ?? ''}\u0000$tour';
 
-/// Forgets every tour remembered by [EventDetails.hasStandings].
+/// Clears session navigation state between tests.
 @visibleForTesting
-void resetEventStandingsMemory() => _toursWithStandings.clear();
+void resetEventStandingsMemory() {
+  _toursWithStandings.clear();
+  _panelTabsByTour.clear();
+}
 
 List<Map<String, dynamic>> _objects(Object? json) =>
     (json as List? ?? const []).cast<Map<String, dynamic>>();
