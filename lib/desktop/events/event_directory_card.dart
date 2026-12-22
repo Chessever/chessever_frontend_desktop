@@ -9,6 +9,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart'
     show extractCountryFromLocation;
+import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 
@@ -118,6 +119,9 @@ class EventDirectoryCard extends StatelessWidget {
                       detail: card.round,
                       ellipsize: true,
                     ),
+                  ] else if (card.winner case final winner?) ...[
+                    const SizedBox(height: 5),
+                    _WinnerLine(winner, fontSize: compact ? 11 : 12),
                   ] else if (status != null) ...[
                     const SizedBox(height: 3),
                     Text(
@@ -138,6 +142,53 @@ class EventDirectoryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// "Winner" with the player's flag, title and name, on a finished edition.
+class _WinnerLine extends StatelessWidget {
+  const _WinnerLine(this.winner, {required this.fontSize});
+
+  final ({String name, String? title, String? federation}) winner;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      color: context.chessColors.secondary,
+      fontSize: fontSize,
+      height: 1.4,
+    );
+    return Row(
+      children: [
+        Text('Winner', style: style),
+        const SizedBox(width: 6),
+        if (winner.federation case final code? when code.isNotEmpty) ...[
+          FederationFlag(federation: code, width: 16, height: 11),
+          const SizedBox(width: 5),
+        ],
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                if (winner.title case final title? when title.isNotEmpty)
+                  TextSpan(
+                    text: '$title ',
+                    style: TextStyle(color: context.chessColors.accent),
+                  ),
+                TextSpan(text: winner.name),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.copyWith(
+              color: context.chessColors.foreground,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

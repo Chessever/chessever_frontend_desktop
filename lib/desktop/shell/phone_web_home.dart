@@ -1025,7 +1025,7 @@ class PhoneSectionTitles extends StatelessWidget {
     required this.selected,
     required this.position,
     required this.onTap,
-  }) : assert(labels.length == 3);
+  }) : assert(labels.length >= 3);
   final Listenable controller;
   final List<String> labels;
   final int selected;
@@ -1058,7 +1058,7 @@ class PhoneSectionTitles extends StatelessWidget {
                           child: Text(
                             label,
                             style: TextStyle(
-                              fontSize: 19,
+                              fontSize: labels.length > 3 ? 15.5 : 19,
                               fontWeight:
                                   index == selected
                                       ? FontWeight.w700
@@ -1084,9 +1084,15 @@ class PhoneSectionTitles extends StatelessWidget {
             builder: (context, _) {
               final offset = position();
               return Align(
-                alignment: AlignmentDirectional(offset.clamp(0.0, 2.0) - 1, 1),
+                alignment: AlignmentDirectional(
+                  offset.clamp(0.0, labels.length - 1.0) *
+                          2 /
+                          (labels.length - 1) -
+                      1,
+                  1,
+                ),
                 child: FractionallySizedBox(
-                  widthFactor: 1 / 3,
+                  widthFactor: 1 / labels.length,
                   child: Center(
                     heightFactor: 1,
                     child: DecoratedBox(

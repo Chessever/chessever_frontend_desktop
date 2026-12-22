@@ -7,6 +7,8 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -20,13 +22,16 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
+import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -41,6 +46,7 @@ part '../rankings/rankings_country_details.dart';
 part '../rankings/rankings_country_news.dart';
 part '../rankings/rankings_layout.dart';
 part '../rankings/rankings_memorial.dart';
+part '../rankings/rankings_prize_money.dart';
 
 typedef _Navigate = void Function(RankingsLocation);
 
@@ -1601,8 +1607,11 @@ class _PlayerRow extends ConsumerWidget {
     this.compact = false,
     this.showDetails = false,
     this.wide = false,
+    this.row,
   });
 
+  /// Shown instead of the player's rating row, for another kind of ranking.
+  final Widget? row;
   final RankedPlayer player;
   final RankingList list;
   final int? rank;
@@ -1660,22 +1669,24 @@ class _PlayerRow extends ConsumerWidget {
       if (peak.rating != null) 'Peak $peakRating',
       if (peak.period != null) peakPeriod,
     ].join(' · ');
-    final row = _Row(
-      rank: rank == null ? null : desktopPlayerRankLabel(rank!),
-      label: displayName,
-      title: player.title,
-      flag: player.federation,
-      value: player.rating(list)?.toString() ?? '–',
-      inactive: showDetails && player.inactive,
-      subtitle:
-          !showDetails || wide
-              ? null
-              : isCompactWebLayout(context)
-              ? (phoneDetails.isEmpty ? null : phoneDetails)
-              : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
-      extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
-      compact: compact,
-    );
+    final row =
+        this.row ??
+        _Row(
+          rank: rank == null ? null : desktopPlayerRankLabel(rank!),
+          label: displayName,
+          title: player.title,
+          flag: player.federation,
+          value: player.rating(list)?.toString() ?? '–',
+          inactive: showDetails && player.inactive,
+          subtitle:
+              !showDetails || wide
+                  ? null
+                  : isCompactWebLayout(context)
+                  ? (phoneDetails.isEmpty ? null : phoneDetails)
+                  : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
+          extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
+          compact: compact,
+        );
     if (countryRanking && countryPath == null) return row;
     return GestureDetector(
       onSecondaryTapUp: (event) async {
@@ -1775,8 +1786,15 @@ class _Row extends StatelessWidget {
     this.compact = false,
     this.inactive = false,
     this.directory = false,
+    this.leading,
+    this.valueWidth = 72,
   });
 
+  /// A photo before the flag.
+  final Widget? leading;
+
+  /// The value column's width beside [extra] columns.
+  final double valueWidth;
   final String? rank;
   final String label;
   final String? flag;
@@ -1834,6 +1852,7 @@ class _Row extends StatelessWidget {
                   ),
                 ),
               ),
+            if (leading != null) ...[leading!, const SizedBox(width: 10)],
             if (flag != null) ...[
               FederationFlag(
                 federation: flag,
@@ -1909,7 +1928,7 @@ class _Row extends StatelessWidget {
             if (value != null) ...[
               const SizedBox(width: 8),
               SizedBox(
-                width: extra != null ? 72 : null,
+                width: extra != null ? valueWidth : null,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,

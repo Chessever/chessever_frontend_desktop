@@ -422,6 +422,9 @@ void main() {
           date: '2026-12-14',
           month: null,
           page: 2,
+          series: category == EventDirectoryFilter.chesscom ? 'thursday' : null,
+          leaderboard: false,
+          year: null,
         );
         expect(parseEventDirectory(eventDirectoryUri(selection)), selection);
       }

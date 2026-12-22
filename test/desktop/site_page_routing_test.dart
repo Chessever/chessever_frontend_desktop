@@ -1,4 +1,6 @@
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
@@ -53,58 +55,154 @@ void main() {
     );
   });
 
-  test(
-    'archive URLs and the download alias retain their full app location',
-    () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      for (final (path, page) in [
-        ('/events/chesscom/titled-tuesday', SitePage.chesscomEvents),
-        (
-          '/events/chesscom/thursday/results?year=all&q=Hikaru',
-          SitePage.chesscomEvents,
+  test('Chess.com addresses open the matching Events view', () async {
+    final container = ProviderContainer(
+      overrides: [
+        chesscomArchiveProvider.overrideWith(
+          (_) async => (
+            editions: [
+              ChesscomEdition.fromJson({
+                'id': 'titled-tuesday-2026-12-01',
+                'series': 'titled-tuesday',
+                'name': 'Titled Tuesday',
+                'date': '2026-12-01',
+                'awards': [
+                  {
+                    'playerId': 'hikaru-nakamura',
+                    'name': 'Hikaru Nakamura',
+                    'category': 'placing',
+                    'amount': 2500,
+                    'fideId': '2016192',
+                  },
+                ],
+              }),
+            ],
+            fallback: false,
+          ),
         ),
-        ('/events/chesscom/earnings', SitePage.chesscomEvents),
-        (
-          '/events/chesscom/editions/titled-tuesday-2026-12-01',
-          SitePage.chesscomEvents,
-        ),
-        ('/events/chesscom/players/hikaru-nakamura', SitePage.chesscomEvents),
-        ('/download/app', SitePage.download),
-      ]) {
-        final uri = Uri.parse(path);
-        expect(SitePage.ofPath(uri.path), page);
-        expect(await openDesktopWebLocation(uri, container), isTrue);
-        expect(container.read(desktopWebLocationProvider), path);
-        expect(
-          container.read(desktopTabsProvider).active?.kind,
-          TabKind.sitePage,
-        );
-      }
-      expect(SitePage.ofPath('/events/chesscom/unknown-series'), isNull);
-      expect(SitePage.ofPath('/download/windows'), isNull);
-    },
-  );
-
-  test('archive resolves legacy selectors and keeps explicit path selectors', () {
-    expect(
-      chesscomArchiveLocation(
-        Uri.parse('/events/chesscom?series=titled-tuesday&view=earnings'),
+      ],
+    );
+    addTearDown(container.dispose);
+    // Each old address, the view it opens and the address it then shows.
+    for (final (path, series, period, leaderboard, year, query, shown) in [
+      ('', null, 'current', false, null, '', ''),
+      ('/titled-tuesday', 'titled-tuesday', 'current', false, null, '', null),
+      ('/results', null, 'past', false, null, '', null),
+      (
+        '/thursday/results?year=all&q=Hikaru',
+        'thursday',
+        'past',
+        false,
+        null,
+        'Hikaru',
+        '/thursday/results?q=Hikaru',
+      ),
+      ('/results?year=2026', null, 'past', false, '2026', '', null),
+      ('/earnings', null, 'current', true, null, '', null),
+      (
+        '/titled-tuesday/earnings?q=Nakamura&year=2026',
+        'titled-tuesday',
+        'current',
+        true,
+        '2026',
+        'Nakamura',
+        null,
       ),
       (
-        view: ChesscomArchiveView.earnings,
-        series: 'titled-tuesday',
-        detail: null,
+        '?series=titled-tuesday&view=earnings',
+        'titled-tuesday',
+        'current',
+        true,
+        null,
+        '',
+        '/titled-tuesday/earnings',
       ),
-    );
-    expect(
-      chesscomArchiveLocation(
-        Uri.parse(
-          '/events/chesscom/thursday/results?series=bullet-brawl&view=earnings',
+      // An explicit path wins over the old selectors.
+      (
+        '/thursday/results?series=bullet-brawl&view=earnings',
+        'thursday',
+        'past',
+        false,
+        null,
+        '',
+        '/thursday/results',
+      ),
+      ('?status=upcoming', null, 'upcoming', false, null, '', null),
+    ]) {
+      final uri = Uri.parse('$chesscomArchiveRoot$path');
+      expect(await openDesktopWebLocation(uri, container), isTrue);
+      final tab = container.read(desktopTabsProvider).active!;
+      expect(tab.kind, TabKind.events, reason: path);
+      final view = container.read(eventDirectoryByTabProvider)[tab.id]!;
+      expect(
+        (
+          view.filter,
+          view.series,
+          view.period.name,
+          view.leaderboard,
+          view.year,
+          view.query,
         ),
+        (
+          EventDirectoryFilter.chesscom,
+          series,
+          period,
+          leaderboard,
+          year,
+          query,
+        ),
+        reason: path,
+      );
+      expect(
+        container.read(desktopWebLocationProvider),
+        '$chesscomArchiveRoot${shown ?? path}',
+      );
+    }
+    expect(container.read(desktopTabsProvider).tabs, hasLength(1));
+
+    for (final (path, kind, shown) in [
+      (
+        '/editions/titled-tuesday-2026-12-01',
+        TabKind.eventDetail,
+        '/events/titled-tuesday?edition=titled-tuesday-2026-12-01',
       ),
-      (view: ChesscomArchiveView.results, series: 'thursday', detail: null),
-    );
+      (
+        '/editions/3-0-thursday-2026-12-17-3',
+        TabKind.eventDetail,
+        '/events/thursday?edition=3-0-thursday-2026-12-17-3',
+      ),
+      (
+        '/editions/chesscom-open-2026-playoffs',
+        TabKind.events,
+        '/events/chesscom/chesscom-open/results',
+      ),
+      (
+        '/players/hikaru-nakamura',
+        TabKind.playerProfile,
+        '/player/hikaru-nakamura/2016192/overview',
+      ),
+      (
+        '/players/unknown-player',
+        TabKind.events,
+        '/events/chesscom/earnings?q=unknown+player',
+      ),
+    ]) {
+      final uri = Uri.parse('$chesscomArchiveRoot$path');
+      expect(await openDesktopWebLocation(uri, container), isTrue);
+      expect(container.read(desktopTabsProvider).active?.kind, kind);
+      expect(container.read(desktopWebLocationProvider), shown);
+    }
+  });
+
+  test('the download alias retains its full app location', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final uri = Uri.parse('/download/app');
+    expect(SitePage.ofPath(uri.path), SitePage.download);
+    expect(await openDesktopWebLocation(uri, container), isTrue);
+    expect(container.read(desktopWebLocationProvider), '/download/app');
+    expect(container.read(desktopTabsProvider).active?.kind, TabKind.sitePage);
+    expect(SitePage.ofPath('/download/windows'), isNull);
   });
 
   test(

@@ -10,7 +10,14 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((tabs) => tabs.active));
   if (tab == null || tab.id == desktopHomeTabId) return null;
-  if (tab.kind == TabKind.events) return 'Chess Events';
+  if (tab.kind == TabKind.events) {
+    final filter = ref.watch(
+      eventDirectoryByTabProvider.select((values) => values[tab.id]?.filter),
+    );
+    return filter == EventDirectoryFilter.chesscom
+        ? 'Chess.com Events'
+        : 'Chess Events';
+  }
   if (tab.kind == TabKind.rankings) {
     final location = ref.watch(
       rankingsLocationByTabProvider.select((locations) => locations[tab.id]),

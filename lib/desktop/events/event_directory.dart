@@ -70,14 +70,48 @@ class DesktopEventsPane extends HookConsumerWidget {
       EventDirectoryFilter? filter,
       EventPeriod? period,
       int page = 0,
-    }) => (
-      filter: filter ?? selection.filter,
-      period: period ?? selection.period,
+    }) {
+      final next = filter ?? selection.filter;
+      final chesscom = next == EventDirectoryFilter.chesscom;
+      return (
+        filter: next,
+        period: period ?? selection.period,
+        query: String.fromCharCodes(search.text.trim().runes.take(100)),
+        date: period == null ? selection.date : null,
+        month: period == null ? selection.month : months.value[period],
+        page: page,
+        series: chesscom ? selection.series : null,
+        leaderboard: chesscom && period == null && selection.leaderboard,
+        year: chesscom && period == null ? selection.year : null,
+      );
+    }
+
+    EventDirectorySelection leaderboard({String? year}) => (
+      filter: EventDirectoryFilter.chesscom,
+      period: EventPeriod.current,
       query: String.fromCharCodes(search.text.trim().runes.take(100)),
-      date: period == null ? selection.date : null,
-      month: period == null ? selection.month : months.value[period],
-      page: page,
+      date: null,
+      month: null,
+      page: 0,
+      series: selection.series,
+      leaderboard: true,
+      year: year,
     );
+
+    void selectSeries(String? series) {
+      final next = change();
+      apply((
+        filter: next.filter,
+        period: next.period,
+        query: next.query,
+        date: next.date,
+        month: next.month,
+        page: 0,
+        series: series,
+        leaderboard: next.leaderboard,
+        year: next.year,
+      ));
+    }
 
     void selectMonth(String? month) {
       months.value[selection.period] = month;
@@ -107,13 +141,16 @@ class DesktopEventsPane extends HookConsumerWidget {
       apply(change());
     }
 
+    final chesscom = selection.filter == EventDirectoryFilter.chesscom;
+    final searchHint =
+        selection.leaderboard ? 'Search players' : 'Search events';
     final searchField = Row(
       children: [
         Expanded(
           child: FTextField(
             controller: search,
             focusNode: focus,
-            hint: 'Search events',
+            hint: searchHint,
             inputFormatters: [LengthLimitingTextInputFormatter(100)],
             onChange: (_) {
               pendingSearch.value?.cancel();
@@ -143,7 +180,7 @@ class DesktopEventsPane extends HookConsumerWidget {
     final wideSearch = DesktopSearchField(
       controller: search,
       focusNode: focus,
-      hintText: 'Search events',
+      hintText: searchHint,
       inputFormatters: [LengthLimitingTextInputFormatter(100)],
       onChanged: (_) {
         pendingSearch.value?.cancel();
@@ -158,7 +195,34 @@ class DesktopEventsPane extends HookConsumerWidget {
       onClear: closeSearch,
     );
 
+    void openSearch() {
+      searching.value = true;
+      if (fold.phase == CollapsingHeaderPhase.expanded) {
+        focus.requestFocus();
+      } else {
+        // A folded header excludes focus: show it, then focus.
+        fold.reveal(focus: focus);
+      }
+    }
+
     Widget results(EventDirectorySelection value, {bool preview = false}) {
+      final onSearch = compact && !searchVisible ? openSearch : null;
+      if (value.leaderboard) {
+        final list = ChesscomLeaderboard(
+          key: ValueKey((tabId, 'leaderboard')),
+          series: value.series,
+          year: value.year,
+          query: value.query,
+          onYear: (year) => apply(leaderboard(year: year)),
+        );
+        return compact
+            ? _PhoneDirectoryFrame(
+              page: (tabId, 'leaderboard'),
+              onSearch: preview ? null : onSearch,
+              child: PageInset(value: 0, child: list),
+            )
+            : list;
+      }
       return _DirectoryResults(
         key: ValueKey((tabId, value)),
         tabId: tabId,
@@ -173,21 +237,14 @@ class DesktopEventsPane extends HookConsumerWidget {
                 ? () => apply(change(filter: EventDirectoryFilter.fide))
                 : null,
         onClearSearch: value.query.isEmpty ? null : closeSearch,
+        onPast:
+            value.filter == EventDirectoryFilter.chesscom
+                ? () => apply(change(period: EventPeriod.past))
+                : null,
         now: now.value,
         onPrevious: () => apply(change(page: value.page - 1)),
         onOpen: open,
-        onSearch:
-            compact && !searchVisible
-                ? () {
-                  searching.value = true;
-                  if (fold.phase == CollapsingHeaderPhase.expanded) {
-                    focus.requestFocus();
-                  } else {
-                    // A folded header excludes focus: show it, then focus.
-                    fold.reveal(focus: focus);
-                  }
-                }
-                : null,
+        onSearch: onSearch,
       );
     }
 
@@ -197,6 +254,7 @@ class DesktopEventsPane extends HookConsumerWidget {
       today: today,
       onFilter: (filter) => apply(change(filter: filter)),
       onMonth: selectMonth,
+      onSeries: selectSeries,
     );
     final list =
         compact
@@ -209,8 +267,14 @@ class DesktopEventsPane extends HookConsumerWidget {
         final motion = PhoneEventSwipe.maybeOf(context)!;
         return PhoneSectionTitles(
           controller: motion.page,
-          labels: [for (final period in EventPeriod.values) period.label],
-          selected: selection.period.index,
+          labels: [
+            for (final period in EventPeriod.values) period.label,
+            if (chesscom) 'Leaderboard',
+          ],
+          selected:
+              selection.leaderboard
+                  ? EventPeriod.values.length
+                  : selection.period.index,
           position: () => motion.page.value,
           onTap: (index) {
             WebEvent.sectionSelect.track(WebPlacement.event);
@@ -220,21 +284,27 @@ class DesktopEventsPane extends HookConsumerWidget {
         );
       },
     );
-    // The three lists as the app's segmented tabs.
-    Widget periodTabs() => DesktopSegmentedTabs<EventPeriod>(
+    // The three lists as the app's segmented tabs, and the leaderboard
+    // (null) beside them for Chess.com.
+    Widget periodTabs() => DesktopSegmentedTabs<EventPeriod?>(
       tabs: [
         for (final p in EventPeriod.values)
           DesktopSegmentedTab(value: p, label: p.label),
+        if (chesscom)
+          const DesktopSegmentedTab(value: null, label: 'Leaderboard'),
       ],
-      selected: selection.period,
-      onChanged: (period) => apply(switchTo(period)),
+      selected: selection.leaderboard ? null : selection.period,
+      onChanged:
+          (period) => apply(period == null ? leaderboard() : switchTo(period)),
     );
     // Live first is on the row for every list, so the tabs after it never
     // move; only Current has live events to bring first.
+    final currentList =
+        selection.period == EventPeriod.current && !selection.leaderboard;
     Widget liveFirst() => DesktopLiveFirstButton(
       segment: true,
-      pressed: selection.period == EventPeriod.current && byActivity.value,
-      onPress: selection.period == EventPeriod.current ? toggleLive : null,
+      pressed: currentList && byActivity.value,
+      onPress: currentList ? toggleLive : null,
       subject: 'events',
       height: PageGrid.controlHeight,
     );
@@ -245,8 +315,9 @@ class DesktopEventsPane extends HookConsumerWidget {
       children: [liveFirst(), periodTabs()],
     );
     // Every control of the page on one toolbar row, in reading order: the
-    // scope, the Chess.com archive, Live first, the lists, the month, and
-    // search taking the rest of the row.
+    // scope, Live first, the lists, Chess.com's series, the month, and search
+    // taking the rest of the row. A choice only adds controls after the ones
+    // already there, so none of them moves.
     List<Widget> toolbarControls() => [
       DesktopSegmentedTabs<EventDirectoryFilter>(
         tabs: [
@@ -256,21 +327,14 @@ class DesktopEventsPane extends HookConsumerWidget {
         selected: selection.filter,
         onChanged: (filter) => apply(change(filter: filter)),
       ),
-      Builder(
-        builder:
-            (context) => DesktopSegmentButton(
-              label: 'Chess.com',
-              semanticsLabel: 'Chess.com events',
-              tooltip: 'Open the Chess.com events archive',
-              onPress:
-                  () => openDesktopWebLocation(
-                    Uri.parse('/events/chesscom'),
-                    ProviderScope.containerOf(context, listen: false),
-                  ),
-            ),
-      ),
       liveFirst(),
       periodTabs(),
+      if (chesscom)
+        _SeriesFilter(
+          series: selection.series,
+          compact: false,
+          onChanged: selectSeries,
+        ),
       if (selection.period != EventPeriod.current)
         EventMonthFilter(
           month: selection.month,
@@ -301,9 +365,17 @@ class DesktopEventsPane extends HookConsumerWidget {
                 for (final period in EventPeriod.values)
                   PhoneEventTab(
                     label: period.label,
-                    selected: selection.period == period,
+                    selected:
+                        selection.period == period && !selection.leaderboard,
                     open: () => apply(switchTo(period)),
                     preview: (_) => results(switchTo(period), preview: true),
+                  ),
+                if (chesscom)
+                  PhoneEventTab(
+                    label: 'Leaderboard',
+                    selected: selection.leaderboard,
+                    open: () => apply(leaderboard()),
+                    preview: (_) => results(leaderboard(), preview: true),
                   ),
               ],
               child: folding(
@@ -344,7 +416,7 @@ class DesktopEventsPane extends HookConsumerWidget {
                   navigation: phoneTitles(),
                   scrollNavigation: false,
                   searchFocus: searchVisible ? focus : null,
-                  searchTooltip: 'Search events',
+                  searchTooltip: searchHint,
                 ),
                 body: list,
               ),
@@ -369,7 +441,7 @@ class DesktopEventsPane extends HookConsumerWidget {
               search: wideSearch,
               collapsedNavigation: (_) => periods(),
               searchFocus: focus,
-              searchTooltip: 'Search events',
+              searchTooltip: searchHint,
               revealLabel: 'Show event filters',
               body: list,
             ),
@@ -385,12 +457,14 @@ class _DirectoryCategories extends StatelessWidget {
     required this.today,
     required this.onFilter,
     required this.onMonth,
+    required this.onSeries,
   });
   final EventDirectorySelection selection;
   final bool compact;
   final String today;
   final ValueChanged<EventDirectoryFilter> onFilter;
   final ValueChanged<String?> onMonth;
+  final ValueChanged<String?> onSeries;
 
   Future<void> _choose(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
@@ -409,6 +483,7 @@ class _DirectoryCategories extends StatelessWidget {
                     : switch (item) {
                       EventDirectoryFilter.all => FIcons.trophy,
                       EventDirectoryFilter.fide => FIcons.globe,
+                      EventDirectoryFilter.chesscom => FIcons.zap,
                     },
           ),
       ],
@@ -419,7 +494,7 @@ class _DirectoryCategories extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final month =
-        selection.period == EventPeriod.current
+        selection.period == EventPeriod.current || selection.leaderboard
             ? null
             : EventMonthFilter(
               month: selection.month,
@@ -428,50 +503,6 @@ class _DirectoryCategories extends StatelessWidget {
               compact: compact,
               onChanged: onMonth,
             );
-    final narrow =
-        compact && MediaQuery.sizeOf(context).width < 365 && month != null;
-    final archive = FButton.raw(
-      style: _eventButtonStyle(
-        context,
-        border: context.chessColors.divider,
-        radius: 8,
-      ),
-      onPress:
-          () => openDesktopWebLocation(
-            Uri.parse('/events/chesscom'),
-            ProviderScope.containerOf(context, listen: false),
-          ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal:
-              narrow
-                  ? 6
-                  : compact
-                  ? 10
-                  : 14,
-        ),
-        child: SizedBox(
-          height: compact ? 42 : 36,
-          child: Center(
-            widthFactor: 1,
-            child: Text(
-              'Chess.com',
-              semanticsLabel: 'Chess.com events',
-              style: TextStyle(
-                fontSize:
-                    narrow
-                        ? 12
-                        : compact
-                        ? 13
-                        : 14,
-                fontWeight: FontWeight.w600,
-                color: context.chessColors.foreground,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
     final label = selection.filter.label;
     return Row(
       children: [
@@ -514,10 +545,73 @@ class _DirectoryCategories extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 4),
-        archive,
+        if (selection.filter == EventDirectoryFilter.chesscom) ...[
+          const SizedBox(width: 4),
+          _SeriesFilter(
+            series: selection.series,
+            compact: compact,
+            onChanged: onSeries,
+          ),
+        ],
         if (month != null) ...[const SizedBox(width: 6), month],
       ],
+    );
+  }
+}
+
+/// Narrows Chess.com to one of its series.
+class _SeriesFilter extends StatelessWidget {
+  const _SeriesFilter({
+    required this.series,
+    required this.compact,
+    required this.onChanged,
+  });
+
+  final String? series;
+  final bool compact;
+  final ValueChanged<String?> onChanged;
+
+  Future<void> _choose(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox;
+    // The menu returns null when it is dismissed, so "All" is a value.
+    const all = '';
+    final chosen = await showDesktopContextMenu<String>(
+      context: context,
+      width: 230,
+      position: box.localToGlobal(Offset(0, box.size.height)),
+      entries: [
+        for (final (id, label) in [
+          (all, 'All series'),
+          for (final entry in chesscomCompetitions.entries)
+            (entry.key, entry.value),
+        ])
+          DesktopContextMenuItem(
+            value: id,
+            label: label,
+            icon: id == (series ?? all) ? FIcons.check : FIcons.trophy,
+          ),
+      ],
+    );
+    if (context.mounted && chosen != null) {
+      onChanged(chosen == all ? null : chosen);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = chesscomCompetitions[series] ?? 'All series';
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? 136 : 230),
+      child: Builder(
+        builder:
+            (anchor) => EventFilterButton(
+              label: label,
+              semanticsLabel: 'Filter Chess.com events by series, $label',
+              active: series != null,
+              compact: compact,
+              onPress: () => _choose(anchor),
+            ),
+      ),
     );
   }
 }
@@ -671,6 +765,7 @@ class _DirectoryResults extends HookConsumerWidget {
     required this.onClearDay,
     required this.onBrowseAll,
     required this.onClearSearch,
+    required this.onPast,
     required this.now,
     required this.onPrevious,
     required this.onOpen,
@@ -686,6 +781,9 @@ class _DirectoryResults extends HookConsumerWidget {
   final VoidCallback onClearDay;
   final VoidCallback? onBrowseAll;
   final VoidCallback? onClearSearch;
+
+  /// Opens the finished events, where a quiet list points to them.
+  final VoidCallback? onPast;
   final DateTime now;
   final VoidCallback onPrevious;
   final void Function(EventCardData card, EventCardData? preview) onOpen;
@@ -849,6 +947,9 @@ class _DirectoryResults extends HookConsumerWidget {
           date: selection.date,
           month: selection.month,
           page: next,
+          series: selection.series,
+          leaderboard: false,
+          year: selection.year,
         ));
         if (!context.mounted) return;
         more.value = [...more.value, page];
@@ -875,11 +976,28 @@ class _DirectoryResults extends HookConsumerWidget {
     final liveIds =
         current ? ref.watch(liveEventIdsProvider) : const <String>{};
     if (current && groups.isNotEmpty) {
-      final cards = groups.values.expand((list) => list);
-      final ordered =
-          byActivity
-              ? currentEventGroups(cards, now, liveEventIds: liveIds)
-              : {EventPeriod.current.label: _rankCurrent(ref, cards)};
+      // A quiet Chess.com list continues with the next starts and the latest
+      // results, after everything that is on now.
+      final coming = <EventCardData>[], finished = <EventCardData>[];
+      final cards = <EventCardData>[];
+      for (final card in groups.values.expand((list) => list)) {
+        (onPast == null || card.isLiveAmong(liveIds)
+                ? cards
+                : switch (card.state) {
+                  'upcoming' => coming,
+                  'past' => finished,
+                  _ => cards,
+                })
+            .add(card);
+      }
+      final ordered = {
+        if (byActivity)
+          ...currentEventGroups(cards, now, liveEventIds: liveIds)
+        else if (cards.isNotEmpty)
+          EventPeriod.current.label: _rankCurrent(ref, cards),
+        if (coming.isNotEmpty) 'Coming up': coming,
+        if (finished.isNotEmpty) 'Latest results': finished,
+      };
       groups
         ..clear()
         ..addAll(ordered);
@@ -893,6 +1011,7 @@ class _DirectoryResults extends HookConsumerWidget {
         ..clear()
         ..addAll(sections);
     }
+    final latestResults = groups.containsKey('Latest results');
     final showMore = next != null;
     final tools =
         compact &&
@@ -939,6 +1058,17 @@ class _DirectoryResults extends HookConsumerWidget {
                           ),
                         ),
                       ),
+                    if (selection.year case final year?)
+                      SliverToBoxAdapter(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _directoryPill(
+                            label: 'Clear $year',
+                            icon: FIcons.x,
+                            onPress: onClearDay,
+                          ),
+                        ),
+                      ),
                     if (selection.page > 0)
                       SliverToBoxAdapter(
                         child: Align(
@@ -975,15 +1105,26 @@ class _DirectoryResults extends HookConsumerWidget {
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: _EventsMessage(
-                          'No events match these filters.',
+                          onPast != null &&
+                                  selection.period == EventPeriod.upcoming &&
+                                  selection.query.isEmpty
+                              ? 'No upcoming Chess.com events are announced yet.'
+                              : 'No events match these filters.',
                           action:
-                              onClearSearch == null
-                                  ? null
-                                  : DesktopDialogButton(
+                              onClearSearch != null
+                                  ? DesktopDialogButton(
                                     icon: FIcons.x,
                                     label: 'Clear search',
                                     onPress: onClearSearch,
-                                  ),
+                                  )
+                                  : onPast != null &&
+                                      selection.period != EventPeriod.past
+                                  ? DesktopDialogButton(
+                                    icon: FIcons.trophy,
+                                    label: 'See past events',
+                                    onPress: onPast,
+                                  )
+                                  : null,
                         ),
                       ),
                     for (final MapEntry(:key, :value) in groups.entries) ...[
@@ -1044,6 +1185,16 @@ class _DirectoryResults extends HookConsumerWidget {
                             ),
                       ),
                     ],
+                    if (latestResults)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: _directoryPill(
+                            label: 'All past events',
+                            icon: FIcons.arrowRight,
+                            onPress: onPast,
+                          ),
+                        ),
+                      ),
                     if (showMore)
                       SliverToBoxAdapter(
                         child: Center(
@@ -1079,9 +1230,40 @@ class _DirectoryResults extends HookConsumerWidget {
       ),
     );
     if (!compact) return content;
+    return _PhoneDirectoryFrame(
+      page: (tabId, selection, byActivity),
+      onSearch: tools ? onSearch : null,
+      live: current && (groups.isNotEmpty || byActivity) ? byActivity : null,
+      onLive: onLive,
+      child: content,
+    );
+  }
+}
+
+/// A phone list with its floating Live first ([live], null without one) and
+/// search buttons.
+class _PhoneDirectoryFrame extends StatelessWidget {
+  const _PhoneDirectoryFrame({
+    required this.page,
+    required this.child,
+    required this.onSearch,
+    this.live,
+    this.onLive,
+  });
+
+  final Object page;
+  final Widget child;
+  final VoidCallback? onSearch;
+  final bool? live;
+  final VoidCallback? onLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final tools =
+        onSearch != null && !PhoneWebActions.keyboardVisibleOf(context);
     return PhoneScrollScope(
       enabled: tools,
-      page: (tabId, selection, byActivity),
+      page: page,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1089,7 +1271,7 @@ class _DirectoryResults extends HookConsumerWidget {
             padding: const EdgeInsets.symmetric(
               horizontal: PageGrid.compactGutter,
             ),
-            child: content,
+            child: child,
           ),
           if (tools)
             PositionedDirectional(
@@ -1104,13 +1286,12 @@ class _DirectoryResults extends HookConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
                   children: [
-                    if (current && (groups.isNotEmpty || byActivity))
+                    if (live case final live?)
                       PhoneGlassButton(
-                        label:
-                            byActivity ? 'Turn off Live first' : 'Live first',
-                        liveFirst: byActivity,
+                        label: live ? 'Turn off Live first' : 'Live first',
+                        liveFirst: live,
                         disc: 50,
-                        onPress: onLive,
+                        onPress: onLive!,
                       ),
                     PhoneGlassButton(
                       label: 'Search events',

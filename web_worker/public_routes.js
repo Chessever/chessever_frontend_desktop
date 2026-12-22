@@ -31,6 +31,7 @@ const WORKSPACE_PAGES = new Set([
 const CHESSCOM_ARCHIVE = '/events/chesscom';
 const CHESSCOM_SERIES = new Set([
   'titled-tuesday', 'thursday', 'freestyle-friday', 'bullet-brawl', 'chesscom-open',
+  'speed-chess-championship',
 ]);
 const ARCHIVE_VIEWS = new Set(['results', 'earnings']);
 
