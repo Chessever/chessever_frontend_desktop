@@ -631,7 +631,8 @@
       };
       // Shared hosts where only one bucket is relayed.
       var relayPrefixes = [
-        { host: "storage.googleapis.com", path: "/cdn.chessmanager.com/" }
+        { host: "storage.googleapis.com", path: "/cdn.chessmanager.com/" },
+        { host: "calendar.fide.com", path: "/event_photos/" }
       ];
       // image.lichess1.org 301s every request to image.lichess.org.
       var hostAliases = { "image.lichess1.org": "image.lichess.org" };

@@ -512,6 +512,7 @@ class EventCardData {
       startsAt = json['startsAt'] as String?,
       end = json['end'] as String?,
       location = json['location'] as String?,
+      venue = json['venue'] as String?,
       edition = json['editionId'] as String?,
       image = json['image'] as String?,
       groupIds =
@@ -551,6 +552,7 @@ class EventCardData {
     this.location,
     this.image,
   }) : startsAt = null,
+       venue = null,
        groupIds = const [],
        _opening = null,
        maxAvgElo = 0,
@@ -574,6 +576,9 @@ class EventCardData {
   final bool nextRoundDateOnly;
   final String? end;
   final String? location;
+
+  /// Where an event without a picture is played, for its flag.
+  final String? venue;
   final String? edition;
   final String? image;
   final List<String> groupIds;

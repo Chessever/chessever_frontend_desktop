@@ -1,4 +1,3 @@
-import 'package:country_flags/country_flags.dart' show FlagCode;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:intl/intl.dart';
@@ -6,11 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/location_service_provider.dart';
-import 'package:chessever/widgets/event_card/event_image_provider.dart'
-    show extractCountryFromLocation;
 import 'package:chessever/widgets/federation_flag.dart';
-import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// The phone Events card uses a 5:4 cover beside the title and two compact
@@ -36,7 +31,7 @@ class EventDirectoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final location = _locationLabel(card.location);
+    final location = eventLocationLabel(card.location);
     final meta = [
       if (_dateRange(card) case final dates?) dates,
       if (location.isNotEmpty) location,
@@ -75,7 +70,6 @@ class EventDirectoryCard extends StatelessWidget {
             ExcludeSemantics(
               child: _EventCover(
                 card: card,
-                location: location,
                 width:
                     enlarged || MediaQuery.sizeOf(context).width < 360
                         ? 90
@@ -193,16 +187,6 @@ class _WinnerLine extends StatelessWidget {
   }
 }
 
-// Online broadcasts can carry a PGN Site URL in the venue field.
-String _locationLabel(String? raw) {
-  final value = raw?.trim() ?? '';
-  if (value.isEmpty || value == '?') return '';
-  final locations = LocationService();
-  if (!locations.isOnlinePlatform(value)) return value;
-  final label = locations.prettifyPlatformName(value);
-  return label.contains('.') && label != 'Chess.com' ? 'Online' : label;
-}
-
 // The directory supplies calendar days. Converting midnight UTC to local
 // time would show the previous date for much of the Americas.
 String? _dateRange(EventCardData card) {
@@ -250,14 +234,9 @@ String? _roundLine(EventCardData card, DateTime now) {
 }
 
 class _EventCover extends StatelessWidget {
-  const _EventCover({
-    required this.card,
-    required this.location,
-    required this.width,
-  });
+  const _EventCover({required this.card, required this.width});
 
   final EventCardData card;
-  final String location;
   final double width;
 
   /// Series logos wider than the cover, which a crop would cut mid-word.
@@ -269,6 +248,12 @@ class _EventCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = eventArtworkUrl(card.image);
     final height = width * .8;
+    final fallback = EventFallbackArtwork(
+      title: card.title,
+      location: card.location ?? card.venue,
+      width: width,
+      height: height,
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox(
@@ -292,52 +277,11 @@ class _EventCover extends StatelessWidget {
                           ),
                         ),
                         fit: fit,
-                        errorBuilder: (_, _, _) => _fallback(context, height),
+                        errorBuilder: (_, _, _) => fallback,
                       ),
                   ],
                 )
-                : _fallback(context, height),
-      ),
-    );
-  }
-
-  Widget _fallback(BuildContext context, double height) {
-    final country = extractCountryFromLocation(location);
-    if (country != null && FlagCode.fromCountryCode(country) != null) {
-      return RasterCountryFlag(country, width: width, height: height);
-    }
-    final initials =
-        RegExp(r'\p{L}+', unicode: true)
-            .allMatches(card.title.split('|').first)
-            .take(2)
-            .map((word) => word[0]!.characters.first.toUpperCase())
-            .join();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.chessColors.popup,
-        border: Border.all(
-          color: context.chessColors.foreground.withValues(alpha: .06),
-        ),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Center(
-        child:
-            initials.isEmpty
-                ? Image.asset(
-                  'assets/pngs/chessever-logo-mark.png',
-                  width: 24,
-                  cacheWidth: 96,
-                )
-                : Text(
-                  initials,
-                  textScaler: TextScaler.noScaling,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: context.chessColors.secondary,
-                    letterSpacing: .6,
-                  ),
-                ),
+                : fallback,
       ),
     );
   }
