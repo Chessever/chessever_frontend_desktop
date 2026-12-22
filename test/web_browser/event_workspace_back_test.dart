@@ -190,7 +190,8 @@ void main() {
     },
   );
 
-  for (final size in [const Size(390, 664), const Size(1400, 900)]) {
+  // One size: the page's 50 history entries have to last for the whole file.
+  for (final size in [const Size(390, 664)]) {
     test(
       'country profile keeps its canonical slug across game and event Back at $size',
       () async {
@@ -614,10 +615,17 @@ void main() {
     await flush();
     expect(path(), '/broadcast/cup/cup');
     expect(history.length, length);
+    container.read(desktopWebRoundByTabIdProvider.notifier).state = {
+      id: (eventId: 'cup', roundId: 'R1'),
+    };
+    await flush();
+    expect(path(), '/broadcast/cup/cup/round/R1');
+    expect(history.length, length);
+    // Changing a round refines the event entry in place; Back leaves it.
     await traverse(() => history.back());
     expect(path(), source);
     await traverse(() => history.forward());
-    expect(path(), '/broadcast/cup/cup');
+    expect(path(), '/broadcast/cup/cup/round/R1');
     expect(container.read(desktopTabsProvider).activeId, id);
     expect(
       container.read(desktopTabsProvider).active?.kind,
