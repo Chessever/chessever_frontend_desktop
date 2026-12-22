@@ -445,9 +445,12 @@ class GroupBroadcastRepository extends BaseRepository {
     });
   }
 
+  /// Events matching [query]. A failed search answers with no events unless
+  /// [throwOnError] is set, for a caller that tells the two apart.
   Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
-    String query,
-  ) async {
+    String query, {
+    bool throwOnError = false,
+  }) async {
     final trimmedQuery = query.trim();
     if (trimmedQuery.isEmpty) return [];
 
@@ -514,6 +517,7 @@ class GroupBroadcastRepository extends BaseRepository {
       return results;
     } catch (e) {
       debugPrint('[Search] Error: $e');
+      if (throwOnError) rethrow;
       return [];
     }
   }

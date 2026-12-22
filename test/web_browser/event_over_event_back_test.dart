@@ -87,4 +87,36 @@ void main() {
     await flush();
     expect(path(), first);
   });
+
+  test('two editions in one tab each keep their own Back step', () async {
+    final history = web.window.history;
+    final initialUrl = web.window.location.href;
+    final initialState = history.state;
+    final base = web.document.createElement('base') as web.HTMLBaseElement;
+    base.href = Uri.parse(initialUrl).resolve('/').toString();
+    web.document.head!.prepend(base);
+    final container = ProviderContainer();
+    addTearDown(() {
+      WebUrlSync.stop();
+      container.dispose();
+      base.remove();
+      history.replaceState(initialState, '', initialUrl);
+    });
+    history.replaceState(null, '', '/home');
+    await WebUrlSync.start(container);
+    const current = '/events/open/games?edition=2025';
+    const older = '/events/open/games?edition=2024';
+    await openDesktopWebLocation(Uri.parse(current), container);
+    await flush();
+    await openDesktopWebLocation(Uri.parse(older), container);
+    await flush();
+    expect(path(), older);
+
+    final pop = web.window.onPopState.first;
+    expect(WebUrlSync.goBackFromWorkspace(), isTrue);
+    await pop.timeout(const Duration(seconds: 4));
+    await flush();
+    await flush();
+    expect(path(), current);
+  });
 }

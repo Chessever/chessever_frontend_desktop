@@ -3,6 +3,11 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:chessever/desktop/widgets/reports_filter_dialog.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -158,6 +163,9 @@ class _FakeNameLookup implements ReportsNameLookup {
   final Map<String, List<String>> tours;
   final String? eventLabel;
 
+  /// When set, an event's tours wait for it.
+  Completer<List<String>>? toursGate;
+
   /// When set, player lookups wait for it.
   Completer<String?>? playerGate;
   final List<int> playerCalls = [];
@@ -179,13 +187,25 @@ class _FakeNameLookup implements ReportsNameLookup {
 
   @override
   Future<List<String>> tourIdsForEvent(String eventId) async =>
-      tours[eventId] ?? const [];
+      toursGate?.future ?? tours[eventId] ?? const [];
 
   @override
   Future<String?> eventName(List<String> tourIds) async {
     eventCalls.add(tourIds);
     return eventLabel;
   }
+}
+
+/// Every event search fails, as the real one does without a connection.
+class _OfflineEvents implements GroupBroadcastRepository {
+  @override
+  Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
+    String query, {
+    bool throwOnError = false,
+  }) async => throwOnError ? throw StateError('offline') : const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeGameStream extends GameStreamRepository {
@@ -1308,6 +1328,81 @@ void main() {
       expect(container.read(reportsQueryProvider).eventName, isNull);
       await _settle(tester);
     });
+
+    testWidgets('a failed event search does not say there are no events', (
+      tester,
+    ) async {
+      await _pumpWith(
+        tester,
+        _FakeReportsRepository({}),
+        names: RepositoryReportsNameLookup(
+          gamebase: GamebaseRepository(Dio(), baseUrl: 'http://example.test'),
+          events: _OfflineEvents(),
+        ),
+      );
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      final search = dialogField('reports_filter_event_search');
+      await tester.ensureVisible(search);
+      await tester.enterText(search, 'norway');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('No events found'), findsNothing);
+      expect(find.text('Event search is unavailable'), findsOneWidget);
+      await _settle(tester);
+    });
+
+    for (final fails in [false, true]) {
+      testWidgets('Apply waits for a picked event (fails: $fails)', (
+        tester,
+      ) async {
+        final names = _FakeNameLookup(
+          events: const [
+            ReportsEventOption(id: 'gb1', name: 'Norway Chess 2026'),
+          ],
+        )..toursGate = Completer<List<String>>();
+        final (_, container) = await _pumpWith(
+          tester,
+          _FakeReportsRepository({}),
+          names: names,
+        );
+        await tester.tap(find.text('Filters'));
+        await tester.pumpAndSettle();
+        final search = dialogField('reports_filter_event_search');
+        await tester.ensureVisible(search);
+        await tester.enterText(search, 'norway');
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        final option = find.byKey(const ValueKey('reports_filter_event_gb1'));
+        await tester.ensureVisible(option);
+        await tester.tap(option);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Apply'));
+        await tester.pump(const Duration(milliseconds: 250));
+        // Still open: closing now would drop the event.
+        expect(find.byType(ReportsFilterForm), findsOneWidget);
+        expect(find.text('Loading event…'), findsOneWidget);
+        if (fails) {
+          names.toursGate!.completeError(StateError('offline'));
+        } else {
+          names.toursGate!.complete(['tourA']);
+        }
+        await tester.pumpAndSettle();
+        if (fails) {
+          expect(find.byType(ReportsFilterForm), findsOneWidget);
+          expect(find.text("Couldn't load this event"), findsOneWidget);
+          expect(find.text('Apply'), findsOneWidget);
+        } else {
+          expect(find.byType(ReportsFilterForm), findsNothing);
+          expect(container.read(reportsQueryProvider).tourIds, ['tourA']);
+          expect(
+            container.read(reportsQueryProvider).eventName,
+            'Norway Chess 2026',
+          );
+        }
+        await _settle(tester);
+      });
+    }
 
     testWidgets('a linked event is named from its tours', (tester) async {
       final names = _FakeNameLookup(eventLabel: 'Norway Chess 2026');

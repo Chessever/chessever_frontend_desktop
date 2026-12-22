@@ -2,6 +2,8 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
+import 'package:chessever/desktop/state/toby_enabled.dart'
+    show tobyForegroundSyncProvider;
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
@@ -214,6 +216,7 @@ class DesktopShell extends HookConsumerWidget {
     }
     // Raw PGN mode in step with the account, as on the phone and the site.
     ref.watch(rawPgnModeSyncProvider);
+    ref.watch(tobyForegroundSyncProvider);
     // Mac App Store edition only: a collection purchase the server has not
     // credited yet is claimed once per account, a few seconds after start.
     ref.watch(storeCollectionPurchaseRecoveryProvider);

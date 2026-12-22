@@ -8,7 +8,9 @@
 /// - a push only goes out for a value the account does not already hold;
 /// - a push only goes out for the account that chose the value
 ///   ([AccountBoolDeviceRecord]). Another reader's value, or one chosen
-///   signed out, gives way to the account's own or to the default.
+///   signed out, gives way to the account's own or to the default;
+/// - a choice the account could not be told (offline) is remembered on the
+///   device and sent by the next pull, instead of being undone by it.
 ///
 /// Used by the Toby switch (`user_engine_settings.toby_enabled`) and raw
 /// PGN mode (`user_engine_settings.raw_pgn_mode`).
@@ -29,7 +31,6 @@ class AccountBoolSync {
     required this.defaultValue,
     this.label = 'Setting',
     this.keepOwnLocalOnce = false,
-    this.onPushed,
     AccountBoolDeviceRecord? record,
   }) : _record = record ?? AccountBoolDeviceRecord();
 
@@ -49,9 +50,6 @@ class AccountBoolSync {
   /// over the stored value once. Off: the account always wins a pull.
   final bool keepOwnLocalOnce;
 
-  /// A value reached the account.
-  final void Function()? onPushed;
-
   final AccountBoolDeviceRecord _record;
 
   String? _userId;
@@ -65,12 +63,14 @@ class AccountBoolSync {
   /// Bumped on every account change so a stale pull cannot apply.
   int _generation = 0;
 
+  /// Bumped to drop the answer of the pull in flight.
+  int _pullAt = 0;
+
   /// The reader flipped the switch while a pull was in flight: it loses.
   bool _editedDuringPull = false;
   bool _pulling = false;
 
-  /// Another window changed the account while a pull was in flight.
-  bool _pullStale = false;
+  int _pushes = 0;
   Future<void> _writes = Future<void>.value();
   final Set<Future<void>> _inflight = <Future<void>>{};
 
@@ -81,12 +81,14 @@ class AccountBoolSync {
 
   void _push(String id, bool value) {
     final at = _generation;
+    final push = ++_pushes;
     _remote = value;
     _writes = _writes
         .then((_) => writeRemote(id, value))
         .then((_) {
           _record.markAnswered(id);
-          onPushed?.call();
+          // Only the reader's latest word settles it.
+          if (push == _pushes && !_editedDuringPull) _record.markSent(id);
         })
         .catchError((Object error) {
           debugPrint('$label could not be saved to the account: $error');
@@ -98,8 +100,9 @@ class AccountBoolSync {
 
   void _pull(String id, {bool afterWrites = false}) {
     final at = _generation;
+    final pull = ++_pullAt;
+    bool current() => _generation == at && _pullAt == pull;
     _pulling = true;
-    _pullStale = false;
     _editedDuringPull = false;
     Future<bool?> read;
     try {
@@ -112,13 +115,16 @@ class AccountBoolSync {
     final request = read.then<void>(
       (stored) async {
         await _record.load(_reader);
-        if (_generation != at) return;
+        if (!current()) return;
         _pulling = false;
         _apply(id, stored);
-        if (_pullStale) _pull(id, afterWrites: true);
       },
       onError: (Object error) {
-        if (_generation == at) _pulling = false;
+        if (current()) {
+          _pulling = false;
+          // Remembered as unsent; the next flip is judged by itself.
+          _editedDuringPull = false;
+        }
         // Unreachable account: the device value stands, and a later local
         // change still pushes because the account value is still unknown.
         debugPrint('$label could not be read from the account: $error');
@@ -133,15 +139,18 @@ class AccountBoolSync {
     // Every answer counts, whatever it held: the device choice is older than
     // the sync only until the first one.
     final first = _record.markAnswered(id);
-    if (_editedDuringPull) {
+    if (_editedDuringPull || _record.isUnsent(id)) {
+      _editedDuringPull = false;
       // The reader's latest word is the value, on both sides.
       if (stored != local) {
         _push(id, local);
       } else {
         _remote = stored;
+        _record.markSent(id);
       }
       return;
     }
+    if (_record.takeUnsentElsewhere(id)) return;
     final own = _record.isOwnedBy(id);
     if (own && local != defaultValue && stored != local) {
       // No choice on the account yet: this one is worth keeping (the default
@@ -155,6 +164,7 @@ class AccountBoolSync {
     final value = stored ?? defaultValue;
     if (value != local) writeLocal(value);
     _record.setOwner(id);
+    _record.markSent(id);
   }
 
   /// The signed-in (non-guest) account changed; null when there is none.
@@ -171,7 +181,6 @@ class AccountBoolSync {
     _userId = normalized;
     _remote = null;
     _pulling = false;
-    _pullStale = false;
     _editedDuringPull = false;
     if (normalized != null) _pull(normalized);
   }
@@ -185,28 +194,52 @@ class AccountBoolSync {
     _pull(id, afterWrites: true);
   }
 
-  /// Another window of this app wrote the account's value: the account wins,
-  /// and a pull already in flight may have read the older one.
-  void accountChangedElsewhere() {
+  int _flips = 0;
+
+  /// The flip [localChanged] just recorded, for [handedOver].
+  int get lastFlip => _flips;
+
+  /// The main window took [flip] as its own and answers for it now. Sent
+  /// again from here later, it could undo a newer choice.
+  void handedOver(int flip) {
     final id = _userId;
-    if (id == null) return;
-    _record.markAnswered(id);
-    if (_pulling) {
-      _pullStale = true;
-    } else {
-      pullAgain();
-    }
+    if (id != null && flip == _flips) _record.markSent(id);
+  }
+
+  /// The reader's flip in another window, taken as one made here. It is sent
+  /// even when this window already shows that value: the account may not.
+  void taken() {
+    _remote = null;
+    localChanged();
   }
 
   /// The device value was written by the reader.
   void localChanged() {
-    _record.setOwner(_reader);
+    _flips += 1;
+    _record.claim(_reader);
     if (_pulling) _editedDuringPull = true;
     final id = _userId;
-    if (id == null || _pulling) return;
+    if (id == null) return;
     final local = readLocal();
-    if (_remote == local) return;
-    _push(id, local);
+    if (!_pulling && _remote == local) {
+      _record.markSent(id);
+      return;
+    }
+    _record.markUnsent(id);
+    if (!_pulling) _push(id, local);
+  }
+
+  /// The device value is about to follow another window of the same reader,
+  /// which tells the account itself. Nothing is written from here: a pull in
+  /// flight may have read the older value, so its answer is dropped, and the
+  /// next flip here is always sent. A flip made here that still waits for
+  /// that pull keeps waiting, or it would never be sent.
+  void mirrored() {
+    if (_pulling && _editedDuringPull) return;
+    _pullAt += 1;
+    _pulling = false;
+    _editedDuringPull = false;
+    _remote = null;
   }
 
   /// Settles every request in flight. Tests await it.

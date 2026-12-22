@@ -45,6 +45,7 @@ void main() {
     Future<SitePremiumPrices> Function()? load,
     bool saleApplied = false,
     StoreRatings ratings = (ios: null, android: null),
+    ValueNotifier<bool>? visible,
   }) async {
     final opened = <Uri>[];
     tester.view.devicePixelRatio = 1;
@@ -84,13 +85,19 @@ void main() {
                   size: size,
                   textScaler: TextScaler.linear(textSize),
                 ),
-                child: CompactWebLayout(
-                  enabled: size.width < 700,
-                  child: SitePageView(
-                    document: kPremiumPage,
-                    onOpenLink: (context, uri) async {
-                      opened.add(uri);
-                    },
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: visible ?? ValueNotifier(true),
+                  builder:
+                      (_, enabled, child) =>
+                          TickerMode(enabled: enabled, child: child!),
+                  child: CompactWebLayout(
+                    enabled: size.width < 700,
+                    child: SitePageView(
+                      document: kPremiumPage,
+                      onOpenLink: (context, uri) async {
+                        opened.add(uri);
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -327,6 +334,74 @@ void main() {
     await t.pumpAndSettle();
     expect(checkout.opened, isEmpty);
     expect(find.textContaining('account changed'), findsOneWidget);
+  });
+
+  testWidgets('Leaving the page while checkout opens says nothing', (t) async {
+    final checkout = _Checkout()..pending = Completer<void>();
+    final shown = ValueNotifier(true);
+    addTearDown(shown.dispose);
+    await show(t, const Size(390, 760), checkout: checkout, visible: shown);
+    final action = find.byType(WebPremiumCheckoutButton);
+    await t.ensureVisible(action);
+    await t.pumpAndSettle();
+    await t.tap(action);
+    await t.pump();
+    // Another tab of the app comes to the front.
+    shown.value = false;
+    await t.pump();
+    checkout.pending!.complete();
+    await t.pump();
+    shown.value = true;
+    await t.pumpAndSettle();
+    expect(checkout.opened, isEmpty);
+    expect(find.textContaining('account changed'), findsNothing);
+    expect(find.textContaining('Could not open'), findsNothing);
+    // The same button works again.
+    await buy(t);
+    expect(checkout.opened, hasLength(1));
+  });
+
+  testWidgets('A changed account is still refused after leaving the page', (
+    t,
+  ) async {
+    final checkout = _Checkout()..pending = Completer<void>();
+    final shown = ValueNotifier(true);
+    addTearDown(shown.dispose);
+    await show(t, const Size(390, 760), checkout: checkout, visible: shown);
+    final action = find.byType(WebPremiumCheckoutButton);
+    await t.ensureVisible(action);
+    await t.pumpAndSettle();
+    await t.tap(action);
+    await t.pump();
+    shown.value = false;
+    checkout.accountId = 'someone-else';
+    await t.pump();
+    checkout.pending!.complete();
+    await t.pump();
+    shown.value = true;
+    await t.pumpAndSettle();
+    expect(checkout.opened, isEmpty);
+    expect(find.textContaining('account changed'), findsOneWidget);
+  });
+
+  testWidgets('A plan picked in the paywall is selected on an open page', (
+    t,
+  ) async {
+    await show(t, const Size(1240, 880), checkout: _Checkout());
+    expect(find.textContaining('Get Annual'), findsOneWidget);
+    final requests = ProviderScope.containerOf(
+      t.element(find.byType(SitePremiumPlans)),
+    ).read(requestedPremiumPlanProvider.notifier);
+    requests.state = 'month';
+    await t.pumpAndSettle();
+    expect(find.textContaining('Get Monthly'), findsOneWidget);
+    expect(requests.state, isNull);
+    // The reader's own choice stands, and the same request works again.
+    await tap(t, 'Annual');
+    expect(find.textContaining('Get Annual'), findsOneWidget);
+    requests.state = 'month';
+    await t.pumpAndSettle();
+    expect(find.textContaining('Get Monthly'), findsOneWidget);
   });
 
   testWidgets('Failed or untrusted checkout stays in the app and can retry', (

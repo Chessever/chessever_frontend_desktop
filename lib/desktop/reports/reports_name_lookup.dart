@@ -61,7 +61,10 @@ class RepositoryReportsNameLookup implements ReportsNameLookup {
 
   @override
   Future<List<ReportsEventOption>> searchEvents(String query) async {
-    final rows = await _events.searchGroupBroadcastsFromSupabase(query);
+    final rows = await _events.searchGroupBroadcastsFromSupabase(
+      query,
+      throwOnError: true,
+    );
     return [
       for (final row in rows)
         if (row.id.isNotEmpty && row.name.trim().isNotEmpty)

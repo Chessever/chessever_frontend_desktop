@@ -127,3 +127,10 @@ const kPremiumPage = SitePageDocument(
     SiteCallToAction(label: 'Get Premium', href: '#plans'),
   ],
 );
+
+/// Questions about buying on the website, by their text above.
+const Set<String> kPremiumWebsiteFaqs = {
+  'When does billing start?',
+  'Can I cancel anytime?',
+  'How does Lifetime work, and can I refund it?',
+};

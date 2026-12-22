@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 
 const Set<String> _chesseverWebHosts = {'chessever.com', 'www.chessever.com'};
 
@@ -32,6 +33,7 @@ Uri desktopBrowserSafeUri(Uri uri) {
 /// Opens a web URL in the user's browser without letting macOS universal-link
 /// resolution steal chessever.com account and billing pages back into the app.
 Future<bool> launchDesktopWebUrl(Uri uri) async {
+  if (!kIsWeb && isMacAppStore && isWebsitePurchasePage(uri)) return false;
   BillingReturnWatch.instance.noteOpened(uri);
   final browserSafeUri = desktopBrowserSafeUri(uri);
   final opened = await launchUrl(
@@ -69,7 +71,8 @@ Uri desktopPricingWebUri({
 
 /// A mobile handoff needs the same browser tab on web, including cold arrivals
 /// where browsers prohibit opening a new window without a user gesture.
-Future<bool> launchDesktopAttachmentWebsite(Uri uri) {
+Future<bool> launchDesktopAttachmentWebsite(Uri uri) async {
+  if (!kIsWeb && isMacAppStore && isWebsitePurchasePage(uri)) return false;
   BillingReturnWatch.instance.noteOpened(uri);
   return kIsWeb
       ? launchUrl(uri, webOnlyWindowName: '_self')
