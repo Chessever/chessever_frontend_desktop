@@ -143,6 +143,33 @@ void main() {
     expect(functionCalls, isEmpty, reason: 'strong players fill the list');
   });
 
+  test('each short word gets a turn as the start of the name', () async {
+    function =
+        () => [
+          if (functionCalls.length == 1) ...[
+            _row(1, 'Li, Wei', 1900),
+            _row(2, 'Li, Wenliang', 2429),
+          ] else
+            _row(3, 'Wei, Li', 2100),
+        ];
+    final repository = ChessPlayerRepository();
+    final both = await repository.searchPlayersByNameWords(query: 'Li Wei');
+    expect(functionCalls.map((call) => call['search_query']), [
+      'li% we',
+      'wei li',
+    ]);
+    expect(names(both), ['Wei, Li', 'Li, Wei']);
+    expect(both.complete, isTrue);
+
+    // One of the two fails: the other's players stay, marked incomplete.
+    functionCalls.clear();
+    function =
+        () => functionCalls.length == 1 ? null : [_row(3, 'Wei, Li', 2100)];
+    final partial = await repository.searchPlayersByNameWords(query: 'li wei');
+    expect(names(partial), ['Wei, Li']);
+    expect(partial.complete, isFalse);
+  });
+
   test('a failed function gets one bounded second try', () async {
     function = () => null;
     table = () => [_row(1, 'Carlsen, Magnus', 2830)];

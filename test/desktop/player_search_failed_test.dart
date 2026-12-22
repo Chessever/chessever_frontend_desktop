@@ -4,8 +4,12 @@ import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/desktop/head_to_head/versus_picker_dialog.dart';
 import 'package:chessever/desktop/shell/command_palette.dart';
 import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
+    show worldPlayersSearchProvider;
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
 import 'package:chessever/web/web_analytics.dart';
@@ -206,6 +210,44 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 350));
   });
+
+  test(
+    'Favorites keeps the newest answer and retries the same words',
+    () async {
+      final repository = _AllPlayers();
+      final container = ProviderContainer(
+        overrides: [
+          chessPlayerRepositoryProvider.overrideWithValue(repository),
+          gamebaseRepositoryProvider.overrideWithValue(_NoMemorials()),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(worldPlayersSearchProvider, (_, _) {});
+      final notifier = container.read(worldPlayersSearchProvider.notifier);
+      List<String> names() => [
+        for (final p in container.read(worldPlayersSearchProvider).players)
+          p.name,
+      ];
+      ChessPlayer player(String name) => ChessPlayer(fideid: 9, name: name);
+
+      final old = notifier.search('zzqxold');
+      final latest = notifier.search('zzqxnew');
+      repository.answers['zzqxnew']!.complete([player('New, Zzqxnew')]);
+      await latest;
+      repository.answers['zzqxold']!.complete([player('Old, Zzqxold')]);
+      await old;
+      expect(names(), ['New, Zzqxnew']);
+
+      final failing = notifier.search('zzqxfail');
+      repository.answers['zzqxfail']!.completeError(Exception('timeout'));
+      await failing;
+      expect(container.read(worldPlayersSearchProvider).error, isNotNull);
+      final retry = notifier.retry();
+      repository.answers['zzqxfail']!.complete([player('Zzqxfail, Test')]);
+      await retry;
+      expect(names(), ['Zzqxfail, Test']);
+    },
+  );
 }
 
 class _Players extends Fake implements ChessPlayerRepository {
@@ -228,4 +270,29 @@ class _Players extends Fake implements ChessPlayerRepository {
     required String query,
     int limit = 30,
   }) async => answer();
+}
+
+class _AllPlayers extends Fake implements ChessPlayerRepository {
+  final answers = <String, Completer<List<ChessPlayer>>>{};
+
+  @override
+  Future<List<ChessPlayer>> getTopPlayers({
+    int limit = 30,
+    int offset = 0,
+    Iterable<String>? titles,
+  }) async => const [];
+
+  @override
+  Future<List<ChessPlayer>> searchAllPlayers({
+    required String query,
+    int limit = 30,
+    int offset = 0,
+    Iterable<String>? titles,
+  }) => (answers[query] = Completer()).future;
+}
+
+class _NoMemorials extends Fake implements GamebaseRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      Future<List<MemorialPlayer>>.value(const []);
 }

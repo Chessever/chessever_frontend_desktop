@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -1096,8 +1097,15 @@ class _WorldPlayersTab extends ConsumerWidget {
               ? _PaneMessage(
                 icon: Icons.error_outline_rounded,
                 title: 'Could not load players',
-                message: state.error!,
+                message: 'Try again in a moment.',
                 tone: _PaneMessageTone.error,
+                action: DesktopHeaderActionButton(
+                  label: 'Retry',
+                  icon: Icons.refresh_rounded,
+                  onPress:
+                      () =>
+                          ref.read(worldPlayersSearchProvider.notifier).retry(),
+                ),
               )
               : state.players.isEmpty
               ? _PaneMessage(

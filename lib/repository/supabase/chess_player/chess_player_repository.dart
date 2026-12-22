@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart' show mergeSort;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/repository/gamebase/memorial_player_local_search.dart'
     show foldNameAccents;
@@ -126,59 +127,86 @@ class ChessPlayerRepository extends BaseRepository {
     final words = playerNameSearchWords(query);
     if (words.isEmpty) return const PlayerNameSearchResult([]);
 
-    // Short words look up strong players first, and are done when those fill
-    // the list. Up to three letters the function only finds names that START
-    // with the word ("jan" would lose "Duda, Jan-Krzysztof"); with four it can
-    // still be slow.
+    var failed = false;
+    Object? error;
+    Future<List<ChessPlayer>> attempt(Future<List<ChessPlayer>> search) =>
+        search.catchError((Object e) {
+          failed = true;
+          error = e;
+          return const <ChessPlayer>[];
+        });
+
+    // Up to four letters the function can be slow, so strong players come
+    // first, and are the whole answer when they fill the list.
     final short = words.every((word) => word.length <= 4);
     var strong = const <ChessPlayer>[];
-    var strongFailed = false;
     if (short) {
-      try {
-        strong = await _strongPlayersByNameWords(words, limit);
-      } catch (_) {
-        strongFailed = true;
-      }
+      strong = await attempt(_strongPlayersByNameWords(words, limit));
       if (strong.length >= limit) return PlayerNameSearchResult(strong);
     }
 
-    final List<ChessPlayer> named;
-    try {
-      named = await _playersFromSearchFunction(words, limit);
-    } catch (_) {
-      // One cheap second try, never the full table again.
-      if (!short) strong = await _strongPlayersByNameWords(words, limit);
-      if (strong.isEmpty) rethrow;
-      return PlayerNameSearchResult(strong, complete: false);
+    final found = await Future.wait([
+      for (final query in _searchFunctionQueries(words))
+        attempt(_playersFromSearchFunction(query, words, limit)),
+    ]);
+    // One cheap second try, never the full table again.
+    if (failed && !short) {
+      strong = await attempt(_strongPlayersByNameWords(words, limit));
     }
 
-    final strongIds = {for (final player in strong) player.fideid};
-    return PlayerNameSearchResult(
-      [
-        ...strong,
-        for (final player in named)
-          if (!strongIds.contains(player.fideid)) player,
-      ].take(limit).toList(growable: false),
-      complete: !strongFailed,
+    final byId = <int, ChessPlayer>{
+      for (final player in [...strong, ...found.expand((list) => list)])
+        player.fideid: player,
+    };
+    if (failed && byId.isEmpty) throw error!;
+    final players = byId.values.toList();
+    mergeSort(
+      players,
+      compare: (a, b) => (b.rating ?? -1).compareTo(a.rating ?? -1),
     );
+    return PlayerNameSearchResult(
+      players.take(limit).toList(growable: false),
+      complete: !failed,
+    );
+  }
+
+  /// What to ask `search_chess_players` so that it finds every name holding
+  /// [words], highest rated first.
+  List<String> _searchFunctionQueries(List<String> words) {
+    // The function lists names that start with the query first and cuts the
+    // list there, which can drop stronger players. No name starts with a
+    // repeated word, so repeating one leaves rating order.
+    if (words.any((word) => word.length > 3)) {
+      return [
+        [...words, words.first].join(' '),
+      ];
+    }
+    // Without a word over three letters it only finds names that START with
+    // the longest one: "li wei" would find "Wei, Li" and not "Li, Wei". So each
+    // word takes a turn as the longest, the others cut to two letters. `%`
+    // matches anything, so it pads a word without changing what it finds.
+    final unique = words.toSet();
+    return [
+      for (final word in unique.take(3))
+        [
+          word.padRight(3, '%'),
+          for (final other in unique)
+            if (other != word) other.substring(0, 2),
+        ].join(' '),
+    ];
   }
 
   static const _nameSearchTimeout = Duration(seconds: 9);
 
   Future<List<ChessPlayer>> _playersFromSearchFunction(
+    String query,
     List<String> words,
     int limit,
   ) async {
     final data = await supabase
         .rpc(
           'search_chess_players',
-          params: {
-            // The function lists names that start with the query first and cuts
-            // the list there, which can drop stronger players. No name starts
-            // with a repeated word, so repeating one leaves rating order.
-            'search_query': [...words, words.first].join(' '),
-            'max_results': limit,
-          },
+          params: {'search_query': query, 'max_results': limit},
         )
         .timeout(_nameSearchTimeout);
     return [
