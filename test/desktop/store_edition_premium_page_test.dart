@@ -7,7 +7,6 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
-import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
