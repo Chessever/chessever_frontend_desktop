@@ -52,6 +52,7 @@ final _rows = [
 Widget _app({
   Widget home = const DesktopNewsPane(tabId: 'news'),
   List<Map<String, dynamic>>? rows,
+  List<Map<String, dynamic>> partners = const [],
   NewsGroupRepository? groups,
   NewsFavorites? favorites,
   DesktopEditorialLinkOpener? openLink,
@@ -66,7 +67,8 @@ Widget _app({
         fetchOwn:
             (offset, limit) async =>
                 (rows ?? _rows).skip(offset).take(limit).toList(),
-        fetchPartners: (_, _) async => const [],
+        fetchPartners:
+            (offset, limit) async => partners.skip(offset).take(limit).toList(),
       ),
     ),
     desktopNewsArticleLoaderProvider.overrideWithValue((link) async {
@@ -95,6 +97,109 @@ Future<void> _pumpAt(WidgetTester tester, Size size) async {
 }
 
 void main() {
+  const native =
+      'Nihal Sarin and Javokhir Sindarov Reach Speed Chess Championship Semifinals';
+  const recap =
+      'Nihal Eliminates Nakamura, Sindarov Defeats Firouzja — Speed Chess Championship Playoffs Are Set';
+  const lead = 'Nihal Sarin and Javokhir Sindarov defeated their opponents.';
+  const date = '2026-12-21T22:43:52Z';
+  final own = _row(891, native, 'Quarterfinal results.', date);
+  final partner = {
+    ..._row(243921, recap, lead, '2026-12-21T22:58:00Z'),
+    'source_id': 'rookreview',
+    'url': 'https://rookreview.com/news/playoffs',
+    'summary': lead,
+  };
+  testWidgets('later duplicate has no feed row, label or reader link', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1300, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final unique = {
+      ...partner,
+      'id': 243922,
+      'title': 'London venue announced',
+      'published_at': '2026-12-20T12:00:00Z',
+    };
+    await tester.pumpWidget(_app(rows: [own], partners: [partner, unique]));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('news_row_891')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('news_row_rookreview:243921')),
+      findsNothing,
+    );
+    expect(find.textContaining('ChessEver + RookReview'), findsNothing);
+    expect(find.textContaining(recap), findsNothing);
+    expect(find.byKey(const ValueKey('news_reader_891')), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RookReview'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('news_row_rookreview:243921')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('news_row_rookreview:243922')),
+      findsOneWidget,
+    );
+  });
+  test(
+    'earlier partner survives paging, filters and distinct editorial angles',
+    () {
+      final original = normalizeNewsRow(own)!;
+      FeedNews other({
+        String title = recap,
+        String summary = lead,
+        int hours = 1,
+      }) => FeedNews(
+        id: 243921,
+        title: title,
+        summary: summary,
+        content: lead,
+        publisher: NewsPublisher.rookReview,
+        publishedAt: original.publishedAt.subtract(Duration(hours: hours)),
+      );
+      final winner =
+          normalizeNewsRow(
+            _row(900, 'Giri Wins the London Chess Classic', 'Results.', date),
+          )!;
+      final second =
+          normalizeNewsRow(_row(901, winner.title, 'Results.', date))!;
+      final report = other(
+        title: 'Giri Clinches London Chess Classic',
+        summary: 'Tournament results.',
+      );
+      expect(NewsCatalogState(items: [report, winner]).grouped.items, [winner]);
+      expect(
+        NewsCatalogState(items: [report, winner, second]).grouped.items,
+        hasLength(3),
+      );
+      final earlier = other();
+      final first = NewsCatalogState(items: [earlier]);
+      expect(first.grouped.items, [earlier]);
+      final full = first.copyWith(items: [original, earlier]);
+      expect(full.grouped.items, [original]);
+      expect(full.byKey(earlier.key), earlier);
+      expect(full.grouped.indexByKey[earlier.key], 0);
+
+      for (final distinct in [
+        other(title: 'Analysis: $recap'),
+        other(summary: 'Interview with $lead'),
+        other(title: recap.replaceFirst('Speed', 'Rapid')),
+        other(title: recap.replaceFirst('Sindarov', 'Carlsen')),
+        other(title: recap.replaceFirst('Playoffs', 'Finals')),
+        other(hours: 24),
+        other(summary: 'Different winners.'),
+      ]) {
+        expect(
+          NewsCatalogState(items: [original, distinct]).grouped.items,
+          hasLength(2),
+        );
+      }
+    },
+  );
   test(
     'a trailing RookReview cover credit keeps its link without consuming prose',
     () {

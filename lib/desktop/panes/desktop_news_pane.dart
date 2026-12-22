@@ -499,11 +499,12 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     final all = ref.watch(catalog);
     final favorites = _favorites ? ref.watch(newsFavoritesProvider) : null;
     final matches = favorites?.asData?.value;
+    // Suppress duplicate recaps even when a filter excludes the original.
     final state =
         !_filtered
-            ? all
+            ? all.grouped
             : all.copyWith(
-              items: all.items
+              items: all.grouped.items
                   .where(
                     (news) =>
                         (_publisher == null || _publisher == news.publisher) &&
@@ -627,7 +628,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
           key: ValueKey('news_list_${feed.name}'),
           state: state,
           controller: _list,
-          current: current,
+          current: state.parents[current]?.key ?? current,
           onSelect: _select,
           onRetry: () => unawaited(ref.read(catalog.notifier).loadNext()),
           padding:
