@@ -80,7 +80,7 @@ class SiteGiftPage extends StatelessWidget {
                     ),
                     if (isMacAppStore)
                       Text(
-                        'Gift checkout is available in the web app and direct-download editions.',
+                        'Gifts can’t be bought in this edition.',
                         style: _description(context),
                       )
                     else

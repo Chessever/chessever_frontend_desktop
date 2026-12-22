@@ -101,7 +101,7 @@ extension on _MarketingLayout {
                 color: context.chessColors.divider,
                 child: SizedBox(height: 1),
               ),
-              for (final item in faq.of<SiteFaqs>().single.items) ...[
+              for (final item in _premiumFaqs(faq)) ...[
                 SiteFaqItem(faq: item, onLink: onLink),
                 ColoredBox(
                   color: context.chessColors.divider,
@@ -135,6 +135,15 @@ extension on _MarketingLayout {
       ),
     ),
   ];
+
+  /// Apple's plans carry their own billing terms, and Lifetime is only sold
+  /// on the website, so the store edition leaves those answers out.
+  Iterable<SiteFaq> _premiumFaqs(_Copy faq) {
+    final items = faq.of<SiteFaqs>().single.items;
+    return !kIsWeb && isMacAppStore
+        ? items.where((item) => !kPremiumWebsiteFaqs.contains(item.question))
+        : items;
+  }
 
   Widget _premiumIntro(
     BuildContext context,

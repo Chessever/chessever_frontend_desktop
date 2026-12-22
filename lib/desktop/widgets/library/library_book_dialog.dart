@@ -155,6 +155,11 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
   /// server already had.
   Map<String, String>? _loadedGameVideos;
   Map<String, String>? _loadedGameVideoLanguages;
+
+  /// Games sent in a save that has not answered well. The server may have
+  /// stored them all the same, so the next save says where each stands.
+  final _unconfirmedVideos = <String>{};
+  final _unconfirmedLanguages = <String>{};
   final _form = GlobalKey<FormState>();
   final _fields = {for (final f in _Field.values) f: TextEditingController()};
   final _focus = {for (final f in _Field.values) f: FocusNode()};
@@ -295,6 +300,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
         m.gameVideoLanguages == null ? null : Map.of(m.gameVideoLanguages!);
     _loadedGameVideos = m.gameVideos;
     _loadedGameVideoLanguages = m.gameVideoLanguages;
+    _unconfirmedVideos.clear();
+    _unconfirmedLanguages.clear();
     final values = {
       _Field.title: m.title,
       _Field.subtitle: m.subtitle,
@@ -443,8 +450,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
   }
 
   /// The draft's video edits on top of what was just [loaded]. A draft from
-  /// before the base was kept holds a whole map, possibly an old one: what
-  /// it has is restored, and what it lacks removes nothing.
+  /// before the base was kept holds a whole map, possibly an old one, and
+  /// cannot say what the author changed: it changes nothing.
   static Map<String, String>? _draftVideoMap(
     Map<String, dynamic> draft,
     String key,
@@ -459,12 +466,9 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             }
             : null;
     final edited = read(draft[key]);
-    if (edited == null) return loaded;
-    return mergeGameVideoEdits(
-      loaded: read(draft['${key}Base']),
-      edited: edited,
-      latest: loaded,
-    );
+    final base = read(draft['${key}Base']);
+    if (edited == null || base == null) return loaded;
+    return applyGameVideoDraft(base: base, edited: edited, current: loaded);
   }
 
   Future<void> _offerDraft() async {
@@ -733,51 +737,45 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     );
   }
 
-  /// Saves [_metadata]. The video maps go only when the author changed them:
-  /// the server keeps a map it is not sent and replaces one it is, so an
-  /// untouched (or empty) one would wipe videos attached since this dialog
-  /// loaded. A changed one is first put on top of the server's current map.
+  /// Saves [_metadata] with only the videos the author changed. The server
+  /// keeps every game left out, and null removes one.
   Future<LibraryBookPublication> _saveBook({
     bool publish = false,
     bool refreshGames = false,
-  }) async {
-    final publisher = ref.read(libraryBookPublisherProvider);
-    final metadata = _metadata;
-    final videosEdited = gameVideoMapEdited(_loadedGameVideos, _gameVideos);
-    final languagesEdited = gameVideoMapEdited(
-      _loadedGameVideoLanguages,
-      _gameVideoLanguages,
+  }) {
+    final videos = {
+      for (final game in _unconfirmedVideos) game: _gameVideos?[game],
+      ...?gameVideoChanges(loaded: _loadedGameVideos, edited: _gameVideos),
+    };
+    final languages = {
+      for (final game in _unconfirmedLanguages)
+        game: _gameVideoLanguages?[game],
+      ...?gameVideoChanges(
+        loaded: _loadedGameVideoLanguages,
+        edited: _gameVideoLanguages,
+      ),
+      // A removed video takes its language with it.
+    }..removeWhere(
+      (game, _) => videos.containsKey(game) && videos[game] == null,
     );
-    Map<String, String>? videos;
-    Map<String, String>? languages;
-    if (videosEdited || languagesEdited) {
-      final loadedVideos = _loadedGameVideos;
-      final loadedLanguages = _loadedGameVideoLanguages;
-      final latest =
-          _publication?.bookId == null
-              ? null
-              : (await publisher.load(widget.folder)).metadata;
-      if (videosEdited) {
-        videos = mergeGameVideoEdits(
-          loaded: loadedVideos,
-          edited: metadata.gameVideos,
-          latest: latest?.gameVideos,
+    _unconfirmedVideos.addAll(videos.keys);
+    _unconfirmedLanguages
+      ..addAll(languages.keys)
+      ..addAll([
+        for (final MapEntry(:key, :value) in videos.entries)
+          if (value == null) key,
+      ]);
+    return ref
+        .read(libraryBookPublisherProvider)
+        .save(
+          widget.folder,
+          _metadata.withVideoChanges(
+            videos: videos.isEmpty ? null : videos,
+            languages: languages.isEmpty ? null : languages,
+          ),
+          publish: publish,
+          refreshGames: refreshGames,
         );
-      }
-      if (languagesEdited) {
-        languages = mergeGameVideoEdits(
-          loaded: loadedLanguages,
-          edited: metadata.gameVideoLanguages,
-          latest: latest?.gameVideoLanguages,
-        );
-      }
-    }
-    return publisher.save(
-      widget.folder,
-      metadata.withGameVideos(videos: videos, languages: languages),
-      publish: publish,
-      refreshGames: refreshGames,
-    );
   }
 
   Future<void> _save({bool publish = false, bool refreshGames = false}) async {

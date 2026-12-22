@@ -236,32 +236,60 @@ bool gameVideoMapEdited(
   Map<String, String>? edited,
 ) => !mapEquals(loaded ?? const {}, edited ?? const {});
 
-/// [latest] with only the changes that turned [loaded] into [edited]. The
-/// server replaces the whole map on a save, so an entry someone else
-/// attached meanwhile has to be sent back with it.
-Map<String, String> mergeGameVideoEdits({
+/// What turned [loaded] into [edited], as a save sends it: a value sets that
+/// game's entry and null removes it. The server keeps every game left out, so
+/// an untouched one is never sent. Null when nothing changed.
+Map<String, String?>? gameVideoChanges({
   required Map<String, String>? loaded,
   required Map<String, String>? edited,
-  required Map<String, String>? latest,
 }) {
   final before = loaded ?? const <String, String>{};
   final after = edited ?? const <String, String>{};
-  return {
-    for (final entry in (latest ?? const <String, String>{}).entries)
-      if (!before.containsKey(entry.key) || after.containsKey(entry.key))
-        entry.key: entry.value,
+  final changes = <String, String?>{
+    for (final key in before.keys)
+      if (!after.containsKey(key)) key: null,
     for (final entry in after.entries)
       if (before[entry.key] != entry.value) entry.key: entry.value,
   };
+  return changes.isEmpty ? null : changes;
+}
+
+/// [current] with a saved draft's edits, which turned [base] into [edited].
+/// An edit counts only while the server still has what it was made on, so a
+/// draft left behind neither removes nor brings back a later choice.
+Map<String, String> applyGameVideoDraft({
+  required Map<String, String> base,
+  required Map<String, String> edited,
+  required Map<String, String>? current,
+}) {
+  final next = {...?current};
+  final changes = gameVideoChanges(loaded: base, edited: edited);
+  for (final MapEntry(:key, :value) in (changes ?? const {}).entries) {
+    if (current?[key] != base[key]) continue;
+    if (value == null) {
+      next.remove(key);
+    } else {
+      next[key] = value;
+    }
+  }
+  return next;
 }
 
 class LibraryBookMetadata {
   final Map<String, String>? gameVideos;
   final Map<String, String>? gameVideoLanguages;
+
+  /// What a save changes in the two maps above ([gameVideoChanges]). The maps
+  /// themselves are only what the server last answered and are never sent.
+  final Map<String, String?>? videoChanges;
+  final Map<String, String?>? videoLanguageChanges;
+
   const LibraryBookMetadata({
     required this.title,
     this.gameVideos,
     this.gameVideoLanguages,
+    this.videoChanges,
+    this.videoLanguageChanges,
     this.subtitle = '',
     this.slug,
     this.annotator,
@@ -422,12 +450,11 @@ class LibraryBookMetadata {
     );
   }
 
-  /// This with exactly these video maps. A null one is left out of the save,
-  /// and the server then keeps what it has.
-  LibraryBookMetadata withGameVideos({
-    required Map<String, String>? videos,
-    required Map<String, String>? languages,
-  }) => _copy(gameVideos: videos, gameVideoLanguages: languages);
+  /// This with the video changes a save sends; null sends none.
+  LibraryBookMetadata withVideoChanges({
+    required Map<String, String?>? videos,
+    required Map<String, String?>? languages,
+  }) => _copy(videoChanges: videos, videoLanguageChanges: languages);
 
   LibraryBookMetadata copyWith({
     String? author,
@@ -440,8 +467,8 @@ class LibraryBookMetadata {
     String? authorAuthProject,
     bool clearAuthorLink = false,
   }) => _copy(
-    gameVideos: gameVideos,
-    gameVideoLanguages: gameVideoLanguages,
+    videoChanges: videoChanges,
+    videoLanguageChanges: videoLanguageChanges,
     author: author,
     authorCredit: authorCredit,
     clearAuthorCredit: clearAuthorCredit,
@@ -454,8 +481,8 @@ class LibraryBookMetadata {
   );
 
   LibraryBookMetadata _copy({
-    required Map<String, String>? gameVideos,
-    required Map<String, String>? gameVideoLanguages,
+    required Map<String, String?>? videoChanges,
+    required Map<String, String?>? videoLanguageChanges,
     String? author,
     AuthorCredit? authorCredit,
     bool clearAuthorCredit = false,
@@ -469,6 +496,8 @@ class LibraryBookMetadata {
     title: title,
     gameVideos: gameVideos,
     gameVideoLanguages: gameVideoLanguages,
+    videoChanges: videoChanges,
+    videoLanguageChanges: videoLanguageChanges,
     subtitle: subtitle,
     slug: slug,
     annotator: annotator,
@@ -491,8 +520,9 @@ class LibraryBookMetadata {
   );
 
   Map<String, dynamic> toJson() => {
-    if (gameVideos != null) 'gameVideos': gameVideos,
-    if (gameVideoLanguages != null) 'gameVideoLanguages': gameVideoLanguages,
+    if (videoChanges != null) 'gameVideos': videoChanges,
+    if (videoLanguageChanges != null)
+      'gameVideoLanguages': videoLanguageChanges,
     'title': title.trim(),
     'subtitle': _nullable(subtitle),
     if (slug != null && slug!.trim().isNotEmpty) 'slug': slug!.trim(),

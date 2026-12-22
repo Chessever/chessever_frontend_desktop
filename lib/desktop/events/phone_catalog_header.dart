@@ -6,12 +6,15 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/desktop_events_panes.dart'
+    show eventBroadcastProvider;
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 
 /// The directory's sections and the broadcast's coverage share one strip.
 /// Keep the catalog destination when two sources supply the same tab.
@@ -73,6 +76,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
     required this.navigate,
     required this.tabs,
     required this.loading,
+    required this.loadsEvent,
     required this.hero,
     this.controls,
     this.roundActions,
@@ -84,6 +88,9 @@ class PhoneCatalogHeader extends ConsumerWidget {
   final ValueChanged<EventLocation> navigate;
   final List<PhoneEventTab> tabs;
   final bool loading;
+
+  /// The Games pane is on screen, and names the tab's event by itself.
+  final bool loadsEvent;
   final Widget hero;
   final Widget? controls;
   final Widget? roundActions;
@@ -123,6 +130,37 @@ class PhoneCatalogHeader extends ConsumerWidget {
       }
     }
 
+    // The tab still holds the event it showed last until the next one's games
+    // load, and on About or Schedule it is never replaced. Star only the
+    // event that owns the section on screen.
+    final shownTour = details.tour;
+    final held = ref.watch(tournamentForTabProvider(tabId));
+    final home = ref.watch(
+      homeEventSourceByTabProvider.select((sources) => sources[tabId]),
+    );
+    final heldTour = ref.watch(
+      tournamentTourByTabIdProvider.select((tours) => tours[tabId]),
+    );
+    final heldIsShown =
+        held != null &&
+        shownTour != null &&
+        (heldTour == (event: held.id, tour: shownTour) ||
+            home != null &&
+                home.tourId == shownTour &&
+                home.groupId == held.id);
+    // The Games pane loads the event itself. Elsewhere it is looked up,
+    // unless the tab already holds it.
+    final owner =
+        heldIsShown || shownTour == null || loadsEvent
+            ? null
+            : ref.watch(eventBroadcastProvider(shownTour)).valueOrNull;
+    final event =
+        heldIsShown || owner != null && held?.id == owner.id
+            ? held
+            : owner == null
+            ? null
+            : GroupEventCardModel.fromGroupBroadcast(owner, const []);
+
     void selectTour(String id) {
       final combined = id.isEmpty;
       navigate((
@@ -145,7 +183,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
               : details.tours.length > 1 && tourName != null
               ? tournamentCategoryLabel(tourName)
               : null,
-      event: ref.watch(tournamentForTabProvider(tabId)),
+      event: event,
       menuHeading: hero,
       tabs: tabs,
       controls: controls,

@@ -589,6 +589,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     );
     rememberPendingPremiumPlan(_interval);
     final container = ProviderScope.containerOf(context, listen: false);
+    container.read(requestedPremiumPlanProvider.notifier).state = _interval;
     _close();
     unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
   }

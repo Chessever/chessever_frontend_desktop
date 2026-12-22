@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:chessground/chessground.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -778,6 +779,70 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
         boardSettingsAsync.valueOrNull ?? const BoardSettingsNew();
     final validationError = _analysisValidationError(editorState);
 
+    final workspace = _BoardWorkspace(
+      editorState: editorState,
+      boardSettings: boardSettings,
+      validationError: validationError,
+      onCopyFen: () => _copyFen(editorState.fullFen),
+      onAnalyze: _onAnalyze,
+      onOpenExplorer: _onSearchGames,
+      onPlayFromHere: validationError == null ? _onPlayFromHere : null,
+    );
+    final inspector = _EditorInspector(
+      editorState: editorState,
+      boardSettings: boardSettings,
+      validationError: validationError,
+      onReset: () {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).reset();
+      },
+      onClear: () {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).clear();
+      },
+      onLastPawnMove: (move) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).setLastPawnMove(move);
+      },
+      onMoveNumber: (moveNumber) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).setFullmoves(moveNumber);
+      },
+      onSideToMove: (side) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).setSideToMove(side);
+      },
+      onToggleCastling: ({
+        bool? whiteKingside,
+        bool? whiteQueenside,
+        bool? blackKingside,
+        bool? blackQueenside,
+      }) {
+        setState(_clearPgnOverride);
+        ref
+            .read(boardEditorProvider.notifier)
+            .toggleCastling(
+              whiteKingside: whiteKingside,
+              whiteQueenside: whiteQueenside,
+              blackKingside: blackKingside,
+              blackQueenside: blackQueenside,
+            );
+      },
+      onSelectPiece: (piece) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).selectPiece(piece);
+      },
+      onToggleDeleteMode: () {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).toggleDeleteMode();
+      },
+      onCopyFen: () => _copyFen(editorState.fullFen),
+      onPasteFen: _pasteFen,
+      onPastePgn: _pastePgn,
+      onOpenLocalFiles: _openLocalFiles,
+      onOpenLocalFolder: _openLocalFolder,
+    );
+
     return LocalChessDropZone(
       onChessPathsDropped:
           (paths) => _openLocalChessPaths(
@@ -788,100 +853,40 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
         data: context.chessColors.forui,
         child: ColoredBox(
           color: context.chessColors.background,
-          child: ResizableSplitView(
-            axis: Axis.horizontal,
-            storageKey: 'board_editor.main',
-            children: [
-              SplitChild(
-                minSize: 380,
-                initialWeight: 0.46,
-                label: 'Board',
-                dismissible: false,
-                child: _BoardWorkspace(
-                  editorState: editorState,
-                  boardSettings: boardSettings,
-                  validationError: validationError,
-                  onCopyFen: () => _copyFen(editorState.fullFen),
-                  onAnalyze: _onAnalyze,
-                  onOpenExplorer: _onSearchGames,
-                  onPlayFromHere:
-                      validationError == null ? _onPlayFromHere : null,
-                ),
-              ),
-              SplitChild(
-                minSize: 280,
-                initialWeight: 0.28,
-                label: 'Inspector',
-                child: _EditorInspector(
-                  editorState: editorState,
-                  boardSettings: boardSettings,
-                  validationError: validationError,
-                  onReset: () {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).reset();
-                  },
-                  onClear: () {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).clear();
-                  },
-                  onLastPawnMove: (move) {
-                    setState(_clearPgnOverride);
-                    ref
-                        .read(boardEditorProvider.notifier)
-                        .setLastPawnMove(move);
-                  },
-                  onMoveNumber: (moveNumber) {
-                    setState(_clearPgnOverride);
-                    ref
-                        .read(boardEditorProvider.notifier)
-                        .setFullmoves(moveNumber);
-                  },
-                  onSideToMove: (side) {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).setSideToMove(side);
-                  },
-                  onToggleCastling: ({
-                    bool? whiteKingside,
-                    bool? whiteQueenside,
-                    bool? blackKingside,
-                    bool? blackQueenside,
-                  }) {
-                    setState(_clearPgnOverride);
-                    ref
-                        .read(boardEditorProvider.notifier)
-                        .toggleCastling(
-                          whiteKingside: whiteKingside,
-                          whiteQueenside: whiteQueenside,
-                          blackKingside: blackKingside,
-                          blackQueenside: blackQueenside,
-                        );
-                  },
-                  onSelectPiece: (piece) {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).selectPiece(piece);
-                  },
-                  onToggleDeleteMode: () {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).toggleDeleteMode();
-                  },
-                  onCopyFen: () => _copyFen(editorState.fullFen),
-                  onPasteFen: _pasteFen,
-                  onPastePgn: _pastePgn,
-                  onOpenLocalFiles: _openLocalFiles,
-                  onOpenLocalFolder: _openLocalFolder,
-                ),
-              ),
-              SplitChild(
-                minSize: 260,
-                initialWeight: 0.26,
-                label: 'Games',
-                child: _PositionGamesRail(
-                  fen: editorState.fullFen,
-                  enabled: validationError == null,
-                ),
-              ),
-            ],
-          ),
+          child:
+              isCompactWebLayout(context)
+                  ? _CompactEditorLayout(
+                    workspace: workspace,
+                    inspector: inspector,
+                  )
+                  : ResizableSplitView(
+                    axis: Axis.horizontal,
+                    storageKey: 'board_editor.main',
+                    children: [
+                      SplitChild(
+                        minSize: 380,
+                        initialWeight: 0.46,
+                        label: 'Board',
+                        dismissible: false,
+                        child: workspace,
+                      ),
+                      SplitChild(
+                        minSize: 280,
+                        initialWeight: 0.28,
+                        label: 'Inspector',
+                        child: inspector,
+                      ),
+                      SplitChild(
+                        minSize: 260,
+                        initialWeight: 0.26,
+                        label: 'Games',
+                        child: _PositionGamesRail(
+                          fen: editorState.fullFen,
+                          enabled: validationError == null,
+                        ),
+                      ),
+                    ],
+                  ),
         ),
       ),
     );
@@ -891,6 +896,55 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Board workspace
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// The full-page editor on a phone (`/analysis?editor=1`), where three panes
+/// side by side leave no board to use. The board stays put, so dragging a
+/// piece never scrolls the page, and the setup scrolls under it (beside it in
+/// landscape). The games of the position are one tap away in the Explorer.
+class _CompactEditorLayout extends StatelessWidget {
+  const _CompactEditorLayout({
+    required this.workspace,
+    required this.inspector,
+  });
+
+  final Widget workspace;
+  final Widget inspector;
+
+  /// The workspace's header above the board.
+  static const double _header = 100;
+
+  /// Room the setup keeps under the board.
+  static const double _setup = 200;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    key: const ValueKey('board-editor-compact'),
+    builder: (context, box) {
+      if (box.maxWidth > box.maxHeight) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: workspace),
+            VerticalDivider(width: 1, color: context.chessColors.divider),
+            Expanded(child: inspector),
+          ],
+        );
+      }
+      final height = math.min(
+        box.maxWidth + _header,
+        math.max(box.maxHeight - _setup, box.maxHeight / 2),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: height, child: workspace),
+          const FDivider(),
+          Expanded(child: inspector),
+        ],
+      );
+    },
+  );
+}
 
 class _BoardWorkspace extends StatelessWidget {
   const _BoardWorkspace({
@@ -931,7 +985,7 @@ class _BoardWorkspace extends StatelessWidget {
         const FDivider(),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(isCompactWebLayout(context) ? 10 : 20),
             child: Center(
               child: _BoardWithEvalBar(
                 editorState: editorState,
@@ -972,21 +1026,24 @@ class _WorkspaceHeader extends StatelessWidget {
     return BucketedLayoutBuilder<bool>(
       bucket: (constraints) => constraints.maxWidth < 560,
       builder: (context, compact) {
+        final title = Text(
+          'Board Editor',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.chessColors.foreground,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0,
+          ),
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
           child: Row(
             children: [
               _StatusDot(isValid: isValid),
               const SizedBox(width: 10),
-              Text(
-                'Board Editor',
-                style: TextStyle(
-                  color: context.chessColors.foreground,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0,
-                ),
-              ),
+              if (compact) Expanded(child: title) else title,
               if (!compact) ...[
                 const SizedBox(width: 12),
                 Text(
@@ -997,8 +1054,8 @@ class _WorkspaceHeader extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                const Spacer(),
               ],
-              const Spacer(),
               DesktopPlayFromHereButton(
                 onPress: onPlayFromHere,
                 label: compact ? 'Play' : 'Play from here',
