@@ -910,13 +910,16 @@ class _EventPage extends HookConsumerWidget {
     final tour = details.tour;
     final card = details.card;
     final isGames = section == EventSection.games;
-    // A tour that has started stays started while this page is open. The
-    // Home card, the Events list and the catalog can disagree about an event
-    // between rounds, and must not turn Standings back into Players.
+    // The Home card and the Events list can disagree about an event between
+    // rounds. While the page is drawn from them, a tour that has started
+    // stays started, so Standings never turns back into Players. The
+    // event's own catalog then has the last word.
     final startedTours = useRef(<String>{});
     final started =
         ref.watch(eventStandingsReadyProvider(details)) ||
-        details.hasStandings && startedTours.value.contains(tour);
+        provisional &&
+            details.hasStandings &&
+            startedTours.value.contains(tour);
     if (started && tour != null) startedTours.value.add(tour);
     final waitingForTour =
         !details.hasStandings &&
