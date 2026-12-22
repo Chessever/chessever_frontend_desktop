@@ -86,7 +86,7 @@ def relative(path, root=ROOT):
 
 def parse_flutter(lines, root=ROOT):
     """Turn package:test JSON events into (tests, saw_done, success)."""
-    suites, started, errors, tests = {}, {}, {}, []
+    suites, started, errors, printed, tests = {}, {}, {}, {}, []
     done = success = None
     for line in lines:
         try:
@@ -103,6 +103,9 @@ def parse_flutter(lines, root=ROOT):
         elif kind == 'error':
             errors.setdefault(event['testID'], []).append(
                 f"{event['error']}\n{event.get('stackTrace', '')}")
+        elif kind == 'print' and 'EXCEPTION CAUGHT' in event['message']:
+            # testWidgets prints the exception; its error only says "see above".
+            printed.setdefault(event['testID'], event['message'])
         elif kind == 'testDone':
             test, begun = started.pop(event['testID'])
             failed = event['result'] != 'success'
@@ -113,7 +116,8 @@ def parse_flutter(lines, root=ROOT):
                 'name': one_line(test['name'].replace(f'{root}/', '')),
                 'result': 'fail' if failed else 'skip' if event['skipped'] else 'pass',
                 'ms': event['time'] - begun,
-                'error': '\n'.join(errors.get(event['testID'], []))[:3000],
+                'error': '\n'.join([*filter(None, [printed.get(event['testID'])]),
+                                    *errors.get(event['testID'], [])])[:3000],
             })
         elif kind == 'done':
             done, success = True, event.get('success')
@@ -176,10 +180,14 @@ def execute(identifier, files, limit, out, platform=(), node=False):
         code = run(command, limit) if files else 0
         lines = events.read_text(errors='replace').splitlines() if events.exists() else []
     tests, done, success = (parse_node if node else parse_flutter)(lines)
-    failed = any(test['result'] == 'fail' for test in tests)
     if code is None:
         status = 'timeout'
-    elif done and tests and (code, success, failed) in ((0, True, False), (1, False, True)):
+        for test in tests:
+            # The test that was running when the run was stopped, not a failure.
+            if test['result'] == 'fail' and (not test['error'] or 'did not complete' in test['error']):
+                test['result'] = 'unfinished'
+    elif done and tests and (code, success, any(test['result'] == 'fail' for test in tests)) in (
+            (0, True, False), (1, False, True)):
         status = 'complete'
     else:
         status = 'crash'

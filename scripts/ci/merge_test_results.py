@@ -40,9 +40,7 @@ def judge(records, known, expected, jobs):
         for test in record['tests']:
             key = (test['file'], test['name'])
             seen[key] += 1
-            if test['result'] == 'unfinished' or (
-                    # Stopping a hung file fails the test that was running.
-                    excused and 'did not complete' in test['error']):
+            if test['result'] == 'unfinished':
                 if not excused:
                     problems.append(f'Did not finish: {key[0]} :: {key[1]}')
                 continue

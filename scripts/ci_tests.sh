@@ -35,7 +35,7 @@ run_id=""
 case "${1:-}" in
   "") ;;
   --run) run_id="${2:-}"; [[ "$run_id" =~ ^[0-9]+$ ]] || die "--run needs a run id" ;;
-  *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
 
 if [[ -z "$run_id" ]]; then
