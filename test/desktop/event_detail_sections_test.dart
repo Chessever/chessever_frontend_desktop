@@ -85,20 +85,53 @@ void main() {
       }
     });
 
-    test('published results never duplicate Standings', () {
-      expect(
-        _details(published: true, coverage: ['standings']).showTab('results'),
-        isFalse,
-      );
-    });
+    test(
+      'published Results sit alongside Standings without repeating rankings',
+      () {
+        final event = _details(
+          state: 'past',
+          published: true,
+          coverage: ['standings'],
+          entries: [
+            {'title': 'Team A', 'group': 'standings'},
+            {'title': 'Winner', 'description': 'Team A'},
+            {'title': 'Prize', 'group': 'awards'},
+          ],
+        );
+        final location = _at(
+          '/events/sitges-2026/results?edition=2026&tour=open',
+        );
+        final section = event.sectionFor(location);
+        expect(section, EventSection.results);
+        expect(event.entriesFor(section).map((row) => row['title']), [
+          'Winner',
+          'Prize',
+        ]);
+        late EventLocation next;
+        final tabs = phoneCatalogTabs(
+          details: event,
+          location: location,
+          navigate: (value) => next = value,
+        );
+        expect(tabs.singleWhere((tab) => tab.selected).label, 'Results');
+        tabs.singleWhere((tab) => tab.label == 'Standings').open();
+        expect(
+          eventLocationUri(next).toString(),
+          '/events/sitges-2026/standings?edition=2026&tour=open',
+        );
+      },
+    );
 
-    test('past and standalone results keep their existing visibility', () {
-      expect(_details(state: 'past').showTab('results'), isTrue);
-      expect(
-        _details(sections: ['about', 'results']).showTab('results'),
-        isTrue,
-      );
-    });
+    test(
+      'past and standalone events need a publication to advertise Results',
+      () {
+        expect(_details(state: 'past').showTab('results'), isFalse);
+        expect(
+          _details(sections: ['about', 'results']).showTab('results'),
+          isFalse,
+        );
+      },
+    );
 
     test('/results opens the standings when the event has them', () {
       final event = _details(
@@ -116,6 +149,7 @@ void main() {
     test('/results stays Results for an event without standings', () {
       final event = _details(
         tour: null,
+        published: true,
         state: 'past',
         sections: ['about', 'players', 'results'],
       );

@@ -1409,6 +1409,17 @@ void main() {
     addTearDown(container.dispose);
     expect(
       await openDesktopWebLocation(
+        Uri.parse('/broadcast/old-open/TourId?tab=standings'),
+        container,
+      ),
+      isTrue,
+    );
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/new-open/standings?edition=2026&tour=TourId',
+    );
+    expect(
+      await openDesktopWebLocation(
         Uri.parse('/broadcast/old-open/TourId/round/R1?tab=standings'),
         container,
       ),

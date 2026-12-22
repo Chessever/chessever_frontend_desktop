@@ -327,8 +327,10 @@ async function tabContent(site, event, data, selection) {
       html = render(entries.filter(row => row.group === 'news' && row.href));
       break;
     case 'results': {
-      if (upcoming) break;
-      const published = entries.filter(row => row.description || row.href || list(row.cells).length);
+      if (upcoming && !data.hasPublishedResults) break;
+      const separateStandings = data.hasPublishedResults && hasStandings(data);
+      const published = entries.filter(row => (!separateStandings || row.group !== 'standings') &&
+        (row.description || row.href || list(row.cells).length));
       const duplicate = data.tour && data.sections.includes('games') && published.length > 0 &&
         published.every(row => row.group === 'standings');
       return { html: render(published), published: !!published.length, duplicate };
@@ -414,8 +416,7 @@ async function detail(data, event, site) {
   }
   const tabs = sections.map((key) => {
     if (participants && key === 'players') return '';
-    if (key === 'results' && (participants ||
-        (hasGames && data.card.state !== 'past' && !data.hasPublishedResults))) {
+    if (key === 'results' && !data.hasPublishedResults) {
       records.push(link(href(key), 'View results', selected === key));
       return '';
     }

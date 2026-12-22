@@ -777,8 +777,7 @@ class EventDetails {
 
   bool get started => const {'live', 'past'}.contains(card.state);
 
-  /// Results of a broadcast with standings are those standings: /results
-  /// opens the Standings tab instead of a separate, often empty, page.
+  /// Keep old Results links working for standings-only broadcasts.
   EventSection sectionFor(EventLocation location) {
     final section = location.section;
     if (section == EventSection.players &&
@@ -787,7 +786,9 @@ class EventDetails {
             hasStandings)) {
       return EventSection.players;
     }
-    if (section == EventSection.results && hasStandings) {
+    if (section == EventSection.results &&
+        hasStandings &&
+        !hasPublishedResults) {
       return EventSection.players;
     }
     return sections.contains(section) ? section! : initialSection;
@@ -818,14 +819,17 @@ class EventDetails {
   }
 
   bool showTab(String name) {
-    if (name != 'players' && name != 'results') return true;
-    if (hasStandings) return false;
-    // Scheduled broadcasts advertise a Results route even before publication.
-    // Use event metadata so the tab is independent of the page being read.
-    return name != 'results' ||
-        !sections.contains(EventSection.games) ||
-        card.state == 'past' ||
-        hasPublishedResults;
+    if (name == 'results') return hasPublishedResults;
+    return name != 'players' || !hasStandings;
+  }
+
+  List<Map<String, dynamic>> entriesFor(EventSection section) {
+    if (section == EventSection.results &&
+        hasPublishedResults &&
+        hasStandings) {
+      return entries.where((row) => row['group'] != 'standings').toList();
+    }
+    return entries;
   }
 
   final EventCardData card;

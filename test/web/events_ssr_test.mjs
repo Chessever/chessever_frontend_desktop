@@ -318,7 +318,7 @@ test('a scheduled broadcast links Results and Standings outside the tab strip', 
   assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
 });
 
-test('published Results stay in navigation across sections unless Standings replaces them', async () => {
+test('published Results stay in navigation across sections with or without Standings', async () => {
   for (const standings of [false, true]) {
     const { env } = fixture(() => Response.json({
       ...detail, sections: [...detail.sections, 'results'], coverage: standings ? ['standings'] : [],
@@ -327,8 +327,8 @@ test('published Results stay in navigation across sections unless Standings repl
     for (const page of ['about', 'schedule', 'games', 'results']) {
       const html = await (await worker.fetch(new Request(championship + '/' + page), env, ctx)).text();
       const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
-      assert.equal(tabs.includes('/results"'), !standings);
-      assert.equal(tabs.includes('aria-current="page">Results'), !standings && page === 'results');
+      assert.ok(tabs.includes('/results"'));
+      assert.equal(tabs.includes('aria-current="page">Results'), page === 'results');
     }
   }
 });
@@ -884,7 +884,7 @@ test('published event tabs render distinct searchable content, descriptions and 
         { title: 'Final result', description: 'Team A wins' }],
       schedule: [{ title: 'Round 1', group: 'schedule', cells: ['2026-11-22', '14:00 UTC', 'Round 1'] }],
     };
-    return Response.json({ ...publishedEvent, entries: entries[section] ?? [],
+    return Response.json({ ...publishedEvent, hasPublishedResults: true, entries: entries[section] ?? [],
       players: { sections: [{ players: [{ name: 'Announced player', rating: 2500 }] }] },
       boardPrizes: { boards: [[{ name: 'Board leader', rank: 1, team: 'A', performance: 2800 }]] },
     });
@@ -901,6 +901,7 @@ test('published event tabs render distinct searchable content, descriptions and 
     assert.ok(main.includes(content[view]), view);
     assert.doesNotMatch(main, /Wrong tour|private moves/);
     if (view === 'standings') assert.doesNotMatch(main, /Team A wins/);
+    if (view === 'results') assert.doesNotMatch(main, /<td>Team A<\/td>/);
     if (view === 'bracket') assert.match(main, /White &amp; Co vs Black/);
     if (view === 'games') assert.match(main, /<th>White<\/th><th>Black<\/th>/);
     const label = view.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join(' ');

@@ -1112,30 +1112,18 @@ class _EventPage extends HookConsumerWidget {
             : _EventEntries(
               related: [
                 if ((target.section ?? data.initialSection) ==
-                    EventSection.about)
-                  for (final item in [
-                    EventSection.players,
-                    EventSection.results,
-                  ])
-                    if (data.sections.contains(item) &&
-                        !data.showTab(item.name) &&
-                        (item == EventSection.players
-                            ? data.hasPlayerRoster && started
-                            : data.card.state != 'upcoming' || data.isSeries))
-                      DesktopEventTab(
-                        label:
-                            item == EventSection.players
-                                ? 'View roster'
-                                : 'View results',
-                        onPress:
-                            () => navigate(
-                              item == EventSection.players
-                                  ? eventCoverageLocation(target, 'roster')
-                                  : selectEventSection(target, item),
-                            ),
-                      ),
+                        EventSection.about &&
+                    data.sections.contains(EventSection.players) &&
+                    !data.showTab('players') &&
+                    data.hasPlayerRoster &&
+                    started)
+                  DesktopEventTab(
+                    label: 'View roster',
+                    onPress:
+                        () => navigate(eventCoverageLocation(target, 'roster')),
+                  ),
               ],
-              entries: data.entries,
+              entries: data.entriesFor(target.section ?? data.initialSection),
               section: target.section ?? data.initialSection,
               nextEditionLabel: data.nextEditionLabel,
               nextEditionHref: data.nextEditionHref,
