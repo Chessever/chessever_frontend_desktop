@@ -159,7 +159,8 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
       selected: isSelected,
       onPress: () => onChanged(tab.value),
       prefix: icon,
-      child: stretched ? Flexible(child: label) : label,
+      // A wrapped pill keeps its own width, up to the whole line.
+      child: stretched || wrap ? Flexible(child: label) : label,
     );
   }
 }

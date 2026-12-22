@@ -105,10 +105,16 @@ class PhoneCatalogHeader extends ConsumerWidget {
       EventSection.results,
     }.contains(section);
     final canCombine = section == EventSection.games && details.canCombine;
-    final selectedTour =
-        details.tours.where((item) => item['id'] == details.tour).firstOrNull;
+    final selectedIndex = details.tours.indexWhere(
+      (item) => item['id'] == details.tour,
+    );
     final showTours = canCombine || (hasTours && details.tours.length > 1);
-    final tourName = selectedTour?['title'] as String?;
+    final tourName =
+        selectedIndex < 0
+            ? null
+            : distinctCategoryLabels([
+              for (final item in details.tours) item['title'] as String? ?? '',
+            ], eventName: details.card.title)[selectedIndex];
     final link =
         Uri.https(
           'chessever.com',
@@ -181,7 +187,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
           location.combined
               ? 'Combined'
               : details.tours.length > 1 && tourName != null
-              ? tournamentCategoryLabel(tourName)
+              ? tourName
               : null,
       event: event,
       menuHeading: hero,
