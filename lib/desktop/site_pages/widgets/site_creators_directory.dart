@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -120,7 +121,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     final details = useState(false);
     final query = useState(initialQuery);
     final expanded = useState(<String>{});
-    final limit = useState(40);
+    final limit = useState(_kRowsPerPage);
     final filter = (
       language: language.value,
       gender: gender.value,
@@ -167,7 +168,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     }
 
     void resetListing() {
-      limit.value = 40;
+      limit.value = _kRowsPerPage;
       expanded.value = <String>{};
     }
 
@@ -195,7 +196,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       ],
       onSearch: (value) {
         query.value = value.trim().characters.take(160).toString();
-        limit.value = 40;
+        limit.value = _kRowsPerPage;
       },
       onLanguage: (value) {
         if (location != null) {
@@ -305,7 +306,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                   child: sitePagePill(
                     label: 'Show more',
                     icon: FIcons.chevronDown,
-                    onPress: () => limit.value += 40,
+                    onPress: () => limit.value += _kRowsPerPage,
                   ),
                 ),
               ),
@@ -502,6 +503,57 @@ class _CreatorFilters {
 /// Below this width the table lists cards without a sortable header.
 const double _kCreatorTableMinWidth = 980;
 
+/// The table opens with the rows that fill a window and adds the others over
+/// the next frames. All forty at once made one long frame.
+const int _kRowsPerPage = 40;
+const int _kRowsAtOnce = 12;
+const int _kRowsPerFrame = 7;
+const double _kRowHeight = 70;
+
+/// Keeps [height] free and builds its content [frames] frames after it first
+/// appears. Once built it stays built.
+class _BuiltLater extends StatefulWidget {
+  const _BuiltLater({
+    super.key,
+    required this.frames,
+    required this.height,
+    required this.builder,
+  });
+
+  final int frames;
+  final double height;
+  final WidgetBuilder builder;
+
+  @override
+  State<_BuiltLater> createState() => _BuiltLaterState();
+}
+
+class _BuiltLaterState extends State<_BuiltLater> {
+  late int _left = widget.frames;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_left > 0) _wait();
+  }
+
+  void _wait() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (--_left > 0) {
+        WidgetsBinding.instance.scheduleFrame();
+        _wait();
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _left > 0 ? SizedBox(height: widget.height) : widget.builder(context);
+}
+
 class _CreatorTable extends StatelessWidget {
   const _CreatorTable({
     required this.rows,
@@ -581,69 +633,33 @@ class _CreatorTable extends StatelessWidget {
                 header: true,
               ),
             ),
-          for (final (index, row) in rows.indexed) ...[
-            // The whole row opens the profile, as a Rankings row does; the
-            // chevron, live and country links inside it keep their own.
-            DesktopRankingsButton(
-              onPress: () => onLink(row.path),
-              borderRadius: BorderRadius.zero,
-              child: _line(
-                context,
-                compact: compact,
-                rank: Text(
-                  '${index + 1}',
-                  style: _tableNumber.copyWith(
-                    color: context.chessColors.secondary,
-                    fontSize: 12,
+          for (final (index, row) in rows.take(_kRowsAtOnce).indexed)
+            ..._row(context, index, row, compact: compact),
+          for (
+            var start = _kRowsAtOnce;
+            start < rows.length;
+            start += _kRowsPerFrame
+          )
+            _BuiltLater(
+              key: ValueKey(start),
+              // Counted within each page: the first rows Show more adds are
+              // there in the same frame, where the button was.
+              frames: (start % _kRowsPerPage) ~/ _kRowsPerFrame,
+              height:
+                  _kRowHeight * math.min(_kRowsPerFrame, rows.length - start),
+              builder:
+                  (context) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (
+                        var index = start;
+                        index < math.min(start + _kRowsPerFrame, rows.length);
+                        index++
+                      )
+                        ..._row(context, index, rows[index], compact: compact),
+                    ],
                   ),
-                ),
-                identity: _CreatorIdentity(
-                  row: row,
-                  onLink: onLink,
-                  compact: compact,
-                ),
-                metric: (key) {
-                  final cell = row.metrics[key];
-                  final active = key == sort.metric;
-                  final value = Text(
-                    cell?.label ?? '–',
-                    textAlign: TextAlign.end,
-                    style: _tableNumber.copyWith(
-                      color:
-                          active
-                              ? context.chessColors.accent
-                              : context.chessColors.secondary,
-                      fontSize: compact ? 13 : 14,
-                    ),
-                  );
-                  // Align the whole tooltip. Its child can shrink to the text width.
-                  return Align(
-                    alignment: Alignment.centerRight,
-                    child: DesktopTooltip(
-                      message: cell?.description ?? '',
-                      child: value,
-                    ),
-                  );
-                },
-                end: DesktopDialogIconButton(
-                  icon:
-                      expanded.contains(row.path)
-                          ? FIcons.chevronUp
-                          : FIcons.chevronDown,
-                  onPress: () => onExpand(row),
-                  tooltip:
-                      '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
-                ),
-              ),
             ),
-            if (expanded.contains(row.path))
-              _AccountsPanel(
-                row: row,
-                filter: filter,
-                onLink: onLink,
-                compact: compact,
-              ),
-          ],
           for (var index = 0; index < placeholders; index++)
             _line(
               context,
@@ -669,6 +685,71 @@ class _CreatorTable extends StatelessWidget {
       );
     },
   );
+
+  List<Widget> _row(
+    BuildContext context,
+    int index,
+    CreatorRow row, {
+    required bool compact,
+  }) => [
+    // The whole row opens the profile, as a Rankings row does; the
+    // chevron, live and country links inside it keep their own.
+    DesktopRankingsButton(
+      onPress: () => onLink(row.path),
+      borderRadius: BorderRadius.zero,
+      child: _line(
+        context,
+        compact: compact,
+        rank: Text(
+          '${index + 1}',
+          style: _tableNumber.copyWith(
+            color: context.chessColors.secondary,
+            fontSize: 12,
+          ),
+        ),
+        identity: _CreatorIdentity(row: row, onLink: onLink, compact: compact),
+        metric: (key) {
+          final cell = row.metrics[key];
+          final active = key == sort.metric;
+          final value = Text(
+            cell?.label ?? '–',
+            textAlign: TextAlign.end,
+            style: _tableNumber.copyWith(
+              color:
+                  active
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
+              fontSize: compact ? 13 : 14,
+            ),
+          );
+          // Align the whole tooltip. Its child can shrink to the text width.
+          return Align(
+            alignment: Alignment.centerRight,
+            child: DesktopTooltip(
+              message: cell?.description ?? '',
+              child: value,
+            ),
+          );
+        },
+        end: DesktopDialogIconButton(
+          icon:
+              expanded.contains(row.path)
+                  ? FIcons.chevronUp
+                  : FIcons.chevronDown,
+          onPress: () => onExpand(row),
+          tooltip:
+              '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+        ),
+      ),
+    ),
+    if (expanded.contains(row.path))
+      _AccountsPanel(
+        row: row,
+        filter: filter,
+        onLink: onLink,
+        compact: compact,
+      ),
+  ];
 
   Widget _line(
     BuildContext context, {
