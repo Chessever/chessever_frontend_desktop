@@ -1422,176 +1422,190 @@ class _TabChipState extends ConsumerState<_TabChip>
     // Tab buttons stay fixed on hover and activation; selection uses color only.
     final chip = Padding(
       padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
-      child: ClickCursor(
-        child: MouseRegion(
-          onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-          onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) {
-              final btn = event.buttons;
-              if (btn & kPrimaryMouseButton != 0 &&
-                  _TabButtonPress.claims(event.pointer)) {
-                // A press on the close button closes the tab on release, and
-                // one on the speaker mutes it: neither may select it first,
-                // not even for a frame.
+      // Selecting happens on the raw press below, which screen readers never
+      // send. Without a tap of its own the tab would answer with the only one
+      // inside it: the close button's.
+      child: Semantics(
+        container: true,
+        button: true,
+        selected: widget.active,
+        onTap: widget.onActivate,
+        child: ClickCursor(
+          child: MouseRegion(
+            onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
+            onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (event) {
+                final btn = event.buttons;
+                if (btn & kPrimaryMouseButton != 0 &&
+                    _TabButtonPress.claims(event.pointer)) {
+                  // A press on the close button closes the tab on release, and
+                  // one on the speaker mutes it: neither may select it first,
+                  // not even for a frame.
+                  _primaryDragStart = null;
+                  _selectedByPress = false;
+                  _pullTargetBoardId = null;
+                  _pullWithinSplit = false;
+                } else if (btn & kPrimaryMouseButton != 0) {
+                  _primaryDragStart = event.position;
+                  _detachTriggered = false;
+                  _pulledIntoSplit = false;
+                  _selectedByPress = !widget.active;
+                  _capturePullTarget();
+                  _holdBoardForPress();
+                  _measurePullDistance(event.position);
+                  widget.onActivate();
+                } else if (btn & kTertiaryButton != 0) {
+                  // Middle-click — Chrome closes the tab.
+                  widget.onClose?.call();
+                } else if (btn & kSecondaryMouseButton != 0) {
+                  _showContextMenu(event.position);
+                }
+              },
+              onPointerMove: (event) {
+                // Tearing a tab off into its own window is a desktop gesture;
+                // in a browser it would only surprise.
+                if (kIsWeb ||
+                    _detachTriggered ||
+                    _pulledIntoSplit ||
+                    _pullAllowed ||
+                    widget.tab.kind != TabKind.board ||
+                    (event.buttons & kPrimaryMouseButton) == 0) {
+                  return;
+                }
+                final start = _primaryDragStart;
+                if (start == null) return;
+                final delta = event.position - start;
+                if (delta.dy < _detachDragThreshold ||
+                    delta.dy.abs() <= delta.dx.abs()) {
+                  return;
+                }
+                _detachTriggered = true;
+                // A background tab torn off by its own press: the window it
+                // leaves keeps the tab history's pick.
+                if (_selectedByPress) {
+                  ref
+                      .read(boardSplitProvider.notifier)
+                      .keepHistoryOnClose(widget.tab.id);
+                }
+                unawaited(_moveToNewWindow());
+              },
+              onPointerUp: (_) {
                 _primaryDragStart = null;
-                _selectedByPress = false;
-                _pullTargetBoardId = null;
-                _pullWithinSplit = false;
-              } else if (btn & kPrimaryMouseButton != 0) {
-                _primaryDragStart = event.position;
-                _detachTriggered = false;
-                _pulledIntoSplit = false;
-                _selectedByPress = !widget.active;
-                _capturePullTarget();
-                _holdBoardForPress();
-                _measurePullDistance(event.position);
-                widget.onActivate();
-              } else if (btn & kTertiaryButton != 0) {
-                // Middle-click — Chrome closes the tab.
-                widget.onClose?.call();
-              } else if (btn & kSecondaryMouseButton != 0) {
-                _showContextMenu(event.position);
-              }
-            },
-            onPointerMove: (event) {
-              // Tearing a tab off into its own window is a desktop gesture;
-              // in a browser it would only surprise.
-              if (kIsWeb ||
-                  _detachTriggered ||
-                  _pulledIntoSplit ||
-                  _pullAllowed ||
-                  widget.tab.kind != TabKind.board ||
-                  (event.buttons & kPrimaryMouseButton) == 0) {
-                return;
-              }
-              final start = _primaryDragStart;
-              if (start == null) return;
-              final delta = event.position - start;
-              if (delta.dy < _detachDragThreshold ||
-                  delta.dy.abs() <= delta.dx.abs()) {
-                return;
-              }
-              _detachTriggered = true;
-              // A background tab torn off by its own press: the window it
-              // leaves keeps the tab history's pick.
-              if (_selectedByPress) {
-                ref
-                    .read(boardSplitProvider.notifier)
-                    .keepHistoryOnClose(widget.tab.id);
-              }
-              unawaited(_moveToNewWindow());
-            },
-            onPointerUp: (_) {
-              _primaryDragStart = null;
-              _releaseHeldBoard();
-            },
-            onPointerCancel: (_) {
-              _primaryDragStart = null;
-              _releaseHeldBoard();
-            },
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(10),
-                  topRight: Radius.circular(10),
-                ),
-              ),
-              // Chip body. Game tabs stack a title row + flush-bottom
-              // eval strip; everything else is a single padded row.
-              // The selection mark overlays the top shoulder. It leaves the
-              // title, close button and bottom evaluation strip in place.
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(10),
-                      topRight: Radius.circular(10),
-                    ),
-                    child:
-                        gameArgs != null
-                            ? Column(
-                              mainAxisSize: MainAxisSize.max,
-                              children: [
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      6,
-                                      _closeButtonEndInset,
-                                      4,
-                                    ),
-                                    child: _GameTabChipContent(
-                                      args: gameArgs,
-                                      fg: fg,
-                                      iconColor: iconColor,
-                                      speaker: speaker,
-                                      hasClose: widget.onClose != null,
-                                    ),
-                                  ),
-                                ),
-                                if (showGameCardEvalBar)
-                                  // Eval strip pinned to the chip's bottom edge —
-                                  // full bleed, Chrome-style indicator under the
-                                  // tab title.
-                                  SizedBox(
-                                    height: 3,
-                                    child: _HorizontalEvalBar(
-                                      fen:
-                                          (evalFen != null &&
-                                                  evalFen.isNotEmpty)
-                                              ? evalFen
-                                              : (gameArgs.fenSeed ?? ''),
-                                    ),
-                                  ),
-                              ],
-                            )
-                            : _RegularTabChipContent(
-                              tab: widget.tab,
-                              icon: icon,
-                              iconColor: iconColor,
-                              fg: fg,
-                              boardFen: evalFen,
-                              hasGameFen: hasGameFen,
-                              showGameCardEvalBar: showGameCardEvalBar,
-                              playerProfileArgs: playerProfileArgs,
-                              speaker: speaker,
-                              hasClose: widget.onClose != null,
-                            ),
+                _releaseHeldBoard();
+              },
+              onPointerCancel: (_) {
+                _primaryDragStart = null;
+                _releaseHeldBoard();
+              },
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 40),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(10),
+                    topRight: Radius.circular(10),
                   ),
-                  if (widget.active)
-                    Positioned(
-                      top: 0,
-                      left: 12,
-                      right: 12,
-                      height: 2,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          key: ValueKey('desktop-active-tab-accent'),
-                          decoration: BoxDecoration(
-                            color: context.chessColors.accent,
-                            borderRadius: BorderRadius.all(Radius.circular(2)),
+                ),
+                // Chip body. Game tabs stack a title row + flush-bottom
+                // eval strip; everything else is a single padded row.
+                // The selection mark overlays the top shoulder. It leaves the
+                // title, close button and bottom evaluation strip in place.
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(10),
+                        topRight: Radius.circular(10),
+                      ),
+                      child:
+                          gameArgs != null
+                              ? Column(
+                                mainAxisSize: MainAxisSize.max,
+                                children: [
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        6,
+                                        _closeButtonEndInset,
+                                        4,
+                                      ),
+                                      child: _GameTabChipContent(
+                                        args: gameArgs,
+                                        fg: fg,
+                                        iconColor: iconColor,
+                                        speaker: speaker,
+                                        hasClose: widget.onClose != null,
+                                      ),
+                                    ),
+                                  ),
+                                  if (showGameCardEvalBar)
+                                    // Eval strip pinned to the chip's bottom edge —
+                                    // full bleed, Chrome-style indicator under the
+                                    // tab title.
+                                    SizedBox(
+                                      height: 3,
+                                      child: _HorizontalEvalBar(
+                                        fen:
+                                            (evalFen != null &&
+                                                    evalFen.isNotEmpty)
+                                                ? evalFen
+                                                : (gameArgs.fenSeed ?? ''),
+                                      ),
+                                    ),
+                                ],
+                              )
+                              : _RegularTabChipContent(
+                                tab: widget.tab,
+                                icon: icon,
+                                iconColor: iconColor,
+                                fg: fg,
+                                boardFen: evalFen,
+                                hasGameFen: hasGameFen,
+                                showGameCardEvalBar: showGameCardEvalBar,
+                                playerProfileArgs: playerProfileArgs,
+                                speaker: speaker,
+                                hasClose: widget.onClose != null,
+                              ),
+                    ),
+                    if (widget.active)
+                      Positioned(
+                        top: 0,
+                        left: 12,
+                        right: 12,
+                        height: 2,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            key: ValueKey('desktop-active-tab-accent'),
+                            decoration: BoxDecoration(
+                              color: context.chessColors.accent,
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(2),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  // One spot for the close button on every kind of tab,
-                  // centered on the whole chip, so closing tab after tab
-                  // never asks the cursor to move.
-                  if (widget.onClose != null)
-                    Positioned(
-                      right: _closeButtonEndInset,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _CloseButton(onTap: _closeFromButton),
+                    // One spot for the close button on every kind of tab,
+                    // centered on the whole chip, so closing tab after tab
+                    // never asks the cursor to move.
+                    if (widget.onClose != null)
+                      Positioned(
+                        right: _closeButtonEndInset,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _CloseButton(
+                            label: 'Close ${widget.tab.title}',
+                            onTap: _closeFromButton,
+                          ),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -2403,17 +2417,18 @@ class _TabSpeakerState extends State<_TabSpeaker>
                 : colors.navigationLabel.withValues(alpha: 0.75),
       ),
     );
-    return FTheme(
-      data: colors.forui,
-      child: DesktopTooltip(
-        message: label,
-        tipAnchor: Alignment.topCenter,
-        childAnchor: Alignment.bottomCenter,
-        child: Semantics(
-          label: label,
-          button: toggle != null,
-          onTap: toggle,
-          excludeSemantics: true,
+    return Semantics(
+      container: true,
+      label: label,
+      button: toggle != null,
+      onTap: toggle,
+      excludeSemantics: true,
+      child: FTheme(
+        data: colors.forui,
+        child: DesktopTooltip(
+          message: label,
+          tipAnchor: Alignment.topCenter,
+          childAnchor: Alignment.bottomCenter,
           child:
               toggle == null
                   ? Center(widthFactor: 1, child: icon)
@@ -2443,8 +2458,9 @@ class _TabSpeakerState extends State<_TabSpeaker>
 }
 
 class _CloseButton extends StatefulWidget {
-  const _CloseButton({required this.onTap});
+  const _CloseButton({required this.label, required this.onTap});
 
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -2465,61 +2481,71 @@ class _CloseButtonState extends State<_CloseButton>
 
   @override
   Widget build(BuildContext context) {
-    return _TabButtonPress(
-      child: ClickCursor(
-        child: MouseRegion(
-          onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-          onExit:
-              (_) => setStateAfterPointerEvent(() {
-                _hovered = false;
-                _pressed = false;
-              }),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            onTapDown: (_) => setStateAfterPointerEvent(() => _pressed = true),
-            onTapUp: (_) => setStateAfterPointerEvent(() => _pressed = false),
-            onTapCancel:
-                () => setStateAfterPointerEvent(() => _pressed = false),
-            // Pad fill and glyph colour ride one hover spring; the scale
-            // nudge rides its own (tap while pressed) inside it.
-            child: SingleMotionBuilder(
-              value: _hovered ? 1.0 : 0.0,
-              motion: DesktopMotion.hover,
-              builder: (context, h, _) {
-                final t = h.clamp(0.0, 1.0);
-                return SingleMotionBuilder(
-                  value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-                  motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-                  builder:
-                      (context, scale, child) =>
-                          MotionScale(scale: scale, child: child),
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: Color.lerp(
-                        _padRest,
-                        context.chessColors.isLight
-                            ? context.chessColors.accent.withValues(alpha: 0.14)
-                            : _padHover,
-                        t,
+    return Semantics(
+      container: true,
+      button: true,
+      label: widget.label,
+      onTap: widget.onTap,
+      excludeSemantics: true,
+      child: _TabButtonPress(
+        child: ClickCursor(
+          child: MouseRegion(
+            onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
+            onExit:
+                (_) => setStateAfterPointerEvent(() {
+                  _hovered = false;
+                  _pressed = false;
+                }),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              onTapDown:
+                  (_) => setStateAfterPointerEvent(() => _pressed = true),
+              onTapUp: (_) => setStateAfterPointerEvent(() => _pressed = false),
+              onTapCancel:
+                  () => setStateAfterPointerEvent(() => _pressed = false),
+              // Pad fill and glyph colour ride one hover spring; the scale
+              // nudge rides its own (tap while pressed) inside it.
+              child: SingleMotionBuilder(
+                value: _hovered ? 1.0 : 0.0,
+                motion: DesktopMotion.hover,
+                builder: (context, h, _) {
+                  final t = h.clamp(0.0, 1.0);
+                  return SingleMotionBuilder(
+                    value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
+                    motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
+                    builder:
+                        (context, scale, child) =>
+                            MotionScale(scale: scale, child: child),
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: Color.lerp(
+                          _padRest,
+                          context.chessColors.isLight
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.14,
+                              )
+                              : _padHover,
+                          t,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
                       ),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 14,
-                      color: Color.lerp(
-                        context.chessColors.navigationLabel,
-                        context.chessColors.navigationTitle,
-                        t,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: Color.lerp(
+                          context.chessColors.navigationLabel,
+                          context.chessColors.navigationTitle,
+                          t,
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
