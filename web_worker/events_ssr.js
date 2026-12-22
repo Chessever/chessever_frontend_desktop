@@ -10,6 +10,7 @@ const GAME_PANELS = new Map([
   ['bracket', 'Bracket'], ['board-prizes', 'Board Prizes'],
   ['standings', 'Standings'], ['player-standings', 'Player Standings'],
 ]);
+const coverageTab = view => view === 'player-standings' ? 'players' : view;
 const FILTERS = { all: 'Major Events', fide: 'All Events' };
 const STATES = { live: 'Live', upcoming: 'Upcoming', past: 'Past' };
 const PUBLIC_SITE = 'https://chessever.com';
@@ -59,7 +60,7 @@ export function eventDocument(request, url) {
     const value = query.get(key);
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
-  if (GAME_PANELS.has(view)) endpoint.searchParams.set('tab', view === 'player-standings' ? 'players' : view);
+  if (GAME_PANELS.has(view)) endpoint.searchParams.set('tab', coverageTab(view));
   const suffix = view && view !== 'about' ? `/${view}` : '';
   return { endpoint, section, view, combined: query.get('combined') === '1',
     canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
@@ -233,32 +234,40 @@ function eventRows(entries, path, query) {
   return body;
 }
 
-// The Games payload lists the available coverage tabs. Public standings
-// are published separately in the Results section for that edition and tour.
-async function standings(site, event, data) {
-  if (event.combined || !data.tour || !data.sections.includes('results')) return '';
+// Other sections may omit coverage. Read the matching Games or Results
+// document without changing the payload used to start the app.
+async function relatedSection(site, event, data, section) {
   const endpoint = new URL(event.endpoint);
   const query = endpoint.searchParams;
-  query.set('section', 'results');
-  query.set('tour', data.tour);
+  query.set('section', section);
+  if (data.tour) query.set('tour', data.tour);
   if (data.edition) query.set('edition', data.edition);
   query.delete('tab');
   query.delete('round');
   try {
     const response = await site.fetch(new Request(endpoint, {
-      headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(1500), redirect: 'manual',
+      headers: { Accept: 'application/json' }, redirect: 'manual',
+      signal: AbortSignal.timeout(section === 'games' ? 5000 : 1500),
     }));
     if (!response.ok) {
       await response.body?.cancel();
-      return '';
+      return null;
     }
-    const results = await boundedJson(response, 1_000_000);
-    if (results.tour !== data.tour || results.edition !== data.edition || results.card?.slug !== data.card.slug) return '';
-    const rows = list(results.entries).filter(row => row?.group === 'standings');
-    return eventRows(rows, eventPath(data.card.slug), query);
+    const related = await boundedJson(response, section === 'games' ? 4_000_000 : 1_000_000);
+    if (related.card?.slug !== data.card.slug || related.tour !== data.tour ||
+        related.edition !== data.edition) return null;
+    return { data: related, query };
   } catch {
-    return '';
+    return null;
   }
+}
+
+async function standings(site, event, data) {
+  if (event.combined || !data.tour || !data.sections.includes('results')) return '';
+  const results = await relatedSection(site, event, data, 'results');
+  if (!results) return '';
+  const rows = list(results.data.entries).filter(row => row?.group === 'standings');
+  return eventRows(rows, eventPath(data.card.slug), results.query);
 }
 
 async function detail(data, event, site) {
@@ -282,6 +291,15 @@ async function detail(data, event, site) {
     ? 'standings' : selected;
   const participantView = label === 'Standings' ? 'standings' : 'players';
   const records = [];
+  if (sections.includes('games')) {
+    const available = coverage.length || event.section === 'games'
+      ? coverage : list((await relatedSection(site, event, data, 'games'))?.data.coverage);
+    for (const [view, title] of GAME_PANELS) {
+      if (view !== 'standings' && available.includes(coverageTab(view))) {
+        records.push(link(href(view), title, event.view === view));
+      }
+    }
+  }
   const upcoming = !['live', 'past'].includes(data.card.state);
   const pendingStandings = event.view === 'standings' && upcoming;
   // Keep the Players tab until play starts. Link the future standings
