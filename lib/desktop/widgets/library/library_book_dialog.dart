@@ -150,6 +150,11 @@ class LibraryBookDialog extends ConsumerStatefulWidget {
 class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
   Map<String, String>? _gameVideos;
   Map<String, String>? _gameVideoLanguages;
+
+  /// The maps as last loaded, which tell the author's edits from what the
+  /// server already had.
+  Map<String, String>? _loadedGameVideos;
+  Map<String, String>? _loadedGameVideoLanguages;
   final _form = GlobalKey<FormState>();
   final _fields = {for (final f in _Field.values) f: TextEditingController()};
   final _focus = {for (final f in _Field.values) f: FocusNode()};
@@ -288,6 +293,8 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     _gameVideos = m.gameVideos == null ? null : Map.of(m.gameVideos!);
     _gameVideoLanguages =
         m.gameVideoLanguages == null ? null : Map.of(m.gameVideoLanguages!);
+    _loadedGameVideos = m.gameVideos;
+    _loadedGameVideoLanguages = m.gameVideoLanguages;
     final values = {
       _Field.title: m.title,
       _Field.subtitle: m.subtitle,
@@ -389,9 +396,19 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
 
   Future<void> _stashDraft() async {
     final values = <String, Object>{
-      if (_gameVideos != null) 'gameVideos': _gameVideos!,
-      if (_gameVideoLanguages != null)
-        'gameVideoLanguages': _gameVideoLanguages!,
+      // Only edits are kept, each with the map it was made on.
+      if (gameVideoMapEdited(_loadedGameVideos, _gameVideos)) ...{
+        'gameVideos': _gameVideos ?? const <String, String>{},
+        'gameVideosBase': _loadedGameVideos ?? const <String, String>{},
+      },
+      if (gameVideoMapEdited(
+        _loadedGameVideoLanguages,
+        _gameVideoLanguages,
+      )) ...{
+        'gameVideoLanguages': _gameVideoLanguages ?? const <String, String>{},
+        'gameVideoLanguagesBase':
+            _loadedGameVideoLanguages ?? const <String, String>{},
+      },
       for (final f in _Field.values) f.name: _text(f),
     };
     // The draft remembers which side of the Me / Someone-else choice the work
@@ -423,6 +440,31 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_draftKey);
     } catch (_) {}
+  }
+
+  /// The draft's video edits on top of what was just [loaded]. A draft from
+  /// before the base was kept holds a whole map, possibly an old one: what
+  /// it has is restored, and what it lacks removes nothing.
+  static Map<String, String>? _draftVideoMap(
+    Map<String, dynamic> draft,
+    String key,
+    Map<String, String>? loaded,
+  ) {
+    Map<String, String>? read(Object? raw) =>
+        raw is Map
+            ? {
+              for (final entry in raw.entries)
+                if (entry.key is String && entry.value is String)
+                  entry.key as String: entry.value as String,
+            }
+            : null;
+    final edited = read(draft[key]);
+    if (edited == null) return loaded;
+    return mergeGameVideoEdits(
+      loaded: read(draft['${key}Base']),
+      edited: edited,
+      latest: loaded,
+    );
   }
 
   Future<void> _offerDraft() async {
@@ -466,12 +508,15 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                   ),
             ]
             : null;
+    final draftVideos = _draftVideoMap(draft, 'gameVideos', _gameVideos);
+    final draftLanguages = _draftVideoMap(
+      draft,
+      'gameVideoLanguages',
+      _gameVideoLanguages,
+    );
     final differs =
-        (draft['gameVideoLanguages'] is Map &&
-            jsonEncode(draft['gameVideoLanguages']) !=
-                jsonEncode(_gameVideoLanguages)) ||
-        (draft['gameVideos'] is Map &&
-            jsonEncode(draft['gameVideos']) != jsonEncode(_gameVideos)) ||
+        gameVideoMapEdited(_gameVideoLanguages, draftLanguages) ||
+        gameVideoMapEdited(_gameVideos, draftVideos) ||
         draftCredit != _credit ||
         (draftCoAuthors != null &&
             !listEquals(draftCoAuthors, _metadata.coAuthors)) ||
@@ -489,17 +534,10 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
         for (final e in values.entries) {
           _write(e.key, e.value);
         }
-        if (draft!['gameVideoLanguages'] is Map) {
-          _gameVideoLanguages = Map<String, String>.from(
-            draft['gameVideoLanguages'] as Map,
-          );
-        }
-        final draftGameVideos = draft['gameVideos'];
-        if (draftGameVideos is Map) {
-          _gameVideos = Map<String, String>.from(draftGameVideos);
-        }
+        _gameVideoLanguages = draftLanguages;
+        _gameVideos = draftVideos;
         _credit = draftCredit;
-        _authorUserId = draft['authorUserId'] as String?;
+        _authorUserId = draft!['authorUserId'] as String?;
         _authorAuthProject = draft['authorAuthProject'] as String?;
         _authorLinkedName = _authorHasLink ? _authorTerm : '';
         if (draftCoAuthors != null) {
@@ -695,6 +733,53 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     );
   }
 
+  /// Saves [_metadata]. The video maps go only when the author changed them:
+  /// the server keeps a map it is not sent and replaces one it is, so an
+  /// untouched (or empty) one would wipe videos attached since this dialog
+  /// loaded. A changed one is first put on top of the server's current map.
+  Future<LibraryBookPublication> _saveBook({
+    bool publish = false,
+    bool refreshGames = false,
+  }) async {
+    final publisher = ref.read(libraryBookPublisherProvider);
+    final metadata = _metadata;
+    final videosEdited = gameVideoMapEdited(_loadedGameVideos, _gameVideos);
+    final languagesEdited = gameVideoMapEdited(
+      _loadedGameVideoLanguages,
+      _gameVideoLanguages,
+    );
+    Map<String, String>? videos;
+    Map<String, String>? languages;
+    if (videosEdited || languagesEdited) {
+      final loadedVideos = _loadedGameVideos;
+      final loadedLanguages = _loadedGameVideoLanguages;
+      final latest =
+          _publication?.bookId == null
+              ? null
+              : (await publisher.load(widget.folder)).metadata;
+      if (videosEdited) {
+        videos = mergeGameVideoEdits(
+          loaded: loadedVideos,
+          edited: metadata.gameVideos,
+          latest: latest?.gameVideos,
+        );
+      }
+      if (languagesEdited) {
+        languages = mergeGameVideoEdits(
+          loaded: loadedLanguages,
+          edited: metadata.gameVideoLanguages,
+          latest: latest?.gameVideoLanguages,
+        );
+      }
+    }
+    return publisher.save(
+      widget.folder,
+      metadata.withGameVideos(videos: videos, languages: languages),
+      publish: publish,
+      refreshGames: refreshGames,
+    );
+  }
+
   Future<void> _save({bool publish = false, bool refreshGames = false}) async {
     if (_busy || _coverBusy || _anyPhotoBusy) return;
     _validateForPublish = publish;
@@ -707,14 +792,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
     }
     FocusScope.of(context).unfocus();
     await _mutate(
-      () => ref
-          .read(libraryBookPublisherProvider)
-          .save(
-            widget.folder,
-            _metadata,
-            publish: publish,
-            refreshGames: refreshGames,
-          ),
+      () => _saveBook(publish: publish, refreshGames: refreshGames),
       // Gamebase sends every submission, and every change to a live book,
       // to ChessEver for review; nothing goes public from here directly.
       success:
@@ -818,7 +896,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             'Add a title first. The cover is saved with the collection.',
           );
         }
-        final saved = await publisher.save(widget.folder, _metadata);
+        final saved = await _saveBook();
         if (!mounted) return;
         _setPublication(saved);
         unawaited(_clearDraft());
@@ -1064,7 +1142,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             'Add a title first. The author photo is saved with the collection.',
           );
         }
-        final saved = await publisher.save(widget.folder, _metadata);
+        final saved = await _saveBook();
         if (!mounted) return;
         _setPublication(saved);
         setState(() => _credit = AuthorCredit.other);
@@ -1405,7 +1483,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
             'Check the highlighted details first. The photo is saved with the collection.',
           );
         }
-        final saved = await publisher.save(widget.folder, _metadata);
+        final saved = await _saveBook();
         if (!mounted) return;
         _setPublication(saved);
         unawaited(_clearDraft());
@@ -2499,6 +2577,7 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
                 _gameVideoLanguages = value;
                 _dirty = true;
               });
+              _scheduleStash();
             },
             enabled: !_busy && !_frozen(stage),
             onChanged: (value) {

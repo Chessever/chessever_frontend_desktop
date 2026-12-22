@@ -4,7 +4,7 @@ import 'package:chessever/desktop/services/library_book_failure_message.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, mapEquals;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -230,6 +230,31 @@ String bookAuthorCredit(Iterable<String> names) {
 /// The most authors one collection can credit, the first one included.
 const libraryBookMaxAuthors = 6;
 
+/// Whether [edited] differs from [loaded] (no map and an empty one agree).
+bool gameVideoMapEdited(
+  Map<String, String>? loaded,
+  Map<String, String>? edited,
+) => !mapEquals(loaded ?? const {}, edited ?? const {});
+
+/// [latest] with only the changes that turned [loaded] into [edited]. The
+/// server replaces the whole map on a save, so an entry someone else
+/// attached meanwhile has to be sent back with it.
+Map<String, String> mergeGameVideoEdits({
+  required Map<String, String>? loaded,
+  required Map<String, String>? edited,
+  required Map<String, String>? latest,
+}) {
+  final before = loaded ?? const <String, String>{};
+  final after = edited ?? const <String, String>{};
+  return {
+    for (final entry in (latest ?? const <String, String>{}).entries)
+      if (!before.containsKey(entry.key) || after.containsKey(entry.key))
+        entry.key: entry.value,
+    for (final entry in after.entries)
+      if (before[entry.key] != entry.value) entry.key: entry.value,
+  };
+}
+
 class LibraryBookMetadata {
   final Map<String, String>? gameVideos;
   final Map<String, String>? gameVideoLanguages;
@@ -397,7 +422,40 @@ class LibraryBookMetadata {
     );
   }
 
+  /// This with exactly these video maps. A null one is left out of the save,
+  /// and the server then keeps what it has.
+  LibraryBookMetadata withGameVideos({
+    required Map<String, String>? videos,
+    required Map<String, String>? languages,
+  }) => _copy(gameVideos: videos, gameVideoLanguages: languages);
+
   LibraryBookMetadata copyWith({
+    String? author,
+    AuthorCredit? authorCredit,
+    bool clearAuthorCredit = false,
+    String? authorPhotoUrl,
+    List<BookAuthor>? coAuthors,
+    bool? sendAuthorList,
+    String? authorUserId,
+    String? authorAuthProject,
+    bool clearAuthorLink = false,
+  }) => _copy(
+    gameVideos: gameVideos,
+    gameVideoLanguages: gameVideoLanguages,
+    author: author,
+    authorCredit: authorCredit,
+    clearAuthorCredit: clearAuthorCredit,
+    authorPhotoUrl: authorPhotoUrl,
+    coAuthors: coAuthors,
+    sendAuthorList: sendAuthorList,
+    authorUserId: authorUserId,
+    authorAuthProject: authorAuthProject,
+    clearAuthorLink: clearAuthorLink,
+  );
+
+  LibraryBookMetadata _copy({
+    required Map<String, String>? gameVideos,
+    required Map<String, String>? gameVideoLanguages,
     String? author,
     AuthorCredit? authorCredit,
     bool clearAuthorCredit = false,

@@ -39,6 +39,10 @@ class _Publisher implements LibraryBookPublisher {
       about: 'A chess study',
     ),
   );
+
+  /// What a fresh read answers when it differs from [publication].
+  LibraryBookPublication? onServer;
+  int loads = 0;
   final saves =
       <({LibraryBookMetadata metadata, bool publish, bool refreshGames})>[];
   int unpublishCalls = 0;
@@ -46,7 +50,7 @@ class _Publisher implements LibraryBookPublisher {
 
   @override
   Future<LibraryBookPublication> load(LibraryFolder folder) async =>
-      publication;
+      loads++ == 0 ? publication : onServer ?? publication;
   @override
   Future<LibraryBookPublication> save(
     LibraryFolder folder,
@@ -263,8 +267,110 @@ Future<void> _tapSegment(WidgetTester tester, String text) async {
 // forui 0.16's input MergeSemantics hits a known debug framework assertion.
 // Match local_database_rename_dialog_test: these verify behavior, not semantics.
 // Screen-reader validation remains a reviewer/device check.
+LibraryBookPublication _withVideos(Map<String, String> videos) =>
+    LibraryBookPublication(
+      status: 'draft',
+      bookId: 'book-1',
+      gameCount: 3,
+      metadata: LibraryBookMetadata(
+        title: 'My study',
+        author: 'Owner',
+        about: 'A chess study',
+        gameVideos: videos,
+        gameVideoLanguages: const {},
+      ),
+    );
+
+const _clipA = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+const _clipB = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
+const _clipC = 'https://www.youtube.com/watch?v=ccccccccccc';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('game videos on a save', () {
+    testWidgets(
+      'untouched videos are left out, so the server keeps its own',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher = _Publisher()..publication = _withVideos(const {});
+        await _pump(tester, publisher);
+        // Staff attach one while the dialog is open.
+        publisher.onServer = _withVideos(const {'a': _clipA});
+        await _tap(tester, 'Submit');
+        final body = publisher.saves.single.metadata.toJson();
+        expect(body.containsKey('gameVideos'), isFalse);
+        expect(body.containsKey('gameVideoLanguages'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'an edited video keeps the ones attached meanwhile',
+      semanticsEnabled: false,
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'library_book.draft.folder': jsonEncode({
+            'title': 'My study',
+            'author': 'Owner',
+            'about': 'A chess study',
+            'gameVideos': {'b': _clipB},
+            'gameVideosBase': <String, String>{},
+          }),
+        });
+        final publisher = _Publisher()..publication = _withVideos(const {});
+        await _pump(tester, publisher);
+        await _tap(tester, 'Continue');
+        publisher.onServer = _withVideos(const {'a': _clipA});
+        await _tap(tester, 'Submit');
+        final saved = publisher.saves.single.metadata;
+        expect(saved.gameVideos, {'a': _clipA, 'b': _clipB});
+        expect(saved.toJson().containsKey('gameVideoLanguages'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'an old draft with an empty map removes nothing',
+      semanticsEnabled: false,
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'library_book.draft.folder': jsonEncode({
+            'title': 'Half-done study',
+            'author': 'Owner',
+            'about': 'A chess study',
+            'gameVideos': <String, String>{},
+          }),
+        });
+        final publisher =
+            _Publisher()..publication = _withVideos(const {'a': _clipA});
+        await _pump(tester, publisher);
+        await _tap(tester, 'Continue');
+        await _tap(tester, 'Submit');
+        final saved = publisher.saves.single.metadata;
+        expect(saved.title, 'Half-done study');
+        expect(saved.toJson().containsKey('gameVideos'), isFalse);
+      },
+    );
+
+    test('a merge applies only what the author added, changed or removed', () {
+      expect(
+        mergeGameVideoEdits(
+          loaded: const {'a': _clipA, 'b': _clipB, 'c': _clipC},
+          edited: const {'a': _clipC, 'c': _clipC, 'd': _clipB},
+          latest: const {'a': _clipA, 'b': _clipB, 'c': _clipA, 'e': _clipA},
+        ),
+        {'a': _clipC, 'c': _clipA, 'd': _clipB, 'e': _clipA},
+      );
+      // The last video taken off is still sent, as an empty map.
+      expect(
+        mergeGameVideoEdits(
+          loaded: const {'a': _clipA},
+          edited: const {},
+          latest: const {'a': _clipA},
+        ),
+        isEmpty,
+      );
+    });
+  });
 
   testWidgets(
     'Cancel closes the dialog without saving or submitting',

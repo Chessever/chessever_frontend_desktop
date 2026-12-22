@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_kind_restore.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
@@ -271,6 +272,8 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
       for (final entry in args.gameCopyLevels.entries)
         entry.key: entry.value.wireName,
     },
+  if (args.collectionVideos != null)
+    'collectionVideos': args.collectionVideos!.toJson(),
 };
 
 BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
@@ -322,6 +325,7 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     allowGameCopy: _nullableBool(json['allowGameCopy']),
     allowGameSave: _nullableBool(json['allowGameSave']),
     gameCopyLevels: _gameCopyLevelsFromJson(json['gameCopyLevels']),
+    collectionVideos: CollectionGameVideos.fromJson(json['collectionVideos']),
   );
 }
 
