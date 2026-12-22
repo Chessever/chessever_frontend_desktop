@@ -777,9 +777,12 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.eventDetail => () {
       final prevEvent = parseEventLocation(prevUri);
       final nextEvent = parseEventLocation(nextUri);
+      // Another edition of a series is another event. An address without one
+      // that gains it is the same page naming its edition.
       return prevEvent != null &&
           nextEvent != null &&
-          prevEvent.slug == nextEvent.slug;
+          prevEvent.slug == nextEvent.slug &&
+          (prevEvent.edition == null || prevEvent.edition == nextEvent.edition);
     }(),
     TabKind.tournamentDetail => () {
       final prevId = _broadcastPathId(prevUri);

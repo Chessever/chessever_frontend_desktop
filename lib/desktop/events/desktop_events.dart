@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_players.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart'
+    show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
@@ -324,6 +326,20 @@ final eventPreviewByTabProvider = StateProvider<Map<String, EventPagePreview>>(
 final eventCanonicalizationProvider =
     StateProvider<({String tabId, String from, String to})?>((_) => null);
 
+/// Whether [next] is another edition than the one on screen, when the address
+/// of the page being left does not name its own ([shown]). Two addresses that
+/// both name one are told apart by the browser history itself.
+bool opensAnotherEdition(
+  EventLocation previous,
+  EventLocation next, {
+  required String? shown,
+}) =>
+    previous.slug == next.slug &&
+    previous.edition == null &&
+    next.edition != null &&
+    shown != null &&
+    next.edition != shown;
+
 String openEventLocation(
   ProviderContainer container,
   EventLocation location, {
@@ -367,7 +383,20 @@ String openEventLocation(
                   id: (card: card, opening: null, primaryTour: null),
                 },
       );
-  if (focus && existing != null) tabs.activate(id);
+  if (focus && existing != null) {
+    final previous = locations[id]!;
+    final shown = eventDetailsProvider(detailsForEvent(previous));
+    if (container.read(desktopTabsProvider).activeId == id &&
+        container.exists(shown) &&
+        opensAnotherEdition(
+          previous,
+          location,
+          shown: container.read(shown).valueOrNull?.edition,
+        )) {
+      container.read(desktopWebPushNextLocationProvider.notifier).state = true;
+    }
+    tabs.activate(id);
+  }
   return id;
 }
 
@@ -621,6 +650,7 @@ class EventDetails {
       selectedEditionLabel = json['selectedEditionLabel'] as String?,
       ticketUrl = json['ticketUrl'] as String?,
       boardPrizes = json['boardPrizes'] as Map<String, dynamic>?,
+      keepsStandings = false,
       coverage =
           (json['coverage'] as List? ?? const []).whereType<String>().toList();
 
@@ -653,21 +683,24 @@ class EventDetails {
        latestSeriesWinner = null,
        selectedEditionLabel = null,
        ticketUrl = null,
-       boardPrizes = null;
+       boardPrizes = null,
+       keepsStandings = false;
 
   /// This event as it was just shown, on another of its sections. Everything
   /// the sections share stays; what belongs to one of them is left out.
+  /// [keepsStandings] while the section's rounds are still being read.
   EventDetails.onSection(
     EventDetails event, {
     required String this.tour,
     required this.rounds,
+    this.entries = const [],
+    this.keepsStandings = false,
   }) : card = event.card,
        sections = event.sections,
        initialSection = event.initialSection,
        editions = event.editions,
        tours = event.tours,
        sectionCount = event.sectionCount,
-       entries = const [],
        players = null,
        hasPlayerRoster = event.hasPlayerRoster,
        partnerNewsUnavailable = false,
@@ -692,21 +725,36 @@ class EventDetails {
   /// Each section's response carries a different slice of the event: only
   /// Games sends coverage and some sections omit the rounds. Once one
   /// response showed standings for a tour, keep them for the session, so
-  /// /players, /schedule and /games name the same tab. A live broadcast
-  /// tour is playing rounds, so it has standings even before any section
-  /// listed them.
+  /// /players, /schedule and /games name the same tab. A live event is
+  /// playing rounds, so it has standings before any section listed them,
+  /// unless this tour is known to have none ([noteRounds]). That is a guess
+  /// about the event, so it is never kept.
   bool get hasStandings {
     if (!sections.contains(EventSection.games)) return false;
     final tour = this.tour;
     if (tour == null) return coverage.contains('standings');
+    if (keepsStandings) return true;
     final key = _standingsKey(card.slug, edition, tour);
-    if (coverage.contains('standings') ||
-        rounds.isNotEmpty ||
-        card.state == 'live') {
+    if (coverage.contains('standings') || rounds.isNotEmpty) {
       _toursWithStandings.add(key);
+      _toursWithoutRounds.remove(key);
       return true;
     }
-    return _toursWithStandings.contains(key);
+    return _toursWithStandings.contains(key) ||
+        card.state == 'live' && !_toursWithoutRounds.contains(key);
+  }
+
+  /// Records whether the broadcast lists any round for this tour. Sections
+  /// that omit the rounds cannot tell the two apart by themselves.
+  void noteRounds({required bool any}) {
+    final tour = this.tour;
+    if (tour == null) return;
+    final key = _standingsKey(card.slug, edition, tour);
+    if (any) {
+      _toursWithoutRounds.remove(key);
+    } else {
+      _toursWithoutRounds.add(key);
+    }
   }
 
   bool get started => const {'live', 'past'}.contains(card.state);
@@ -769,17 +817,27 @@ class EventDetails {
   final String? selectedEditionLabel;
   final String? ticketUrl;
   final Map<String, dynamic>? boardPrizes;
+
+  /// The section before this one had standings and this one's rounds are not
+  /// known yet, so its Standings tab stays instead of falling back to About.
+  final bool keepsStandings;
 }
 
 /// Tours seen with standings in this session, by [_standingsKey].
 final _toursWithStandings = <String>{};
+
+/// Tours whose broadcast lists no round, by [_standingsKey].
+final _toursWithoutRounds = <String>{};
 
 String _standingsKey(String slug, String? edition, String tour) =>
     '$slug\u0000${edition ?? ''}\u0000$tour';
 
 /// Forgets every tour remembered by [EventDetails.hasStandings].
 @visibleForTesting
-void resetEventStandingsMemory() => _toursWithStandings.clear();
+void resetEventStandingsMemory() {
+  _toursWithStandings.clear();
+  _toursWithoutRounds.clear();
+}
 
 List<Map<String, dynamic>> _objects(Object? json) =>
     (json as List? ?? const []).cast<Map<String, dynamic>>();
