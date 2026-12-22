@@ -239,8 +239,8 @@ sparkle_priv.pem
 !lib/desktop/services/engine/desktop_engine_assets.md
 # Agent docs read on demand from AGENTS.md.
 !docs/agents/*.md
-# Kiro CLI runtime lock (machine-local).
-.kiro/settings/*.lock
+# Kiro CLI settings (machine-local).
+.kiro/
 
 # Local SDK link for this repository only.
 .flutter-sdk

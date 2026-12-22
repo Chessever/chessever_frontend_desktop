@@ -6,6 +6,8 @@
 - Use the helpers in `lib/desktop/widgets/` (`DesktopTooltip`, `showDesktopDialog`, `DesktopTappable`, ...), which supply the shell's defaults and a local `FTheme`; add a helper for a new primitive rather than using raw forui in panes.
 - The repo pins `forui: ^0.16.0`, and forui.dev documents the latest release, so check APIs against the 0.16 source in the pub cache.
 - Do not bump forui casually: 0.24 removed `FThemes.zinc.dark`, which the shell uses, and 0.25 changed the missing-`FTheme` fallback. A real upgrade generates a matching dark theme (`dart run forui theme create`) and wraps the app once.
+- Custom toolbar and action buttons copy the sidebar's look (`_SidebarItem` in `lib/desktop/shell/desktop_sidebar.dart`; example `lib/desktop/widgets/library/local_tree_action_button.dart`), not a stock `FButton`, which the owner rejected as foreign to the shell.
+- The desktop Compact, List and Grid game cards (`desktop_game_card.dart`) do not have to match the phone's cards and may be redesigned for desktop.
 - Board, eval bar, PV list and other in-screen widgets are not chrome and stay as they are.
 
 ## Reserved shortcut
