@@ -157,22 +157,10 @@ class DesktopEventTab extends StatelessWidget {
             curve: DesktopMotion.smoothOut,
             child:
                 label.isEmpty
-                    // Takes the room of the name it most often gets.
-                    ? const Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Visibility.maintain(
-                          visible: false,
-                          child: Text(
-                            'Standings',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        EventTabNamePending(),
-                      ],
+                    // As wide as "Standings", the name it most often gets.
+                    ? const SizedBox(
+                      width: 64,
+                      child: Center(child: EventTabNamePending()),
                     )
                     : Text(
                       label,
@@ -1141,9 +1129,9 @@ class _EventPage extends HookConsumerWidget {
                 // Until this section's rounds are known, the tab keeps the
                 // name it had on the section just left.
                 details.keepsStandings && startedTours.value.isNotEmpty);
-    // While that is being asked, an event some days in names its tab
-    // Standings already: a later section that has not begun is the exception.
-    final namedStarted =
+    // While that is being asked, an event some days in already offers its
+    // roster, which would push the page's text down if it came later.
+    final offersRoster =
         started ||
         checkingPlayed && eventBegunBefore(details.card, DateTime.now());
     if (started && tour != null && !details.keepsStandings) {
@@ -1327,7 +1315,7 @@ class _EventPage extends HookConsumerWidget {
                     data.sections.contains(EventSection.players) &&
                     !data.showTab('players') &&
                     data.hasPlayerRoster &&
-                    namedStarted)
+                    offersRoster)
                   DesktopEventTab(
                     label: 'View roster',
                     onPress:
@@ -1453,7 +1441,7 @@ class _EventPage extends HookConsumerWidget {
                   !details.sections.any((s) => s.name == tab))
                 DesktopEventTab(
                   label:
-                      tab == 'standings' && !namedStarted
+                      tab == 'standings' && !started
                           ? (checkingPlayed ? '' : 'Players')
                           : tab == 'board-prizes'
                           ? 'Board Prizes'
