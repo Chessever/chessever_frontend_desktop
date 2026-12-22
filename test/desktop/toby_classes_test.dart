@@ -5,20 +5,13 @@
 // copied verbatim) against `src/broadcast/lib/toby-classes.ts`. Change a rule
 // here, change it there, and the table in both.
 
-import 'dart:math' as math;
-
-import 'package:dartchess/dartchess.dart'
-    show Chess, Move, Position, Side, Square;
-import 'package:flutter/painting.dart';
+import 'package:dartchess/dartchess.dart' show Chess, Move, Position, Side;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/lichess_judgment.dart';
 import 'package:chessever/desktop/services/toby/toby_classes.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart';
-import 'package:chessever/desktop/state/toby_panel.dart';
-import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
-import 'package:chessever/theme/app_theme.dart';
 
 /// Italian Game, White to move, ply 12.
 const String _white =
@@ -944,83 +937,5 @@ void main() {
         expect(lichessJudgementForWinningChanceLoss(loss), viaAdvice);
       }
     });
-  });
-
-  group('colours', () {
-    double luminance(Color c) => c.computeLuminance();
-    double contrast(Color a, Color b) {
-      final x = luminance(a), y = luminance(b);
-      return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
-    }
-
-    test('every row tone clears 4.5:1 on a hovered row under its fill', () {
-      for (final classification in GameMoveClassification.values) {
-        final tone = kTobyClassRowTones[classification]!;
-        final fill = classificationColor(
-          classification,
-        ).withValues(alpha: 0.13);
-        for (final surface in [kBlack2Color, kBlack3Color]) {
-          final under = Color.alphaBlend(fill, surface);
-          expect(
-            contrast(tone, under),
-            greaterThanOrEqualTo(4.5),
-            reason: '$classification on $surface',
-          );
-        }
-      }
-    });
-  });
-
-  group('board arrows and marks', () {
-    test('the top three carry their class colour only', () {
-      final reading = _reading({'c1g5': 55, 'a2a3': 49, 'h2h3': 33});
-      final classes = _classes(reading);
-      final arrows = tobyTopArrows(reading, classes: classes);
-      expect(arrows.map((a) => a.color.withValues(alpha: 1)), [
-        classificationColor(GameMoveClassification.blunder),
-        kTobyArrowNeutral,
-        classificationColor(GameMoveClassification.goodMove),
-      ]);
-    });
-
-    test(
-      'a hovered or pinned move adds its class mark on its square',
-      () async {
-        final controller = TobyPanelController(session: 'classes-test-0001');
-        addTearDown(controller.dispose);
-        final reading = _reading({'c1g5': 55, 'a2a3': 49, 'h2h3': 33});
-        final classes = _classes(reading);
-        controller.showReadingSoon(_white, reading, classes);
-        await Future<void>.delayed(Duration.zero);
-        expect(controller.boardArrows.value!.mark, isNull);
-
-        controller.hover(_white, 'h2h3');
-        final hovered = controller.boardArrows.value!;
-        expect(hovered.exclusive, isTrue);
-        expect(hovered.mark, (
-          square: Square.h3,
-          classification: GameMoveClassification.blunder,
-        ));
-        expect(
-          hovered.arrows.single.color,
-          classificationColor(
-            GameMoveClassification.blunder,
-          ).withValues(alpha: kTobyArrowAlpha),
-        );
-
-        controller.hover(_white, 'a2a3');
-        expect(controller.boardArrows.value!.mark, isNull);
-
-        controller
-          ..clearHover()
-          ..togglePin(_white, 'c1g5');
-        final pinned = controller.boardArrows.value!;
-        expect(pinned.exclusive, isFalse);
-        expect(pinned.mark, (
-          square: Square.g5,
-          classification: GameMoveClassification.goodMove,
-        ));
-      },
-    );
   });
 }

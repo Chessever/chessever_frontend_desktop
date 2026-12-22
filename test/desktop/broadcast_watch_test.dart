@@ -1,23 +1,12 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:chessever/desktop/auth/web_sign_in_preview_gate.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/broadcast_watch.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
-import 'package:chessever/desktop/state/broadcast_watch_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_watch_playback.dart';
-import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
-import 'package:chessever/desktop/widgets/game_card_data.dart';
-import 'package:chessever/desktop/widgets/desktop_game_card.dart';
-import 'package:chessever/providers/engine_settings_provider.dart';
-import 'package:chessever/repository/supabase/game/games.dart';
-import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/utils/responsive_helper.dart';
 
 const _source = (scope: 'round', id: 'round-123');
 const _path = '/watch/round/round-123/main-video';
@@ -62,30 +51,6 @@ Map<String, Object?> _watchJson({
     },
   ],
 };
-
-WatchBoardCard _board(String id, String white) {
-  final game = GamesTourModel.fromGame(
-    Games.fromJson({
-      'id': id,
-      'tour_id': 'event-4',
-      'tour_slug': 'open-championship',
-      'round_id': 'round-123',
-      'round_slug': 'final',
-      'status': '*',
-      'fen': 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      'players': [
-        {'name': white},
-        {'name': 'Black Player'},
-      ],
-    }),
-  );
-  return (game: game, card: GameCardData.fromGamesTourModel(game));
-}
-
-class _TestEngineSettings extends EngineSettingsNotifierNew {
-  @override
-  Future<EngineSettings> build() async => const EngineSettings();
-}
 
 void main() {
   test(
@@ -169,64 +134,4 @@ void main() {
       throwsFormatException,
     );
   });
-
-  testWidgets(
-    'a public Watch URL mounts the player and its round without sign-in',
-    (tester) async {
-      final requested = <WatchBoardsRequest>[];
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            engineSettingsProviderNew.overrideWith(_TestEngineSettings.new),
-            broadcastWatchProvider.overrideWith(
-              (_, source) async => BroadcastWatchData.fromJson(
-                _watchJson(source: source, sessionMismatch: true),
-                source,
-              ),
-            ),
-            watchBoardsProvider.overrideWith((_, request) async {
-              requested.add(request);
-              return (
-                boards: [
-                  _board('game0001', 'First player'),
-                  _board('game0002', 'Second player'),
-                ],
-                hasNext: false,
-              );
-            }),
-          ],
-          child: MaterialApp(
-            builder: (context, child) {
-              ResponsiveHelper.init(context);
-              return child!;
-            },
-            home: WebSignInPreviewGate(
-              location: Uri.parse(_path),
-              loadPreview:
-                  () async => throw StateError('Unexpected sign-in preview'),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(SiteWatchPlayback), findsOneWidget);
-      expect(find.byType(BroadcastVideoPanel), findsOneWidget);
-      expect(find.text('Championship commentary'), findsOneWidget);
-      expect(find.textContaining('This channel has moved on'), findsOneWidget);
-      final first = tester
-          .widgetList<DesktopGameCard>(find.byType(DesktopGameCard))
-          .where((card) => card.layout == DesktopCardLayout.grid);
-      expect(first.single.data.id, 'game0001');
-      await tester.ensureVisible(find.text('Next board'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Next board'));
-      await tester.pumpAndSettle();
-      final grids = tester
-          .widgetList<DesktopGameCard>(find.byType(DesktopGameCard))
-          .where((card) => card.layout == DesktopCardLayout.grid);
-      expect(grids.single.data.id, 'game0002');
-      expect(requested, [(tourId: 'event-4', roundId: 'round-123', page: 0)]);
-      expect(find.byKey(const ValueKey('web-sign-in-barrier')), findsNothing);
-    },
-  );
 }

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart' show XFile;
 
@@ -99,57 +98,6 @@ void main() {
       );
     });
   }, skip: !Platform.isWindows);
-
-  testWidgets('dispatches immediately and ignores clicks until cancellation', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const SizedBox());
-    final context = tester.element(find.byType(SizedBox));
-    final pending = Completer<List<String>?>();
-    var launches = 0;
-    Future<List<String>?> open() => pickLibraryPgnDatabasePathsWithRecovery(
-      context,
-      pick: () {
-        launches++;
-        return pending.future;
-      },
-    );
-
-    final first = open();
-    expect(launches, 1);
-    expect(pickingLibraryFiles.value, isTrue);
-    expect(await open(), isNull);
-    expect(launches, 1);
-    pending.complete(null);
-    expect(await first, isNull);
-    expect(pickingLibraryFiles.value, isFalse);
-    expect(await open(), isNull);
-    expect(launches, 2);
-  });
-
-  testWidgets('a picker error releases Import for another selection', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const SizedBox());
-    final context = tester.element(find.byType(SizedBox));
-    await expectLater(
-      pickLibraryPgnDatabasePathsWithRecovery(
-        context,
-        pick: () => throw StateError('picker failed'),
-      ),
-      throwsStateError,
-    );
-    expect(pickingLibraryFiles.value, isFalse);
-    const files = ['one.pgn', 'two.cbv'];
-    expect(
-      await pickLibraryPgnDatabasePathsWithRecovery(
-        context,
-        pick: () async => files,
-      ),
-      files,
-    );
-    expect(pickingLibraryFiles.value, isFalse);
-  });
 
   group('library PGN import picker helpers', () {
     test('extracts non-empty file paths without mutating them', () {

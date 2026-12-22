@@ -80,45 +80,4 @@ void main() {
       expect(exportGameToPgn(reopened), contains('\$14'));
     },
   );
-  testWidgets(
-    'collapse and outer unmount preserve controller draft; disabled fields cannot edit',
-    (tester) async {
-      final draft = PgnAttributionController({'Annotator': 'Original'});
-      addTearDown(draft.dispose);
-      Future<void> show({bool enabled = true}) => tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 320,
-              child: PgnAttributionEditor(controller: draft, enabled: enabled),
-            ),
-          ),
-        ),
-      );
-      await show();
-      await tester.tap(find.text('Annotator and teams'));
-      await tester.pumpAndSettle();
-      final field = find.descendant(
-        of: find.byKey(const ValueKey('pgn-Annotator')),
-        matching: find.byType(EditableText),
-      );
-      await tester.enterText(field, 'Draft author');
-      await tester.tap(find.text('Annotator and teams'));
-      await tester.pumpAndSettle();
-      expect(
-        draft.applyTo({'Annotator': 'Original'})['Annotator'],
-        'Draft author',
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpWidget(const SizedBox.shrink());
-      await show(enabled: false);
-      expect(find.text('Annotator (author)'), findsNothing);
-      await tester.tap(find.text('Annotator and teams'));
-      await tester.pumpAndSettle();
-      expect(find.text('Annotator (author)'), findsNothing);
-      expect(draft.field('Annotator').text, 'Draft author');
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

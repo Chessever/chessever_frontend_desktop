@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the full test suite for the current branch on GitHub (not on this
-# machine), waits, and prints the failures that main does not already have.
+# machine), waits, and prints the failures.
 #
 #   scripts/ci_tests.sh              start a run for the pushed branch and wait
 #   scripts/ci_tests.sh --run <id>   wait for, or show, an existing run
@@ -8,8 +8,8 @@
 # It never pushes: commit and push first. A new run cancels an older one of the
 # same branch. Stopping this script leaves the run going; attach with --run.
 #
-# Exit: 0 no new failures
-#       1 new failures, or a run that did not finish properly
+# Exit: 0 everything passed
+#       1 failures, or a run that did not finish properly
 #       2 no answer: not pushed, cancelled, or GitHub could not be reached
 set -euo pipefail
 
@@ -91,8 +91,7 @@ main() {
   trap 'rm -rf "$folder"' EXIT
   echo
   if retry gh run download "$run_id" --name test-report --dir "$folder" >/dev/null && [[ -s "$folder/report.txt" ]]; then
-    # The known failures close the report; the full list is behind the link.
-    sed '/^Known failures (/,$d' "$folder/report.txt"
+    cat "$folder/report.txt"
     verdict="$(head -n 1 "$folder/report.txt")"
   elif [[ "$conclusion" == success ]]; then
     die "the run passed but its report could not be downloaded: $url"

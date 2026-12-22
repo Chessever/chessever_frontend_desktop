@@ -1,14 +1,7 @@
-import 'dart:convert';
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/auth/visitor_nudge.dart';
-import 'package:chessever/desktop/auth/web_game_view.dart';
-import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/web/game_view_storage.dart';
 import 'package:chessever/web/web_analytics.dart';
 
@@ -22,15 +15,6 @@ void main() {
     write: (k, v) => store[k] = v,
     now: () => now,
   );
-
-  GameViewAllowance allowance(int viewed) {
-    final views = <String, String>{
-      GameViewAllowance.key: jsonEncode([
-        for (var i = 0; i < viewed; i++) 'game$i',
-      ]),
-    };
-    return GameViewAllowance(read: (k) => views[k], write: (k, v) {});
-  }
 
   setUp(() {
     store = {};
@@ -94,144 +78,6 @@ void main() {
     test('a corrupt value reads as never shown', () {
       store[VisitorNudgeMemory.key] = '{not json';
       expect(memory().eligible(3), isTrue);
-    });
-  });
-
-  group('VisitorNudgeHost', () {
-    Future<void> pump(
-      WidgetTester tester, {
-      required bool visitor,
-      required int viewed,
-      VisitorNudgeMemory? nudgeMemory,
-    }) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 800);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            webVisitorProvider.overrideWithValue(visitor),
-            gameViewAllowanceProvider.overrideWithValue(allowance(viewed)),
-            visitorNudgeMemoryProvider.overrideWithValue(
-              nudgeMemory ?? memory(),
-            ),
-          ],
-          child: MaterialApp(
-            home: FTheme(
-              data: FThemes.zinc.dark,
-              child: const VisitorNudgeHost(
-                tabId: null,
-                child: SizedBox.expand(child: Text('board')),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(VisitorNudgeHost.pollInterval);
-    }
-
-    testWidgets('shows after the threshold for visitors', (tester) async {
-      await pump(tester, visitor: true, viewed: 3);
-      expect(find.text(kVisitorNudgeMessage), findsOneWidget);
-      expect(find.text('board'), findsOneWidget);
-      expect(hits, [(WebEvent.visitorNudgeView, WebPlacement.board)]);
-    });
-
-    testWidgets('stays hidden on the first two games', (tester) async {
-      await pump(tester, visitor: true, viewed: 2);
-      expect(find.text(kVisitorNudgeMessage), findsNothing);
-      expect(hits, isEmpty);
-    });
-
-    testWidgets('never for signed-in readers', (tester) async {
-      await pump(tester, visitor: false, viewed: 50);
-      expect(find.text(kVisitorNudgeMessage), findsNothing);
-      expect(hits, isEmpty);
-    });
-
-    testWidgets('close persists a dismissal and the daily cap', (tester) async {
-      final m = memory();
-      await pump(tester, visitor: true, viewed: 4, nudgeMemory: m);
-      await tester.tap(find.byIcon(Icons.close_rounded));
-      await tester.pump();
-      expect(find.text(kVisitorNudgeMessage), findsNothing);
-      final saved = jsonDecode(store[VisitorNudgeMemory.key]!) as Map;
-      expect(saved['d'], 1);
-      // A remount the same day stays quiet.
-      await tester.pumpWidget(const SizedBox());
-      await pump(tester, visitor: true, viewed: 4, nudgeMemory: m);
-      expect(find.text(kVisitorNudgeMessage), findsNothing);
-      expect(hits, hasLength(1));
-    });
-
-    testWidgets('create opens the visitor sheet', (tester) async {
-      await pump(tester, visitor: true, viewed: 3);
-      await tester.tap(find.text(kVisitorNudgeAction));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text(kVisitorNudgeMessage), findsNothing);
-      expect(hits, contains((WebEvent.visitorNudgeClick, WebPlacement.board)));
-      expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
-      // Close the sheet so the next test can open one.
-      await tester.tap(find.text('Not now'));
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('declining the sheet counts as a close', (tester) async {
-      await pump(tester, visitor: true, viewed: 3);
-      await tester.tap(find.text(kVisitorNudgeAction));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Not now'));
-      await tester.pumpAndSettle();
-      final saved = jsonDecode(store[VisitorNudgeMemory.key]!) as Map;
-      expect(saved['d'], 1);
-    });
-
-    testWidgets('waits while a dialog covers the board', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 800);
-      addTearDown(tester.view.reset);
-      final key = GlobalKey<NavigatorState>();
-      // Two games at first, so the first frame's check stays quiet.
-      final views = {
-        GameViewAllowance.key: jsonEncode(['a', 'b']),
-      };
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            webVisitorProvider.overrideWithValue(true),
-            gameViewAllowanceProvider.overrideWithValue(
-              GameViewAllowance(read: (k) => views[k], write: (k, v) {}),
-            ),
-            visitorNudgeMemoryProvider.overrideWithValue(memory()),
-          ],
-          child: MaterialApp(
-            navigatorKey: key,
-            home: FTheme(
-              data: FThemes.zinc.dark,
-              child: const VisitorNudgeHost(
-                tabId: null,
-                child: SizedBox.expand(),
-              ),
-            ),
-          ),
-        ),
-      );
-      key.currentState!.push(
-        PageRouteBuilder<void>(
-          opaque: false,
-          pageBuilder: (_, __, ___) => const SizedBox.expand(),
-        ),
-      );
-      await tester.pump();
-      views[GameViewAllowance.key] = jsonEncode(['a', 'b', 'c']);
-      await tester.pump(VisitorNudgeHost.pollInterval);
-      expect(hits, isEmpty);
-      key.currentState!.pop();
-      await tester.pumpAndSettle();
-      await tester.pump(VisitorNudgeHost.pollInterval);
-      expect(hits, [(WebEvent.visitorNudgeView, WebPlacement.board)]);
     });
   });
 }

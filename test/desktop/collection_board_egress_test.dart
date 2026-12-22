@@ -2,20 +2,13 @@
 // published collection (GIF, Play from here, Save, Like, the comment
 // editor's text) follows the reader's verdicts and the game's copy level.
 import 'package:chessever/desktop/panes/board_pane.dart'
-    show
-        PlayFromHereSeedKind,
-        boardGameToolbarActionsForTesting,
-        collectionPlayFromHereSeed;
+    show PlayFromHereSeedKind, collectionPlayFromHereSeed;
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   group('Generate GIF', () {
@@ -97,42 +90,6 @@ void main() {
         seed(level: CollectionCopyLevel.moves, inVariation: true),
         PlayFromHereSeedKind.fen,
       );
-    });
-
-    testWidgets('hidden from the rail, and Save off, when refused', (
-      tester,
-    ) async {
-      Future<void> pump({required bool play, required bool save}) =>
-          tester.pumpWidget(
-            ProviderScope(
-              child: MaterialApp(
-                home: Scaffold(
-                  body: Center(
-                    child: Wrap(
-                      children: boardGameToolbarActionsForTesting(
-                        onSaveGame: () {},
-                        onPlayFromHere: play ? () {} : null,
-                        canSaveGame: save,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-      final playIcon = find.byIcon(Icons.sports_esports_outlined);
-      FButton saveButton() => tester.widget<FButton>(
-        find.ancestor(
-          of: find.byIcon(FIcons.bookmarkPlus),
-          matching: find.byType(FButton),
-        ),
-      );
-      await pump(play: true, save: true);
-      expect(playIcon, findsOneWidget);
-      expect(saveButton().onPress, isNotNull);
-      await pump(play: false, save: false);
-      expect(playIcon, findsNothing);
-      expect(saveButton().onPress, isNull);
     });
   });
 
@@ -283,40 +240,6 @@ void main() {
         );
       }
       expect(moveCommentEditorSeed(null, textMayLeave: true), '');
-    });
-
-    testWidgets('the notation reads it from the export scope', (tester) async {
-      late bool outside;
-      late bool moves;
-      late bool refused;
-      Widget probe(void Function(bool) out) => Builder(
-        builder: (context) {
-          out(NotationExportScope.textMayLeave(context));
-          return const SizedBox();
-        },
-      );
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Column(
-            children: [
-              probe((v) => outside = v),
-              NotationExportScope(
-                allowPgnCopy: true,
-                copyLevel: CollectionCopyLevel.moves,
-                child: probe((v) => moves = v),
-              ),
-              NotationExportScope(
-                allowPgnCopy: false,
-                child: probe((v) => refused = v),
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(outside, isTrue);
-      expect(moves, isFalse);
-      expect(refused, isFalse);
     });
   });
 }

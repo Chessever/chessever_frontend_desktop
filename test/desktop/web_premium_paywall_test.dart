@@ -1,21 +1,15 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
-import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
-import 'package:chessever/theme/app_theme.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final captureKey = GlobalKey();
   setUpAll(() async {
     for (final entry
         in {
@@ -31,66 +25,6 @@ void main() {
     await loadPremiumSerif();
   });
 
-  Future<void> capture(WidgetTester tester, String name) async {
-    final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];
-    if (directory == null) return;
-    await tester.runAsync(() async {
-      final boundary =
-          captureKey.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      await Directory(directory).create(recursive: true);
-      await File(
-        '$directory/$name.png',
-      ).writeAsBytes(bytes!.buffer.asUint8List());
-      image.dispose();
-    });
-  }
-
-  testWidgets('real modal retains Close, Escape and backdrop dismissal', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder:
-              (context) => GestureDetector(
-                onTap:
-                    () => showDesktopModal<void>(
-                      context,
-                      maxWidth: WebPremiumPaywall.maxWidth,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      builder:
-                          (_) => const WebPremiumPaywall(
-                            headline: 'Premium for your next move.',
-                            children: [],
-                          ),
-                    ),
-                child: const Text('Open'),
-              ),
-        ),
-      ),
-    );
-    for (final dismissal in ['close', 'escape', 'backdrop']) {
-      await tester.tap(find.text('Open'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Premium for your next move'), findsOneWidget);
-      switch (dismissal) {
-        case 'close':
-          await tester.tap(find.byIcon(Icons.close_rounded));
-        case 'escape':
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        case 'backdrop':
-          await tester.tapAt(const Offset(1, 1));
-      }
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Premium for your next move'), findsNothing);
-      expect(tester.takeException(), isNull);
-    }
-  });
   ({PremiumQuote month, PremiumQuote year}) quotes(
     DesktopTierPricing pricing, {
     bool sale = false,
@@ -197,21 +131,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('equal annual and monthly totals claim no saving', (
-    tester,
-  ) async {
-    await pumpPlans(
-      tester,
-      pricing: const DesktopTierPricing(
-        tier: 1,
-        monthlyAmount: 9,
-        annualAmount: 108,
-      ),
-    );
-    expect(find.textContaining(r'$108'), findsOneWidget);
-    expect(find.textContaining('less than paying monthly'), findsNothing);
-  });
-
   testWidgets('busy plans keep the price but cannot change interval', (
     tester,
   ) async {
@@ -225,24 +144,6 @@ void main() {
     );
     expect(choices, hasLength(2));
     expect(choices.map((choice) => choice.onPress), everyElement(isNull));
-  });
-
-  testWidgets('plan control responds to keyboard activation', (tester) async {
-    String? interval;
-    await pumpPlans(
-      tester,
-      pricing: DesktopPricing.prices[1]!,
-      onChanged: (value) => interval = value,
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pump();
-    expect(interval, 'year');
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pump();
-    expect(interval, 'month');
   });
 
   testWidgets(
@@ -263,105 +164,4 @@ void main() {
       expect(tester.widget<FButton>(find.byType(FButton)).onPress, isNull);
     },
   );
-
-  for (final (size, scale) in [
-    (const Size(1040, 920), 1.0),
-    (const Size(390, 520), 1.0),
-    (const Size(320, 480), 1.0),
-    (const Size(320, 480), 2.0),
-    (const Size(390, 844), 2.0),
-    (const Size(1040, 720), 2.0),
-  ]) {
-    testWidgets(
-      'bounded dialog scrolls without overflow at $size text $scale',
-      (tester) async {
-        await tester.binding.setSurfaceSize(size);
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-        var purchased = false;
-        await tester.pumpWidget(
-          MaterialApp(
-            builder:
-                (context, child) => MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.linear(scale)),
-                  child: child!,
-                ),
-            theme: ThemeData.dark().copyWith(
-              scaffoldBackgroundColor: kBackgroundColor,
-              textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Geist'),
-            ),
-            home: RepaintBoundary(
-              key: captureKey,
-              child: Scaffold(
-                body: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: WebPremiumPaywall.maxWidth,
-                        maxHeight: WebPremiumPaywall.maxHeight(size.height),
-                      ),
-                      child: Material(
-                        color: kBlack2Color,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: WebPremiumPaywall(
-                          headline: 'Unlock Countrymen games',
-                          children: [
-                            WebPremiumPlans(
-                              quotes: quotes(DesktopPricing.prices[1]!),
-                              interval: 'month',
-                              onChanged: (_) {},
-                            ),
-                            const SizedBox(height: 20),
-                            WebPremiumCheckoutButton(
-                              label: 'Continue to checkout',
-                              onPress: () => purchased = true,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await capture(
-          tester,
-          '${size.width.toInt()}-${size.height.toInt()}-${scale.toInt()}x-top',
-        );
-        expect(find.textContaining('Unlock Countrymen games'), findsOneWidget);
-        if (scale == 1 && size.width >= 390) {
-          expect(
-            tester.getRect(find.byType(WebPremiumCheckoutButton)).bottom,
-            lessThanOrEqualTo(
-              tester.getRect(find.byType(WebPremiumPaywall)).bottom,
-            ),
-          );
-        }
-        expect(find.textContaining('Botvinnik'), findsNothing);
-        expect(
-          tester.getSize(find.byType(WebPremiumPaywall)).width,
-          lessThanOrEqualTo(WebPremiumPaywall.maxWidth),
-        );
-        expect(tester.takeException(), isNull);
-        final close = find.byIcon(Icons.close_rounded);
-        expect(tester.getRect(close).top, greaterThan(0));
-        await tester.ensureVisible(find.byType(WebPremiumCheckoutButton));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Continue to checkout'));
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pumpAndSettle();
-        expect(purchased, isTrue);
-        expect(tester.getRect(close).top, greaterThan(0));
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
 }

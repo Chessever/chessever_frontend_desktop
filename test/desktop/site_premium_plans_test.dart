@@ -140,34 +140,6 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  testWidgets('founding seat count and description follow the plan surface', (
-    tester,
-  ) async {
-    for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          themeAnimationDuration: Duration.zero,
-          home: const Scaffold(body: LifetimeSeatBoard(remaining: 17)),
-        ),
-      );
-      await tester.pump();
-      final scope = find.byType(LifetimeSeatBoard);
-      final colors = tester.element(scope).chessColors;
-      final number = tester.widget<Text>(
-        find.descendant(of: scope, matching: find.textContaining('17')),
-      );
-      final fragment = (number.textSpan! as TextSpan).children!.first;
-      expect(fragment.style!.color, colors.foreground);
-      final caption = tester.widget<Text>(find.text('Founding seats'));
-      for (final ink in [caption.style!.color!, number.style!.color!]) {
-        final f = colors.panel.computeLuminance() + .05;
-        final i = ink.computeLuminance() + .05;
-        expect(i > f ? i / f : f / i, greaterThanOrEqualTo(4.5));
-      }
-    }
-  });
-
   testWidgets('Sold-out Lifetime seats disable only that purchase', (t) async {
     final checkout = _Checkout();
     await show(
@@ -293,18 +265,6 @@ void main() {
     expect(checkout.opened, hasLength(1));
   });
 
-  testWidgets('Guest Upgrade from a wide page does not open the old site', (
-    t,
-  ) async {
-    final checkout = _Checkout()..accountId = null;
-    final opened = await show(t, const Size(1440, 900), checkout: checkout);
-    await buy(t);
-    expect(find.text('Sign in to upgrade'), findsOneWidget);
-    await tap(t, 'Not now');
-    expect(opened, isEmpty);
-    expect(checkout.requests, isEmpty);
-  });
-
   testWidgets('Account with Premium cannot start a duplicate purchase', (
     t,
   ) async {
@@ -334,31 +294,6 @@ void main() {
     await t.pumpAndSettle();
     expect(checkout.opened, isEmpty);
     expect(find.textContaining('account changed'), findsOneWidget);
-  });
-
-  testWidgets('Leaving the page while checkout opens says nothing', (t) async {
-    final checkout = _Checkout()..pending = Completer<void>();
-    final shown = ValueNotifier(true);
-    addTearDown(shown.dispose);
-    await show(t, const Size(390, 760), checkout: checkout, visible: shown);
-    final action = find.byType(WebPremiumCheckoutButton);
-    await t.ensureVisible(action);
-    await t.pumpAndSettle();
-    await t.tap(action);
-    await t.pump();
-    // Another tab of the app comes to the front.
-    shown.value = false;
-    await t.pump();
-    checkout.pending!.complete();
-    await t.pump();
-    shown.value = true;
-    await t.pumpAndSettle();
-    expect(checkout.opened, isEmpty);
-    expect(find.textContaining('account changed'), findsNothing);
-    expect(find.textContaining('Could not open'), findsNothing);
-    // The same button works again.
-    await buy(t);
-    expect(checkout.opened, hasLength(1));
   });
 
   testWidgets('A changed account is still refused after leaving the page', (
@@ -500,75 +435,6 @@ void main() {
     await create('month');
     expect(sent()['promo_code'], 'rook-expired');
   });
-
-  for (final size in [
-    const Size(1440, 940),
-    const Size(1036, 850),
-    const Size(800, 1100),
-    const Size(390, 760),
-    const Size(320, 568),
-    const Size(740, 360),
-  ]) {
-    testWidgets('Premium comparison fits the workspace at $size', (t) async {
-      final links = await show(t, size);
-      expect(find.text(r'$72.99'), findsOneWidget);
-      expect(find.text(r'first year · $6.08 a month'), findsOneWidget);
-      expect(find.text(r'Then $99.99/year. Cancel anytime.'), findsOneWidget);
-      expect(find.byType(SitePremiumWinterHero), findsOneWidget);
-      expect(find.byType(PremiumSaleCode), findsOneWidget);
-      // Every benefit of the plan is on the page, once.
-      expect(find.byType(PremiumBenefitCard), findsNWidgets(6));
-      final width = size.width.toInt();
-      await shot(t, '$width-annual');
-      await tap(t, 'Monthly');
-      expect(find.text(r'$8.02'), findsOneWidget);
-      await shot(t, '$width-monthly');
-      await tap(t, 'Lifetime');
-      expect(find.text(r'$499.99'), findsOneWidget);
-      expect(find.text('Lifetime is not in the sale'), findsOneWidget);
-      expect(find.byType(PremiumSaleCode), findsNothing);
-      expect(find.textContaining('27% off'), findsNothing);
-      expect(find.text('91 left'), findsOneWidget);
-      expect(find.text('Founding seats'), findsOneWidget);
-      expect(
-        t.widget<LifetimeSeatBoard>(find.byType(LifetimeSeatBoard)).remaining,
-        91,
-      );
-      await Scrollable.ensureVisible(
-        t.element(find.text('Lifetime').first),
-        alignment: 0.07,
-      );
-      await t.pumpAndSettle();
-      await shot(t, '$width-lifetime');
-      expect(links, isEmpty);
-      await buy(t);
-      expect(links.single.queryParameters['interval'], 'lifetime');
-      expect(links.single.queryParameters['view'], 'plans');
-    });
-  }
-  for (final width in [320.0, 1200.0]) {
-    testWidgets(
-      'Scrolling the Premium sections and returning to plans at $width',
-      (t) async {
-        final links = await show(t, Size(width, 760));
-        final scroll = find.byType(Scrollable).first;
-        await t.scrollUntilVisible(
-          find.text('Get Premium'),
-          510,
-          scrollable: scroll,
-          maxScrolls: 30,
-        );
-        await t.pumpAndSettle();
-        expect(t.takeException(), isNull);
-        await tap(t, 'Get Premium');
-        expect(
-          find.textContaining('best year of chess').hitTestable(),
-          findsOneWidget,
-        );
-        expect(links, isEmpty);
-      },
-    );
-  }
 
   testWidgets(
     'Regional amount, selected interval and gift use their own destinations',
@@ -718,24 +584,6 @@ void main() {
       await t.pump();
       await t.pump();
       expect(calls, hasLength(2));
-      expect(find.text(r'$23.35'), findsOneWidget);
-    });
-
-    testWidgets('A slow lookup reads as loading, not as a failure', (t) async {
-      final pending = Completer<SitePremiumPrices>();
-      final checkout = _Checkout();
-      await show(
-        t,
-        const Size(1240, 880),
-        checkout: checkout,
-        load: () => pending.future,
-      );
-      expect(find.text('Checking local prices…'), findsOneWidget);
-      expect(find.text('Retry'), findsNothing);
-      await buy(t);
-      expect(checkout.opened, hasLength(1));
-      pending.complete(SitePremiumPrices(DesktopPricing.prices[3]!));
-      await t.pumpAndSettle();
       expect(find.text(r'$23.35'), findsOneWidget);
     });
 

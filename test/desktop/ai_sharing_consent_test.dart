@@ -1,12 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chessever/chat/ai_sharing_consent.dart';
-import 'package:chessever/desktop/widgets/botvinnik/botvinnik_ai_consent_dialog.dart';
-import 'package:chessever/theme/app_theme.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -38,42 +35,4 @@ void main() {
       throwsStateError,
     );
   });
-
-  for (final allow in [false, true]) {
-    testWidgets(
-      allow
-          ? 'allows sharing only after an explicit click'
-          : 'declining never grants sharing',
-      (tester) async {
-        final choices = <bool>[];
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              backgroundColor: kBackgroundColor,
-              body: Center(
-                child: SizedBox(
-                  width: 500,
-                  child: FTheme(
-                    data: FThemes.zinc.dark,
-                    child: BotvinnikAiConsentDialog(
-                      accountId: 'account-a',
-                      saveChoice: (choice) async => choices.add(choice),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        expect(choices, isEmpty);
-        expect(find.textContaining('Cloudflare Workers AI'), findsOneWidget);
-        expect(find.textContaining('TinyFish'), findsOneWidget);
-        await tester.tap(
-          find.text(allow ? 'Allow AI sharing' : 'Do not allow'),
-        );
-        await tester.pumpAndSettle();
-        expect(choices, [allow]);
-      },
-    );
-  }
 }

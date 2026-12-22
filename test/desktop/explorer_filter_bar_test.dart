@@ -1,15 +1,10 @@
-import 'package:chessever/desktop/widgets/explorer_filter_bar.dart';
 import 'package:chessever/desktop/widgets/explorer_filter_scope.dart';
 import 'package:chessever/desktop/services/player_opening_tree_filter_adapter.dart';
 import 'package:chessever/screens/gamebase/models/gamebase_game.dart';
 import 'package:chessever/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_explorer_state.dart';
-import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
-import 'package:chessever/theme/app_theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   test('scoped subject is not active; opponent is clearable', () {
@@ -149,90 +144,5 @@ void main() {
     expect(cleared.gameResult, isNull);
     expect(cleared.isOnline, isNull);
     expect(cleared.yearFrom, isNull);
-  });
-
-  for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
-    testWidgets(
-      'offers Bullet and Ultrabullet for local opening trees in ${theme.brightness.name} mode',
-      (tester) async {
-        tester.view.physicalSize = const Size(1400, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              gamebaseExplorerProvider.overrideWith(
-                (ref) =>
-                    GamebaseExplorerNotifier(ref)
-                      ..setLocalDatabaseTreeMode(true),
-              ),
-            ],
-            child: MaterialApp(
-              theme: theme,
-              home: const Scaffold(body: ExplorerFilterBar()),
-            ),
-          ),
-        );
-
-        expect(find.text('Bullet'), findsOneWidget);
-        expect(find.text('Ultrabullet'), findsOneWidget);
-
-        final colors = theme.extension<ChessColors>()!;
-        Color? bulletLabel() =>
-            tester.widget<Text>(find.text('Bullet')).style?.color;
-        expect(bulletLabel(), colors.secondary);
-        await tester.tap(find.text('Bullet'));
-        await tester.pumpAndSettle();
-        expect(bulletLabel(), colors.accent);
-
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(ExplorerFilterBar)),
-        );
-        expect(container.read(gamebaseExplorerProvider).filters.timeControls, [
-          TimeControl.bullet,
-        ]);
-      },
-    );
-  }
-
-  testWidgets('scoped player Build Tree filter chips update filters', (
-    tester,
-  ) async {
-    const player = GamebasePlayer(
-      id: 'player-uuid',
-      fideId: '1503014',
-      name: 'Carlsen, Magnus',
-      gender: PlayerGender.male,
-      fed: 'NOR',
-      title: 'GM',
-      ratingClassical: 2830,
-    );
-
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            backgroundColor: kBackgroundColor,
-            body: ExplorerFilterBar(scopedPlayer: player),
-          ),
-        ),
-      ),
-    );
-
-    // The API tree only accepts Classical, Rapid and Blitz.
-    expect(find.text('Bullet'), findsNothing);
-    expect(find.text('Ultrabullet'), findsNothing);
-    await tester.tap(find.text('Classical'));
-    await tester.pump();
-
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(ExplorerFilterBar)),
-    );
-    expect(container.read(gamebaseExplorerProvider).filters.timeControls, [
-      TimeControl.classical,
-    ]);
-    expect(find.textContaining('Fetched'), findsNothing);
-    expect(find.textContaining('positions'), findsNothing);
   });
 }

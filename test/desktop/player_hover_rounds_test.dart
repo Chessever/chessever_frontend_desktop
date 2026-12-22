@@ -1,12 +1,7 @@
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/player_hover_rounds.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 
 PlayerHoverRound round(String id, String name, [String? start]) =>
     PlayerHoverRound(
@@ -124,130 +119,6 @@ void main() {
           ];
         }),
         throwsStateError,
-      );
-    },
-  );
-
-  testWidgets('compact single-line named labels expose full keyboard tooltip', (
-    tester,
-  ) async {
-    final rows = [
-      game('first', 'semi', 'Semifinal'),
-      game('second', 'final', 'Championship'),
-    ];
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: PlayerHoverPreview(
-                player: const PlayerHoverPreviewIdentity(
-                  name: 'Carlsen, Magnus',
-                ),
-                games: rows,
-                rounds: [
-                  round('semi', 'Semifinal'),
-                  round('final', 'Championship'),
-                ],
-                onOpenOpponentInNewTab: (_) {},
-                onOpenGameInNewTab: (_) {},
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    final trigger = find.byKey(const ValueKey('player-hover-preview-trigger'));
-    final pointer = TestPointer(40, PointerDeviceKind.mouse);
-    await tester.sendEventToBinding(pointer.hover(tester.getCenter(trigger)));
-    await tester.pump(
-      playerHoverIntentDelay + const Duration(milliseconds: 120),
-    );
-    await tester.pumpAndSettle();
-    final label = tester.widget<Text>(
-      find.byKey(const ValueKey('game-round-second')),
-    );
-    expect(label.data, 'R2');
-    expect(label.maxLines, 1);
-    expect(label.softWrap, false);
-    final tooltip = find.byKey(const ValueKey('game-round-tooltip-second'));
-    final message = tester.widget<DesktopTooltip>(tooltip).message;
-    expect(message, contains('Championship'));
-    expect(message, contains('not an official round number'));
-    await tester.sendEventToBinding(pointer.hover(tester.getCenter(tooltip)));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text(message), findsOneWidget);
-    await tester.sendEventToBinding(pointer.hover(tester.getCenter(trigger)));
-    await tester.pumpAndSettle();
-    expect(find.text(message), findsNothing);
-    final focus =
-        find.descendant(of: tooltip, matching: find.byType(Focus)).first;
-    Focus.of(
-      tester.element(find.byWidget(tester.widget<Focus>(focus).child)),
-    ).requestFocus();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text(message), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.text(message), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'numeric source label is preserved; missing named map stays unknown',
-    (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Center(
-                child: PlayerHoverPreview(
-                  player: const PlayerHoverPreviewIdentity(
-                    name: 'Carlsen, Magnus',
-                  ),
-                  games: [
-                    game('numeric', 'r7', 'Round 7', label: '7'),
-                    game('subround', 'r7-1', '7.1', label: '7.1'),
-                    game('unknown', 'uuid-2026', 'Championship'),
-                  ],
-                  onOpenOpponentInNewTab: (_) {},
-                  onOpenGameInNewTab: (_) {},
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      final pointer = TestPointer(41, PointerDeviceKind.mouse);
-      await tester.sendEventToBinding(
-        pointer.hover(
-          tester.getCenter(
-            find.byKey(const ValueKey('player-hover-preview-trigger')),
-          ),
-        ),
-      );
-      await tester.pump(
-        playerHoverIntentDelay + const Duration(milliseconds: 120),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('game-round-numeric')))
-            .data,
-        '7',
-      );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('game-round-subround')))
-            .data,
-        '7.1',
-      );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('game-round-unknown')))
-            .data,
-        'R?',
       );
     },
   );

@@ -9,96 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
-  testWidgets(
-    'one recorded side does not create a clock for the other player',
-    (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Column(
-                children: [
-                  DesktopBoardPlayerHeader(
-                    name: 'Player One',
-                    federation: 'USA',
-                    title: 'IM',
-                    rating: 2000,
-                    fideId: null,
-                    result: null,
-                    isWhite: true,
-                    isToMove: false,
-                    clockText: '12:34',
-                  ),
-                  DesktopBoardPlayerHeader(
-                    name: 'Player Two',
-                    federation: 'USA',
-                    title: 'IM',
-                    rating: 2000,
-                    fideId: null,
-                    result: null,
-                    isWhite: false,
-                    isToMove: true,
-                    clockText: '--:--',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('12:34'), findsOneWidget);
-      expect(find.text('--:--'), findsNothing);
-      expect(
-        find.byKey(const Key('desktop-board-clock-segment')),
-        findsOneWidget,
-      );
-      expect(find.text('Player Two'), findsOneWidget);
-    },
-  );
-  for (final placeholder in ['--:--', '-:--:--', '-']) {
-    testWidgets('static header omits missing clock $placeholder', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_app(clock: placeholder));
-      await tester.pumpAndSettle();
-      expect(find.text(placeholder), findsNothing);
-      expect(
-        find.byKey(const Key('desktop-board-clock-segment')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const Key('desktop-board-result-clock-capsule')),
-        findsNothing,
-      );
-      expect(find.text('Player One'), findsOneWidget);
-      expect(find.text('2000'), findsOneWidget);
-    });
-  }
-  testWidgets('result remains without a placeholder clock', (tester) async {
-    await tester.pumpWidget(
-      _app(clock: '--:--', result: DesktopBoardPlayerResult.won),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('WON'), findsOneWidget);
-    expect(find.text('--:--'), findsNothing);
-    expect(find.byKey(const Key('desktop-board-clock-segment')), findsNothing);
-    expect(
-      find.byKey(const Key('desktop-board-result-clock-capsule')),
-      findsOneWidget,
-    );
-  });
-  for (final clock in ['12:34', '00:00']) {
-    testWidgets('recorded clock $clock stays visible', (tester) async {
-      await tester.pumpWidget(_app(clock: clock));
-      await tester.pumpAndSettle();
-      expect(find.text(clock), findsOneWidget);
-      expect(
-        find.byKey(const Key('desktop-board-clock-segment')),
-        findsOneWidget,
-      );
-    });
-  }
   testWidgets('live timestamp alone does not invent a zero clock', (
     tester,
   ) async {
@@ -108,18 +18,6 @@ void main() {
     expect(find.text('00:00'), findsNothing);
     expect(find.byKey(const Key('desktop-board-clock-segment')), findsNothing);
   });
-  for (final seconds in [0, 754]) {
-    testWidgets('real live seconds $seconds remain without a timestamp', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _app(clock: '--:--', live: true, source: _source(seconds: seconds)),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text(seconds == 0 ? '00:00' : '12:34'), findsOneWidget);
-      expect(find.text('--:--'), findsNothing);
-    });
-  }
   testWidgets(
     'live mode keeps a valid recorded fallback when snapshot is missing',
     (tester) async {

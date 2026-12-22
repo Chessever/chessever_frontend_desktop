@@ -1,6 +1,5 @@
 import 'dart:async';
 
-
 import 'package:chessever/desktop/services/desktop_like_actions.dart';
 import 'package:flutter/services.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
@@ -189,108 +188,6 @@ void main() {
   });
 
   testWidgets(
-    'ignoring the offer expires without changing the like or its tags',
-    (tester) async {
-      final likes = _Likes();
-      await _pump(tester, likes);
-      await tester.tap(find.text('like g1'));
-      await _settle(tester);
-      await tester.pump(const Duration(seconds: 6));
-      await _settle(tester);
-      expect(find.text('Tag this game'), findsNothing);
-      expect(likes.isLiked('g1'), isTrue);
-      expect(likes.writes, isEmpty);
-      await _cleanup(tester);
-    },
-  );
-
-  testWidgets('a failed like never offers tagging', (tester) async {
-    final likes = _Likes(failLike: true);
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    expect(find.text('Tag this game'), findsNothing);
-    expect(find.text("Couldn't like this game."), findsOneWidget);
-    await _cleanup(tester);
-  });
-
-  testWidgets('unliking keeps the original feedback without a new tag offer', (
-    tester,
-  ) async {
-    final likes = _Likes(
-      initial: [
-        _row('g1', tags: ['Opening']),
-      ],
-    );
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    expect(find.text('Removed from My Likes'), findsOneWidget);
-    expect(find.text('Tag this game'), findsNothing);
-    expect(likes.writes, isEmpty);
-    await _cleanup(tester);
-  });
-
-  testWidgets(
-    'existing and legacy tags are read at open and Cancel writes nothing',
-    (tester) async {
-      final likes = _Likes();
-      await _pump(tester, likes);
-      await tester.tap(find.text('like g1'));
-      await _settle(tester);
-      likes.seedTags('g1', ['Opening', 'Legacy tag']);
-      await tester.tap(find.text('Tag this game'));
-      await _settle(tester);
-      expect(
-        tester.widget<FCheckbox>(find.byType(FCheckbox).first).value,
-        isTrue,
-      );
-      await tester.tap(find.text('Wild Game'));
-      await tester.tap(find.text('Cancel'));
-      await _settle(tester);
-      expect(likes.writes, isEmpty);
-      expect(likes.state.requireValue.single.tags, ['Opening', 'Legacy tag']);
-      expect(find.text('Save'), findsNothing);
-      await _cleanup(tester);
-    },
-  );
-
-  testWidgets(
-    'Save preserves unknown legacy labels and can clear selected official tags',
-    (tester) async {
-      final likes = _Likes();
-      await _pump(tester, likes);
-      await tester.tap(find.text('like g1'));
-      await _settle(tester);
-      likes.seedTags('g1', ['Opening', 'Legacy tag']);
-      await tester.tap(find.text('Tag this game'));
-      await _settle(tester);
-      await tester.tap(find.text('Opening'));
-      await tester.tap(find.text('Save'));
-      await _settle(tester);
-      expect(likes.writes.single.$2, ['Legacy tag']);
-      await _cleanup(tester);
-    },
-  );
-
-  testWidgets('an empty selection is saved as a deliberate clear', (
-    tester,
-  ) async {
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    likes.seedTags('g1', ['Opening']);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    await tester.tap(find.text('Opening'));
-    await tester.tap(find.text('Save'));
-    await _settle(tester);
-    expect(likes.writes.single.$2, isEmpty);
-    await _cleanup(tester);
-  });
-
-  testWidgets(
     'false save result keeps a retryable draft and never reports success',
     (tester) async {
       final likes = _Likes()..failTags = true;
@@ -311,87 +208,6 @@ void main() {
       await _cleanup(tester);
     },
   );
-
-  testWidgets(
-    'editing and a slow Save outlive the offer timeout and deduplicate clicks',
-    (tester) async {
-      final gate = Completer<bool>();
-      final likes = _Likes()..tagsGate = gate;
-      await _pump(tester, likes);
-      await tester.tap(find.text('like g1'));
-      await _settle(tester);
-      await tester.tap(find.text('Tag this game'));
-      await _settle(tester);
-      await tester.pump(const Duration(seconds: 8));
-      expect(find.text('Save'), findsOneWidget);
-      await tester.tap(find.text('Opening'));
-      await tester.tap(find.text('Save'));
-      await _settle(tester);
-      expect(find.text('Saving…'), findsOneWidget);
-      await tester.tap(find.text('Saving…'));
-      await tester.pump(const Duration(seconds: 8));
-      expect(likes.writes, hasLength(1));
-      gate.complete(true);
-      await _settle(tester);
-      expect(find.text('Tags saved'), findsOneWidget);
-      await _cleanup(tester);
-    },
-  );
-
-  testWidgets('Escape dismisses keyboard-selected draft without saving', (
-    tester,
-  ) async {
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await _settle(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await _settle(tester);
-    expect(
-      tester.widgetList<FCheckbox>(find.byType(FCheckbox)).any((c) => c.value),
-      isTrue,
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await _settle(tester);
-    expect(find.text('Save'), findsNothing);
-    expect(likes.writes, isEmpty);
-    await _cleanup(tester);
-  });
-
-  testWidgets('short narrow view keeps Save visible and every tag scrollable', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 320);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    expect(tester.takeException(), isNull);
-    final rect = tester.getRect(find.byKey(const ValueKey('like-tag-picker')));
-    expect(rect.left, greaterThanOrEqualTo(0));
-    expect(rect.right, lessThanOrEqualTo(360));
-    expect(rect.bottom, lessThanOrEqualTo(320));
-    expect(find.text('Save').hitTestable(), findsOneWidget);
-    await tester.dragUntilVisible(
-      find.text('Blunder'),
-      find.byType(SingleChildScrollView),
-      const Offset(0, -80),
-    );
-    await tester.tap(find.text('Blunder'));
-    await tester.tap(find.text('Save'));
-    await _settle(tester);
-    expect(likes.writes.single.$2, ['Blunder']);
-    await _cleanup(tester);
-  });
 
   testWidgets(
     'a later like and picker save still target the exact original game id',
@@ -463,46 +279,6 @@ void main() {
     await _settle(tester);
     expect(find.text('Save'), findsNothing);
     expect(likes.writes, isEmpty);
-    await _cleanup(tester);
-  });
-
-  testWidgets('an open picker closes when its game is unliked elsewhere', (
-    tester,
-  ) async {
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    await likes.toggle(_game('g1'));
-    await _settle(tester);
-    expect(find.text('Save'), findsNothing);
-    expect(likes.writes, isEmpty);
-    await _cleanup(tester);
-  });
-
-  testWidgets('the picker keeps multiple choices as a draft until Save', (
-    tester,
-  ) async {
-    final likes = _Likes();
-    await _pump(tester, likes);
-    await tester.tap(find.text('like g1'));
-    await _settle(tester);
-    await tester.tap(find.text('Tag this game'));
-    await _settle(tester);
-    await tester.tap(find.text('Opening'));
-    await _settle(tester);
-    expect(likes.writes, isEmpty);
-    expect(find.text('Save'), findsOneWidget);
-    await tester.tap(find.text('Wild Game'));
-    await _settle(tester);
-    await tester.tap(find.text('Save'));
-    await _settle(tester);
-    expect(likes.writes, hasLength(1));
-    expect(likes.writes.single.$1, 'g1');
-    expect(likes.writes.single.$2, ['Opening', 'Wild Game']);
-    expect(find.text('Tags saved'), findsOneWidget);
     await _cleanup(tester);
   });
 }

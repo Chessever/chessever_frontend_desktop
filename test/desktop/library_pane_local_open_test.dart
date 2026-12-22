@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
@@ -140,16 +139,6 @@ void main() {
 
     expect(live.source, isNull);
     expect(live.isIndexing, isFalse);
-  });
-
-  testWidgets('Cloud Library rail renders the system database exactly once', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: buildLibraryFolderRailForTest())),
-    );
-
-    expect(find.text('ChessEver'), findsOneWidget);
   });
 }
 

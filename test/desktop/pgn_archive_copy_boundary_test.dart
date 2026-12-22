@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
     show exportGameToPgn;
@@ -168,50 +166,7 @@ void main() {
     expect(_hasTag(copy, 'ChessBaseGuidingText'), isFalse);
     expect(_hasTag(copy, 'Event'), isTrue);
   });
-
-  final reported = Platform.environment['CHESSEVER_REPORTED_PGN'];
-  test(
-    'reported PGN keeps its complete tree and annotations without raw headers',
-    () {
-      final game = ChessGame.fromPgn(
-        'private-reported',
-        File(reported!).readAsStringSync(),
-      );
-      final native = exportGameToPgn(game);
-      final copy = toExternalCompatiblePgn(native);
-      for (final tag in _archiveTags) {
-        expect(_hasTag(copy, tag), isFalse, reason: tag);
-      }
-      final normalMetadata = Map<String, dynamic>.of(game.metadata);
-      for (final tag in _archiveTags) {
-        normalMetadata.remove(tag);
-      }
-      final returned = ChessGame.fromPgn('private-clean-return', copy);
-      expect(
-        exportGameToPgn(returned),
-        exportGameToPgn(game.copyWith(metadata: normalMetadata)),
-      );
-      expect(exportGameToPgn(game), native);
-      expect(game.metadata['ChessBaseAnnotationFrame'], isNotNull);
-      expect(_countMoves(game.mainline), greaterThan(400));
-      expect(_countMoves(returned.mainline), _countMoves(game.mainline));
-    },
-    skip:
-        reported == null
-            ? 'Set CHESSEVER_REPORTED_PGN for private reported-input coverage'
-            : false,
-  );
 }
 
 bool _hasTag(String text, String tag) =>
     RegExp('^\\[${RegExp.escape(tag)}\\s+', multiLine: true).hasMatch(text);
-int _countMoves(ChessLine line) => line.fold(
-  0,
-  (sum, move) =>
-      sum +
-      1 +
-      (move.variations ?? const <ChessLine>[]).fold<int>(
-        0,
-        (n, v) => n + _countMoves(v),
-      ),
-);

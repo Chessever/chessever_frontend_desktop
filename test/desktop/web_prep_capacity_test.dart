@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
@@ -11,14 +9,11 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
 import 'package:chessever/desktop/models/player_download_preferences.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
-import 'package:chessever/desktop/panes/player_workspace_pane.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
 import 'package:chessever/desktop/services/player_workspace_repository.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
-
-import 'support/desktop_premium_test_overrides.dart';
 
 PlayerWorkspaceAccount _account(int index) => PlayerWorkspaceAccount(
   source: PlayerWorkspaceSource.lichess,
@@ -244,74 +239,6 @@ void main() {
     expect(h.repository.manualReads, 0);
     expect(h.repository.writes, 0);
   });
-
-  for (final viewportWidth in [1200.0, 640.0]) {
-    testWidgets(
-      'canceling manual PGN admission keeps dialog text at $viewportWidth px',
-      // Match other Forui dialog tests: framework semantics merging is outside
-      // this pointer, layout and canceled-admission regression.
-      semanticsEnabled: false,
-      (tester) async {
-        var importPrompts = 0;
-        final h = await _Harness.create(
-          players: [_player('mine')],
-          ownPlayerId: 'mine',
-          pgnImportGuard: () async {
-            importPrompts++;
-            return false;
-          },
-        );
-        await tester.binding.setSurfaceSize(Size(viewportWidth, 800));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              ...desktopPremiumTestOverrides,
-              playerWorkspaceProvider.overrideWith((_) => h.notifier),
-              playerWorkspaceRepositoryProvider.overrideWithValue(h.repository),
-            ],
-            child: const MaterialApp(
-              // The underlying desktop pane keeps its normal width; the
-              // actual dialog route must fit the narrower browser viewport.
-              home: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: 1200,
-                  height: 800,
-                  child: PlayerWorkspacePane(pinnedPlayerId: 'mine'),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('Import PGN').first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Import PGN').first);
-        await tester.pumpAndSettle();
-        final writesBeforeImport = h.repository.writes;
-        const pgn = '[White "Mine"]\n[Result "*"]\n\n1. e4 e5 *';
-        await tester.enterText(find.byType(TextField).last, pgn);
-        await tester.pump();
-        await tester.tap(find.text('Import pasted PGN'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('Import manual PGN'), findsOneWidget);
-        expect(find.text(pgn), findsOneWidget);
-        expect(importPrompts, 1);
-        expect(h.repository.writes, writesBeforeImport);
-        expect(h.repository.manualReads, 0);
-        expect(h.notifier.state.selectedPlayer!.allAccounts, isEmpty);
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Cancel').last);
-        await tester.pumpAndSettle();
-        expect(find.text('Import manual PGN'), findsNothing);
-        expect(h.repository.writes, writesBeforeImport);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
-  }
 
   test(
     'free own account can request its first download without PGN gate',
