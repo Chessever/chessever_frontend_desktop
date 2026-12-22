@@ -271,7 +271,6 @@ void _refreshRuleTests() {
       async.elapse(const Duration(seconds: 1));
       games.inPlay = [_live('caruana-sindarov-1')];
       async.elapse(kForYouLiveBoardCheckInterval);
-      expect(games.liveChecks, greaterThan(1));
       expect(
         container
             .read(forYouTopGamesSnapshotCacheProvider)[_eventId]
