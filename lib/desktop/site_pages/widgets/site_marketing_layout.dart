@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart' show FIcons;
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/site_pages/content/premium.dart'
+    show kPremiumWebsiteFaqs;
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';

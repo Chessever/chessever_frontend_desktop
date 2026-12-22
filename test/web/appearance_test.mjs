@@ -101,3 +101,35 @@ test('navigation drops the old SEO tags and keeps the browser theme color', t =>
   events.dispatchEvent(new Event('chessever-location'));
   assert.deepEqual(removed, ['description']);
 });
+
+test('a filter that only rewrites the address keeps the page title', t => {
+  const title = { nodeType: 1 };
+  const head = {
+    childNodes: [
+      { nodeType: 8, data: 'public-seo-start' }, title,
+      { nodeType: 1, name: 'description', remove() {} },
+      { nodeType: 8, data: 'public-seo-end' },
+    ],
+    append() {},
+  };
+  const location = new URL('https://chessever.com/reports');
+  const events = new EventTarget();
+  Object.assign(globalThis, {
+    document: {
+      title: 'Reports | ChessEver', head, baseURI: location.origin + '/',
+      querySelector: selector => selector === 'title' ? title : null,
+      createElement: () => ({}),
+    },
+    window: events, location,
+    MutationObserver: class { observe() {} disconnect() {} },
+  });
+  t.after(() => {
+    for (const name of ['document', 'window', 'location', 'MutationObserver']) {
+      delete globalThis[name];
+    }
+  });
+  installHomeMetadata();
+  location.search = '?eco=B90';
+  events.dispatchEvent(new CustomEvent('chessever-location', { detail: 'Reports | ChessEver' }));
+  assert.equal(document.title, 'Reports | ChessEver');
+});

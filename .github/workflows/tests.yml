@@ -1,0 +1,205 @@
+# The full test suite: Flutter in shards, the browser tests, the web Worker
+# tests, and the files known to hang. `Result` compares every failure with
+# test/ci/known_failures.txt and is the job to read. Start it for a pushed
+# branch with scripts/ci_tests.sh.
+#
+# This workflow uses no secrets and deploys nothing.
+name: Tests
+run-name: Tests on ${{ github.ref_name }}${{ inputs.request_id && format(' [{0}]', inputs.request_id) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Set by scripts/ci_tests.sh to find its own run
+        type: string
+        default: ""
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The release web-deploy.yml builds with. Desktop releases use the current
+  # stable instead (Windows: a pinned main commit).
+  FLUTTER_VERSION: 3.51.0-0.1.pre
+  FLUTTER_CHANNEL: beta
+
+jobs:
+  flutter:
+    name: Flutter ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Six, because the organization's repositories share 20 parallel jobs
+        # and the web deploy and releases need some of them.
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - &checkout
+        name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &flutter
+        name: Set up Flutter
+        uses: ./.github/actions/setup-flutter
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          # Its own caches, so a test run never fills one a deploy builds from.
+          cache-key: "tests-flutter-:os:-:channel:-:version:-:arch:-:hash:"
+          pub-cache-key: "tests-pub-:os:-:channel:-:version:-:arch:-:hash:"
+
+      # Flutter compiles cnativeapi for the host before it runs any test.
+      - &headers
+        name: Install native headers
+        # A slow mirror once took four minutes over this, so give up and retry.
+        run: |
+          install() {
+            sudo timeout 60 apt-get update &&
+              sudo timeout 120 apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends pkg-config libgtk-3-dev libx11-dev libxi-dev
+          }
+          install || { sudo dpkg --configure -a; install; } || { sudo dpkg --configure -a; install; }
+
+      - &packages
+        name: Get Flutter packages
+        run: flutter pub get
+
+      - name: Test
+        run: python3 scripts/ci/run_tests.py shard --index "$SHARD" --total "$TOTAL" --limit 1320
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-shard-${{ matrix.shard }}
+          path: build/test-results
+          retention-days: 7
+          overwrite: true
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *flutter
+      - *headers
+      - *packages
+
+      - name: Test
+        run: |
+          python3 test/web_browser/serve_wasm.py &
+          python3 scripts/ci/run_tests.py browser --limit 1320
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-browser
+          path: build/test-results
+          retention-days: 7
+          overwrite: true
+
+  hangs:
+    name: Known hangs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *flutter
+      - *headers
+      - *packages
+
+      - name: Test each file alone
+        run: python3 scripts/ci/run_tests.py hangs --limit 150
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-hangs
+          path: build/test-results
+          retention-days: 7
+          overwrite: true
+
+  worker:
+    name: Web Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Test
+        run: python3 scripts/ci/run_tests.py worker --limit 300
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-worker
+          path: build/test-results
+          retention-days: 7
+          overwrite: true
+
+  result:
+    name: Result
+    needs: [flutter, browser, hangs, worker]
+    # Also after a crashed job, which must turn this red.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # History without old file contents, to compare with the point on main
+      # this branch started from.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Test the verdict itself
+        run: python3 test/ci/test_merge_test_results.py
+
+      - name: Fetch the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+
+      - name: Compare with the known failures
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/merge_test_results.py results --out report.txt
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report
+          path: report.txt
+          retention-days: 30
+          overwrite: true

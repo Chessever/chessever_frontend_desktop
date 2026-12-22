@@ -48,9 +48,6 @@ bool _shouldPersistCloudEval(CloudEval eval) {
   );
 }
 
-// REMOVED: Hardcoded limit - now we use all PVs that were requested
-// const int _kMaxPrincipalVariations = 3;
-
 enum ChessboardView { favScorecard, tour, countryman, playerProfile, forYou }
 
 final chessboardViewFromProviderNew = StateProvider<ChessboardView>((ref) {
@@ -2928,8 +2925,7 @@ class ChessBoardScreenNotifierNew
         return;
       }
 
-      // NEW APPROACH: Commit the move to the navigator instead of just exploring
-      // This makes PV moves part of the permanent analysis history
+      // Commit the move to the navigator so PV moves stay in the analysis history.
       if (_analysisNavigator != null) {
         _releaseLog('🎯 PLAY VARIANT FORWARD: Committing move to navigator');
         final (positionAfterMove, san) = currentState.analysisState.position
@@ -3105,8 +3101,7 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    // NEW APPROACH: If no active variant pointer, use navigator undo
-    // This handles moves that were committed (via forward PV or manual board moves)
+    // With no variant pointer, undo through the navigator: the move was committed there.
     if (currentState.variantMovePointer.isEmpty ||
         currentState.selectedVariantIndex == null) {
       _releaseLog(
@@ -3431,8 +3426,6 @@ class ChessBoardScreenNotifierNew
     await goToMove(freshState.currentMoveIndex - 1);
     return true;
   }
-
-  // REMOVED: toggleAnalysisMode - analysis mode is always active and cannot be toggled
 
   Future<void> _initializeAnalysisBoard() async {
     if (_analysisGame != null) {
@@ -6598,8 +6591,8 @@ class ChessBoardScreenNotifierNew
               ? primaryPvs.first.mate
               : null; // Use engine mate directly, null if no mate
 
-      // BUG FIX: Validate mate=0 - only allow it if position is actually checkmate
-      // This fixes the bug where "M" appears on regular positions
+      // mate=0 is only real in checkmate; otherwise the board would show "M" on an
+      // ordinary position.
       final int? mateScore =
           (rawMateScore == 0 && !position.isCheckmate)
               ? null // Invalid mate=0, treat as regular position
@@ -6716,7 +6709,7 @@ class ChessBoardScreenNotifierNew
         _activeEvalKey = null;
         _activeEvalStartTime = null; // Clear start time on completion
 
-        // FINAL SAFETY: Ensure loading spinner stops when the search completes
+        // Stop the loading spinner when the search completes.
         final finalState = state.value;
         if (finalState != null && finalState.isEvaluating) {
           state = AsyncValue.data(finalState.copyWith(isEvaluating: false));

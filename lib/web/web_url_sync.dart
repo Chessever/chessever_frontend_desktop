@@ -13,12 +13,14 @@ import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart'
     show phoneHomePageProvider;
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart'
@@ -267,7 +269,11 @@ class WebUrlSync {
                 .read(eventPreviewByTabProvider)[tabs.activeId]
                 ?.opening
                 ?.groupId ??
-            container.read(eventLocationByTabProvider)[tabs.activeId]?.slug,
+            switch (container.read(eventLocationByTabProvider)[tabs.activeId]) {
+              // Editions of a series are separate workspaces.
+              final event? => '${event.slug}?${event.edition ?? ''}',
+              null => null,
+            },
       TabKind.tournamentDetail =>
         container.read(tournamentByTabIdProvider)[tabs.activeId]?.id,
       TabKind.collectionWorkspace =>
@@ -338,7 +344,18 @@ class WebUrlSync {
     } else {
       web.window.history.pushState(state, '', url);
     }
-    web.window.dispatchEvent(web.Event('chessever-location'));
+    // The page's own title goes along: web/home_seo.js clears the first
+    // page's metadata here, and Flutter rewrites only a title that changed.
+    final title = _container?.read(desktopPageTitleProvider);
+    final appName = DesktopBuildIdentity.current.displayName;
+    web.window.dispatchEvent(
+      web.CustomEvent(
+        'chessever-location',
+        web.CustomEventInit(
+          detail: (title == null ? appName : '$title | $appName').toJS,
+        ),
+      ),
+    );
   }
 
   static Future<void> start(
@@ -589,6 +606,8 @@ class WebUrlSync {
         _selectHomePage(container, uri);
         await openDesktopWebLocation(uri, container);
       }
+      // Reopening an address is not a step of its own.
+      container.read(desktopWebPushNextLocationProvider.notifier).state = false;
       final generated = container.read(desktopWebLocationProvider);
       final restoredPath =
           _usesCanonicalPath(generated) || isRetiredWebLocation(uri)

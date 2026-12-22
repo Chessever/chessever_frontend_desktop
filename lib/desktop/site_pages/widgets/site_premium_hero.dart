@@ -619,6 +619,7 @@ class SitePremiumUnlocks extends StatelessWidget {
     required this.width,
     required this.tone,
     required this.pictured,
+    this.websitePrices = true,
   });
 
   final double width;
@@ -626,6 +627,9 @@ class SitePremiumUnlocks extends StatelessWidget {
 
   /// Phones draw the first two benefits, unless the first screen already did.
   final bool pictured;
+
+  /// False where Apple sells the plans, in the buyer's own currency.
+  final bool websitePrices;
 
   @override
   Widget build(BuildContext context) {
@@ -717,12 +721,14 @@ class SitePremiumUnlocks extends StatelessWidget {
             tone: tone,
             size: width >= 640 ? 16 : 15,
           ),
-          const SizedBox(height: 22),
-          Text(
-            'Prices in USD. Confirm the final amount and availability at '
-            'checkout.',
-            style: TextStyle(color: tone.quiet, fontSize: 12.5, height: 1.5),
-          ),
+          if (websitePrices) ...[
+            const SizedBox(height: 22),
+            Text(
+              'Prices in USD. Confirm the final amount and availability at '
+              'checkout.',
+              style: TextStyle(color: tone.quiet, fontSize: 12.5, height: 1.5),
+            ),
+          ],
         ],
       ),
     );

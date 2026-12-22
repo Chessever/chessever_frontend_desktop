@@ -1,0 +1,198 @@
+@TestOn('mac-os')
+library;
+
+import 'package:chessever/desktop/panes/settings_pane.dart';
+import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/site_pages/content/premium.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'support/phone_screenshots.dart';
+
+/// The Mac App Store edition must never show the website's prices or lead to
+/// its checkout (App Review 3.1.1).
+void main() {
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues(const {});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'test',
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+    );
+    await loadPhoneFonts();
+    await loadPremiumSerif();
+  });
+  setUp(() => debugIsMacAppStoreOverride = true);
+  tearDown(() => debugIsMacAppStoreOverride = null);
+
+  for (final size in const [Size(1240, 900), Size(760, 900)]) {
+    testWidgets('Premium sells only Apple’s plans at ${size.width}', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      var websiteReads = 0;
+      final opened = <Uri>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            subscriptionProvider.overrideWith(
+              (_) => SubscriptionNotifier.stub(SubscriptionState()),
+            ),
+            // During the holiday sale, when the website page is loudest.
+            sitePremiumClockProvider.overrideWithValue(
+              () => DateTime.utc(2026, 12, 22),
+            ),
+            sitePremiumPricesProvider.overrideWith((_) async {
+              websiteReads++;
+              return SitePremiumPrices(DesktopPricing.prices[1]!);
+            }),
+            lifetimeSeatsProvider.overrideWith((_) async {
+              websiteReads++;
+              return 91;
+            }),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SitePageView(
+                document: kPremiumPage,
+                onOpenLink: (_, uri) async => opened.add(uri),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(MacAppStorePlans), findsOneWidget);
+      expect(find.byType(WebPremiumCheckoutButton), findsNothing);
+      expect(websiteReads, 0);
+      final shown = <String>{};
+      final scroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      while (true) {
+        for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+          shown.add(text.text.toPlainText());
+        }
+        final position = scroll.position;
+        if (position.pixels >= position.maxScrollExtent) break;
+        position.jumpTo(
+          (position.pixels + 500).clamp(0, position.maxScrollExtent),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final page = shown.join('\n');
+      expect(page, contains('Questions about Premium'));
+      for (final banned in [r'$', 'gift', 'Lifetime', 'checkout', '27%']) {
+        expect(
+          page.toLowerCase(),
+          isNot(contains(banned.toLowerCase())),
+          reason: banned,
+        );
+      }
+      expect(opened, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets('the Gift page sells nothing and names no other place to buy', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: SiteGiftPage())),
+        ),
+      ),
+    );
+    expect(find.textContaining('can’t be bought'), findsOneWidget);
+    expect(find.textContaining('web app'), findsNothing);
+    expect(find.textContaining(r'$'), findsNothing);
+  });
+
+  testWidgets('Settings keeps Premium in the app and lists no gift', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: WidgetsApp(
+          color: const Color(0xFF141416),
+          builder:
+              (_, _) =>
+                  const SingleChildScrollView(child: SettingsImportantLinks()),
+        ),
+      ),
+    );
+    expect(find.text('Gift Premium'), findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsImportantLinks)),
+    );
+    await tester.tap(find.text('Premium'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(container.read(desktopWebLocationProvider), '/premium');
+  });
+
+  test('Premium and Account links stay in the app', () {
+    String? at(String link) =>
+        desktopAttachmentLocation(Uri.parse(link))?.location.path;
+    const promo = 'https://chessever.com/premium?promo_code=ROOK&action=buy';
+    const account = 'https://chessever.com/account';
+    expect(at(promo), '/premium');
+    expect(desktopAttachmentLocation(Uri.parse(promo))!.website, isFalse);
+    expect(at(account), endsWith('/settings'));
+    // The website downloads still sell on the website.
+    debugIsMacAppStoreOverride = false;
+    expect(desktopAttachmentLocation(Uri.parse(promo))!.website, isTrue);
+    expect(at(account), isNull);
+  });
+
+  test('no link opens a website purchase page in the browser', () async {
+    for (final link in [
+      'https://chessever.com/premium',
+      'https://www.chessever.com/premium/',
+      'https://app.chessever.com/premium?view=plans&interval=year',
+      'https://chessever.com/app/premium',
+      'https://www.chessever.com/webapp/premium',
+      'https://chessever.com/gift',
+      'https://chessever.com/pricing?action=checkout',
+    ]) {
+      expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
+      expect(
+        await launchDesktopAttachmentWebsite(Uri.parse(link)),
+        isFalse,
+        reason: link,
+      );
+    }
+    for (final link in [
+      'https://chessever.com/terms-of-use',
+      'https://chessever.com/news/premium-chess-league',
+      'https://example.com/premium',
+    ]) {
+      expect(isWebsitePurchasePage(Uri.parse(link)), isFalse, reason: link);
+    }
+  });
+}

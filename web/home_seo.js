@@ -90,8 +90,11 @@ export function installHomeMetadata() {
     const expected = active?.title ?? initialPage;
     if (expected && document.title === 'ChessEver' && document.title !== expected) document.title = expected;
   });
-  function sync() {
+  function sync(event) {
     const url = new URL(location.href);
+    // The app names its page with each address. Flutter only writes a title
+    // that changed, so it would not repair one reset here (a Reports filter).
+    const appTitle = event?.detail || 'ChessEver';
     if (initialPage) {
       if (url.pathname + url.search === initialUrl) {
         observer.observe(title, { childList: true, characterData: true, subtree: true });
@@ -103,7 +106,7 @@ export function installHomeMetadata() {
       for (const node of initialTags) {
         if (node.name !== 'theme-color') node.remove();
       }
-      if (document.title === initialPage) document.title = 'ChessEver';
+      if (document.title === initialPage) document.title = appTitle;
       initialPage = null;
       document.head.append(description);
     }
@@ -114,7 +117,7 @@ export function installHomeMetadata() {
     const initial = !active && next &&
       document.head.querySelector('link[data-home-seo]')?.href === next.canonical;
     observer.disconnect();
-    if (active && document.title === active.title) document.title = 'ChessEver';
+    if (active && document.title === active.title) document.title = appTitle;
     if (!initial) document.head.querySelectorAll('[data-home-seo]').forEach(node => node.remove());
     active = next;
     if (!active) {

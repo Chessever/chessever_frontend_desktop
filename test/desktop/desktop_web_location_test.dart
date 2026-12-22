@@ -865,6 +865,42 @@ void main() {
       );
     });
 
+    test('another edition of an event gets its own Back step', () {
+      bool replaces(String from, String to) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.eventDetail,
+        nextKind: TabKind.eventDetail,
+        previousPath: from,
+        nextPath: to,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      const event = '/events/open';
+      expect(
+        replaces('$event/games?edition=2025', '$event/games?edition=2024'),
+        isFalse,
+      );
+      expect(replaces('$event/games?edition=2025', '$event/games'), isFalse);
+      // The same page, naming its edition or changing its section.
+      expect(
+        replaces('$event/games', '$event/games?edition=2025&tour=a'),
+        isTrue,
+      );
+      expect(
+        replaces('$event/games?edition=2025', '$event/about?edition=2025'),
+        isTrue,
+      );
+    });
+
+    test('an edition picked over the unnamed current one is noticed', () {
+      EventLocation at(String path) => parseEventLocation(Uri.parse(path))!;
+      final current = at('/events/open/games');
+      final older = at('/events/open/games?edition=2024');
+      expect(opensAnotherEdition(current, older, shown: '2025'), isTrue);
+      expect(opensAnotherEdition(current, older, shown: '2024'), isFalse);
+      expect(opensAnotherEdition(current, older, shown: null), isFalse);
+      expect(opensAnotherEdition(current, current, shown: '2025'), isFalse);
+    });
+
     test(
       'replaces in-page tabs, filters, rounds, dates, and same-board updates',
       () {

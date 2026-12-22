@@ -6,6 +6,7 @@ import 'package:chessever/desktop/services/library_book_publication.dart';
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/widgets/library/image_drop_zone.dart';
 import 'package:chessever/desktop/widgets/library/library_book_dialog.dart';
+import 'package:chessever/desktop/widgets/library/library_game_videos.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
@@ -322,9 +323,9 @@ void main() {
         await _tap(tester, 'Continue');
         publisher.onServer = _withVideos(const {'a': _clipA});
         await _tap(tester, 'Submit');
-        final saved = publisher.saves.single.metadata;
-        expect(saved.gameVideos, {'a': _clipA, 'b': _clipB});
-        expect(saved.toJson().containsKey('gameVideoLanguages'), isFalse);
+        final body = publisher.saves.single.metadata.toJson();
+        expect(body['gameVideos'], {'b': _clipB});
+        expect(body.containsKey('gameVideoLanguages'), isFalse);
       },
     );
 
@@ -351,23 +352,158 @@ void main() {
       },
     );
 
-    test('a merge applies only what the author added, changed or removed', () {
+    testWidgets(
+      'removing one of two videos sends null for that game only',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher =
+            _Publisher()
+              ..publication = _withVideos(const {'a': _clipA, 'b': _clipB});
+        await _pump(tester, publisher);
+        final form = tester.widget<LibraryGameVideos>(
+          find.byType(LibraryGameVideos),
+        );
+        form.onLanguagesChanged(const {'a': 'tr'});
+        form.onChanged(const {'b': _clipB});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        final body = publisher.saves.single.metadata.toJson();
+        expect(body['gameVideos'], {'a': null});
+        // Its language goes with it.
+        expect(body.containsKey('gameVideoLanguages'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'a video added and removed again sends nothing',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher =
+            _Publisher()..publication = _withVideos(const {'a': _clipA});
+        await _pump(tester, publisher);
+        LibraryGameVideos form() =>
+            tester.widget(find.byType(LibraryGameVideos));
+        form().onChanged(const {'a': _clipA, 'b': _clipB});
+        await tester.pump();
+        form().onChanged(const {'a': _clipA});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        final body = publisher.saves.single.metadata.toJson();
+        expect(body.containsKey('gameVideos'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'an old draft with a whole map brings no video back',
+      semanticsEnabled: false,
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'library_book.draft.folder': jsonEncode({
+            'title': 'Half-done study',
+            'author': 'Owner',
+            'about': 'A chess study',
+            'gameVideos': {'gone': _clipB},
+          }),
+        });
+        final publisher =
+            _Publisher()..publication = _withVideos(const {'a': _clipA});
+        await _pump(tester, publisher);
+        await _tap(tester, 'Continue');
+        await _tap(tester, 'Submit');
+        final body = publisher.saves.single.metadata.toJson();
+        expect(body['title'], 'Half-done study');
+        expect(body.containsKey('gameVideos'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'an edit undone after a save that failed to answer is still sent',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher =
+            _Publisher()
+              ..publication = _withVideos(const {'a': _clipA})
+              ..fail = true;
+        await _pump(tester, publisher);
+        LibraryGameVideos form() =>
+            tester.widget(find.byType(LibraryGameVideos));
+        form().onChanged(const {'a': _clipA, 'b': _clipB});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        // The server may have stored it. Taking it off again must say so.
+        publisher.fail = false;
+        form().onChanged(const {'a': _clipA});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        expect(publisher.saves.last.metadata.toJson()['gameVideos'], {
+          'b': null,
+        });
+      },
+    );
+
+    testWidgets(
+      'a language returns with a video put back after an unanswered removal',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher =
+            _Publisher()
+              ..publication = const LibraryBookPublication(
+                status: 'draft',
+                bookId: 'book-1',
+                gameCount: 3,
+                metadata: LibraryBookMetadata(
+                  title: 'My study',
+                  author: 'Owner',
+                  about: 'A chess study',
+                  gameVideos: {'a': _clipA},
+                  gameVideoLanguages: {'a': 'en'},
+                ),
+              )
+              ..fail = true;
+        await _pump(tester, publisher);
+        LibraryGameVideos form() =>
+            tester.widget(find.byType(LibraryGameVideos));
+        form().onChanged(const {});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        publisher.fail = false;
+        form().onChanged(const {'a': _clipA});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        final body = publisher.saves.last.metadata.toJson();
+        expect(body['gameVideos'], {'a': _clipA});
+        expect(body['gameVideoLanguages'], {'a': 'en'});
+      },
+    );
+
+    test('a save names only what the author added, changed or removed', () {
       expect(
-        mergeGameVideoEdits(
+        gameVideoChanges(
           loaded: const {'a': _clipA, 'b': _clipB, 'c': _clipC},
           edited: const {'a': _clipC, 'c': _clipC, 'd': _clipB},
-          latest: const {'a': _clipA, 'b': _clipB, 'c': _clipA, 'e': _clipA},
         ),
-        {'a': _clipC, 'c': _clipA, 'd': _clipB, 'e': _clipA},
+        {'a': _clipC, 'b': null, 'd': _clipB},
       );
-      // The last video taken off is still sent, as an empty map.
+      expect(gameVideoChanges(loaded: const {'a': _clipA}, edited: const {}), {
+        'a': null,
+      });
+      expect(gameVideoChanges(loaded: null, edited: const {}), isNull);
+    });
+
+    test('a draft edit counts only on what it was made on', () {
       expect(
-        mergeGameVideoEdits(
-          loaded: const {'a': _clipA},
-          edited: const {},
-          latest: const {'a': _clipA},
+        applyGameVideoDraft(
+          base: const {'removed': _clipA, 'replaced': _clipA, 'edited': _clipA},
+          edited: const {'edited': _clipB, 'added': _clipC},
+          current: const {
+            'removed': _clipA,
+            // Someone attached another video since.
+            'replaced': _clipB,
+            'other': _clipC,
+            // 'edited' was removed since.
+          },
         ),
-        isEmpty,
+        {'replaced': _clipB, 'other': _clipC, 'added': _clipC},
       );
     });
   });
