@@ -577,6 +577,35 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           retryRefresh: loading ? null : retry,
         );
       }
+      // Another section of the event on screen. The page being left already
+      // has the header, tabs and section list, so nothing is looked up first.
+      final nextTour = location.tour;
+      if (previous != null &&
+          nextTour != null &&
+          !location.combined &&
+          previous.details.card.slug == location.slug &&
+          previous.request.edition == request.edition &&
+          previous.details.tours.any((item) => item['id'] == nextTour)) {
+        final rounds =
+            active
+                ? ref.watch(initialTourRoundsProvider(nextTour)).valueOrNull
+                : null;
+        return _EventPage(
+          tabId: tabId,
+          location: location,
+          details: EventDetails.onSection(
+            previous.details,
+            tour: nextTour,
+            rounds: [
+              for (final round in rounds ?? const <Round>[])
+                {'id': round.id, 'slug': round.slug, 'title': round.name},
+            ],
+          ),
+          provisional: true,
+          pendingContent: content,
+          retryRefresh: loading ? null : retry,
+        );
+      }
       // A fresh server selection and the independent membership lookup must
       // agree. Render the normal Games pane, keeping the bare URL and its
       // original request until the catalog confirms (or corrects) the choice.
