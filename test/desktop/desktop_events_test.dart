@@ -1136,7 +1136,13 @@ void main() {
     const path =
         '/events/open~TourId/games?edition=2026&tour=TourId&round=R1&tab=bracket';
     final location = parseEventLocation(Uri.parse(path))!;
-    expect(eventLocationUri(location).toString(), path);
+    const canonical =
+        '/events/open~TourId/bracket?edition=2026&tour=TourId&round=R1';
+    expect(eventLocationUri(location).toString(), canonical);
+    expect(parseEventLocation(Uri.parse(canonical)), location);
+    final games = selectEventSection(location, EventSection.games);
+    expect(eventCoverageLocation(games, 'bracket'), location);
+    expect(eventLocationUri(games).path, '/events/open~TourId/games');
     expect(
       eventLocationUri(
         selectEventSection(location, EventSection.results),

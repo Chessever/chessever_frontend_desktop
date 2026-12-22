@@ -229,6 +229,7 @@ test('apex canonicalization preserves functional queries and OAuth returns', asy
       '/events/titled-tuesday/about?edition=2026', 307],
     ['/events/titled-tuesday/games?tour=abc&tab=about',
       '/events/titled-tuesday/about?tour=abc', 307],
+    ['/events/cup/games?tour=abc&tab=bracket&round=2', '/events/cup/bracket?tour=abc&round=2', 307],
     ['/calendar?date=2026-12-14&utm_medium=example', '/calendar?date=2026-12-14', 308],
     ['/calendar?date=2026-12-14', '/events?filter=fide&date=2026-12-14', 308],
   ];

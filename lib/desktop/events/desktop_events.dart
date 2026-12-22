@@ -199,8 +199,12 @@ EventLocation? parseEventLocation(Uri uri) {
   }
   final slug = parts[1];
   if (slug.isEmpty || slug == 'chesscom' || slug.contains('/')) return null;
+  // Bracket has its own public path but uses Games coverage in the API.
+  final bracket = parts.length == 3 && parts[2] == 'bracket';
   final EventSection? section;
-  if (parts.length == 2) {
+  if (bracket) {
+    section = EventSection.games;
+  } else if (parts.length == 2) {
     section = switch (uri.queryParameters['tab']) {
       'home' || 'about' => EventSection.about,
       _ => null,
@@ -213,7 +217,7 @@ EventLocation? parseEventLocation(Uri uri) {
     if (section == null) return null;
   }
   final query = uri.queryParameters;
-  final coverage = query['tab'];
+  final coverage = bracket ? 'bracket' : query['tab'];
   return (
     slug: slug,
     section: section,
@@ -240,20 +244,25 @@ EventLocation? parseEventLocation(Uri uri) {
   );
 }
 
-Uri eventLocationUri(EventLocation location) => _path(
-  [
-    'events',
-    location.slug,
-    if (location.section case final section?) section.name,
-  ],
-  {
-    if (location.edition case final edition?) 'edition': edition,
-    if (location.tour case final tour?) 'tour': tour,
-    if (location.round case final round?) 'round': round,
-    if (location.coverage case final coverage?) 'tab': coverage,
-    if (location.combined) 'combined': '1',
-  },
-);
+Uri eventLocationUri(EventLocation location) {
+  final bracket =
+      location.section == EventSection.games && location.coverage == 'bracket';
+  return _path(
+    [
+      'events',
+      location.slug,
+      if (location.section case final section?)
+        bracket ? 'bracket' : section.name,
+    ],
+    {
+      if (location.edition case final edition?) 'edition': edition,
+      if (location.tour case final tour?) 'tour': tour,
+      if (location.round case final round?) 'round': round,
+      if (location.coverage case final coverage? when !bracket) 'tab': coverage,
+      if (location.combined) 'combined': '1',
+    },
+  );
+}
 
 EventLocation selectEventSection(
   EventLocation location,

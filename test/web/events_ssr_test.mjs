@@ -53,6 +53,16 @@ const detail = {
   entries: [{ title: '</script><script>alert(1)</script>', description: 'Event summary' }],
 };
 
+test('the bracket path loads Games coverage and keeps its canonical URL', async () => {
+  const { calls, env } = fixture(() => Response.json(detail), true);
+  const path = 'https://chessever.com/events/world-championship/bracket';
+  const response = await worker.fetch(new Request(path + '?tour=open&round=R1', {
+    headers: { Accept: 'text/html' },
+  }), env, ctx);
+  assert.equal(response.headers.get('Link'), `<${path}>; rel="canonical"`);
+  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/detail?slug=world-championship&section=games&tour=open&round=R1&tab=bracket');
+});
+
 function breadcrumbs(html) {
   return JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
 }

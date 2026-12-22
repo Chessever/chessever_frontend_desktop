@@ -44,7 +44,8 @@ export function eventDocument(request, url) {
 
   const match = /^\/events\/([^/]+)(?:\/([a-z]+))?$/.exec(path);
   if (!match) return null;
-  const [, slug, section] = match;
+  const [, slug, view] = match;
+  const section = view === 'bracket' ? 'games' : view;
   if (slug === 'chesscom' || !IDENTITY.test(slug) || (section && !Object.hasOwn(SECTIONS, section))) return null;
   const endpoint = new URL('/api/events/detail', PUBLIC_SITE);
   endpoint.searchParams.set('slug', slug);
@@ -53,7 +54,8 @@ export function eventDocument(request, url) {
     const value = query.get(key);
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
-  const suffix = section && section !== 'about' ? `/${section}` : '';
+  if (view === 'bracket') endpoint.searchParams.set('tab', 'bracket');
+  const suffix = view && view !== 'about' ? `/${view}` : '';
   return { endpoint, section, combined: query.get('combined') === '1', roster: section === 'players' && query.get('tab') === 'roster',
     canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
 }
@@ -301,6 +303,7 @@ async function detail(data, event, site) {
   const rounds = games && !combined ? picker('Round', [{ id: '', title: 'All rounds' }, ...list(data.rounds)], query.get('round') ?? '', id => {
     const next = new URLSearchParams(selection);
     if (id) next.set('round', id);
+    if (query.get('tab') === 'bracket') return route('bracket', next);
     if (coverage.includes(query.get('tab'))) next.set('tab', query.get('tab'));
     return route('games', next);
   }) : '';

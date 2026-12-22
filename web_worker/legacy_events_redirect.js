@@ -4,8 +4,8 @@ const DIRECTORY_ALIASES = new Map([
 ]);
 const BROADCAST = /^\/broadcast\/([a-z\d_~.-]+)(?:\/([a-z\d_~.-]+)(?:\/round\/([a-z\d_~.-]+))?)?$/i;
 const CALENDAR = /^\/calendar\/[a-z\d_~-]+\/[a-z\d_~-]+$/i;
-const EVENT = /^\/events\/[a-z\d_~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/i;
-const COVERAGE = new Set(['standings', 'bracket', 'players', 'board-prizes']);
+const EVENT = /^\/events\/[a-z\d_~.-]+(?:\/(?:about|games|bracket|players|results|schedule|news))?$/i;
+const COVERAGE = new Set(['standings', 'players', 'board-prizes']);
 
 function redirect(location, permanent = false) {
   return new Response(null, {
@@ -68,10 +68,10 @@ export async function legacyEventsRedirect(request, url, site, { apex = false } 
     if (destination.origin !== endpoint.origin || !EVENT.test(destination.pathname)) return null;
     if (id) {
       const tab = query.get('tab');
-      const section = tab === 'about' ? 'about' : tab === 'standings' && !round ? 'results'
+      const section = tab === 'about' || tab === 'bracket' ? tab : tab === 'standings' && !round ? 'results'
         : (tab === 'schedule' || tab === 'news') && !round ? tab : 'games';
       destination.pathname = `${destination.pathname.split('/').slice(0, 3).join('/')}/${section}`;
-      if (section === 'games') {
+      if (section === 'games' || section === 'bracket') {
         const selectedRound = round ?? query.get('round');
         if (selectedRound) destination.searchParams.set('round', selectedRound);
         if (COVERAGE.has(tab)) destination.searchParams.set('tab', tab);

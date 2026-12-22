@@ -42,6 +42,7 @@ test('resolved bookmarks retain the edition, tour and round', async (t) => {
 test('a provisional event address reopens its Schedule, News or About section', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ path: '/events/major-league/games?tour=tour' }));
   for (const [tab, target] of [
+    ['bracket', '/events/major-league/bracket?tour=tour'],
     ['schedule', '/events/major-league/schedule?tour=tour'],
     ['news', '/events/major-league/news?tour=tour'],
     ['about', '/events/major-league/about?tour=tour'],
