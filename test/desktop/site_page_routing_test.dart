@@ -117,6 +117,16 @@ void main() {
         '',
         '/titled-tuesday/earnings',
       ),
+      // The website has no page for this series, so it stays a filter.
+      (
+        '/results?series=speed-chess-championship',
+        'speed-chess-championship',
+        'past',
+        false,
+        null,
+        '',
+        null,
+      ),
       // An explicit path wins over the old selectors.
       (
         '/thursday/results?series=bullet-brawl&view=earnings',

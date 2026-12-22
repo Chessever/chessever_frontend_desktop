@@ -22,6 +22,10 @@ const chesscomEventSeries = {
   'bullet-brawl',
 };
 
+/// The series with an address of their own under [chesscomArchiveRoot]
+/// (`CHESSCOM_SERIES` in web_worker/public_routes.js).
+const chesscomArchiveSeries = {...chesscomEventSeries, 'chesscom-open'};
+
 /// The series of a recorded edition, from its id.
 String? chesscomEditionSeries(String id) =>
     id.startsWith('3-0-thursday-')

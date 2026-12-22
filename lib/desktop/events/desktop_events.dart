@@ -168,12 +168,14 @@ Uri eventDirectoryUri(EventDirectorySelection selection) {
           : selection.period == EventPeriod.past
           ? ChesscomArchiveView.results
           : ChesscomArchiveView.overview;
-  query
-    ..remove('filter')
-    ..remove('series');
+  query.remove('filter');
+  // The website serves an address of its own only for the archive's series;
+  // on any other, a reload would find no page.
+  final own = chesscomArchiveSeries.contains(selection.series);
+  if (own) query.remove('series');
   if (view != ChesscomArchiveView.overview) query.remove('status');
   return Uri(
-    path: chesscomArchivePath(view, selection.series),
+    path: chesscomArchivePath(view, own ? selection.series : null),
     queryParameters: query.isEmpty ? null : query,
   );
 }
