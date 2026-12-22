@@ -721,6 +721,7 @@ class EventDetails {
     this.tours = const [],
     this.canCombine = false,
     this.sectionCount,
+    this.keepsStandings = false,
   }) : sections = const [
          EventSection.about,
          EventSection.games,
@@ -739,8 +740,7 @@ class EventDetails {
        latestSeriesWinner = null,
        selectedEditionLabel = null,
        ticketUrl = null,
-       boardPrizes = null,
-       keepsStandings = false;
+       boardPrizes = null;
 
   /// This event as it was just shown, on another of its sections. Everything
   /// the sections share stays; what belongs to one of them is left out.

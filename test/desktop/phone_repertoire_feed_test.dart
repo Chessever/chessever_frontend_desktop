@@ -1,11 +1,15 @@
+import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_feed_view.dart';
@@ -439,7 +443,6 @@ void main() {
                   entries: [first, _position, second],
                   selectedId: _position.id,
                   subscribed: true,
-                  unionOpen: true,
                   search: '1.e4 c5',
                   onSelect: (_) {},
                   onRemove: (_) {},
@@ -599,14 +602,64 @@ void main() {
     },
   );
 
-  testWidgets('a locked feed never reads or refreshes games', (tester) async {
-    final feed = await _pump(tester, open: false, active: true);
-    expect(find.text('View plans'), findsOneWidget);
-    expect(find.byType(LiveDesktopGameCard), findsNothing);
-    await tester.pump(kRepertoireRefreshInterval);
-    expect(feed.reads, 0);
-    expect(feed.refreshes, 0);
-  });
+  for (final size in const [Size(390, 760), Size(1220, 800)]) {
+    testWidgets('without Premium at $size: 20 games, no older day, '
+        'and every open asks', (tester) async {
+      final feed = await _pump(
+        tester,
+        size: size,
+        open: false,
+        active: true,
+        nextDay: (day: DateTime(2026, 11, 20), games: [_game('previous')]),
+        data: RepertoireFeedState(
+          loaded: true,
+          hasMore: true,
+          days: [
+            (
+              day: DateTime(2026, 11, 21),
+              games: [for (var i = 0; i < 25; i++) _game('g$i')],
+            ),
+          ],
+        ),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(RepertoireFeedView)),
+      );
+      final asked = <DesktopAccessReason>[];
+      addTearDown(
+        registerDesktopPaywallPresenter(container, (
+          decision, {
+          context,
+          resume,
+          required surface,
+        }) async {
+          asked.add(decision.reason);
+          return false;
+        }),
+      );
+
+      final card = tester.widget<LiveDesktopGameCard>(
+        find.byType(LiveDesktopGameCard).first,
+      );
+      expect(card.routeGames, hasLength(kRepertoireFreePreviewGames));
+      // The menu, a drag and a new window open with this context.
+      expect(card.accessContext, kRepertoireAccessContext);
+      card.onTap!();
+      await tester.pump();
+      expect(asked, [DesktopAccessReason.premiumRepertoireGames]);
+      expect(container.read(desktopTabsProvider).tabs, isEmpty);
+
+      final unlock = find.text('Unlock all games');
+      await tester.scrollUntilVisible(
+        unlock,
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(find.text('Load older games'), findsNothing);
+      expect(feed.older, 0);
+    });
+  }
 
   testWidgets('stale unfinished rows do not offer Live first', (tester) async {
     final past = DateTime.now().subtract(const Duration(days: 3));

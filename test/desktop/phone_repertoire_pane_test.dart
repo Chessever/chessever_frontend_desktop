@@ -12,6 +12,7 @@ import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
+import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_feed_view.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -406,7 +407,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-    'gated union stays on Saved and asks before any games, a position\'s included',
+    'a free reader lands on Saved and sees every feed without being asked',
     (t) async {
       int reads = 0, asks = 0;
       await _open(
@@ -416,64 +417,19 @@ void main() {
         onAsk: () => asks++,
       );
       expect(find.text('Openings'), findsOneWidget);
+      expect(reads, 0);
       await capture(t, 'free');
-      await t.dragFrom(const Offset(50, 175), const Offset(265, 0));
-      await _settle(t);
-      expect(asks, 0);
       await _tap(t, find.text('Games'));
-      await _tap(t, find.text('Sicilian Najdorf'));
-      expect(asks, 2);
-      expect(reads, 0);
-      // Trello #1529: a saved position asks too, and reads nothing.
+      expect(find.byType(LiveDesktopGameCard), findsWidgets);
+      expect(find.byType(PhoneGameViewButton), findsOneWidget);
+      await capture(t, 'free-games');
+      await _tap(t, find.text('Saved'));
       await _tap(t, find.text('Carlsbad structure'));
-      expect(asks, 3);
-      expect(reads, 0);
-      expect(_key('repertoire_entry_strip'), findsNothing);
-      expect(find.text('Positions'), findsOneWidget);
+      expect(_key('repertoire_entry_strip'), findsOneWidget);
+      expect(find.byType(LiveDesktopGameCard), findsWidgets);
+      expect(asks, 0);
     },
   );
-  testWidgets(
-    'positions alone: a free reader stays on Saved and every way in asks',
-    (t) async {
-      int reads = 0, asks = 0;
-      await _open(
-        t,
-        premium: false,
-        openings: false,
-        onRead: () => reads++,
-        onAsk: () => asks++,
-      );
-      expect(_key('repertoire_whole'), findsNothing);
-      expect(find.text('Positions'), findsOneWidget);
-      // A swipe never reveals or requests the feed.
-      await t.dragFrom(const Offset(45, 184), const Offset(249, 0));
-      await _settle(t);
-      expect(_key('repertoire_whole'), findsNothing);
-      expect(asks, 0);
-      await _tap(t, find.text('Games'));
-      expect(asks, 1);
-      await _tap(t, find.text('Carlsbad structure'));
-      expect(asks, 2);
-      expect(reads, 0);
-      expect(_key('repertoire_entry_strip'), findsNothing);
-    },
-  );
-  testWidgets('a link naming a saved position shows its locked note', (
-    t,
-  ) async {
-    int reads = 0;
-    await _open(
-      t,
-      premium: false,
-      onRead: () => reads++,
-      request: RepertoireFocusRequest(
-        positionKey: repertoirePositionKey(repertoireLineEnd(_carlsbad)!.fen),
-      ),
-    );
-    expect(_key('repertoire_entry_strip'), findsOneWidget);
-    expect(find.text('Games in Repertoire are Premium'), findsOneWidget);
-    expect(reads, 0);
-  });
   testWidgets(
     'positions alone with Premium: edge gestures, swiping both ways',
     (t) async {

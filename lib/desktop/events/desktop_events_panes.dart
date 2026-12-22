@@ -157,7 +157,23 @@ class DesktopEventTab extends StatelessWidget {
             curve: DesktopMotion.smoothOut,
             child:
                 label.isEmpty
-                    ? const EventTabNamePending()
+                    // Takes the room of the name it most often gets.
+                    ? const Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Visibility.maintain(
+                          visible: false,
+                          child: Text(
+                            'Standings',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        EventTabNamePending(),
+                      ],
+                    )
                     : Text(
                       label,
                       textAlign: TextAlign.center,
@@ -199,10 +215,15 @@ class _BroadcastPreview {
     this.rounds,
     this.homeImage, {
     this.groupTours = const [],
+    this.roundsKnown = true,
   });
 
   final Tour tour;
   final List<Round> rounds;
+
+  /// False while the rounds are still being read. Their picker and the
+  /// Standings tab hold their places until then.
+  final bool roundsKnown;
   final String? homeImage;
 
   /// Every section of the tour's group, as the website lists them.
@@ -266,6 +287,7 @@ class _BroadcastPreview {
     // The website offers Combined for every group of several sections.
     sectionCount: catalog?.sectionCount ?? groupTours.length,
     canCombine: withSections && (catalog?.canCombine ?? groupTours.length > 1),
+    keepsStandings: !roundsKnown,
   );
 
   // The website lists the group's sections and puts the tour first when it
@@ -396,6 +418,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         tour,
         rounds ?? const [],
         preview?.card.image,
+        roundsKnown: rounds != null,
         groupTours: [
           for (final item in tours!)
             if (item.groupBroadcastId == groupId) item,
@@ -677,6 +700,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
                   tour: home.tourId,
                   rounds: const [],
                   entries: const [],
+                  keepsStandings: true,
                 ),
             broadcast: current,
             provisional: true,
@@ -844,6 +868,13 @@ class _EventPreviewPane extends ConsumerWidget {
   final bool loadingTabs;
   final bool showGamesTab;
 
+  /// An address alone says nothing, and most events have games.
+  bool get _hasGames =>
+      showGamesTab ||
+      card == null ||
+      card!.openingGroupSize != null ||
+      card!.groupIds.isNotEmpty;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
     color: context.chessColors.background,
@@ -864,22 +895,24 @@ class _EventPreviewPane extends ConsumerWidget {
               ],
             )
           else
-            Container(
-              margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
-              decoration: BoxDecoration(
-                color: context.chessColors.panel,
-                border: Border.all(color: context.chessColors.divider),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (card case final event?) _EventHero(card: event),
-                  if (loadingTabs)
-                    DesktopEventToolbar(
-                      navigation: _EventTabsPending(showGames: showGamesTab),
-                    ),
-                ],
-              ),
+            _EventHeaderFrame(
+              navigation:
+                  loadingTabs
+                      ? _EventTabsPending(
+                        showGames: showGamesTab,
+                        hasGames: _hasGames,
+                      )
+                      : null,
+              hero: switch (card) {
+                final event? => _EventHero(
+                  card: event,
+                  gameSelectorCount:
+                      _hasGames
+                          ? 1 + ((event.openingGroupSize ?? 1) > 1 ? 1 : 0)
+                          : null,
+                ),
+                null => const _EventHeroPending(),
+              },
             ),
           Expanded(child: content),
         ],
@@ -888,13 +921,123 @@ class _EventPreviewPane extends ConsumerWidget {
   );
 }
 
-class _EventTabsPending extends StatelessWidget {
-  const _EventTabsPending({this.showGames = true});
+/// The top of an event page: the way back, then the event over its tabs. The
+/// page being opened is drawn in the same frame, so nothing in it moves when
+/// the event arrives.
+class _EventHeaderFrame extends ConsumerWidget {
+  const _EventHeaderFrame({
+    required this.hero,
+    required this.navigation,
+    this.link,
+  });
 
-  final bool showGames;
+  final Widget hero;
+  final Widget? navigation;
+
+  /// The page's address, once it has one.
+  final Uri? link;
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            DesktopEventTab(
+              label: '← Events',
+              onPress:
+                  () => ref
+                      .read(desktopTabsProvider.notifier)
+                      .open(TabKind.events),
+            ),
+            if (link case final link?)
+              Flexible(child: EventCopyAction(link: link)),
+          ],
+        ),
+      ),
+      Container(
+        margin: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+        decoration: BoxDecoration(
+          color: context.chessColors.panel,
+          border: Border.all(color: context.chessColors.divider),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            hero,
+            if (navigation case final navigation?) ...[
+              Divider(height: 1, color: context.chessColors.divider),
+              DesktopEventToolbar(navigation: navigation),
+            ],
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// An event known only by its address, in the shape its header will take.
+class _EventHeroPending extends StatelessWidget {
+  const _EventHeroPending();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Skeletonizer(
+      effect: ShimmerEffect(
+        baseColor: context.chessColors.hover,
+        highlightColor: context.chessColors.raised,
+      ),
+      child: DesktopEventHero(
+        title: 'Name of the event',
+        artwork:
+            (width) => Bone(width: width, height: width * 9 / 16, uniRadius: 4),
+        details: const [
+          Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Dec 18, 2026', style: TextStyle(fontSize: 14)),
+          ),
+          Text('City, Country', style: TextStyle(fontSize: 14)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _EventTabsPending extends StatelessWidget {
+  const _EventTabsPending({this.showGames = true, this.hasGames = true});
+
+  final bool showGames;
+  final bool hasGames;
+
+  @override
+  Widget build(BuildContext context) =>
+      hasGames
+          // The tabs an event with games opens with, under their own names.
+          ? Semantics(
+            key: const ValueKey('event-tabs-shimmer'),
+            label: 'Loading event tabs',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                const DesktopEventTab(label: 'About', onPress: null),
+                DesktopEventTab(
+                  label: 'Games',
+                  selected: showGames,
+                  onPress: null,
+                ),
+                const DesktopEventTab(label: '', onPress: null),
+                const DesktopEventTab(label: 'Schedule', onPress: null),
+              ],
+            ),
+          )
+          : _bones(context);
+
+  Widget _bones(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     spacing: 8,
     children: [
@@ -998,6 +1141,11 @@ class _EventPage extends HookConsumerWidget {
                 // Until this section's rounds are known, the tab keeps the
                 // name it had on the section just left.
                 details.keepsStandings && startedTours.value.isNotEmpty);
+    // While that is being asked, an event some days in names its tab
+    // Standings already: a later section that has not begun is the exception.
+    final namedStarted =
+        started ||
+        checkingPlayed && eventBegunBefore(details.card, DateTime.now());
     if (started && tour != null && !details.keepsStandings) {
       startedTours.value.add(tour);
     }
@@ -1179,7 +1327,7 @@ class _EventPage extends HookConsumerWidget {
                     data.sections.contains(EventSection.players) &&
                     !data.showTab('players') &&
                     data.hasPlayerRoster &&
-                    started)
+                    namedStarted)
                   DesktopEventTab(
                     label: 'View roster',
                     onPress:
@@ -1268,7 +1416,7 @@ class _EventPage extends HookConsumerWidget {
     // The same Round picker in the full header and in the bar it folds into.
     final roundOption =
         (isGames || showStandings) &&
-                details.rounds.isNotEmpty &&
+                (details.rounds.isNotEmpty || details.keepsStandings) &&
                 !normalized.combined
             ? _EventOption(
               label: 'Round',
@@ -1305,7 +1453,7 @@ class _EventPage extends HookConsumerWidget {
                   !details.sections.any((s) => s.name == tab))
                 DesktopEventTab(
                   label:
-                      tab == 'standings' && !started
+                      tab == 'standings' && !namedStarted
                           ? (checkingPlayed ? '' : 'Players')
                           : tab == 'board-prizes'
                           ? 'Board Prizes'
@@ -1337,125 +1485,92 @@ class _EventPage extends HookConsumerWidget {
         round: roundOption,
         search: search is DesktopSearchField ? search : null,
       ),
-      expanded: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 18, 24, 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                DesktopEventTab(
-                  label: '← Events',
-                  onPress:
-                      () => ref
-                          .read(desktopTabsProvider.notifier)
-                          .open(TabKind.events),
-                ),
-                if (opening == null)
-                  Flexible(
-                    child: EventCopyAction(
-                      link: Uri.https(
-                        'chessever.com',
-                      ).resolveUri(eventLocationUri(normalized)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Container(
-            margin: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-            decoration: BoxDecoration(
-              color: context.chessColors.panel,
-              border: Border.all(color: context.chessColors.divider),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _EventHero(
-                  card: card,
-                  tourImage: broadcast?.image,
-                  isSeries: details.isSeries,
-                  ticketUrl: details.ticketUrl,
-                  gameSelectorCount:
-                      visibleSections.contains(EventSection.games)
-                          ? (details.editions.isEmpty ? 0 : 1) +
-                              (details.tours.length > 1 || canSelectCombined
-                                  ? 1
-                                  : 0) +
-                              (details.rounds.isEmpty ? 0 : 1)
-                          : null,
-                  search: search,
-                  roundActions: roundActions,
-                  gamesControls: gamesControls,
-                  selectors: [
-                    if (details.editions.isNotEmpty &&
-                        const {
-                          EventSection.games,
-                          EventSection.players,
-                          EventSection.results,
-                          EventSection.schedule,
-                        }.contains(section))
-                      _EventOption(
-                        label: 'Edition',
-                        items: details.editions,
-                        selection: edition,
-                        onChange:
-                            (id) => navigate((
-                              slug: card.slug,
-                              section: section,
-                              edition: id,
-                              tour: null,
-                              round: null,
-                              coverage: null,
-                              combined: false,
-                            )),
-                      ),
-                    if (canSelectCombined ||
-                        (details.tours.length > 1 &&
-                            const {
-                              EventSection.games,
-                              EventSection.players,
-                              EventSection.results,
-                              EventSection.schedule,
-                            }.contains(section)))
-                      _EventOption(
-                        label: 'Section',
-                        items: [
-                          if (canSelectCombined)
-                            {'id': combinedOption, 'title': 'Combined'},
-                          // Whole names all open with the event's own, and
-                          // the field shows only its first letters.
-                          for (final (index, label)
-                              in eventSectionLabels([
-                                for (final item in details.tours)
-                                  item['title'] as String? ?? '',
-                              ]).indexed)
-                            {'id': details.tours[index]['id'], 'title': label},
-                        ],
-                        selection: normalized.combined ? combinedOption : tour,
-                        onChange: (id) {
-                          final combined = id == combinedOption;
-                          navigate((
-                            slug: card.slug,
-                            section: section,
-                            edition: combined ? normalized.edition : edition,
-                            tour: combined ? normalized.tour : id,
-                            round: null,
-                            coverage: combined ? null : normalized.coverage,
-                            combined: combined,
-                          ));
-                        },
-                      ),
-                    if (roundOption != null) roundOption,
-                  ],
-                ),
-                Divider(height: 1, color: context.chessColors.divider),
-                DesktopEventToolbar(navigation: sectionNavigation()),
-              ],
-            ),
-          ),
-        ],
+      expanded: _EventHeaderFrame(
+        link:
+            opening == null
+                ? Uri.https(
+                  'chessever.com',
+                ).resolveUri(eventLocationUri(normalized))
+                : null,
+        navigation: sectionNavigation(),
+        hero: _EventHero(
+          card: card,
+          tourImage: broadcast?.image,
+          isSeries: details.isSeries,
+          ticketUrl: details.ticketUrl,
+          gameSelectorCount:
+              visibleSections.contains(EventSection.games)
+                  ? (details.editions.isEmpty ? 0 : 1) +
+                      (details.tours.length > 1 || canSelectCombined ? 1 : 0) +
+                      (details.rounds.isEmpty && !details.keepsStandings
+                          ? 0
+                          : 1)
+                  : null,
+          search: search,
+          roundActions: roundActions,
+          gamesControls: gamesControls,
+          selectors: [
+            if (details.editions.isNotEmpty &&
+                const {
+                  EventSection.games,
+                  EventSection.players,
+                  EventSection.results,
+                  EventSection.schedule,
+                }.contains(section))
+              _EventOption(
+                label: 'Edition',
+                items: details.editions,
+                selection: edition,
+                onChange:
+                    (id) => navigate((
+                      slug: card.slug,
+                      section: section,
+                      edition: id,
+                      tour: null,
+                      round: null,
+                      coverage: null,
+                      combined: false,
+                    )),
+              ),
+            if (canSelectCombined ||
+                (details.tours.length > 1 &&
+                    const {
+                      EventSection.games,
+                      EventSection.players,
+                      EventSection.results,
+                      EventSection.schedule,
+                    }.contains(section)))
+              _EventOption(
+                label: 'Section',
+                items: [
+                  if (canSelectCombined)
+                    {'id': combinedOption, 'title': 'Combined'},
+                  // Whole names all open with the event's own, and
+                  // the field shows only its first letters.
+                  for (final (index, label)
+                      in eventSectionLabels([
+                        for (final item in details.tours)
+                          item['title'] as String? ?? '',
+                      ]).indexed)
+                    {'id': details.tours[index]['id'], 'title': label},
+                ],
+                selection: normalized.combined ? combinedOption : tour,
+                onChange: (id) {
+                  final combined = id == combinedOption;
+                  navigate((
+                    slug: card.slug,
+                    section: section,
+                    edition: combined ? normalized.edition : edition,
+                    tour: combined ? normalized.tour : id,
+                    round: null,
+                    coverage: combined ? null : normalized.coverage,
+                    combined: combined,
+                  ));
+                },
+              ),
+            if (roundOption != null) roundOption,
+          ],
+        ),
       ),
     );
 
@@ -3018,9 +3133,10 @@ class _EventDetailLoading extends HookWidget {
         restart.cancel();
       };
     }, [attempt.value]);
-    return Center(
+    return Align(
+      alignment: Alignment.topCenter,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3073,8 +3189,8 @@ class _EventDetailSkeleton extends StatelessWidget {
   const _EventDetailSkeleton();
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 520),
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
     child: ExcludeSemantics(
       child: Skeletonizer(
         key: ValueKey('event-detail-skeleton'),
@@ -3086,18 +3202,6 @@ class _EventDetailSkeleton extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
           children: [
-            Bone(width: 260, height: 22, uniRadius: 6),
-            Bone(width: 160, height: 14, uniRadius: 4),
-            SizedBox(height: 4),
-            Row(
-              spacing: 8,
-              children: [
-                Bone(width: 62, height: 24, uniRadius: 6),
-                Bone(width: 70, height: 24, uniRadius: 6),
-                Bone(width: 67, height: 24, uniRadius: 6),
-              ],
-            ),
-            SizedBox(height: 4),
             Bone(width: double.infinity, height: 48, uniRadius: 8),
             Bone(width: double.infinity, height: 48, uniRadius: 8),
             Bone(width: double.infinity, height: 48, uniRadius: 8),

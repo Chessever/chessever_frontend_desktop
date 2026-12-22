@@ -34,7 +34,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       widget.entries.isNotEmpty && widget.unionOpen && widget.selected == null;
   late bool _opened = _games;
   bool _awaitingInitialEntries = true;
-  bool _asking = false;
   bool _editing = false;
 
   @override
@@ -46,54 +45,31 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
   @override
   void didUpdateWidget(_PhoneRepertoire oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.entries.isEmpty || !widget.unionOpen) {
+    if (widget.entries.isEmpty) {
       _games = _opened = false;
     } else if (widget.selected != null) {
       _games = false;
-    } else if (_awaitingInitialEntries) {
+    } else if (_awaitingInitialEntries && widget.unionOpen) {
       // The first account sync can arrive after the pane has mounted.
       _games = _opened = true;
     }
     if (widget.entries.isNotEmpty) _awaitingInitialEntries = false;
   }
 
-  Future<bool> _requestGames() async {
-    if (_asking) return false;
-    _asking = true;
-    try {
-      await ref.read(repertoirePremiumPromptProvider)(
-        context,
-        RepertoirePremiumAsk.games,
-      );
-      return mounted && ref.read(repertoireOpeningAccessProvider);
-    } finally {
-      _asking = false;
+  void _switch(bool games) {
+    if (games == _games || widget.entries.isEmpty || widget.selected != null) {
+      return;
     }
-  }
-
-  Future<void> _switch(bool games) async {
-    if (games == _games) return;
-    if (games && !widget.unionOpen && !await _requestGames()) return;
-    if (!mounted || widget.entries.isEmpty || widget.selected != null) return;
     setState(() {
       _games = games;
       if (games) _opened = true;
     });
   }
 
-  Future<void> _open(RepertoireEntry entry) async {
-    final open = repertoireEntryGamesOpen(
-      subscribed: ref.read(repertoireOpeningAccessProvider),
-    );
-    if (!open && !await _requestGames()) return;
-    if (!mounted || !widget.entries.any((e) => e.id == entry.id)) return;
-    widget.onSelect(entry.id);
-  }
-
   void _showSavedGame(String id) {
     if (!mounted) return;
     final entry = widget.entries.where((item) => item.id == id).firstOrNull;
-    if (entry != null) unawaited(_open(entry));
+    if (entry != null) widget.onSelect(entry.id);
   }
 
   Future<void> _add({required bool opening}) async {
@@ -230,7 +206,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
   Widget _saved() => PhoneRepertoireSaved(
     entries: widget.entries,
     subscribed: widget.subscribed,
-    onSelect: _open,
+    onSelect: (entry) => widget.onSelect(entry.id),
     onRemove: widget.onRemove,
     onRemoveMany: widget.onRemoveMany,
     onAdd: _chooseAdd,
@@ -296,21 +272,20 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (widget.unionOpen)
-                PhoneRetainedPage(
-                  index: 0,
-                  selected: _games,
-                  opened: _opened,
-                  child: RepertoireFeedView.whole(
-                    key: const ValueKey('repertoire_whole'),
-                    account: widget.account,
-                    entries: widget.entries,
-                    filters: widget.filters,
-                    active: _games && detail == null,
-                    open: widget.unionOpen,
-                    onOpenSaved: () => _switch(false),
-                  ),
+              PhoneRetainedPage(
+                index: 0,
+                selected: _games,
+                opened: _opened,
+                child: RepertoireFeedView.whole(
+                  key: const ValueKey('repertoire_whole'),
+                  account: widget.account,
+                  entries: widget.entries,
+                  filters: widget.filters,
+                  active: _games && detail == null,
+                  open: widget.unionOpen,
+                  onOpenSaved: () => _switch(false),
                 ),
+              ),
               PhoneRetainedPage(
                 index: 1,
                 selected: !_games,
@@ -330,12 +305,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
           offstage: detail != null,
           child: TickerMode(
             enabled: detail == null,
-            // Without access a tap on Games asks first. A drag must never
-            // reveal or request that feed.
-            child:
-                widget.unionOpen
-                    ? PhoneEventSwipe(tabs: tabs, child: pages)
-                    : pages,
+            child: PhoneEventSwipe(tabs: tabs, child: pages),
           ),
         ),
         if (detail != null)
@@ -355,13 +325,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
 
   @override
   Widget build(BuildContext context) {
-    final detail = widget.selected;
-    final controls =
-        detail == null
-            ? _games && widget.unionOpen
-            : repertoireEntryGamesOpen(
-              subscribed: ref.watch(repertoireOpeningAccessProvider),
-            );
+    final controls = widget.selected != null || _games;
     return ColoredBox(
       color: context.chessColors.background,
       child: Column(

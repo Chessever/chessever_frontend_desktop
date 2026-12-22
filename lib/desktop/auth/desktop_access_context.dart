@@ -63,6 +63,10 @@ enum DesktopFeature {
   /// behind it. Picking the two sides is free; reading their score and
   /// games, and opening one, is Premium (the phone's `versus_head_to_head`).
   headToHead,
+
+  /// A game found through the reader's Repertoire. The feed's first games
+  /// are free to look at; opening one, from any gesture, is Premium.
+  repertoire,
 }
 
 /// Where the user discovered the content a request acts on.
