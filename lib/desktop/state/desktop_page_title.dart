@@ -4,6 +4,8 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/rankings/federation_identities.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 
 /// The active workspace's page title for Flutter's application switcher
 /// description, which also sets the browser tab title.
@@ -27,6 +29,19 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
     }
     final code = federationIdentities[location.slug]?.$1;
     return countryRankingTitle(code, location.list, location.all) ?? tab.title;
+  }
+  if (tab.kind == TabKind.players) {
+    // The page title leaves the app (browser history, analytics), so it
+    // carries a player's public name only, never what the owner called them.
+    final playerId = playerWorkspacePlayerIdFromTab(tab);
+    if (playerId == null) return TabKind.players.defaultTitle;
+    final player = ref.watch(
+      playerWorkspaceProvider.select(
+        (state) => state.players.where((p) => p.id == playerId).firstOrNull,
+      ),
+    );
+    final name = player == null ? null : preparePublicPlayer(player)?.name;
+    return name ?? TabKind.players.defaultTitle;
   }
   if (tab.kind != TabKind.eventDetail) return tab.title;
 

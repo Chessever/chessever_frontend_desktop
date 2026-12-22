@@ -37,6 +37,8 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_calendar_directory_provider.dart';
 import 'package:chessever/desktop/state/desktop_calendar_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/screens/calendar/calendar_screen.dart';
@@ -207,16 +209,7 @@ String provisionalEventPath({
 }
 
 String desktopWebPlayerPath(String name, String identity) {
-  var display = name.trim();
-  if (display.contains(',')) {
-    final parts = display.split(',');
-    display =
-        '${parts.sublist(1).join(',').trim()} ${parts.first.trim()}'.trim();
-  }
-  var slug = display.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-  slug = slug.replaceAll(RegExp(r'^-+|-+$'), '');
-  if (slug.length > 120) slug = slug.substring(0, 120);
-  return '/player/${slug.isEmpty ? 'player' : slug}/${Uri.encodeComponent(identity)}';
+  return '/player/${playerAddressSlug(name)}/${Uri.encodeComponent(identity)}';
 }
 
 String _pathOf(String url) {
@@ -316,6 +309,19 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       return Uri(
         path: path,
         queryParameters: query.isEmpty ? null : query,
+      ).toString();
+    case TabKind.players:
+      final playerId = playerWorkspacePlayerIdFromTab(tab);
+      if (playerId == null) return '/players';
+      final player = ref.watch(
+        playerWorkspaceProvider.select(
+          (state) => state.players.where((p) => p.id == playerId).firstOrNull,
+        ),
+      );
+      if (player == null) return '/players';
+      return prepareUri(
+        player,
+        ref.watch(prepareViewByTabIdProvider.select((views) => views[tab.id])),
       ).toString();
     case TabKind.playerProfile:
       final player = ref.watch(playerProfileByTabIdProvider)[tab.id];
@@ -505,6 +511,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
       container.read(combinedTournamentSelectionProvider).contains(event.id);
   final players = container.read(playerProfileByTabIdProvider);
   final playerSections = container.read(playerProfileSectionByTabIdProvider);
+  final preparePlayers = container.read(playerWorkspacePlayerByTabIdProvider);
+  final prepareViews = container.read(prepareViewByTabIdProvider);
   final scorecards = container.read(playerScoreCardByTabIdProvider);
   final scorecardContexts = container.read(
     playerScoreCardContextByTabIdProvider,
@@ -621,6 +629,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
     restore(playerProfileSectionByTabIdProvider, playerSections);
+    restore(playerWorkspacePlayerByTabIdProvider, preparePlayers);
+    restore(prepareViewByTabIdProvider, prepareViews);
     restore(playerScoreCardByTabIdProvider, scorecards);
     restore(playerScoreCardContextByTabIdProvider, scorecardContexts);
     restore(teamScoreCardByTabIdProvider, teams);
@@ -799,6 +809,16 @@ bool shouldReplaceWebHistoryEntry({
       final nextPlayer = _playerPathIdentity(nextUri);
       return prevPlayer != null && prevPlayer == nextPlayer;
     }(),
+    // Opening a player and switching their tabs are steps; filters refine.
+    TabKind.players => () {
+      final prevPrepare = parsePrepareLocation(prevUri);
+      final nextPrepare = parsePrepareLocation(nextUri);
+      return prevPrepare != null &&
+          nextPrepare != null &&
+          prevPrepare.fideId == nextPrepare.fideId &&
+          (prevPrepare.tab ?? PrepareTab.overview) ==
+              (nextPrepare.tab ?? PrepareTab.overview);
+    }(),
     TabKind.rankings => () {
       final prevRankings = parseRankingsLocation(prevUri);
       final nextRankings = parseRankingsLocation(nextUri);
@@ -843,7 +863,6 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.teamScoreCard ||
     TabKind.library ||
     TabKind.favorites ||
-    TabKind.players ||
     TabKind.countrymen ||
     TabKind.settings ||
     TabKind.howToUse ||

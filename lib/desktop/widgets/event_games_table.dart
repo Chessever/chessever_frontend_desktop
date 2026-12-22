@@ -786,17 +786,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// of what is loaded instead of climbing forever.
   int _eventRailWindowTotal = 0;
 
-  /// The streamed/non-streamed identity of the rail's list in the last build,
-  /// plus the offset the user held when it changed.
-  ///
-  /// That identity is part of the [ListView]'s key, so changing it rebuilds the
-  /// list from scratch and a fresh [ScrollPosition] starts at zero — a
-  /// controller only restores a previous offset through `PageStorage`, which
-  /// needs a `PageStorageKey` this list deliberately does not have.
-  bool? _railStreamedListIdentity;
-  double? _railOffsetAcrossIdentityFlip;
-  int _railOffsetRestoreGeneration = 0;
-
   /// Rail entries by content id, reused across rebuilds while their signature
   /// still matches (see [_buildRoundGroupsList] and [_RailChunkSignature]).
   final Map<String, _RailEntry> _railEntryCache = <String, _RailEntry>{};
@@ -2885,20 +2874,20 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final selectedGameId = resolved.selectedGameId;
     final activeSelectionId = _highlightedGameId ?? selectedGameId;
     _pruneRowKeys(orderedGames);
-    final liveBatchKeys =
+    // The rows keep their keys while the tab is hidden and stop watching them
+    // through [_RailLiveScope]; everything else reads live rows only on screen.
+    final railBatchKeyByGameId = <String, LiveGamesBatchKey>{
+      for (final batchKey in _eventRailLiveBatchKeys(
+        activeTabId: activeTabId,
+        games: orderedGames,
+        kind: resolved.kind,
+      ))
+        for (final gameId in batchKey.gameIds) gameId: batchKey,
+    };
+    final liveBatchKeyByGameId =
         shouldStreamVisibleRail
-            ? _eventRailLiveBatchKeys(
-              activeTabId: activeTabId,
-              games: orderedGames,
-              kind: resolved.kind,
-            )
-            : const <LiveGamesBatchKey>[];
-    final liveBatchKeyByGameId = <String, LiveGamesBatchKey>{};
-    for (final batchKey in liveBatchKeys) {
-      for (final gameId in batchKey.gameIds) {
-        liveBatchKeyByGameId[gameId] = batchKey;
-      }
-    }
+            ? railBatchKeyByGameId
+            : const <String, LiveGamesBatchKey>{};
 
     final scrollSelectionKey = [
       resolved.kind.index,
@@ -3331,7 +3320,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           expansionKeys: expansionKeys,
                           expandedByGroup: expandedByGroup,
                           selectedGameId: selectedGameId,
-                          liveBatchKeyByGameId: liveBatchKeyByGameId,
+                          railBatchKeyByGameId: railBatchKeyByGameId,
+                          streaming: shouldStreamVisibleRail,
                           eventGames:
                               resolved.kind == _GameListKind.event
                                   ? allOrderedGames
@@ -3577,42 +3567,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
-  /// Keeps the user's scroll position when the rail's list identity changes.
-  ///
-  /// [streamedListIdentity] is the boolean in the rail [ListView]'s key. When
-  /// streaming pauses or resumes (window minimised/restored, Board tab hidden
-  /// or foregrounded, lifecycle change) the list is rebuilt under a new key,
-  /// its `ScrollPosition` is recreated at offset zero, and a user who was
-  /// reading board 300 of a long round is thrown back to the top. Capture the
-  /// offset while the outgoing list is still attached and restore it once the
-  /// replacement viewport exists — but only when the new list really did reset,
-  /// so a deliberate scroll or an already-preserved position is left alone.
-  void _preserveRailScrollAcrossIdentityFlip(bool streamedListIdentity) {
-    final previous = _railStreamedListIdentity;
-    _railStreamedListIdentity = streamedListIdentity;
-    if (previous == null || previous == streamedListIdentity) return;
-    if (!mounted || !_scrollController.hasClients) return;
-    final offset = _scrollController.offset;
-    if (offset <= 0.5) return;
-
-    final generation = ++_railOffsetRestoreGeneration;
-    _railOffsetAcrossIdentityFlip = offset;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || generation != _railOffsetRestoreGeneration) return;
-      final target = _railOffsetAcrossIdentityFlip;
-      _railOffsetAcrossIdentityFlip = null;
-      if (target == null || !_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      if (position.pixels > 0.5) return;
-      final clamped =
-          target
-              .clamp(position.minScrollExtent, position.maxScrollExtent)
-              .toDouble();
-      if (clamped <= 0.5) return;
-      _scrollController.jumpTo(clamped);
-    });
-  }
-
   /// Lazily renders the round-grouped rail (event/favorites kinds).
   ///
   /// Uses [ListView.builder] so a tournament round with an arbitrary number
@@ -3627,7 +3581,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required Map<String, _EventRoundExpansionKey> expansionKeys,
     required Map<String, bool> expandedByGroup,
     required String? selectedGameId,
-    required Map<String, LiveGamesBatchKey> liveBatchKeyByGameId,
+    required Map<String, LiveGamesBatchKey> railBatchKeyByGameId,
+    required bool streaming,
     required List<TournamentGameSummary> eventGames,
     required List<TournamentGameSummary> orderedGames,
     required _ResolvedEventGames resolved,
@@ -3702,7 +3657,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     _railLatestArgs = effectiveArgs;
     _railLatestKind = resolved.kind;
     _railLatestTitle = resolved.title;
-    _railLatestLiveBatchKeys = liveBatchKeyByGameId;
+    _railLatestLiveBatchKeys =
+        streaming ? railBatchKeyByGameId : const <String, LiveGamesBatchKey>{};
     const rowChunkSize = 24;
     final allMatchupIds = <String>[
       for (final group in roundGroups)
@@ -3888,7 +3844,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   kind: resolved.kind,
                   start: start,
                   games: chunk,
-                  streaming: liveBatchKeyByGameId.isNotEmpty,
                   showBoardColumn: showBoardColumn,
                   selectedGameId: selectedGameId,
                   highlightedGameId: _highlightedGameId,
@@ -3917,7 +3872,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                 )
                                 ? selectedRowKey
                                 : null,
-                        liveBatchKeyByGameId: liveBatchKeyByGameId,
+                        liveBatchKeyByGameId: railBatchKeyByGameId,
                         showBoardColumn: showBoardColumn,
                         onHighlightGame: _highlightGame,
                         onRangeHighlightGame:
@@ -3997,17 +3952,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // Entries whose round is no longer rendered drop out of the cache.
     _railEntryCache.removeWhere((id, _) => !entryIds.contains(id));
 
-    // A lazy list can retain offscreen children across parent rebuilds. Give
-    // the streamed and non-streamed trees distinct identities so hiding the
-    // Board tab disposes every cached status-cell subscription, including
-    // rows outside the current viewport. Rebuilding the list under a new key
-    // also builds a fresh [ScrollPosition], and a controller's remembered
-    // offset is only restored from `PageStorage` (which needs a
-    // `PageStorageKey` this list does not have), so the user's position is
-    // carried across the identity change explicitly.
-    final streamedListIdentity = liveBatchKeyByGameId.isNotEmpty;
-    _preserveRailScrollAcrossIdentityFlip(streamedListIdentity);
-
+    // Hiding the Board tab keeps the list, its rows and its scroll position.
+    // [_RailLiveScope] reaches every mounted row, those kept outside the
+    // viewport too, and ends its live subscription.
     return Scrollbar(
       controller: _scrollController,
       // The rail is taller than its viewport on any real event (Round 1 and
@@ -4028,17 +3975,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             }
             return false;
           },
-          child: ListView.builder(
-            key: ValueKey<bool>(streamedListIdentity),
-            controller: _scrollController,
-            physics: const DesktopScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              // An entry hands back the SAME widget instance while its content
-              // is unchanged, and the delegate's element keeps it.
-              return entries[index].widget;
-            },
+          child: _RailLiveScope(
+            streaming: streaming,
+            child: ListView.builder(
+              controller: _scrollController,
+              physics: const DesktopScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                // An entry hands back the SAME widget instance while its
+                // content is unchanged, and the delegate's element keeps it.
+                return entries[index].widget;
+              },
+            ),
           ),
         ),
       ),
@@ -6651,10 +6600,26 @@ TournamentGameSummary _watchArbitratedEventSummary(
   );
 }
 
+/// Whether the rail's rows may watch live updates: off while the Board tab is
+/// hidden or streaming is paused.
+class _RailLiveScope extends InheritedWidget {
+  const _RailLiveScope({required this.streaming, required super.child});
+
+  final bool streaming;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_RailLiveScope>()?.streaming ??
+      true;
+
+  @override
+  bool updateShouldNotify(_RailLiveScope oldWidget) =>
+      streaming != oldWidget.streaming;
+}
+
 /// Realtime is deliberately consumed once per visible matchup, not at the rail
 /// or round level. One clock/status push therefore dirties one compact row leaf
 /// instead of rebuilding every board in a large event.
-class _EventGameMatchupCell extends ConsumerWidget {
+class _EventGameMatchupCell extends ConsumerStatefulWidget {
   const _EventGameMatchupCell({
     required this.game,
     required this.selected,
@@ -6672,8 +6637,35 @@ class _EventGameMatchupCell extends ConsumerWidget {
   final bool? matchPlayAnchorIsWhite;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final displayed = _watchArbitratedEventSummary(ref, game, liveBatchKey);
+  ConsumerState<_EventGameMatchupCell> createState() =>
+      _EventGameMatchupCellState();
+}
+
+class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
+  /// The row as last shown, and the catalog row it was made from.
+  TournamentGameSummary? _shown;
+  TournamentGameSummary? _shownFor;
+
+  /// While the rail is paused the row watches nothing, which ends its live
+  /// subscription, and stays as it was instead of falling back to the older
+  /// catalog clocks.
+  TournamentGameSummary _displayedGame() {
+    final game = widget.game;
+    final streaming = _RailLiveScope.of(context);
+    final shown = _shown;
+    if (!streaming && shown != null && identical(_shownFor, game)) return shown;
+    _shownFor = game;
+    return _shown = _watchArbitratedEventSummary(
+      ref,
+      game,
+      streaming ? widget.liveBatchKey : null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    final displayed = _displayedGame();
     // Consultation pairs (`tours.info.consultationPairs`) of the game's tour.
     final pairs = watchConsultationPairs(
       ref,
@@ -6694,7 +6686,7 @@ class _EventGameMatchupCell extends ConsumerWidget {
             }
             : null;
 
-    final anchorIsWhite = matchPlayAnchorIsWhite;
+    final anchorIsWhite = widget.matchPlayAnchorIsWhite;
     final topIsWhite = anchorIsWhite ?? true;
     final showColorMarks = anchorIsWhite != null;
     return Row(
@@ -9217,7 +9209,6 @@ class _RailChunkSignature {
     required this.kind,
     required this.start,
     required this.games,
-    required this.streaming,
     required this.showBoardColumn,
     required this.selectedGameId,
     required this.highlightedGameId,
@@ -9231,7 +9222,6 @@ class _RailChunkSignature {
   final _GameListKind kind;
   final int start;
   final List<TournamentGameSummary> games;
-  final bool streaming;
   final bool showBoardColumn;
   final String? selectedGameId;
   final String? highlightedGameId;
@@ -9254,7 +9244,6 @@ class _RailChunkSignature {
         other.groupId != groupId ||
         other.kind != kind ||
         other.start != start ||
-        other.streaming != streaming ||
         other.showBoardColumn != showBoardColumn ||
         other.selectedGameId != selectedGameId ||
         other.highlightedGameId != highlightedGameId ||
@@ -9276,7 +9265,6 @@ class _RailChunkSignature {
     groupId,
     kind,
     start,
-    streaming,
     selectedGameId,
     highlightedGameId,
     matchPlaySides,

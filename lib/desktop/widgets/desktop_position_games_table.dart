@@ -1228,6 +1228,10 @@ class _DesktopPositionGamesTableState
     Duration(milliseconds: 1200),
   ];
 
+  /// False in a hidden tab. Its owner drops this table on an account change,
+  /// so there is nothing to read again from behind.
+  bool get _onScreen => TickerMode.getValuesNotifier(context).value.enabled;
+
   void _scheduleErrorAutoRetry() {
     if (!widget.active) return;
     if (_errorRetryAttempts >= _maxErrorAutoRetries) return;
@@ -2067,6 +2071,7 @@ class _DesktopPositionGamesTableState
     // opening a row keeps its own gate. Signing in re-reads the position so
     // an account's entitlement applies at once.
     ref.listen(webVisitorProvider, (previous, visitor) {
+      if (!_onScreen) return;
       if (_remoteDatabase && previous == true && !visitor) {
         unawaited(_fetchPage(reset: true));
       }
@@ -2074,6 +2079,7 @@ class _DesktopPositionGamesTableState
     // A purchase, a restore or an offline-grace change can unlock the
     // position: re-run the query once membership moves.
     ref.listen(subscriptionProvider, (_, _) {
+      if (!_onScreen) return;
       if (_queryLocked && _positionQueryAllowed) {
         unawaited(_fetchPage(reset: true));
       }

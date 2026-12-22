@@ -7926,9 +7926,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 phoneLayout: phoneLayout,
                                 phoneExplorer:
                                     phoneLayout ? phoneExplorer : null,
+                                inFront: isForegroundTab,
                                 explorerOpenByDefault:
                                     boardExplorerScope == null &&
-                                    isForegroundTab &&
                                     !inRoundWall &&
                                     !boardFocusMode &&
                                     !boardPaneStacked.value &&

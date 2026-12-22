@@ -5,6 +5,7 @@ import 'dart:io';
 import 'support/current_broadcast_games.dart';
 
 import 'package:dartchess/dartchess.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -22,13 +23,16 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 
@@ -187,6 +191,96 @@ void main() {
       await _closeBoard(tester);
     },
   );
+
+  // A live move or a replay moves hidden boards too. Each of up to nine open
+  // boards asking for statistics and games on every move loads the backend.
+  testWidgets('a hidden board asks the Explorer nothing and catches up once', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    SharedPreferences.setMockInitialValues(const <String, Object>{});
+    final asked = <String>[];
+    final dio =
+        Dio()
+          ..interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                asked.add('${options.uri} ${options.data}');
+                handler.reject(
+                  DioException.badResponse(
+                    statusCode: 400,
+                    requestOptions: options,
+                    response: Response(
+                      requestOptions: options,
+                      statusCode: 400,
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+    Position position = Chess.initial;
+    final moves = <String>[];
+    void play(String uci) {
+      position = position.play(Move.parse(uci)!);
+      moves.add(uci);
+    }
+
+    Future<int> show({required bool inFront}) async {
+      final before = asked.length;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            gamebaseRepositoryProvider.overrideWithValue(
+              GamebaseRepository(dio, baseUrl: 'https://example.test'),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TickerMode(
+                enabled: inFront,
+                child: NotationOpeningPanel(
+                  tabId: 'watched',
+                  inFront: inFront,
+                  explorerOpenByDefault: true,
+                  notationChild: const SizedBox(),
+                  currentFen: position.fen,
+                  startingFen: Chess.initial.fen,
+                  lineUcis: List<String>.of(moves),
+                  onPlayUciMove: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return asked.length - before;
+    }
+
+    expect(await show(inFront: true), greaterThan(0));
+    play('e2e4');
+    expect(await show(inFront: false), 0);
+    play('e7e5');
+    expect(await show(inFront: false), 0);
+    play('g1f3');
+    expect(await show(inFront: false), 0);
+
+    expect(await show(inFront: true), greaterThan(0));
+    expect(asked.last, contains('g1f3'));
+    // Long away, its tables are dropped. The way back reads them again.
+    expect(await show(inFront: false), 0);
+    await tester.pump(hiddenExplorerKeepFor);
+    play('b8c6');
+    expect(await show(inFront: false), 0);
+    expect(await show(inFront: true), greaterThan(0));
+    await _closeBoard(tester);
+  });
 
   testWidgets('hidden Board tabs cancel rail realtime and catch up on return', (
     tester,
