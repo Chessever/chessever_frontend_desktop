@@ -4,6 +4,7 @@ import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/web/web_mount.dart';
 
 final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
@@ -219,6 +220,9 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   }
   if (root == 'inbox' && path.length <= 2) return local('app/$page');
 
+  if (parsePrepareLocation(uri.replace(pathSegments: path)) != null) {
+    return local(page);
+  }
   if (root == 'my-prep' && path.length == 2 && !query.containsKey('account')) {
     return local(page);
   }

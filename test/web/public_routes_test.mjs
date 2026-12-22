@@ -446,6 +446,8 @@ test('namespaced game IDs and previously leaked routes open Flutter on apex', as
     '/app/favorites/events',
     '/app/countrymen/rankings',
     '/app/players/1503014/games',
+    '/players/13402935-vasif-durarbayli?tab=games&source=lichess-2',
+    '/players/saved',
     '/app/library/database',
     '/app/databases/folder-1',
     '/app/folders/folder-1',

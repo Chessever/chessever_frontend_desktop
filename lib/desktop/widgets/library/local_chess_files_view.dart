@@ -35,6 +35,7 @@ import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -899,17 +900,26 @@ class LocalChessFilesView extends ConsumerWidget {
         ),
       if (!isBrowsingFolder)
         DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: context.chessColors.divider.withValues(alpha: 0.75),
-              ),
-            ),
-          ),
+          // On a page of its own the table's heading row closes this one.
+          decoration:
+              compactTablePadding
+                  ? const BoxDecoration()
+                  : BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: context.chessColors.divider.withValues(
+                          alpha: 0.75,
+                        ),
+                      ),
+                    ),
+                  ),
           child: Padding(
             padding:
                 compactTablePadding
-                    ? const EdgeInsets.fromLTRB(20, 8, 20, 12)
+                    ? EdgeInsets.symmetric(
+                      horizontal: PageInset.of(context),
+                      vertical: 12,
+                    )
                     : const EdgeInsets.fromLTRB(14, 8, 12, 8),
             child: Row(
               children: [
@@ -1083,6 +1093,37 @@ class LocalChessFilesView extends ConsumerWidget {
     );
   }
 }
+
+/// A table that is its page's one list (a player's Games) shows its scrollbar
+/// at the page's edge, over the margin, like every other page.
+Widget _pageScrollbar({
+  required ScrollController? controller,
+  required Widget child,
+}) =>
+    controller == null
+        ? child
+        : Scrollbar(
+          controller: controller,
+          notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
+          child: child,
+        );
+
+Widget _tableScrollbar(
+  BuildContext context, {
+  required ScrollController controller,
+  required bool onPage,
+  required Widget child,
+}) =>
+    onPage
+        ? ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: child,
+        )
+        : Scrollbar(
+          controller: controller,
+          thumbVisibility: true,
+          child: child,
+        );
 
 class _LocalHeader extends StatelessWidget {
   const _LocalHeader({
@@ -2120,212 +2161,217 @@ class _LocalGamesTable extends HookConsumerWidget {
         focusNode: focusNode,
         canRequestFocus: true,
         onKeyEvent: handleTableKey,
-        child: Padding(
-          padding:
-              compactPadding
-                  ? const EdgeInsets.fromLTRB(20, 0, 20, 12)
-                  : const EdgeInsets.fromLTRB(20, 4, 20, 20),
-          child: Column(
-            children: [
-              if (!compactPadding)
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: 4),
-                    child: _LocalColumnsButton(height: 28),
+        child: _pageScrollbar(
+          controller: compactPadding ? controller : null,
+          child: Padding(
+            padding:
+                compactPadding
+                    ? EdgeInsets.symmetric(horizontal: PageInset.of(context))
+                    : const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              children: [
+                if (!compactPadding)
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: 4),
+                      child: _LocalColumnsButton(height: 28),
+                    ),
                   ),
-                ),
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: context.chessColors.panel,
-                    borderRadius:
-                        compactPadding ? null : BorderRadius.circular(10),
-                    border:
-                        compactPadding
-                            ? null
-                            : Border.all(color: context.chessColors.divider),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final resolved = _resolveLocalColumnWidths(
-                        columns,
-                        resizedColumnWidths,
-                        constraints.maxWidth - 22,
-                      );
-                      final columnWidths = <int, TableColumnWidth>{
-                        for (var i = 0; i < resolved.length; i++)
-                          i: FixedColumnWidth(resolved[i]),
-                      };
-                      final contentWidth = resolved.fold<double>(
-                        22,
-                        (sum, width) => sum + width,
-                      );
-                      return Scrollbar(
-                        controller: horizontalController,
-                        thumbVisibility: true,
-                        notificationPredicate:
-                            (n) => n.metrics.axis == Axis.horizontal,
-                        child: SingleChildScrollView(
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: context.chessColors.panel,
+                      borderRadius:
+                          compactPadding ? null : BorderRadius.circular(10),
+                      border:
+                          compactPadding
+                              ? null
+                              : Border.all(color: context.chessColors.divider),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final resolved = _resolveLocalColumnWidths(
+                          columns,
+                          resizedColumnWidths,
+                          constraints.maxWidth - 22,
+                        );
+                        final columnWidths = <int, TableColumnWidth>{
+                          for (var i = 0; i < resolved.length; i++)
+                            i: FixedColumnWidth(resolved[i]),
+                        };
+                        final contentWidth = resolved.fold<double>(
+                          22,
+                          (sum, width) => sum + width,
+                        );
+                        return Scrollbar(
                           controller: horizontalController,
-                          scrollDirection: Axis.horizontal,
-                          child: SizedBox(
-                            width: contentWidth,
-                            height: constraints.maxHeight,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _LocalGamesHeaderRow(
-                                  labelColor:
-                                      compactPadding
-                                          ? context.chessColors.secondary
-                                          : context.chessColors.muted,
-                                  sort: sort,
-                                  onSortChange: onSortChange,
-                                  columnWidths: columnWidths,
-                                  columns: columns,
-                                  headerCellKeys: headerCellKeys,
-                                  onReorder: reorderColumn,
-                                  onColumns:
-                                      (position) => _showLocalGameColumns(
-                                        context,
-                                        ref,
-                                        position,
-                                      ),
-                                  onResizeEnd:
-                                      () => unawaited(layoutNotifier.save()),
-                                  onResizeStart: startColumnResize,
-                                  onResizeUpdate: updateColumnResize,
-                                  onResizeReset: autoFitColumn,
-                                ),
-                                Divider(
-                                  height: 1,
-                                  color: context.chessColors.divider,
-                                ),
-                                Expanded(
-                                  child: Scrollbar(
-                                    controller: controller,
-                                    thumbVisibility: true,
-                                    child: ListView.builder(
-                                      key: const ValueKey(
-                                        'local-games-table-list',
-                                      ),
+                          thumbVisibility: true,
+                          notificationPredicate:
+                              (n) => n.metrics.axis == Axis.horizontal,
+                          child: SingleChildScrollView(
+                            controller: horizontalController,
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(
+                              width: contentWidth,
+                              height: constraints.maxHeight,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _LocalGamesHeaderRow(
+                                    labelColor:
+                                        compactPadding
+                                            ? context.chessColors.secondary
+                                            : context.chessColors.muted,
+                                    sort: sort,
+                                    onSortChange: onSortChange,
+                                    columnWidths: columnWidths,
+                                    columns: columns,
+                                    headerCellKeys: headerCellKeys,
+                                    onReorder: reorderColumn,
+                                    onColumns:
+                                        (position) => _showLocalGameColumns(
+                                          context,
+                                          ref,
+                                          position,
+                                        ),
+                                    onResizeEnd:
+                                        () => unawaited(layoutNotifier.save()),
+                                    onResizeStart: startColumnResize,
+                                    onResizeUpdate: updateColumnResize,
+                                    onResizeReset: autoFitColumn,
+                                  ),
+                                  Divider(
+                                    height: 1,
+                                    color: context.chessColors.divider,
+                                  ),
+                                  Expanded(
+                                    child: _tableScrollbar(
+                                      context,
                                       controller: controller,
-                                      physics: const DesktopScrollPhysics(),
-                                      itemExtent: _kLocalGameRowHeight,
-                                      itemCount: itemCount,
-                                      itemBuilder: (context, index) {
-                                        final game = gameAt(index);
-                                        if (game == null) {
-                                          if (pageErrors.contains(
-                                            index ~/ pageSize,
-                                          )) {
-                                            return Row(
-                                              children: [
-                                                const SizedBox(width: 12),
-                                                const Text(
-                                                  'Could not load rows. ',
-                                                ),
-                                                FButton(
-                                                  style: FButtonStyle.ghost(),
-                                                  onPress:
-                                                      () => onRetryPage(
-                                                        index ~/ pageSize,
-                                                      ),
-                                                  child: const Text('Retry'),
-                                                ),
-                                              ],
+                                      onPage: compactPadding,
+                                      child: ListView.builder(
+                                        key: const ValueKey(
+                                          'local-games-table-list',
+                                        ),
+                                        controller: controller,
+                                        physics: const DesktopScrollPhysics(),
+                                        itemExtent: _kLocalGameRowHeight,
+                                        itemCount: itemCount,
+                                        itemBuilder: (context, index) {
+                                          final game = gameAt(index);
+                                          if (game == null) {
+                                            if (pageErrors.contains(
+                                              index ~/ pageSize,
+                                            )) {
+                                              return Row(
+                                                children: [
+                                                  const SizedBox(width: 12),
+                                                  const Text(
+                                                    'Could not load rows. ',
+                                                  ),
+                                                  FButton(
+                                                    style: FButtonStyle.ghost(),
+                                                    onPress:
+                                                        () => onRetryPage(
+                                                          index ~/ pageSize,
+                                                        ),
+                                                    child: const Text('Retry'),
+                                                  ),
+                                                ],
+                                              );
+                                            }
+                                            return _LocalGamesPlaceholderRow(
+                                              index: index,
+                                              columnWidths: columnWidths,
+                                              columns: columns,
                                             );
                                           }
-                                          return _LocalGamesPlaceholderRow(
+                                          return _LocalGamesDataRow(
+                                            key: ValueKey(
+                                              'local-game-table-${game.id}',
+                                            ),
                                             index: index,
+                                            game: game,
+                                            metadataColor:
+                                                compactPadding
+                                                    ? context.chessColors.hint
+                                                    : context.chessColors.muted,
+                                            selected: effectiveSelectedIds
+                                                .contains(game.id),
                                             columnWidths: columnWidths,
                                             columns: columns,
-                                          );
-                                        }
-                                        return _LocalGamesDataRow(
-                                          key: ValueKey(
-                                            'local-game-table-${game.id}',
-                                          ),
-                                          index: index,
-                                          game: game,
-                                          metadataColor:
-                                              compactPadding
-                                                  ? context.chessColors.hint
-                                                  : context.chessColors.muted,
-                                          selected: effectiveSelectedIds
-                                              .contains(game.id),
-                                          columnWidths: columnWidths,
-                                          columns: columns,
-                                          onTapDown: (details) {
-                                            final keys =
-                                                HardwareKeyboard
-                                                    .instance
-                                                    .logicalKeysPressed;
-                                            selectIndex(
-                                              index,
-                                              toggle:
-                                                  keys.contains(
-                                                    LogicalKeyboardKey
-                                                        .controlLeft,
-                                                  ) ||
-                                                  keys.contains(
-                                                    LogicalKeyboardKey
-                                                        .controlRight,
-                                                  ) ||
-                                                  keys.contains(
-                                                    LogicalKeyboardKey.metaLeft,
-                                                  ) ||
-                                                  keys.contains(
-                                                    LogicalKeyboardKey
-                                                        .metaRight,
-                                                  ),
-                                              range:
-                                                  LibraryMultiSelect.rangeModifierPressed(
-                                                    keys,
-                                                  ),
-                                            );
-                                          },
-                                          onDoubleTap: () {
-                                            selectIndex(index);
-                                            _openLocalGame(
-                                              ref,
-                                              context,
-                                              game,
-                                              sourceLabel: databaseTitle,
-                                              databaseGames: databaseGames,
-                                              localOpeningTreeIndex:
-                                                  openableTreeIndex,
-                                              boardSource: boardSource(
-                                                game,
+                                            onTapDown: (details) {
+                                              final keys =
+                                                  HardwareKeyboard
+                                                      .instance
+                                                      .logicalKeysPressed;
+                                              selectIndex(
                                                 index,
-                                              ),
-                                              onRefresh: onRefresh,
-                                            );
-                                          },
-                                          onSecondaryTapUp:
-                                              (details) => unawaited(
-                                                openRowMenu(
+                                                toggle:
+                                                    keys.contains(
+                                                      LogicalKeyboardKey
+                                                          .controlLeft,
+                                                    ) ||
+                                                    keys.contains(
+                                                      LogicalKeyboardKey
+                                                          .controlRight,
+                                                    ) ||
+                                                    keys.contains(
+                                                      LogicalKeyboardKey
+                                                          .metaLeft,
+                                                    ) ||
+                                                    keys.contains(
+                                                      LogicalKeyboardKey
+                                                          .metaRight,
+                                                    ),
+                                                range:
+                                                    LibraryMultiSelect.rangeModifierPressed(
+                                                      keys,
+                                                    ),
+                                              );
+                                            },
+                                            onDoubleTap: () {
+                                              selectIndex(index);
+                                              _openLocalGame(
+                                                ref,
+                                                context,
+                                                game,
+                                                sourceLabel: databaseTitle,
+                                                databaseGames: databaseGames,
+                                                localOpeningTreeIndex:
+                                                    openableTreeIndex,
+                                                boardSource: boardSource(
                                                   game,
-                                                  details.globalPosition,
+                                                  index,
                                                 ),
-                                              ),
-                                        );
-                                      },
+                                                onRefresh: onRefresh,
+                                              );
+                                            },
+                                            onSecondaryTapUp:
+                                                (details) => unawaited(
+                                                  openRowMenu(
+                                                    game,
+                                                    details.globalPosition,
+                                                  ),
+                                                ),
+                                          );
+                                        },
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2442,95 +2488,57 @@ LocalChessGameSortDirection _localRepositorySortDirection(
   };
 }
 
+/// Sorts by one column. Its values are read from the PGN headers once per
+/// game, not once per comparison: thousands of games take over a hundred
+/// thousand comparisons, which froze the page when the table opened.
 void _sortLocalGames(List<LocalChessGame> games, _LocalGamesSortConfig sort) {
-  games.sort((a, b) {
-    final primary = _compareLocalGames(a, b, sort);
-    if (primary != 0) return primary;
-    return a.indexInFile.compareTo(b.indexInFile);
+  final sign = sort.dir == _LocalGamesSortDir.asc ? 1 : -1;
+  final rows = [
+    for (final game in games)
+      (game: game, value: _localSortValue(game, sort.key)),
+  ];
+  rows.sort((a, b) {
+    final left = a.value;
+    final right = b.value;
+    // Games without a value go last in both directions.
+    final order =
+        left == null || right == null
+            ? (left == null ? 1 : 0) - (right == null ? 1 : 0)
+            : sign * left.compareTo(right);
+    return order != 0
+        ? order
+        : a.game.indexInFile.compareTo(b.game.indexInFile);
   });
+  for (var i = 0; i < rows.length; i++) {
+    games[i] = rows[i].game;
+  }
 }
 
-int _compareLocalGames(
-  LocalChessGame a,
-  LocalChessGame b,
-  _LocalGamesSortConfig sort,
+Comparable<dynamic>? _localSortValue(
+  LocalChessGame game,
+  _LocalGamesSortKey key,
 ) {
-  final amd = a.game.metadata;
-  final bmd = b.game.metadata;
-  final dir = sort.dir;
-  return switch (sort.key) {
-    _LocalGamesSortKey.originalOrder => _applyLocalSortDir(
-      a.indexInFile.compareTo(b.indexInFile),
-      dir,
-    ),
-    _LocalGamesSortKey.white => _compareLocalText(
-      _playerName(amd, 'White'),
-      _playerName(bmd, 'White'),
-      dir,
-    ),
-    _LocalGamesSortKey.whiteElo => _compareLocalInt(
-      _rating(amd, 'WhiteElo'),
-      _rating(bmd, 'WhiteElo'),
-      dir,
-    ),
-    _LocalGamesSortKey.black => _compareLocalText(
-      _playerName(amd, 'Black'),
-      _playerName(bmd, 'Black'),
-      dir,
-    ),
-    _LocalGamesSortKey.blackElo => _compareLocalInt(
-      _rating(amd, 'BlackElo'),
-      _rating(bmd, 'BlackElo'),
-      dir,
-    ),
-    _LocalGamesSortKey.result => _compareLocalText(
-      _result(amd),
-      _result(bmd),
-      dir,
-    ),
-    _LocalGamesSortKey.eco => _compareLocalText(
-      _meta(amd, 'ECO'),
-      _meta(bmd, 'ECO'),
-      dir,
-    ),
-    _LocalGamesSortKey.opening => _compareLocalText(
-      _opening(amd),
-      _opening(bmd),
-      dir,
-    ),
-    _LocalGamesSortKey.event => _compareLocalText(
-      _event(amd),
-      _event(bmd),
-      dir,
-    ),
-    _LocalGamesSortKey.date => _compareLocalText(_date(amd), _date(bmd), dir),
-    _LocalGamesSortKey.annotator => 0,
+  final md = game.game.metadata;
+  String? text(String value) {
+    final clean = value.trim();
+    return clean.isEmpty || clean == '?' || clean == '-'
+        ? null
+        : clean.toLowerCase();
+  }
+
+  return switch (key) {
+    _LocalGamesSortKey.originalOrder => game.indexInFile,
+    _LocalGamesSortKey.white => text(_playerName(md, 'White')),
+    _LocalGamesSortKey.whiteElo => _rating(md, 'WhiteElo'),
+    _LocalGamesSortKey.result => text(_result(md)),
+    _LocalGamesSortKey.black => text(_playerName(md, 'Black')),
+    _LocalGamesSortKey.blackElo => _rating(md, 'BlackElo'),
+    _LocalGamesSortKey.eco => text(_meta(md, 'ECO')),
+    _LocalGamesSortKey.opening => text(_opening(md)),
+    _LocalGamesSortKey.event => text(_event(md)),
+    _LocalGamesSortKey.date => text(_date(md)),
+    _LocalGamesSortKey.annotator => null,
   };
-}
-
-int _compareLocalInt(int? a, int? b, _LocalGamesSortDir dir) {
-  if (a == null && b == null) return 0;
-  if (a == null) return 1;
-  if (b == null) return -1;
-  return _applyLocalSortDir(a.compareTo(b), dir);
-}
-
-int _compareLocalText(String a, String b, _LocalGamesSortDir dir) {
-  final left = a.trim();
-  final right = b.trim();
-  final leftMissing = left.isEmpty || left == '?' || left == '-';
-  final rightMissing = right.isEmpty || right == '?' || right == '-';
-  if (leftMissing && rightMissing) return 0;
-  if (leftMissing) return 1;
-  if (rightMissing) return -1;
-  return _applyLocalSortDir(
-    left.toLowerCase().compareTo(right.toLowerCase()),
-    dir,
-  );
-}
-
-int _applyLocalSortDir(int comparison, _LocalGamesSortDir dir) {
-  return dir == _LocalGamesSortDir.asc ? comparison : -comparison;
 }
 
 Set<String> _clampLocalSelection(Set<String> selectedIds, List<String> rowIds) {

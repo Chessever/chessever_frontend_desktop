@@ -626,7 +626,8 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       ) !=
       position.pixels;
 
-  /// The wheel over the header scrolls the list, as it does over the list.
+  /// The wheel over the header, or over the body beside its list, scrolls
+  /// the list.
   void _onHeaderSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || !widget.enabled) return;
     final delta =
@@ -681,8 +682,12 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       child: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: Listener(
+          behavior: HitTestBehavior.translucent,
           // A click in the content closes a peek over it.
           onPointerDown: (_) => _controller.dismissPeek(),
+          // The wheel beside the list (a page margin, a toolbar) scrolls it
+          // too. Over the list, the list itself has claimed the event first.
+          onPointerSignal: _onHeaderSignal,
           child: KeyedSubtree(key: _bodyKey, child: widget.body),
         ),
       ),
