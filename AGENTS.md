@@ -4,7 +4,8 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 
 ## Working rules
 
-- Do not run `flutter build` or `flutter run` to check your work; the owner runs the app, and builds belong to the release workflows. Use `flutter analyze` and targeted tests (full suite only when asked).
+- Do not run `flutter build` or `flutter run` to check your work; the owner runs the app, and builds belong to the release workflows. Use `flutter analyze` and focused tests on the files you touched.
+- The full suite runs only on GitHub, never on this Mac: push your branch, then `scripts/ci_tests.sh` starts the run, waits and prints the failures `main` does not have (exit 0 none, 1 new failures or a broken run, 2 no answer). `test/ci/known_failures.txt` is the baseline, so do not run `main` locally to compare, and never add a line there to get a branch green.
 - Browser tests need the SQLite module served first: `python3 test/web_browser/serve_wasm.py`, then `flutter test --platform chrome --wasm test/web_browser`.
 - Work on `main` unless given a branch; push or open a PR only when asked.
 - Every commit that changes shipped code bumps `version:` in `pubspec.yaml`, patch and build together (`20.27.6+276` → `20.27.7+277`), with the version at the end of the subject (`Fix X (20.27.7).`); docs, test, CI and tooling commits are exempt.
