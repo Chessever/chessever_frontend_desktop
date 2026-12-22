@@ -550,7 +550,7 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
                                             WebEvent.tabSelect.track(
                                               WebPlacement.tabs,
                                             );
-                                            notifier.activate(tab.id);
+                                            notifier.pick(tab.id);
                                           },
                                           onClose:
                                               tab.closable
