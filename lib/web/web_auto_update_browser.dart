@@ -86,7 +86,16 @@ class WebAutoUpdate {
   Set<String> _tabsBefore = const {};
   Set<String> _tabsNow = const {};
   bool _asking = false;
+  bool _clickedBefore = false;
   JSFunction? _onVisibility;
+
+  /// The reader's last two clicks or key presses, and when the last press
+  /// began. A page usually changes as the button is let go, just before the
+  /// browser reports that press as a click.
+  DateTime? _acted;
+  DateTime? _actedBefore;
+  DateTime? _pressed;
+  JSFunction? _onAct;
 
   Set<String> _openTabs() => {
     for (final tab in _container.read(desktopTabsProvider).tabs) tab.id,
@@ -111,6 +120,18 @@ class WebAutoUpdate {
         }).toJS;
     _onVisibility = listener;
     web.document.addEventListener('visibilitychange', listener);
+    final act =
+        ((web.Event event) {
+          final now = DateTime.now();
+          if (event.type != 'click') _pressed = now;
+          if (event.type == 'pointerdown') return;
+          _actedBefore = _acted;
+          _acted = now;
+        }).toJS;
+    _onAct = act;
+    for (final type in _actions) {
+      web.window.addEventListener(type, act, true.toJS);
+    }
     _trackWrites?.callAsFunction();
     final updater = DesktopUpdaterService.instance;
     // The check for a new build may answer only after the reader is back.
@@ -124,6 +145,13 @@ class WebAutoUpdate {
       web.document.removeEventListener('visibilitychange', listener);
     }
     _onVisibility = null;
+    final act = _onAct;
+    if (act != null) {
+      for (final type in _actions) {
+        web.window.removeEventListener(type, act, true.toJS);
+      }
+    }
+    _onAct = null;
     final updater = DesktopUpdaterService.instance;
     updater.waitingWebRelease.removeListener(_updateChanged);
     updater.reloadWebPage = null;
@@ -177,6 +205,7 @@ class WebAutoUpdate {
     if (moved) {
       _pageChangedAt = DateTime.now();
       _tabsBefore = _tabsNow;
+      _clickedBefore = _clickedJustBefore();
     }
     _tabsNow = _openTabs();
     final changedAt = _pageChangedAt;
@@ -190,6 +219,19 @@ class WebAutoUpdate {
     // The page it left is still mounted until this frame is drawn.
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_reload()));
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  static const _actions = ['pointerdown', 'click', 'keydown'];
+
+  /// Whether a click or key press came shortly before the one that changed
+  /// the page just now.
+  bool _clickedJustBefore() {
+    final acted = _acted, pressed = _pressed;
+    final reported =
+        acted != null && (pressed == null || !acted.isBefore(pressed));
+    final before = reported ? _actedBefore : acted;
+    return before != null &&
+        DateTime.now().difference(before) < webAutoUpdateCalm;
   }
 
   Future<void> _reload() async {
@@ -424,6 +466,7 @@ class WebAutoUpdate {
           storage.hasUnsavedFiles &&
           (!saved || storage.storage != WebFileStorage.saved),
       sending: _stillSending,
+      clickedBefore: _clickedBefore,
     );
   }
 

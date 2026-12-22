@@ -21,6 +21,10 @@ const webAutoUpdateHiddenFor = Duration(minutes: 10);
 /// How long after the reader is back a page change may still reload.
 const webAutoUpdateWithin = Duration(minutes: 10);
 
+/// A click this soon before the one that changed the page may have started
+/// something, a like for example, so the reload waits for a calmer moment.
+const webAutoUpdateCalm = Duration(seconds: 4);
+
 /// An in-app tab, as far as a reload is concerned. [fresh]: this page change
 /// opened it. [changed]: it has its own Back entries or a view the reader
 /// picked, which its address leaves out.
@@ -59,6 +63,7 @@ class WebPageWork {
     this.unsavedFiles = false,
     this.filesOnlyHere = false,
     this.sending = false,
+    this.clickedBefore = false,
   });
 
   final List<WebOpenTab> tabs;
@@ -112,6 +117,9 @@ class WebPageWork {
 
   /// Something the reader did, such as a like, is not saved yet.
   final bool sending;
+
+  /// The reader clicked or typed something else within [webAutoUpdateCalm].
+  final bool clickedBefore;
 }
 
 /// Why reloading now would lose something, or null when everything returns.
@@ -131,6 +139,7 @@ String? webReloadBlocker(WebPageWork work) {
   if (work.accountStep) return 'account';
   if (work.unsavedFiles) return 'files';
   if (work.sending) return 'sending';
+  if (work.clickedBefore) return 'recent click';
   if (work.homeChanged) return 'home';
   final pages = <String>{};
   for (final tab in work.tabs) {

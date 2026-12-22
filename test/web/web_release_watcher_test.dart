@@ -186,6 +186,7 @@ void main() {
       WebPageWork(chatInUse: true),
       WebPageWork(accountStep: true),
       WebPageWork(unsavedFiles: true),
+      WebPageWork(clickedBefore: true),
       WebPageWork(sending: true),
     ]) {
       expect(webReloadBlocker(work), isNotNull);
