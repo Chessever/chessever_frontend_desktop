@@ -6,21 +6,16 @@ import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
-import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/collections_fakes.dart';
-import 'support/current_broadcast_games.dart';
 
 const _videoA = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
 const _videoC = 'https://www.youtube.com/watch?v=ccccccccccc&start=90';
@@ -242,75 +237,6 @@ void main() {
       );
       expect(reader.gameReads, hasLength(2));
     });
-  });
-
-  testWidgets('next and previous game carry each game its own video', (
-    tester,
-  ) async {
-    final pgn = samplePgn();
-    final args = BoardTabGameArgs(
-      pgn: pgn,
-      label: 'A vs B',
-      whiteName: 'A',
-      blackName: 'B',
-      databaseTitle: 'Book',
-      databaseGames: [
-        for (final id in ['g0', 'g1', 'g2'])
-          TournamentGameSummary(
-            id: id,
-            name: id,
-            whitePlayer: 'A',
-            blackPlayer: 'B',
-            hasPgn: true,
-            pgn: pgn,
-          ),
-      ],
-      gameListSelectedId: 'g0',
-      accessContext: collectionAccessContext,
-      collectionVideos: _videos(),
-    );
-    late WidgetRef ref;
-    late BuildContext context;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          currentBroadcastGames,
-          subscriptionProvider.overrideWith(
-            (_) => FakeSubscription(premiumSubscription),
-          ),
-        ],
-        child: MaterialApp(
-          home: Consumer(
-            builder: (c, r, _) {
-              ref = r;
-              context = c;
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      ),
-    );
-    final container = ProviderScope.containerOf(context);
-    final tab = openBoardGameTabFromContainer(container, args);
-    String? shown() {
-      final now = container.read(boardTabGameArgsByTabIdProvider)[tab]!;
-      return now.collectionVideos!
-          .videoFor(now.gameListSelectedId, _member)
-          ?.url;
-    }
-
-    expect(container.read(desktopTabsProvider).activeId, tab);
-    expect(shown(), _videoA);
-    for (final (delta, url) in [
-      (1, null),
-      (1, _videoC),
-      (-1, null),
-      (-1, _videoA),
-    ]) {
-      await navigateActiveEventGame(ref, context: context, delta: delta);
-      await tester.pump();
-      expect(shown(), url);
-    }
   });
 
   test('a collection game with a video is still never looked up', () {

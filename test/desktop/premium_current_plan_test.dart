@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'dart:convert';
 
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -8,7 +9,6 @@ import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
@@ -311,6 +311,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            // The paywall reads the stores' ratings over the network.
+            storeRatingsProvider.overrideWith(
+              (_) async => (ios: null, android: null),
+            ),
             subscriptionProvider.overrideWith(
               (_) => SubscriptionNotifier.stub(state),
             ),
@@ -453,6 +457,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The paywall reads the stores' ratings over the network.
+          storeRatingsProvider.overrideWith(
+            (_) async => (ios: null, android: null),
+          ),
           subscriptionProvider.overrideWith(
             (_) => SubscriptionNotifier.stub(_stripe('year')),
           ),

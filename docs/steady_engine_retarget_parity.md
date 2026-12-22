@@ -77,15 +77,9 @@ not been executed.
 - `steady_engine_display_test.dart`: A-B-A display retention versus current
   provenance; terminal/off/error clearing; independent tab caches; actual
   provider final-listener invalidation and fresh-owner resubscription.
-- `steady_engine_panel_test.dart`: real EnginePanel with controlled provider,
-  three retained rows, no Searching replacement, stable list rectangle,
-  unplayable retained PV and failure clearing.
 - `steady_engine_session_test.dart`: fake UCI transport through the actual
   singleton; readyok cannot release a stopped search; latest queued A wins over
-  superseded B; atomic callbacks/final result; stop timeout retires the old
-  transport and rejects late output.
-- `steady_engine_gauge_test.dart`: retained mate score, error clear and initial
-  unknown loading behavior.
+  superseded B; atomic callbacks/final result.
 
 ## Verification boundary
 

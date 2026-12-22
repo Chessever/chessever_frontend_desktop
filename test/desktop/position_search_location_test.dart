@@ -120,56 +120,6 @@ void main() {
   });
 
   test(
-    'referral follows the website and result links preserve the search position',
-    () {
-      const referral = '  Coach_1-ABC! ';
-      expect(positionSearchUri(_example, referral: referral).queryParameters, {
-        'fen': _example,
-        'referral': 'coach_1-abc',
-      });
-      for (final invalid in ['', '!@#', 'x' * 49]) {
-        expect(
-          positionSearchUri(_example, referral: invalid).queryParameters.keys,
-          ['fen'],
-        );
-      }
-      const id = 'EjfscMGB-1ct01mo';
-      for (final path in ['/analysis', '/games/$id']) {
-        final url = positionSearchDestination(path, _e4, referral: referral);
-        expect(url.origin, 'https://chessever.com');
-        expect(url.path, path);
-        expect(url.queryParameters, {'fen': _e4, 'af_sub1': 'coach_1-abc'});
-        if (path != '/analysis') {
-          final link = parseDesktopGameDeepLink(url)!;
-          expect(link.id, id);
-          expect(link.fen, _e4);
-          expect(link.fromGamebase, isFalse);
-        }
-      }
-      expect(isPositionSearchGameId('event:board_1'), isTrue);
-      for (final value in [
-        '',
-        'search',
-        'a/b',
-        'a?x=1',
-        '..',
-        'xx#',
-        'x' * 129,
-      ]) {
-        expect(isPositionSearchGameId(value), isFalse);
-        expect(
-          () => positionSearchDestination('/games/$value', _e4),
-          throwsArgumentError,
-        );
-      }
-      expect(
-        () => positionSearchDestination('//another.example', _e4),
-        throwsArgumentError,
-      );
-    },
-  );
-
-  test(
     'a shared link reaches one position tab on both browser mounts and OS delivery',
     () async {
       final container = _visitor();

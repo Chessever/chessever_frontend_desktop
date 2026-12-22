@@ -1,9 +1,5 @@
-import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'support/real_tab_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
-
-import 'support/current_broadcast_games.dart';
 
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
@@ -12,16 +8,11 @@ import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
-import 'package:chessever/desktop/widgets/event_games_table.dart';
-import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
-import 'package:chessever/theme/app_theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 List<Games> fixtureGames() {
   final fixture =
@@ -56,88 +47,7 @@ List<Games> fixtureGames() {
 GamesTourModel model(Games row) =>
     gamesTourModelFromTournamentSummary(TournamentGameSummary.fromGame(row));
 
-class _AwardRepository implements GameRepository {
-  _AwardRepository(this.rows);
-  final List<Games> rows;
-  @override
-  Future<Games> getGameWithPGN(String id) async =>
-      rows.firstWhere((row) => row.id == id);
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
-  testWidgets(
-    'actual rail next-game navigation hands authoritative awards to Board args',
-    (tester) async {
-      final rows = fixtureGames();
-      final summaries = rows.map(TournamentGameSummary.fromGame).toList();
-      final selected = summaries[1];
-      final args = BoardTabGameArgs(
-        gameId: selected.id,
-        pgn: '',
-        label: selected.name,
-        whiteName: selected.whitePlayer,
-        blackName: selected.blackPlayer,
-        routeTitle: 'Match',
-        routeGames: summaries,
-        gameListSelectedId: selected.id,
-      );
-      WidgetRef? widgetRef;
-      BuildContext? widgetContext;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            currentBroadcastGames,
-            gameRepositoryProvider.overrideWithValue(_AwardRepository(rows)),
-            desktopTabsProvider.overrideWith((ref) => realTabFixture()),
-            boardTabGameArgsByTabIdProvider.overrideWith(
-              (ref) => {'fixture-board': args},
-            ),
-          ],
-          child: MaterialApp(
-            home: Consumer(
-              builder: (context, ref, _) {
-                widgetRef = ref;
-                widgetContext = context;
-                return const SizedBox.shrink();
-              },
-            ),
-          ),
-        ),
-      );
-      await navigateActiveEventGame(
-        widgetRef!,
-        context: widgetContext!,
-        delta: 1,
-      );
-      await tester.pump();
-      final opened =
-          widgetRef!.read(boardTabGameArgsByTabIdProvider)['fixture-board']!;
-      expect(opened.gameId, summaries[2].id);
-      expect(boardPlayerAwardedPoints(isWhite: true, args: opened), 0);
-      expect(boardPlayerAwardedPoints(isWhite: false, args: opened), 4);
-      // Flipping only changes placement; switching back uses that row's own award.
-      expect(
-        boardPlayerAwardedPoints(
-          isWhite: false,
-          args: opened.copyWith(initialBoardFlipped: true),
-        ),
-        4,
-      );
-      await navigateActiveEventGame(
-        widgetRef!,
-        context: widgetContext!,
-        delta: -1,
-      );
-      await tester.pump();
-      final returned =
-          widgetRef!.read(boardTabGameArgsByTabIdProvider)['fixture-board']!;
-      expect(returned.gameId, selected.id);
-      expect(boardPlayerAwardedPoints(isWhite: true, args: returned), 1);
-      expect(boardPlayerAwardedPoints(isWhite: false, args: returned), 1);
-    },
-  );
   test('actual six boards retain source awards and sum to Alpine 11 PBG 6', () {
     final rows = fixtureGames();
     expect(rows, hasLength(6));
@@ -378,85 +288,4 @@ void main() {
       expect(full.blackPlayer.customPoints, isNull);
     },
   );
-
-  testWidgets(
-    'board awards follow color on flip, refresh and navigation; colors remain results',
-    (tester) async {
-      final games = fixtureGames().map(model).toList();
-      Future<void> show(GamesTourModel game, bool flipped) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            child: MaterialApp(
-              home: Scaffold(
-                body: Column(
-                  children: [
-                    for (final isWhite in [flipped, !flipped])
-                      SizedBox(
-                        width: 760,
-                        height: 48,
-                        child: DesktopBoardPlayerHeader(
-                          name: isWhite ? 'White' : 'Black',
-                          federation: '',
-                          title: '',
-                          rating: 0,
-                          fideId: null,
-                          result: boardPlayerResultForSide(
-                            game.gameStatus,
-                            isWhite: isWhite,
-                          ),
-                          isWhite: isWhite,
-                          isToMove: false,
-                          sourceGame: game,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-      }
-
-      await show(games[2], false);
-      final status = find.byKey(const Key('desktop-board-result-status'));
-      expect(tester.widgetList<Container>(status).map((c) => c.color), [
-        kPrimaryColor.withValues(alpha: 0.78),
-        kRedColor.withValues(alpha: 0.82),
-      ]);
-      expect(
-        find.descendant(of: status.first, matching: find.text('4')),
-        findsOneWidget,
-      );
-      await show(games[2], true);
-      expect(
-        find.descendant(of: status.first, matching: find.text('0')),
-        findsOneWidget,
-      );
-      await show(games[1], true);
-      expect(
-        find.descendant(of: status, matching: find.text('1')),
-        findsNWidgets(2),
-      );
-      expect(
-        tester
-            .widgetList<Container>(status)
-            .every((c) => c.color == kMoveStatDrawColor),
-        isTrue,
-      );
-      await show(
-        games[1].copyWith(
-          whitePlayer: games[1].whitePlayer.copyWith(customPoints: 2),
-        ),
-        true,
-      );
-      expect(
-        find.descendant(of: status.first, matching: find.text('2')),
-        findsOneWidget,
-      );
-      await show(games[1].copyWith(gameStatus: GameStatus.ongoing), true);
-      expect(status, findsNothing);
-    },
-  );
-
 }

@@ -1,4 +1,3 @@
-
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';

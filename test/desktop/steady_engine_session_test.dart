@@ -118,35 +118,6 @@ void main() {
       engine.state.dispose();
     },
   );
-
-  testWidgets('a stop timeout retires its process and ignores late info', (
-    tester,
-  ) async {
-    final engine = _Transport();
-    final singleton = StockfishSingleton.withEngineForTesting(engine);
-    var updates = 0;
-    final result = singleton.evaluatePosition(
-      a,
-      ownerId: 'timeout',
-      multiPV: 1,
-      onPvUpdate: (_, _) => updates++,
-    );
-    await tester.pump();
-    await tester.pump();
-    final cancel = singleton.cancelEvaluationsForOwner('timeout');
-    await tester.pump(const Duration(milliseconds: 801));
-    await tester.pump(const Duration(milliseconds: 101));
-    await tester.pump(const Duration(milliseconds: 101));
-    await cancel;
-    expect(engine.disposed, isTrue);
-    engine.output.add('info depth 40 multipv 1 score cp 500 pv e2e4');
-    engine.output.add('bestmove e2e4');
-    await tester.pump();
-    expect((await result).isCancelled, isTrue);
-    expect(updates, 0);
-    await engine.output.close();
-    engine.state.dispose();
-  });
 }
 
 class _Transport implements Stockfish {

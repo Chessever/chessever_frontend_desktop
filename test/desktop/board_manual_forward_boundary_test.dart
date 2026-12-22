@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
@@ -73,45 +71,6 @@ void main() {
         'd6',
       );
     },
-  );
-
-  final reported = Platform.environment['CHESSEVER_REPORTED_PGN'];
-  test(
-    'reported full PGN holds every terminal variation including 21.Nxb4',
-    () {
-      final full = ChessGame.fromPgn(
-        'reported-private-repertoire',
-        File(reported!).readAsStringSync(),
-      );
-      var ends = 0;
-      var circled = 0;
-      void visit(ChessLine line, List<int> prefix) {
-        if (prefix.isNotEmpty && line.isNotEmpty) {
-          final p = [...prefix, line.length - 1];
-          expect(
-            manualBoardForwardPointerForTesting(full, p),
-            isNull,
-            reason: 'variation endpoint $p',
-          );
-          ends++;
-          if (line.last.num == 21 && line.last.san == 'Nxb4') circled++;
-        }
-        for (var i = 0; i < line.length; i++) {
-          final variations = line[i].variations ?? const <ChessLine>[];
-          for (var v = 0; v < variations.length; v++) {
-            visit(variations[v], [...prefix, i, v]);
-          }
-        }
-      }
-
-      visit(full.mainline, const []);
-      expect(ends, greaterThan(20));
-      expect(circled, greaterThan(0));
-    },
-    skip:
-        reported == null
-            ? 'Set CHESSEVER_REPORTED_PGN for private reported-input coverage'
-            : false,
   );
 }
 

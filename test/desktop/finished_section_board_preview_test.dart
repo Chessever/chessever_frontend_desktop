@@ -1,20 +1,6 @@
-import 'dart:async';
-
-import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
-import 'package:chessever/desktop/widgets/desktop_game_card.dart';
-import 'package:chessever/desktop/widgets/tournament_games_view.dart';
-import 'package:chessever/providers/board_settings_provider_new.dart';
-import 'package:chessever/providers/engine_settings_provider.dart';
-import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
-import 'package:chessever/utils/date_time_provider.dart';
-import 'package:chessever/utils/responsive_helper.dart';
-import 'package:chessground/chessground.dart' as cg;
-import 'package:dartchess/dartchess.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 final _moveTime = DateTime.utc(2026, 10, 16, 17);
@@ -65,22 +51,6 @@ final _women = <GamesTourModel>[
     'women',
   ),
 ];
-final _open = <GamesTourModel>[
-  _game(
-    'open-1',
-    '8/2p2k2/4pn1r/1p1b1p1P/2pP1P1K/P1P5/8/3BB1R1 w - - 8 48',
-    'h8h6',
-    GameStatus.draw,
-    'open',
-  ),
-  _game(
-    'open-2',
-    'r2b1rk1/1p1bn1pB/1P1p3p/p1pPp3/P1P4q/5R1P/1B1N1PP1/1Q2R1K1 b - - 2 27',
-    'd3h7',
-    GameStatus.whiteWins,
-    'open',
-  ),
-];
 
 GamesTourModel _game(
   String id,
@@ -112,172 +82,6 @@ GamesTourModel _game(
     lastMove: lastMove,
     lastMoveTime: _moveTime,
   );
-}
-
-class _Rows extends GameStreamRepository {
-  int subscriptions = 0;
-  @override
-  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesBatch(
-    List<String> ids,
-  ) {
-    subscriptions++;
-    return const Stream.empty();
-  }
-}
-
-class _BoardSettings extends BoardSettingsNotifierNew {
-  @override
-  Future<BoardSettingsNew> build() async =>
-      const BoardSettingsNew(showEvaluationBar: false);
-}
-
-class _EngineSettings extends EngineSettingsNotifierNew {
-  @override
-  Future<EngineSettings> build() async =>
-      const EngineSettings(showEngineGauge: false);
-}
-
-void _expectPositions(WidgetTester tester, List<GamesTourModel> seeds) {
-  expect(find.byType(LiveDesktopGameCard), findsNWidgets(seeds.length));
-  for (final seed in seeds) {
-    final card = find.byWidgetPredicate(
-      (widget) =>
-          widget is LiveDesktopGameCard && widget.game.gameId == seed.gameId,
-    );
-    final decorated = tester.widget<DesktopEndgameBoard>(
-      find.descendant(of: card, matching: find.byType(DesktopEndgameBoard)),
-    );
-    expect(decorated.fen, seed.fen, reason: seed.gameId);
-    expect(decorated.status, seed.gameStatus, reason: seed.gameId);
-    final painted = tester.widget<cg.StaticChessboard>(
-      find.descendant(of: card, matching: find.byType(cg.StaticChessboard)),
-    );
-    // Every piece is painted by the board itself, including the losing king
-    // (tilted in place via `pieceRotations`, never stripped from the FEN).
-    final expected = <Square, Piece>{
-      for (final (square, piece) in Setup.parseFen(seed.fen!).board.pieces)
-        square: piece,
-    };
-    final actual = <Square, Piece>{
-      for (final (square, piece) in Setup.parseFen(painted.fen).board.pieces)
-        square: piece,
-    };
-    expect(
-      actual,
-      expected,
-      reason: 'actual painted pieces for ${seed.gameId}',
-    );
-  }
-  expect(tester.takeException(), isNull);
-}
-
-Future<void> _exercise(
-  WidgetTester tester, {
-  required bool switchSections,
-}) async {
-  tester.view.physicalSize = const Size(1500, 1000);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  final rows = _Rows();
-  final selected = ValueNotifier<List<GamesTourModel>>(
-    switchSections ? _open : _women,
-  );
-  final scroll = ScrollController();
-  final container = ProviderContainer(
-    overrides: [
-      gameStreamRepositoryProvider.overrideWithValue(rows),
-      boardSettingsProviderNew.overrideWith(_BoardSettings.new),
-      engineSettingsProviderNew.overrideWith(_EngineSettings.new),
-      dateTimeProvider.overrideWith((ref) => Stream.value(_moveTime)),
-    ],
-  );
-  // A retained card from another surface can own an incomplete seed. Its
-  // metadata timestamp is newer, but it has no played position or PGN.
-  final retained = [
-    for (final game in _women)
-      container.listen(baseGameProvider(game.gameId), (_, __) {}),
-  ];
-  for (final game in _women) {
-    container.read(baseGameProvider(game.gameId).notifier).state = game
-        .copyWith(
-          fen: _startFen,
-          clearLastMove: true,
-          lastMoveTime: _moveTime.add(const Duration(minutes: 1)),
-        );
-  }
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Scaffold(
-              body: ValueListenableBuilder<List<GamesTourModel>>(
-                valueListenable: selected,
-                builder:
-                    (context, games, _) =>
-                        buildLazyTournamentGamesViewportForTesting(
-                          games: games,
-                          scrollController: scroll,
-                          scopeId: 'section:${games.first.tourId}',
-                          layout: DesktopCardLayout.grid,
-                          cacheExtent: 2000,
-                        ),
-              ),
-            );
-          },
-        ),
-      ),
-    ),
-  );
-  _expectPositions(tester, selected.value);
-  await tester.pump(const Duration(milliseconds: 100));
-  _expectPositions(tester, selected.value);
-  if (switchSections) {
-    selected.value = _women;
-    await tester.pump();
-    _expectPositions(tester, _women);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump();
-    _expectPositions(tester, _women);
-  }
-  for (var frame = 0; frame < 8; frame++) {
-    await tester.pump(const Duration(milliseconds: 40));
-    _expectPositions(tester, _women);
-  }
-  if (switchSections) {
-    selected.value = _open;
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump();
-    _expectPositions(tester, _open);
-
-    selected.value = _women;
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump();
-    _expectPositions(tester, _women);
-    // Observe the newly mounted result-overlay entrance frames as well as
-    // the first paint before disposing this section.
-    for (var frame = 0; frame < 5; frame++) {
-      await tester.pump(const Duration(milliseconds: 40));
-      _expectPositions(tester, _women);
-    }
-  }
-  expect(
-    rows.subscriptions,
-    0,
-    reason:
-        'Finished grid cards cannot rely on a live stream to repair a retained seed.',
-  );
-  await tester.pumpWidget(const SizedBox.shrink());
-  for (final subscription in retained) {
-    subscription.close();
-  }
-  container.dispose();
-  await tester.pump();
-  selected.dispose();
-  scroll.dispose();
 }
 
 void main() {
@@ -373,13 +177,5 @@ void main() {
         reason: 'A real PGN can finish with the initial piece arrangement.',
       );
     },
-  );
-  testWidgets(
-    'Open to Women to Open repairs newer retained placeholders from six finished FEN-only rows',
-    (tester) => _exercise(tester, switchSections: true),
-  );
-  testWidgets(
-    'direct Women section repairs every retained placeholder without a summary PGN',
-    (tester) => _exercise(tester, switchSections: false),
   );
 }

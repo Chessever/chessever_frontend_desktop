@@ -4,15 +4,23 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 
 ## Working rules
 
-- Do not run `flutter build` or `flutter run` to check your work; the owner runs the app, and builds belong to the release workflows. Use `flutter analyze` and focused tests on the files you touched.
-- Before a push run `scripts/quick_tests.sh`: the tests your change affects plus a fixed core set, in one go. Then merge; GitHub runs the whole suite on `main` afterwards.
-- The full suite runs only on GitHub, never on this Mac. `scripts/ci_tests.sh` runs it for a pushed branch and prints the failures `main` does not have (exit 0 none, 1 new failures or a broken run, 2 no answer). `test/ci/known_failures.txt` is the baseline; never add a line there to get a branch green.
-- Browser tests need the SQLite module served first: `python3 test/web_browser/serve_wasm.py`, then `flutter test --platform chrome --wasm test/web_browser`.
+- Do not run `flutter build` or `flutter run` to check your work; the owner runs the app, and builds belong to the release workflows. Use `flutter analyze` and `scripts/quick_tests.sh`.
+- Browser tests need the SQLite module served first: `python3 test/web_browser/serve_wasm.py`, then `flutter test --platform chrome --wasm <file>`.
 - Work on `main` unless given a branch; push or open a PR only when asked.
 - Every commit that changes shipped code bumps `version:` in `pubspec.yaml`, patch and build together (`20.27.6+276` → `20.27.7+277`), with the version at the end of the subject (`Fix X (20.27.7).`); docs, test, CI and tooling commits are exempt.
 - Every value compiled into the app is recoverable from the binary with `strings`, so a credential with write, send or admin rights lives only server-side, and the `# - .env` asset line in `pubspec.yaml` stays commented out.
 - `.env.example` is committed and public, so it holds only values that already ship in the app; a pushed secret is burned and can only be fixed by rotating it at the issuer.
 - Do not name internal infrastructure (server IPs, admin paths, chat IDs, staff usernames) anywhere in this public repo.
+
+## Tests
+
+- Before a push run `scripts/quick_tests.sh` (usually under a minute): the tests your change affects plus the core set in `test/ci/core_tests.txt`. Green means push and merge. Do not wait for GitHub, and never run the whole suite on this Mac.
+- GitHub runs everything after a merge to `main`; it blocks neither merging nor deploys. If it goes red, whoever merged last fixes it before their next merge: fix the code, or delete the test if it no longer guards anything. There is no list of accepted failures. `scripts/ci_tests.sh` runs it for a pushed branch when a change is risky.
+- Add a test for a real bug that reached users, or for logic where a mistake costs money, access or data: checkout and plans, sign-in, saved games and sync, URLs and Back, event pages loading, live games, the updater. Put it in an existing file.
+- Do not test looks, sizes, positions, wording, trivial code, or source files read as text. No screenshot tests.
+- Test logic with plain `test()`. A `testWidgets` test is the exception: at most 60 files have them, and a new main screen gets one line in `main_screens_smoke_test.dart`. Check what the user gets, not which method was called; find widgets by key or type; use fake time, never a real wait.
+- `BUDGET` in `scripts/ci/run_tests.py` caps test files, widget test files and total test time, and the checks fail above it. Merge or delete tests to get back under it; do not raise it.
+- Test files run combined in shared processes. One that cannot share says why in a `// test-bundle: alone (why)` line.
 
 ## Hazards
 

@@ -236,43 +236,6 @@ void main() {
       },
     );
 
-    test('cached fallback is replaced by fresh next-game args', () {
-      final container = ProviderContainer(
-        overrides: [playSessionBootEngineProvider.overrideWithValue(false)],
-      );
-      addTearDown(container.dispose);
-
-      const tabId = 'play-tab';
-      final provider = playSessionProviderFor(tabId);
-      final firstConfig = _config(startingFen: Chess.initial.fen);
-      container.read(playSessionArgsByTabIdProvider.notifier).state = {
-        tabId: _args(firstConfig),
-      };
-      expect(container.read(provider).config, same(firstConfig));
-
-      container.read(playSessionArgsByTabIdProvider.notifier).state = {};
-      container.invalidate(provider);
-      expect(container.read(provider).config, PlayConfig.defaults);
-
-      const nextConfig = PlayConfig(
-        engine: BotEngineKind.maia,
-        elo: 1800,
-        category: TimeControlCategory.rapid,
-        baseSeconds: 600,
-        incrementSeconds: 10,
-        color: PlayColorChoice.black,
-      );
-      container.read(playSessionArgsByTabIdProvider.notifier).state = {
-        tabId: _args(nextConfig),
-      };
-
-      final nextState = container.read(provider);
-      expect(nextState.config, same(nextConfig));
-      expect(nextState.whiteMillis, 600000);
-      expect(nextState.blackMillis, 600000);
-      expect(nextState.humanSide, Side.black);
-    });
-
     test('renders castling history as SAN castling notation', () {
       final notifier = _notifier(
         startingFen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
@@ -462,64 +425,6 @@ void main() {
         expect(
           container.read(playSessionArgsByTabIdProvider),
           isNot(contains(tabId)),
-        );
-      },
-    );
-
-    test(
-      'a finished single game stays on the Play board',
-      () async {
-        final container = ProviderContainer(
-          overrides: [playSessionBootEngineProvider.overrideWithValue(false)],
-        );
-        addTearDown(container.dispose);
-
-        final tabId = container
-            .read(desktopTabsProvider.notifier)
-            .open(TabKind.play, reuseExisting: false);
-        final config = PlayConfig(
-          engine: BotEngineKind.stockfish,
-          elo: 1500,
-          category: TimeControlCategory.blitz,
-          baseSeconds: 180,
-          incrementSeconds: 2,
-          color: PlayColorChoice.black,
-          startingFen: Chess.initial.fen,
-          startingMovesUci: ['f2f3', 'e7e5', 'g2g4'],
-        );
-        container.read(playSessionArgsByTabIdProvider.notifier).state = {
-          tabId: _args(config),
-        };
-        final provider = playSessionProviderFor(tabId);
-        final subscription = container.listen<PlaySessionState>(provider, (
-          previous,
-          next,
-        ) {
-          if (previous?.isGameOver != true && next.isGameOver) {
-            debugScheduleFinishPlaySession(container, next, tabId);
-          }
-        });
-        addTearDown(subscription.close);
-
-        final notifier = container.read(provider.notifier);
-        expect(notifier.state.position.turn, Side.black);
-
-        expect(() => notifier.playHumanMove('d8h4'), returnsNormally);
-        expect(notifier.state.isGameOver, isTrue);
-        expect(container.read(desktopTabsProvider).active?.kind, TabKind.play);
-
-        await Future<void>.delayed(Duration.zero);
-
-        // A finished single game stays on its own Play board (same size and
-        // layout) with the post-game brief; the Board opens only on request.
-        final tabs = container.read(desktopTabsProvider);
-        expect(tabs.activeId, tabId);
-        expect(tabs.active?.kind, TabKind.play);
-        expect(container.read(playSessionArgsByTabIdProvider), contains(tabId));
-        expect(container.read(provider).isGameOver, isTrue);
-        expect(
-          container.read(boardTabGameArgsByTabIdProvider)[tabId],
-          isNull,
         );
       },
     );

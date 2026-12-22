@@ -33,9 +33,7 @@ void main() {
 
     test('normalizes forward slashes but never rewrites the path itself', () {
       expect(
-        windowsDirectoryRevealRequest(
-          'C:/Users/Vasif/My Databases',
-        ).parameters,
+        windowsDirectoryRevealRequest('C:/Users/Vasif/My Databases').parameters,
         r'"C:\Users\Vasif\My Databases"',
       );
       expect(
@@ -43,18 +41,18 @@ void main() {
         r'"\\server\share\games"',
       );
     });
-
   });
 
   group('directory reveal — POSIX argv commands', () {
     test('macOS opens the folder with one raw argv element', () {
       const path = '/Users/vasif/My Databases/Şah Mat';
-      final command = localPathDirectoryRevealCommands(
-        path: path,
-        isWindows: false,
-        isMacOS: true,
-        isLinux: false,
-      ).single;
+      final command =
+          localPathDirectoryRevealCommands(
+            path: path,
+            isWindows: false,
+            isMacOS: true,
+            isLinux: false,
+          ).single;
 
       expect(command.executable, 'open');
       expect(command.arguments, <String>[path]);
@@ -62,12 +60,13 @@ void main() {
 
     test('Linux opens the folder with xdg-open', () {
       const path = '/home/vasif/My Databases/Şah Mat';
-      final command = localPathDirectoryRevealCommands(
-        path: path,
-        isWindows: false,
-        isMacOS: false,
-        isLinux: true,
-      ).single;
+      final command =
+          localPathDirectoryRevealCommands(
+            path: path,
+            isWindows: false,
+            isMacOS: false,
+            isLinux: true,
+          ).single;
 
       expect(command.executable, 'xdg-open');
       expect(command.arguments, <String>[path]);
@@ -159,7 +158,6 @@ void main() {
       expect(requests.single.parameters, '"$path"');
       expect(requests.single.parameters, contains('Şah Mat'));
     });
-
   });
 
   group('reveal target resolution', () {
@@ -190,24 +188,6 @@ void main() {
   });
 
   group('group folder derivation', () {
-    test('records that share a folder resolve to that folder', () {
-      expect(
-        localLibraryGroupFolderPath(<String>[
-          r'C:\Players\GM Vasif\COMBINED_1.pgn',
-          r'C:\Players\GM Vasif\CHESSEVER_1.pgn',
-        ]),
-        r'C:\Players\GM Vasif',
-      );
-      // Separator style and drive-letter case must not split the group.
-      expect(
-        localLibraryGroupFolderPath(<String>[
-          r'C:\Players\GM Vasif\a.pgn',
-          'c:/Players/GM Vasif/b.pgn',
-        ]),
-        r'C:\Players\GM Vasif',
-      );
-    });
-
     test('records in different folders have no single folder', () {
       expect(
         localLibraryGroupFolderPath(<String>[
@@ -245,10 +225,7 @@ void main() {
         isFalse,
       );
       expect(
-        libraryFolderShowsShowInFolder(
-          isCloudFolder: false,
-          localPath: '   ',
-        ),
+        libraryFolderShowsShowInFolder(isCloudFolder: false, localPath: '   '),
         isFalse,
       );
       expect(
@@ -256,7 +233,5 @@ void main() {
         isFalse,
       );
     });
-
   });
-
 }

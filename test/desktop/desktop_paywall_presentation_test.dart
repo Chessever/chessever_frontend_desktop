@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:chessever/desktop/auth/desktop_access_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
@@ -50,7 +48,6 @@ const _twic = DesktopAccessContext(
   action: DesktopAction.openContent,
   origin: DesktopDiscoveryOrigin.twic,
 );
-const _adAction = 'Watch an ad';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -181,99 +178,6 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  Future<void> capture(WidgetTester tester, String name) async {
-    final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];
-    if (directory == null) return;
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      final boundary =
-          captureKey.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      await Directory(directory).create(recursive: true);
-      await File(
-        '$directory/$name.png',
-      ).writeAsBytes(bytes!.buffer.asUint8List());
-      image.dispose();
-    });
-  }
-
-  testWidgets('desktop uses regular regional prices for both plan choices', (
-    tester,
-  ) async {
-    await mount(tester, accessContext: _twic);
-    expect(find.byType(WebPremiumPaywall), findsOneWidget);
-    expect(find.textContaining('Unlock ChessEver games'), findsOneWidget);
-    expect(find.textContaining('TWIC'), findsNothing);
-    expect(find.text(_adAction), findsNothing);
-    await capture(tester, 'native-annual');
-    for (final interval in ['year', 'month', 'year']) {
-      if (tester
-              .widget<WebPremiumPlans>(find.byType(WebPremiumPlans))
-              .interval !=
-          interval) {
-        await tester.tap(find.text(interval == 'month' ? 'Monthly' : 'Annual'));
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pumpAndSettle();
-      }
-      expect(
-        tester.widget<WebPremiumPlans>(find.byType(WebPremiumPlans)).interval,
-        interval,
-      );
-      final price = interval == 'year' ? r'$99.99' : r'$10.99';
-      expect(find.text(price), findsOneWidget);
-      expect(find.text(r'$0.99'), findsNothing);
-      expect(
-        find.text('Annual costs 24% less than paying monthly'),
-        findsOneWidget,
-      );
-      expect(
-        find
-            .text('Get ${interval == 'year' ? 'Annual' : 'Monthly'} for $price')
-            .hitTestable(),
-        findsOneWidget,
-      );
-    }
-    expect(tester.takeException(), isNull);
-  });
-
-  for (final viewer in [DesktopEntitlementSnapshot.guest, _guest]) {
-    for (final collection in [false, true]) {
-      testWidgets(
-        'web ad requires sign-in (anonymous: ${viewer.isAnonymous}, collection: $collection)',
-        (tester) async {
-          var signIns = 0;
-          debugDesktopPaywallSignIn = (_) async {
-            signIns++;
-            return false;
-          };
-          await mount(
-            tester,
-            entitlement: viewer,
-            browser: true,
-            accessContext: collection ? null : _twic,
-            decision: DesktopAccessDecision(
-              DesktopAccess.premiumRequired,
-              collection
-                  ? DesktopAccessReason.premiumCollectionRead
-                  : DesktopAccessReason.premiumPaidSource,
-            ),
-          );
-          expect(find.text(_adAction), findsNothing);
-          final signIn = find.text('Sign in to watch an ad');
-          await tester.ensureVisible(signIn);
-          await tester.tap(signIn);
-          await tester.pump(const Duration(milliseconds: 300));
-          await tester.pumpAndSettle();
-          expect(signIns, 1);
-          expect(find.text(_adAction), findsNothing);
-          expect(signIn, findsOneWidget);
-        },
-      );
-    }
-  }
-
   testWidgets('guest sees the standard price and signs in before checkout', (
     tester,
   ) async {
@@ -315,88 +219,6 @@ void main() {
     expect(checkout().onPress, isNotNull);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'the ChessEver database prompt compares both plans in the browser',
-    (tester) async {
-      await mount(tester, browser: true, accessContext: _twic);
-
-      expect(find.textContaining('Unlock ChessEver games'), findsOneWidget);
-      expect(find.textContaining('browse for free'), findsNothing);
-      expect(find.textContaining('Every plan includes'), findsNothing);
-      expect(find.textContaining('10 min on eligible tools'), findsOneWidget);
-      expect(find.text('Refresh membership'), findsOneWidget);
-      expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text(r'Get Annual for $99.99').hitTestable(), findsOneWidget);
-      expect(find.text(_adAction).hitTestable(), findsOneWidget);
-      expect(
-        tester
-            .widget<WebPremiumCheckoutButton>(
-              find.byType(WebPremiumCheckoutButton),
-            )
-            .onPress,
-        isNotNull,
-      );
-      await capture(tester, 'browser-chessever-annual');
-
-      await tester.tap(find.text('Monthly'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<WebPremiumPlans>(find.byType(WebPremiumPlans)).interval,
-        'month',
-      );
-      expect(find.text(r'$10.99'), findsOneWidget);
-      expect(find.text(r'$0.99'), findsNothing);
-      expect(
-        find.text(r'Get Monthly for $10.99').hitTestable(),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-      await capture(tester, 'browser-chessever-monthly');
-    },
-  );
-
-  for (final reason in [
-    DesktopAccessReason.premiumPlay,
-    DesktopAccessReason.premiumEventDiscovery,
-    DesktopAccessReason.premiumPgnCopy,
-  ]) {
-    testWidgets(
-      'a browser visitor gets "Already Premium? Sign in" (${reason.name})',
-      (tester) async {
-        var signIns = 0;
-        debugDesktopPaywallSignIn = (_) async {
-          signIns++;
-          return false;
-        };
-        await mount(
-          tester,
-          entitlement: DesktopEntitlementSnapshot.guest,
-          browser: true,
-          visitor: true,
-          accessContext: null,
-          decision: DesktopAccessDecision(
-            DesktopAccess.premiumRequired,
-            reason,
-          ),
-        );
-        expect(find.text('Refresh membership'), findsNothing);
-        final signIn = find.text('Already Premium? Sign in');
-        expect(signIn, findsOneWidget);
-        // Prices and checkout are untouched.
-        expect(find.text(r'$99.99'), findsOneWidget);
-        expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
-        await tester.ensureVisible(signIn);
-        await tester.tap(signIn);
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pumpAndSettle();
-        expect(signIns, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
 
   testWidgets('a visitor still signs in to watch an ad', (tester) async {
     var signIns = 0;
@@ -445,142 +267,6 @@ void main() {
     expect(signIns, 0);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets('a visitor on an archived game reads what stays free', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      entitlement: DesktopEntitlementSnapshot.guest,
-      browser: true,
-      visitor: true,
-      accessContext: null,
-      decision: const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumEventDiscovery,
-      ),
-    );
-    expect(find.textContaining('Open archived games'), findsOneWidget);
-    expect(
-      find.textContaining('live and current events stay free'),
-      findsOneWidget,
-    );
-    expect(find.text('Already Premium? Sign in'), findsOneWidget);
-  });
-
-  testWidgets('an export uses the game source even on a restored board', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: const DesktopAccessContext(
-        feature: DesktopFeature.broadcast,
-        action: DesktopAction.export,
-        origin: DesktopDiscoveryOrigin.countrymen,
-      ),
-    );
-    expect(find.textContaining('Export Countrymen games'), findsOneWidget);
-    expect(find.textContaining('Unlock ChessEver games'), findsNothing);
-    expect(find.text(r'Get Annual for $99.99').hitTestable(), findsOneWidget);
-  });
-
-  testWidgets('a game report has its own prompt without a discovery source', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: null,
-      decision: const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumGameReport,
-      ),
-    );
-    expect(find.textContaining('Get unlimited game reports'), findsOneWidget);
-    expect(find.text('Choose your plan'), findsNothing);
-    await capture(tester, 'browser-reports');
-  });
-
-  testWidgets('Explorer asks to continue at the current depth', (tester) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: const DesktopAccessContext(
-        feature: DesktopFeature.openingExplorer,
-        action: DesktopAction.previewNavigate,
-        origin: DesktopDiscoveryOrigin.gamebase,
-        playedPlies: 21,
-      ),
-      decision: const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumExplorerDepth,
-      ),
-    );
-    expect(find.textContaining('Explore beyond move 10'), findsOneWidget);
-    expect(find.textContaining('Unlock ChessEver games'), findsNothing);
-    expect(find.text(_adAction), findsOneWidget);
-    await capture(tester, 'browser-explorer');
-  });
-
-  for (final reason in [
-    DesktopAccessReason.premiumRepertoireEntries,
-    DesktopAccessReason.quotaPrepOwnAccounts,
-    DesktopAccessReason.quotaPrepOpponents,
-  ]) {
-    testWidgets('${reason.name} offers only a subscription', (tester) async {
-      await mount(
-        tester,
-        browser: true,
-        accessContext: null,
-        decision: DesktopAccessDecision(
-          reason == DesktopAccessReason.premiumRepertoireEntries
-              ? DesktopAccess.premiumRequired
-              : DesktopAccess.quotaExceeded,
-          reason,
-        ),
-      );
-      expect(find.byType(WebPremiumAdOffer), findsNothing);
-      expect(find.byType(WebPremiumCheckoutButton), findsOneWidget);
-    });
-  }
-
-  testWidgets(
-    'a storage limit keeps its count and never offers a temporary pass',
-    (tester) async {
-      await mount(
-        tester,
-        browser: true,
-        accessContext: null,
-        decision: const DesktopAccessDecision(
-          DesktopAccess.quotaExceeded,
-          DesktopAccessReason.quotaCloudSavedGames,
-          capacity: DesktopQuotaCapacity(
-            quota: DesktopQuota.cloudSavedGames,
-            used: 10,
-            limit: 10,
-            requested: 1,
-          ),
-        ),
-      );
-      expect(find.textContaining('Save unlimited games'), findsOneWidget);
-      expect(find.text('10 of 10 saved games used'), findsOneWidget);
-      expect(find.byType(WebPremiumAdOffer), findsNothing);
-      await capture(tester, 'browser-saves');
-    },
-  );
-
-  testWidgets(
-    'general upgrades give a short overview without naming a source',
-    (tester) async {
-      await mount(tester, browser: true, accessContext: null);
-      expect(find.textContaining('Every tool,'), findsOneWidget);
-      expect(find.textContaining('and a lot more'), findsNothing);
-      expect(find.textContaining('unlimited reports'), findsOneWidget);
-      expect(find.textContaining('Unlock ChessEver games'), findsNothing);
-      await capture(tester, 'browser-general');
-    },
-  );
 
   testWidgets('a membership prompt distinguishes separately sold collections', (
     tester,
@@ -670,37 +356,6 @@ void main() {
     expect(find.byType(WebPremiumPaywall), findsOneWidget);
   });
 
-  for (final size in const [
-    Size(390, 664), // iPhone in Safari
-    Size(375, 553), // iPhone SE in Safari
-    Size(360, 640), // small Android
-  ]) {
-    testWidgets('price and button need no scrolling at $size', (tester) async {
-      await mount(
-        tester,
-        browser: true,
-        accessContext: null,
-        decision: const DesktopAccessDecision(
-          DesktopAccess.quotaExceeded,
-          DesktopAccessReason.quotaFavoritePlayers,
-          capacity: DesktopQuotaCapacity(
-            quota: DesktopQuota.favoritePlayers,
-            used: 3,
-            limit: 3,
-            requested: 1,
-          ),
-        ),
-        now: DateTime.utc(2026, 12, 21),
-        size: size,
-      );
-      expect(find.text(r'$72.99').hitTestable(), findsOneWidget);
-      expect(
-        find.byType(WebPremiumCheckoutButton).hitTestable(),
-        findsOneWidget,
-      );
-    });
-  }
-
   testWidgets('a refused checkout says so and can be tried again', (
     tester,
   ) async {
@@ -717,70 +372,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(checkout.opened, hasLength(1));
   });
-
-  testWidgets('no store rating is invented when none loads', (tester) async {
-    await mount(tester, browser: true, accessContext: null);
-    expect(find.bySemanticsLabel(RegExp('out of 5')), findsNothing);
-  });
-
-  testWidgets('store ratings show their real averages', (tester) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: null,
-      ratings: (ios: (score: 5, count: 56), android: (score: 4.8, count: null)),
-    );
-    expect(
-      find.bySemanticsLabel(RegExp(r'5\.0 out of 5 on App Store, 56 ratings')),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsLabel(RegExp(r'4\.8 out of 5 on Google Play')),
-      findsOneWidget,
-    );
-  });
-
-  for (final (size, scale) in [
-    (const Size(390, 844), 1.0),
-    (const Size(320, 480), 2.0),
-  ]) {
-    testWidgets('Ad and checkout remain reachable at $size × $scale', (
-      tester,
-    ) async {
-      await mount(
-        tester,
-        browser: true,
-        accessContext: _twic,
-        size: size,
-        scale: scale,
-      );
-      await capture(
-        tester,
-        'browser-chessever-${size.width.toInt()}-${scale.toInt()}x',
-      );
-      final close = find.byIcon(Icons.close_rounded);
-      final ad = find.text(_adAction);
-      await tester.ensureVisible(ad);
-      await tester.pumpAndSettle();
-      await tester.tap(ad);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-
-      // The native test's ad stub has no inventory. Checkout must still work.
-      expect(find.textContaining('No ad available'), findsOneWidget);
-      expect(close.hitTestable(), findsOneWidget);
-      final checkout = find.byType(WebPremiumCheckoutButton);
-      await tester.ensureVisible(checkout);
-      await tester.pumpAndSettle();
-      expect(find.text(r'Get Annual for $99.99').hitTestable(), findsOneWidget);
-      expect(
-        tester.widget<WebPremiumCheckoutButton>(checkout).onPress,
-        isNotNull,
-      );
-      expect(close.hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
 }
 
 class _BrowserCheckout extends SitePremiumCheckout {

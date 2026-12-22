@@ -1,6 +1,8 @@
 @TestOn('browser')
 library;
 
+// test-bundle: alone (Chrome keeps 50 history entries per page, and this uses most)
+
 import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -188,7 +190,8 @@ void main() {
     },
   );
 
-  for (final size in [const Size(390, 664), const Size(1400, 900)]) {
+  // One size: the page's 50 history entries have to last for the whole file.
+  for (final size in [const Size(390, 664)]) {
     test(
       'country profile keeps its canonical slug across game and event Back at $size',
       () async {

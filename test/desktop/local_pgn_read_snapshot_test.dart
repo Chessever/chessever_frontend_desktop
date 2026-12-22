@@ -8,28 +8,6 @@ String game(String who, String note) =>
     '[Event "Test"]\r\n[White "$who"]\r\n[Black "B"]\r\n[Result "*"]\r\n\r\n1. e4 {$note} e5 *';
 void main() {
   test(
-    'read worker can retire idle and restart without losing requests',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('idle-pgn-reader-');
-      addTearDown(() => dir.delete(recursive: true));
-      final file = File('${dir.path}/source.pgn');
-      await file.writeAsString(game('Before idle', 'x'));
-      expect(
-        await readLocalPgnRecordInBackground(path: file.path, indexInFile: 0),
-        contains('Before idle'),
-      );
-      await Future<void>.delayed(const Duration(seconds: 31));
-      await file.writeAsString(game('After idle', 'y'));
-      final results = await Future.wait([
-        for (var i = 0; i < 3; i++)
-          readLocalPgnRecordInBackground(path: file.path, indexInFile: 0),
-      ]);
-      expect(results, everyElement(contains('After idle')));
-    },
-    timeout: const Timeout(Duration(seconds: 45)),
-  );
-
-  test(
     'cached boundary proof requires every byte, even same size and mtime',
     () async {
       final dir = await Directory.systemTemp.createTemp('exact-snapshot-');

@@ -1,11 +1,6 @@
 import 'package:chessever/desktop/events/desktop_events.dart';
-import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 EventDetails _details({
   String slug = 'sitges-2026',
@@ -267,67 +262,6 @@ void main() {
         'standings',
       ]);
       expect(_details().navigationCoverage, ['standings']);
-    });
-  });
-
-  group('Event load failure', () {
-    Future<ProviderContainer> pump(
-      WidgetTester tester, {
-      required VoidCallback onRetry,
-      VoidCallback? onOpenGames,
-    }) async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Scaffold(
-              body: FTheme(
-                data: FThemes.zinc.dark,
-                child: EventLoadFailure(
-                  onRetry: onRetry,
-                  onOpenGames: onOpenGames,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      return container;
-    }
-
-    testWidgets('is friendly, retries and offers ways forward', (tester) async {
-      var retries = 0;
-      final container = await pump(tester, onRetry: () => retries++);
-      expect(find.text('This event is taking a moment'), findsOneWidget);
-      expect(find.textContaining('connection'), findsNothing);
-      expect(find.textContaining('Error'), findsNothing);
-      expect(find.text('Live games'), findsOneWidget);
-      expect(find.text('Back to Events'), findsOneWidget);
-
-      await tester.tap(find.text('Try again'));
-      await tester.pump();
-      expect(retries, 1);
-
-      await tester.tap(find.text('Back to Events'));
-      await tester.pump();
-      expect(container.read(desktopTabsProvider).active?.kind, TabKind.events);
-      // Let the button's press animation finish.
-      await tester.pump(const Duration(milliseconds: 250));
-    });
-
-    testWidgets('links to the event games when its tour is known', (
-      tester,
-    ) async {
-      var opened = 0;
-      await pump(tester, onRetry: () {}, onOpenGames: () => opened++);
-      expect(find.text('Live games'), findsNothing);
-      await tester.tap(find.text('Open the games'));
-      await tester.pump();
-      expect(opened, 1);
-      // Let the button's press animation finish.
-      await tester.pump(const Duration(milliseconds: 250));
     });
   });
 }

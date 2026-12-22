@@ -4,17 +4,8 @@ import 'package:chessever/repository/supabase/group_broadcast/group_tour_reposit
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
-import 'package:chessever/desktop/events/phone_event_header.dart';
-import 'package:forui/forui.dart' show FTheme, FThemes;
-import 'package:flutter/material.dart';
-import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
-import 'package:chessever/screens/group_event/model/about_tour_model.dart';
-import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
-import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -464,105 +455,6 @@ void main() {
       expect(restored?.games.map((game) => game.roundId), ['a-r', 'b-r']);
     },
   );
-
-  Future<void> verifyPicker(WidgetTester tester, {required bool phone}) async {
-    Tour tour(String id, String label) => Tour(
-      id: id,
-      name: 'Festival | $label',
-      slug: id,
-      info: const TourInfo(),
-      createdAt: _time,
-      url: '',
-      tier: 0,
-      dates: [_time],
-      players: const [],
-    );
-    final a = tour('a', 'Group A');
-    final b = tour('b', 'Group B');
-    final mirror = tour('mirror', 'Combined');
-    final store = MemoryStore();
-    final c = ProviderContainer(
-      overrides: [
-        selectedBroadcastModelProvider.overrideWith((ref) => _event),
-        combinedTournamentStoreProvider.overrideWithValue(store),
-        tourRepositoryProvider.overrideWithValue(_PendingTours()),
-        liveTourIdProvider.overrideWith((ref) => Stream.value(const [])),
-      ],
-    );
-    addTearDown(c.dispose);
-    c
-        .read(tourDetailScreenProvider.notifier)
-        .setDataState(
-          TourDetailViewModel(
-            aboutTourModel: AboutTourModel.fromTour(a),
-            liveTourIds: const [],
-            tours: [
-              for (final item in [a, b, mirror])
-                TourModel(tour: item, roundStatus: RoundStatus.ongoing),
-            ],
-          ),
-        );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: c,
-        child: MaterialApp(
-          home: Scaffold(
-            body:
-                phone
-                    ? FTheme(
-                      data: FThemes.zinc.dark,
-                      child: TournamentCategorySwitcher(
-                        headerBuilder:
-                            (label, choices) => PhoneEventHeader(
-                              title: 'Festival',
-                              subtitle: label,
-                              choices: [
-                                for (final option in choices)
-                                  PhoneEventAction(
-                                    label: option.label,
-                                    selected: option.selected,
-                                    onPress: option.select,
-                                  ),
-                              ],
-                            ),
-                      ),
-                    )
-                    : const TournamentCategorySwitcher(),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Group A'));
-    await tester.pumpAndSettle();
-    final combined = phone ? 'Combined' : 'Combined · all 2';
-    expect(find.text(combined), findsOneWidget);
-    if (!phone) expect(find.text('Combined'), findsNothing);
-    expect(find.text('Group B'), findsOneWidget);
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
-    await tester.tap(find.text(combined));
-    await tester.pumpAndSettle();
-    expect(c.read(combinedTournamentSelectedProvider), isTrue);
-    expect(store.values['event'], isTrue);
-    expect(find.text('Combined'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  }
-
-  testWidgets(
-    'free Combined picker hides the organizer copy and opens every real group',
-    (tester) => verifyPicker(tester, phone: false),
-  );
-  testWidgets(
-    'phone broadcast title opens real sections and selects Combined',
-    (tester) => verifyPicker(tester, phone: true),
-  );
-}
-
-class _PendingTours implements TourRepository {
-  final Completer<List<Tour>> _pending = Completer<List<Tour>>();
-  @override
-  Future<List<Tour>> getTourByGroupId(String groupId) => _pending.future;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _LinkGroups implements GroupBroadcastRepository {

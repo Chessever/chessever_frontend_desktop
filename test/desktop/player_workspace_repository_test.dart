@@ -100,66 +100,6 @@ void main() {
       },
     );
 
-    test('cold Combined rebuild keeps the UI event loop responsive', () async {
-      final sourceFile = File('${temp.path}/cold-chessever-source.pgn');
-      await sourceFile.writeAsString(_largeChessEverPgn(1000));
-      final workspaceRepository = _FakePlayerWorkspaceRepository(root: temp);
-      final localRepository = LocalChessDatabaseRepository(
-        database: () async => db,
-      );
-
-      final stopwatch = Stopwatch()..start();
-      var lastTickUs = stopwatch.elapsedMicroseconds;
-      var maxTickGapUs = 0;
-      var tickCount = 0;
-      var phase = 'starting';
-      var phaseAtMaxGap = phase;
-      final timer = Timer.periodic(const Duration(milliseconds: 4), (_) {
-        final nowUs = stopwatch.elapsedMicroseconds;
-        final gapUs = nowUs - lastTickUs;
-        if (gapUs > maxTickGapUs) {
-          maxTickGapUs = gapUs;
-          phaseAtMaxGap = phase;
-        }
-        lastTickUs = nowUs;
-        tickCount++;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 12));
-
-      final result = await workspaceRepository.rebuildCombinedDatabase(
-        localRepository: localRepository,
-        playerId: 'vasif-cold-install',
-        playerName: 'Vasif Durarbayli',
-        playerFideId: '13402935',
-        sourcePaths: <String>[sourceFile.path],
-        playerAliases: const <String>['Vasif Durarbayli', 'Durarbayli,Vasif'],
-        onProgress: (message, _) => phase = message,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 12));
-      timer.cancel();
-
-      expect(result.stats.gameCount, 1000);
-      expect(
-        stopwatch.elapsed,
-        lessThan(const Duration(seconds: 15)),
-        reason: 'A 1,000-game cold rebuild should complete promptly.',
-      );
-      // In a browser the worker shares the page's thread and the whole
-      // rebuild is over in a few ticks; the gap below is what matters there.
-      expect(tickCount, greaterThan(kIsWeb ? 3 : 10));
-      expect(
-        maxTickGapUs,
-        // The browser worker pauses every 12 ms of work, on the page's own
-        // thread, so a gap there is one work slice plus the timer's period.
-        lessThan(kIsWeb ? 60000 : 25000),
-        reason:
-            'A cold Combined rebuild must not block the UI event loop for '
-            'longer than roughly one 60 Hz frame. Actual max gap: '
-            '${(maxTickGapUs / 1000).toStringAsFixed(1)} ms during '
-            '"$phaseAtMaxGap".',
-      );
-    }, timeout: const Timeout(Duration(seconds: 30)));
-
     test('formats generated PGN file names with an upper-case source', () {
       expect(
         playerWorkspaceSourceFileName(

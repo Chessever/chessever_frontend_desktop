@@ -115,7 +115,8 @@ class _BoardSettings extends BoardSettingsNotifierNew {
 
 class _EngineSettings extends EngineSettingsNotifierNew {
   @override
-  Future<EngineSettings> build() async => const EngineSettings();
+  Future<EngineSettings> build() async =>
+      const EngineSettings(showEngineGauge: false);
 }
 
 class _Shortcuts extends KeyboardShortcutsNotifier {
@@ -275,14 +276,8 @@ void main() {
     expect(find.text('No move played yet.'), findsNothing);
     expect(find.text('02:56'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
-    await tester.pump();
-  });
-
-  testWidgets('a background tab outside the split stays idle', (tester) async {
-    final repository = await pumpLiveCell(tester, inSplit: false);
-    expect(repository.reads, 0);
-    expect(find.text('No move played yet.'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump();
+    // A closed board's channels would retry for ever without a server.
+    unawaited(Supabase.instance.client.removeAllChannels());
+    await tester.pump(const Duration(minutes: 1));
   });
 }

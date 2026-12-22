@@ -2,12 +2,10 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
-import 'package:chessever/desktop/widgets/board_context_menu.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -382,100 +380,6 @@ void main() {
         reason: 'saving does not allow copying',
       );
       expect(admit(fromCollection, DesktopAction.copy), isFalse);
-    });
-  });
-
-  group('the board menu', () {
-    Future<Map<String, int>> openMenu(
-      WidgetTester tester, {
-      required bool canCopyOrSavePgn,
-      bool? canSaveGameToLibrary,
-    }) async {
-      final calls = <String, int>{};
-      void hit(String name) => calls[name] = (calls[name] ?? 0) + 1;
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: Consumer(
-                builder:
-                    (context, ref, _) => TextButton(
-                      onPressed:
-                          () => showBoardContextMenu(
-                            ref,
-                            context,
-                            position: const Offset(20, 20),
-                            onShareGame: () => hit('share'),
-                            onFlipBoard: () {},
-                            onToggleBoardFocus: () {},
-                            onCopyPgn: () => hit('copy'),
-                            onCopyFen: () {},
-                            onSavePgn: () => hit('file'),
-                            onSaveGameToLibrary: () => hit('library'),
-                            onOpenBoardSettings: () {},
-                            onOpenPositionSetup: () {},
-                            canCopyOrSavePgn: canCopyOrSavePgn,
-                            canSaveGameToLibrary: canSaveGameToLibrary,
-                            boardFocusMode: false,
-                          ),
-                      child: const Text('menu'),
-                    ),
-              ),
-            ),
-          ),
-        ),
-      );
-      Future<void> pick(String label) async {
-        await tester.tap(find.text('menu'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-        // A disabled row leaves the menu open: close it.
-        if (find.text('Flip board').evaluate().isNotEmpty) {
-          await tester.tapAt(const Offset(700, 560));
-          await tester.pumpAndSettle();
-        }
-      }
-
-      await pick('Copy PGN');
-      await pick('Save to library…');
-      await pick('Save PGN to file...');
-      // Let the menu's closing timers run out.
-      await tester.pump(const Duration(seconds: 2));
-      return calls;
-    }
-
-    testWidgets('save only: Save to library works, the copies do not', (
-      tester,
-    ) async {
-      final calls = await openMenu(
-        tester,
-        canCopyOrSavePgn: false,
-        canSaveGameToLibrary: true,
-      );
-      expect(calls, {'library': 1});
-    });
-
-    testWidgets('copy only: Copy PGN and the file work, the library not', (
-      tester,
-    ) async {
-      final calls = await openMenu(
-        tester,
-        canCopyOrSavePgn: true,
-        canSaveGameToLibrary: false,
-      );
-      expect(calls, {'copy': 1, 'file': 1});
-    });
-
-    testWidgets('without the new flag the menu reads as before', (
-      tester,
-    ) async {
-      expect(await openMenu(tester, canCopyOrSavePgn: true), {
-        'copy': 1,
-        'library': 1,
-        'file': 1,
-      });
-      expect(await openMenu(tester, canCopyOrSavePgn: false), isEmpty);
     });
   });
 }

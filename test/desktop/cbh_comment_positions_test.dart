@@ -1,6 +1,4 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:dartchess/dartchess.dart';
@@ -30,54 +28,6 @@ void main() {
         exportGameToPgn(ChessGame.fromJson(game.copyWith().toJson())),
       ).comments,
       ['Guiding text'],
-    );
-  });
-  for (final mode in NotationLayoutMode.values) {
-    testWidgets('root and variation preface visible in $mode', (tester) async {
-      final layout = ValueNotifier(mode);
-      addTearDown(layout.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: NotationLadderView(
-              game: ChessGame.fromPgn('test', pgn),
-              activePointer: const [],
-              onJump: (_) {},
-              layoutModeController: layout,
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Root introduction', findRichText: true),
-        findsWidgets,
-      );
-      expect(
-        find.textContaining('Before d4', findRichText: true),
-        findsWidgets,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
-  testWidgets('moveless guiding text visible', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: NotationLadderView(
-            game: ChessGame.fromPgn(
-              'guide',
-              '[Result "*"]\n\n{Guiding text} *',
-            ),
-            activePointer: const [],
-            onJump: (_) {},
-          ),
-        ),
-      ),
-    );
-    expect(
-      find.textContaining('Guiding text', findRichText: true),
-      findsWidgets,
     );
   });
 }
