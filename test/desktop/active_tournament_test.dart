@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
+import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
@@ -582,6 +583,110 @@ void main() {
     });
   });
 
+  group('address warmup', () {
+    late ProviderContainer container;
+    late List<String> asked;
+    late Map<String, Completer<http.Response>> answers;
+    late WidgetRef ref;
+    EventAddressWarmup warmup() => container.read(eventAddressWarmupProvider);
+    void answer(String id) => answers[id]!.complete(
+      http.Response('{"path":"/events/$id/games?tour=$id"}', 200),
+    );
+
+    Future<void> mount(WidgetTester tester) async {
+      asked = [];
+      answers = {};
+      container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(_OwnPrimaryTour()),
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(
+              MockClient((request) {
+                final id = request.url.queryParameters['id']!;
+                asked.add(id);
+                return (answers[id] ??= Completer()).future;
+              }),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (_, widgetRef, _) {
+              ref = widgetRef;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+    }
+
+    testWidgets('a warmed event opens on its final address', (tester) async {
+      await mount(tester);
+      warmup().request(_event(id: 'a'), () => true);
+      await tester.pump();
+      answer('a');
+      await tester.pump();
+      final addresses = <String>[];
+      container.listen(
+        desktopWebLocationProvider,
+        (_, next) => addresses.add(next),
+      );
+      unawaited(setActiveTournament(ref, _event(id: 'a')));
+      await tester.pump();
+      expect(addresses.toSet(), {'/events/a/games?tour=a'});
+      expect(asked, ['a']);
+    });
+
+    testWidgets('opening an event joins the lookup already running', (
+      tester,
+    ) async {
+      await mount(tester);
+      warmup().request(_event(id: 'a'), () => true);
+      await tester.pump();
+      unawaited(setActiveTournament(ref, _event(id: 'a')));
+      await tester.pump();
+      final tab = container.read(desktopTabsProvider).activeId;
+      expect(container.read(eventPreviewByTabProvider)[tab]?.primaryTour, 'a');
+      answer('a');
+      await tester.pump();
+      expect(asked, ['a']);
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/a/games?tour=a',
+      );
+    });
+
+    testWidgets('looks up two cards at a time and skips those gone', (
+      tester,
+    ) async {
+      await mount(tester);
+      var visible = true;
+      for (final id in ['a', 'b', 'c', 'd']) {
+        warmup().request(_event(id: id), () => id != 'c' || visible);
+      }
+      warmup().request(_communityEvent(), () => true);
+      await tester.pump();
+      expect(asked, ['a', 'b']);
+      visible = false;
+      answer('a');
+      await tester.pump();
+      expect(asked, ['a', 'b', 'd']);
+      // A failed lookup frees its place and is asked again on opening.
+      answers['b']!.complete(http.Response('', 503));
+      answer('d');
+      await tester.pump();
+      warmup().request(_event(id: 'b'), () => true);
+      warmup().request(_event(id: 'd'), () => true);
+      await tester.pump();
+      expect(asked, ['a', 'b', 'd', 'b']);
+      answers['b'] = Completer();
+    });
+  });
+
   for (final (sections, completed) in [(1, false), (2, false), (2, true)]) {
     testWidgets('an opening event with $sections section(s) names its tab once '
         '(completed on Home: $completed)', (tester) async {
@@ -703,6 +808,90 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
       }
     });
+  }
+
+  for (final played in [true, false]) {
+    testWidgets(
+      'a tab has no name until its tour is checked (played: $played)',
+      (tester) async {
+        resetEventStandingsMemory();
+        final rounds = _CheckedRounds();
+        final container = ProviderContainer(
+          overrides: [
+            groupBroadcastRepositoryProvider.overrideWithValue(
+              _UnavailableCoverage(true, null),
+            ),
+            initialGroupToursProvider.overrideWith((_, _) async => const []),
+            roundRepositoryProvider.overrideWithValue(rounds),
+            gamesLocalStorage.overrideWith(_HomeGames.new),
+            shouldStreamProvider.overrideWith((_) => false),
+            liveTourIdProvider.overrideWith((_) => Stream.value(const [])),
+            liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
+            desktopEventsReaderProvider.overrideWithValue(
+              DesktopEventsReader(
+                MockClient(
+                  (_) async => http.Response(
+                    jsonEncode({
+                      'card': {
+                        'slug': 'cup',
+                        'title': 'Cup',
+                        'state': 'current',
+                        'start': '2026-05-21',
+                      },
+                      'sections': ['about', 'games', 'schedule'],
+                      'initialSection': 'games',
+                      'coverage': ['standings'],
+                      'tour': 'tour-1',
+                      'tours': [
+                        {'id': 'tour-1', 'title': 'One'},
+                        {'id': 'tour-2', 'title': 'Two'},
+                      ],
+                    }),
+                    200,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final tab = openEventLocation(
+          container,
+          parseEventLocation(Uri.parse('/events/cup/games?tour=tour-1'))!,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(body: DesktopEventDetailPane(tabId: tab)),
+            ),
+          ),
+        );
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(find.text('Schedule'), findsOneWidget);
+        expect(find.byType(EventTabNamePending), findsOneWidget);
+        expect(find.text('Players'), findsNothing);
+        expect(find.text('Standings'), findsNothing);
+        rounds.latest.complete(
+          played
+              ? (await _ScheduledRounds().getRoundsByTourId('x')).first
+              : null,
+        );
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(find.byType(EventTabNamePending), findsNothing);
+        expect(find.text(played ? 'Standings' : 'Players'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        for (var second = 0; second < 60; second++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      },
+    );
   }
 
   testWidgets('a community event from tabless Home opens an event tab', (
@@ -961,6 +1150,12 @@ class _ScheduledRounds extends _HomeRounds {
       url: '',
     ),
   ];
+}
+
+class _CheckedRounds extends _HomeRounds {
+  final latest = Completer<Round?>();
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) => latest.future;
 }
 
 class _DelayedPrimary extends _PrimaryTour {

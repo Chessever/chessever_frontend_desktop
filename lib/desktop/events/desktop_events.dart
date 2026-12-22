@@ -945,6 +945,19 @@ EventDetailsRequest detailsForEvent(EventLocation location) => (
   coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
 );
 
+/// Whether any move has been recorded in a tour. False when that cannot be
+/// read, which leaves the live feed in charge.
+final eventTourPlayedProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, tour) async {
+    try {
+      final rounds = ref.read(roundRepositoryProvider);
+      return await rounds.getLatestRoundByLastMove(tour) != null;
+    } catch (_) {
+      return false;
+    }
+  },
+);
+
 // The live feed drops a tour between rounds. Remember positive evidence
 // for as long as this event is open, including through section changes.
 final eventTourStartedProvider = FutureProvider.autoDispose
@@ -962,16 +975,9 @@ final eventTourStartedProvider = FutureProvider.autoDispose
       });
       // A direct visit in a break may never have seen a live update.
       if (!result.isCompleted) {
-        unawaited(() async {
-          try {
-            final round = await ref
-                .read(roundRepositoryProvider)
-                .getLatestRoundByLastMove(tour);
-            if (round != null) started();
-          } catch (_) {
-            // A failed history read leaves the live subscription in charge.
-          }
-        }());
+        ref.listen(eventTourPlayedProvider(tour), (_, next) {
+          if (next.valueOrNull == true) started();
+        }, fireImmediately: true);
       }
       return result.future;
     });
