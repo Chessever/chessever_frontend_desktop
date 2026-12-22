@@ -67,7 +67,9 @@ Future<int> quickImportPathsToFolder({
   if (!await ensureWebPgnAccess(context, importing: true) || !context.mounted) {
     return 0;
   }
-  final parsed = await _parseChessGamesFromPaths(paths);
+  final parsed = await UnfinishedWork.track(
+    () => _parseChessGamesFromPaths(paths),
+  );
   final games = parsed.games;
   _quickImportLog('paths import parsed games=${games.length}');
   if (games.isEmpty) {
@@ -134,7 +136,9 @@ Future<int> quickImportClipboardToFolder({
   }
   _quickImportLog('clipboard import parse dispatch chars=${text.length}');
   final games =
-      (await parsePgnsToChessGamesAsync(text)).map((e) => e.chessGame).toList();
+      (await UnfinishedWork.track(
+        () => parsePgnsToChessGamesAsync(text),
+      )).map((e) => e.chessGame).toList();
   if (isCurrentOwner?.call() == false) return 0;
   _quickImportLog('clipboard import parsed games=${games.length}');
   if (games.isEmpty) {

@@ -18,6 +18,7 @@ bool get linkedFilesSupported =>
 /// App-storage path to the user's file it mirrors.
 final Map<String, web.FileSystemFileHandle> _links = {};
 final Map<String, Timer> _pendingWrites = {};
+final Map<String, Future<void>> _writing = {};
 final Map<String, void Function()> _unwritten = {};
 bool _listening = false;
 
@@ -104,18 +105,27 @@ void _listen() {
     _pendingWrites[path]?.cancel();
     _unwritten[path] ??= UnfinishedWork.begin();
     _pendingWrites[path] = Timer(const Duration(milliseconds: 800), () async {
+      _pendingWrites.remove(path);
+      // One write at a time, so the newest is also the last to finish.
+      final before = _writing[path] ?? Future<void>.value();
+      final write = before.then((_) => _writeBack(path));
+      _writing[path] = write;
       try {
-        await _writeBack(path);
+        await write;
       } finally {
-        // An edit made meanwhile has its own timer and stays counted.
-        if (!_pendingWrites.containsKey(path)) _unwritten.remove(path)?.call();
+        if (identical(_writing[path], write)) {
+          _writing.remove(path);
+          // An edit made meanwhile has its own timer and stays counted.
+          if (!_pendingWrites.containsKey(path)) {
+            _unwritten.remove(path)?.call();
+          }
+        }
       }
     });
   };
 }
 
 Future<void> _writeBack(String path) async {
-  _pendingWrites.remove(path);
   final handle = _links[path];
   if (handle == null) return;
   final file = io.File(path);

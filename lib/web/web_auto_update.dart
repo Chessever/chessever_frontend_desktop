@@ -76,8 +76,8 @@ class WebPageWork {
   final bool unsavedMoves;
   final bool drawings;
 
-  /// A pasted game, or one from a collection or database: the address of its
-  /// board opens an empty one.
+  /// A pasted game, or one from a collection or database, without unsaved
+  /// moves: the address of its board opens an empty one.
   final bool gameWithoutAddress;
 
   /// A position set up in the board editor.
@@ -156,10 +156,8 @@ String? webReloadBlocker(WebPageWork work) {
 /// What the Update button would throw away, each as one plain sentence. Empty
 /// when nothing would be lost: then it reloads without a question.
 List<String> webReloadLosses(WebPageWork work) => [
-  if (work.unsavedMoves)
-    'You have unsaved moves on a board.'
-  else if (work.gameWithoutAddress)
-    'The game on your board will not come back.',
+  if (work.unsavedMoves) 'You have unsaved moves on a board.',
+  if (work.gameWithoutAddress) 'The game on your board will not come back.',
   if (work.drawings) 'Arrows you drew on a board will be gone.',
   if (work.editorPosition) 'The position in your board editor will be gone.',
   if (work.filesOnlyHere)

@@ -95,7 +95,17 @@ class WebAutoUpdate {
   DateTime? _acted;
   DateTime? _actedBefore;
   DateTime? _pressed;
+  DateTime? _movedAt;
+  ({num x, num y})? _pressedAt;
+
+  /// A press that already counted, until its click arrives.
+  DateTime? _released;
   JSFunction? _onAct;
+
+  bool get _pressedSinceMove {
+    final pressed = _pressed, moved = _movedAt;
+    return pressed != null && moved != null && pressed.isAfter(moved);
+  }
 
   Set<String> _openTabs() => {
     for (final tab in _container.read(desktopTabsProvider).tabs) tab.id,
@@ -123,8 +133,34 @@ class WebAutoUpdate {
     final act =
         ((web.Event event) {
           final now = DateTime.now();
-          if (event.type != 'click') _pressed = now;
-          if (event.type == 'pointerdown') return;
+          switch (event.type) {
+            case 'pointerdown':
+              final at = event as web.PointerEvent;
+              _pressed = now;
+              _pressedAt = (x: at.clientX, y: at.clientY);
+              return;
+            case 'pointerup':
+              // A finger that moved was scrolling.
+              final at = event as web.PointerEvent, from = _pressedAt;
+              if (from == null ||
+                  (at.clientX - from.x).abs() + (at.clientY - from.y).abs() >
+                      12) {
+                return;
+              }
+              _released = now;
+            case 'click':
+              // The press above already counted; a screen reader sends only
+              // the click.
+              final released = _released;
+              _released = null;
+              if (released != null &&
+                  now.difference(released) <
+                      const Duration(milliseconds: 700)) {
+                return;
+              }
+            default:
+              _pressed = now;
+          }
           _actedBefore = _acted;
           _acted = now;
         }).toJS;
@@ -206,6 +242,7 @@ class WebAutoUpdate {
       _pageChangedAt = DateTime.now();
       _tabsBefore = _tabsNow;
       _clickedBefore = _clickedJustBefore();
+      _movedAt = DateTime.now();
     }
     _tabsNow = _openTabs();
     final changedAt = _pageChangedAt;
@@ -221,7 +258,7 @@ class WebAutoUpdate {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  static const _actions = ['pointerdown', 'click', 'keydown'];
+  static const _actions = ['pointerdown', 'pointerup', 'click', 'keydown'];
 
   /// Whether a click or key press came shortly before the one that changed
   /// the page just now.
@@ -238,7 +275,7 @@ class WebAutoUpdate {
     final version = _version;
     if (version == null || web.document.hidden) return;
     if (_readyVersion != version) return _prepare();
-    if (webReloadBlocker(_work()) case final reason?) {
+    if (webReloadBlocker(_work(leaving: true)) case final reason?) {
       print('[updater] web: not reloading for $version ($reason)');
       return;
     }
@@ -246,7 +283,7 @@ class WebAutoUpdate {
     // Settings and lists changed a moment ago are written to disk first.
     final saved = await _save(const Duration(seconds: 1));
     // Nothing may be awaited from here to the reload.
-    final work = _work();
+    final work = _work(leaving: true);
     if (!saved ||
         _version != version ||
         web.window.location.href != path ||
@@ -373,7 +410,8 @@ class WebAutoUpdate {
     }
   }
 
-  WebPageWork _work({bool saved = true}) {
+  /// [leaving]: about to reload by itself, so the reader's last clicks count.
+  WebPageWork _work({bool saved = true, bool leaving = false}) {
     T read<T>(ProviderListenable<T> provider) => _container.read(provider);
     final tabs = read(desktopTabsProvider);
     final ids = _openTabs();
@@ -421,7 +459,10 @@ class WebAutoUpdate {
             read(boardAnnotationsProvider(id)).annotatedPositionKeys.isNotEmpty,
       ),
       gameWithoutAddress: tabs.tabs.any(
-        (tab) => tab.kind == TabKind.board && _gameWithoutAddress(tab.id),
+        (tab) =>
+            tab.kind == TabKind.board &&
+            !boardTabHasUnsavedAnalysis(tabId: tab.id, read: read) &&
+            _gameWithoutAddress(tab.id),
       ),
       editorPosition:
           _container.exists(boardEditorProvider) &&
@@ -466,7 +507,7 @@ class WebAutoUpdate {
           storage.hasUnsavedFiles &&
           (!saved || storage.storage != WebFileStorage.saved),
       sending: _stillSending,
-      clickedBefore: _clickedBefore,
+      clickedBefore: leaving && (_clickedBefore || _pressedSinceMove),
     );
   }
 

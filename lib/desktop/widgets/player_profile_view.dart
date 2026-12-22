@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -4603,17 +4604,19 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
     };
     if (contentAction != null) {
       final container = ProviderScope.containerOf(context, listen: false);
-      final access = await resolveDesktopGameEventAccess(
-        container,
-        game: game,
-        access: const DesktopAccessContext(
-          feature: DesktopFeature.playerProfile,
-          action: DesktopAction.share,
-          origin: DesktopDiscoveryOrigin.playerProfile,
-        ).copyWith(
-          action: contentAction,
-          quota: DesktopQuota.none,
-          additions: 0,
+      final access = await UnfinishedWork.track(
+        () => resolveDesktopGameEventAccess(
+          container,
+          game: game,
+          access: const DesktopAccessContext(
+            feature: DesktopFeature.playerProfile,
+            action: DesktopAction.share,
+            origin: DesktopDiscoveryOrigin.playerProfile,
+          ).copyWith(
+            action: contentAction,
+            quota: DesktopQuota.none,
+            additions: 0,
+          ),
         ),
       );
       if (!mounted ||
