@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -20,6 +21,20 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 /// Answers the like state the game was left in, or null when nothing changed
 /// (sign-in declined, likes not loaded, or the write was rolled back).
 Future<bool?> toggleDesktopGameLike({
+  required BuildContext context,
+  required WidgetRef ref,
+  required GamesTourModel game,
+  String? legacyLikeId,
+}) => UnfinishedWork.track(
+  () => _toggleDesktopGameLike(
+    context: context,
+    ref: ref,
+    game: game,
+    legacyLikeId: legacyLikeId,
+  ),
+);
+
+Future<bool?> _toggleDesktopGameLike({
   required BuildContext context,
   required WidgetRef ref,
   required GamesTourModel game,

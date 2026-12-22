@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart'
@@ -4697,11 +4698,13 @@ Future<void> _showLiveGameContextMenu({
       eventBroadcastId: eventBroadcastId,
     ).copyWith(action: contentAction, quota: DesktopQuota.none, additions: 0);
     final container = ProviderScope.containerOf(context, listen: false);
-    provenance = await resolveDesktopGameEventAccess(
-      container,
-      game: game,
-      access: provenance,
-      eventBroadcastId: eventBroadcastId,
+    provenance = await UnfinishedWork.track(
+      () => resolveDesktopGameEventAccess(
+        container,
+        game: game,
+        access: provenance,
+        eventBroadcastId: eventBroadcastId,
+      ),
     );
     if (!context.mounted) return;
     if (!admitDesktopAction(

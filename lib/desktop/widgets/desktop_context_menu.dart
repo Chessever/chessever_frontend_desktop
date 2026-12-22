@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever/utils/unfinished_work.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -204,6 +206,11 @@ class _DesktopContextMenuOverlayState<T>
     if (_closing) return;
     _closing = true;
     _result = result;
+    // The choice is acted on once the menu has faded out: until then it counts
+    // as unfinished. A timer, because a menu taken away never finishes fading.
+    if (kIsWeb && result != null) {
+      Timer(const Duration(seconds: 1), UnfinishedWork.begin());
+    }
     try {
       await _controller.animateTo(
         0,
