@@ -1571,11 +1571,7 @@ class _TabChipState extends ConsumerState<_TabChip>
                       top: 0,
                       bottom: 0,
                       child: Center(
-                        child: _CloseButton(
-                          enabled: _hovered,
-                          opacity: _hovered ? 1.0 : 0.0,
-                          onTap: _closeFromButton,
-                        ),
+                        child: _CloseButton(onTap: _closeFromButton),
                       ),
                     ),
                 ],
@@ -2266,18 +2262,8 @@ const String _initialFen =
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 class _CloseButton extends StatefulWidget {
-  const _CloseButton({
-    required this.enabled,
-    required this.opacity,
-    required this.onTap,
-  });
+  const _CloseButton({required this.onTap});
 
-  /// Whether the button takes clicks (chip hovered or active).
-  final bool enabled;
-
-  /// Driven by the owning chip's hover spring so the button fades in
-  /// lockstep with the chip fill instead of on its own faster clock.
-  final double opacity;
   final VoidCallback onTap;
 
   @override
@@ -2289,7 +2275,7 @@ class _CloseButtonState extends State<_CloseButton>
   bool _hovered = false;
   bool _pressed = false;
 
-  /// The primary press currently held on an enabled close button. Pointer
+  /// The primary press currently held on a close button. Pointer
   /// events reach the deepest listener first, so the button records the
   /// press before the owning chip's listener sees it and skips activation.
   static int? _claimedPointer;
@@ -2309,83 +2295,68 @@ class _CloseButtonState extends State<_CloseButton>
 
   @override
   Widget build(BuildContext context) {
-    final enabled = widget.enabled;
-    return Opacity(
-      opacity: widget.opacity.clamp(0.0, 1.0),
-      child: Listener(
-        onPointerDown: (event) {
-          if (enabled && event.buttons & kPrimaryMouseButton != 0) {
-            _claimedPointer = event.pointer;
-          }
-        },
-        onPointerUp: (event) => _release(event.pointer),
-        onPointerCancel: (event) => _release(event.pointer),
-        child: ClickCursor(
-          enabled: enabled,
-          child: MouseRegion(
-            onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-            onExit:
-                (_) => setStateAfterPointerEvent(() {
-                  _hovered = false;
-                  _pressed = false;
-                }),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: enabled ? widget.onTap : null,
-              onTapDown:
-                  enabled
-                      ? (_) => setStateAfterPointerEvent(() => _pressed = true)
-                      : null,
-              onTapUp:
-                  enabled
-                      ? (_) => setStateAfterPointerEvent(() => _pressed = false)
-                      : null,
-              onTapCancel:
-                  enabled
-                      ? () => setStateAfterPointerEvent(() => _pressed = false)
-                      : null,
-              // Pad fill and glyph colour ride one hover spring; the scale
-              // nudge rides its own (tap while pressed) inside it.
-              child: SingleMotionBuilder(
-                value: _hovered ? 1.0 : 0.0,
-                motion: DesktopMotion.hover,
-                builder: (context, h, _) {
-                  final t = h.clamp(0.0, 1.0);
-                  return SingleMotionBuilder(
-                    value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-                    motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-                    builder:
-                        (context, scale, child) =>
-                            MotionScale(scale: scale, child: child),
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: Color.lerp(
-                          _padRest,
-                          context.chessColors.isLight
-                              ? context.chessColors.accent.withValues(
-                                alpha: 0.14,
-                              )
-                              : _padHover,
-                          t,
-                        ),
-                        borderRadius: BorderRadius.circular(4),
+    return Listener(
+      onPointerDown: (event) {
+        if (event.buttons & kPrimaryMouseButton != 0) {
+          _claimedPointer = event.pointer;
+        }
+      },
+      onPointerUp: (event) => _release(event.pointer),
+      onPointerCancel: (event) => _release(event.pointer),
+      child: ClickCursor(
+        child: MouseRegion(
+          onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
+          onExit:
+              (_) => setStateAfterPointerEvent(() {
+                _hovered = false;
+                _pressed = false;
+              }),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            onTapDown: (_) => setStateAfterPointerEvent(() => _pressed = true),
+            onTapUp: (_) => setStateAfterPointerEvent(() => _pressed = false),
+            onTapCancel:
+                () => setStateAfterPointerEvent(() => _pressed = false),
+            // Pad fill and glyph colour ride one hover spring; the scale
+            // nudge rides its own (tap while pressed) inside it.
+            child: SingleMotionBuilder(
+              value: _hovered ? 1.0 : 0.0,
+              motion: DesktopMotion.hover,
+              builder: (context, h, _) {
+                final t = h.clamp(0.0, 1.0);
+                return SingleMotionBuilder(
+                  value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
+                  motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
+                  builder:
+                      (context, scale, child) =>
+                          MotionScale(scale: scale, child: child),
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: Color.lerp(
+                        _padRest,
+                        context.chessColors.isLight
+                            ? context.chessColors.accent.withValues(alpha: 0.14)
+                            : _padHover,
+                        t,
                       ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 14,
-                        color: Color.lerp(
-                          context.chessColors.navigationLabel,
-                          context.chessColors.navigationTitle,
-                          t,
-                        ),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 14,
+                      color: Color.lerp(
+                        context.chessColors.navigationLabel,
+                        context.chessColors.navigationTitle,
+                        t,
                       ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
           ),
         ),
