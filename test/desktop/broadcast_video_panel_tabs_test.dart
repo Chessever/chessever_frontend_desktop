@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter/services.dart';
 
 import 'package:chessever/providers/game_video_sources_provider.dart';
@@ -6,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
@@ -842,7 +844,12 @@ void main() {
         '/embed/analysis-video',
       );
       expect(
-        _FakeWebViewPlatform.controllers.single.loads.single.queryParameters['url'],
+        _FakeWebViewPlatform
+            .controllers
+            .single
+            .loads
+            .single
+            .queryParameters['url'],
         contains('dQw4w9WgXcQ'),
       );
 
@@ -871,6 +878,129 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     },
   );
+
+  testWidgets('a collection video plays for its own game only', (tester) async {
+    addTearDown(() => disposeTree(tester));
+    const videoA = CollectionGameVideo(
+      gameId: 'g0',
+      url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+      author: 'Sample Author',
+    );
+    const videoC = CollectionGameVideo(
+      gameId: 'g2',
+      url: 'https://www.youtube.com/watch?v=ccccccccccc',
+      author: 'Sample Author',
+    );
+    final lookups = <({String gameId, String? pgn})>[];
+    final available = <bool>[];
+    Future<void> show(
+      String game,
+      CollectionGameVideo? video, {
+      bool compact = false,
+    }) => tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          gameVideoSourcesProvider.overrideWith((ref, key) async {
+            lookups.add(key);
+            return const [];
+          }),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark().copyWith(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: SizedBox(
+              width: compact ? 390 : 480,
+              child: BroadcastVideoPanel(
+                key: ValueKey(compact),
+                tourId: '',
+                gameId: game,
+                completed: true,
+                tournamentStorageId: 'collection-tab',
+                analysisLookup: (gameId: '', pgn: null),
+                collectionVideo: video,
+                localVideoKey: 'pgn:$game',
+                onClose: compact ? () {} : null,
+                onAvailabilityChanged: available.add,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await show('g0', videoA);
+    await _pumpUntilLoads(tester, 1);
+    final loads = _FakeWebViewPlatform.controllers.single.loads;
+    expect(loads.single.path, '/embed/analysis-video');
+    expect(loads.single.queryParameters['url'], contains('aaaaaaaaaaa'));
+
+    // The next game has no video: nothing keeps playing.
+    await show('g1', null);
+    await settle();
+    expect(loads.last, Uri.parse('about:blank'));
+    expect(find.byType(WebViewWidget), findsNothing);
+    expect(available.last, isFalse);
+
+    await show('g2', videoC);
+    await settle();
+    expect(loads.last.queryParameters['url'], contains('ccccccccccc'));
+    await show('g0', videoA);
+    await settle();
+    expect(loads.last.queryParameters['url'], contains('aaaaaaaaaaa'));
+
+    // Signed out or Premium ended on the same game: it stops too.
+    await show('g0', null);
+    await settle();
+    expect(loads.last, Uri.parse('about:blank'));
+    expect(find.byType(WebViewWidget), findsNothing);
+
+    // The reader's own video sits beside the collection's and leads.
+    await show('g0', videoA);
+    await settle();
+    await ProviderScope.containerOf(
+          tester.element(find.byType(BroadcastVideoPanel)),
+        )
+        .read(localGameVideosProvider.notifier)
+        .add(
+          'pgn:g0',
+          LocalGameVideo(
+            videoId: 'mmmmmmmmmmm',
+            url: 'https://www.youtube.com/watch?v=mmmmmmmmmmm',
+            authorName: 'Mine',
+            addedAt: DateTime.utc(2026),
+          ),
+        );
+    await settle();
+    expect(loads.last.queryParameters['url'], contains('mmmmmmmmmmm'));
+    expect(
+      tester
+          .widget<BroadcastVideoToolbar>(find.byType(BroadcastVideoToolbar))
+          .streams
+          .map((stream) => stream.id),
+      ['local-mmmmmmmmmmm', 'collection-video:g0'],
+    );
+
+    // Phone width: the Watch surface plays it as well.
+    _FakeWebViewPlatform.reset();
+    await show('g2', videoC, compact: true);
+    await _pumpUntilLoads(tester, 1);
+    expect(
+      _FakeWebViewPlatform
+          .controllers
+          .single
+          .loads
+          .single
+          .queryParameters['url'],
+      contains('ccccccccccc'),
+    );
+    expect(lookups, everyElement((gameId: '', pgn: null)));
+    await tester.pump(const Duration(seconds: 5));
+  });
 }
 
 Element _webViewElement(WidgetTester tester, Key panelKey) {

@@ -7902,6 +7902,11 @@ Future<void> _openEventGame({
               ? activeArgs?.gameCopyLevels
               : null) ??
           const <String, CollectionCopyLevel>{},
+      // And each game's own video, by the same id.
+      collectionVideos:
+          railAccess?.isCollectionContent ?? false
+              ? activeArgs?.collectionVideos
+              : null,
     );
 
     if (inNewWindow) {
