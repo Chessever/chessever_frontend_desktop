@@ -80,6 +80,27 @@ jobs:
           cache-key: "tests-flutter-:os:-:channel:-:version:-:arch:-:hash:"
           pub-cache-key: "tests-pub-:os:-:channel:-:version:-:arch:-:hash:"
 
+      # What Flutter builds before the first test: the native packages (two
+      # minutes) and the compiled app, which it then only updates. A new copy a
+      # week is enough.
+      - &week
+        name: Name this week's build cache
+        id: week
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - &build-cache
+        name: Cache the build
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .dart_tool/hooks_runner
+            build/native_assets
+            build/test_cache
+          key: tests-build-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            tests-build-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}-
+            tests-build-${{ env.FLUTTER_VERSION }}-
+
       - &headers-ready
         name: Wait for the native headers
         run: |
@@ -114,6 +135,8 @@ jobs:
       - *headers
       - *checkout
       - *flutter
+      - *week
+      - *build-cache
       - *headers-ready
       - *packages
 

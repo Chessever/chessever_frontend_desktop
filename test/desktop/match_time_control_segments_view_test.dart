@@ -18,9 +18,7 @@ import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart'
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/match_time_control_segments.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
 
 const _tour = 'fqCjSUpE';
 const _round = '60IswAYI';
@@ -106,19 +104,6 @@ Map<String, String> get _timeControlById => {
   for (final row in _rows) row['id'] as String: row['timeControl'] as String,
 };
 
-Future<void> _loadFonts() async {
-  final inter = FontLoader(FThemes.zinc.dark.typography.defaultFontFamily);
-  for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-    inter.addFont(
-      rootBundle.load('packages/forui/assets/fonts/inter/Inter-$weight.ttf'),
-    );
-  }
-  await inter.load();
-  final icons = FontLoader('MaterialIcons')
-    ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-  await icons.load();
-}
-
 /// A run of [a] side-A wins, [b] side-B wins, [d] draws and [live] games in
 /// progress at [timeControl].
 List<MatchSegmentGame> _run(
@@ -155,7 +140,6 @@ List<MatchTimeControlSegment> _fixtureSegments() {
 }
 
 void main() {
-  setUpAll(_loadFonts);
   setUp(resetMatchTimeControlCacheForTesting);
 
   group('the rule over what the screens hold', () {

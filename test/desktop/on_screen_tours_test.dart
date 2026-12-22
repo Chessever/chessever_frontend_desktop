@@ -1,8 +1,15 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/widgets/on_screen_tours.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
+import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
@@ -115,6 +122,150 @@ void main() {
     },
   );
 
+  testWidgets('OnScreenTours lists its tours only while its tab is shown', (
+    tester,
+  ) async {
+    final registry = OnScreenTourRegistry();
+    final shown = ValueNotifier<bool>(true);
+    addTearDown(shown.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [onScreenTourRegistryProvider.overrideWithValue(registry)],
+        child: ValueListenableBuilder<bool>(
+          valueListenable: shown,
+          builder:
+              (_, on, _) => TickerMode(
+                enabled: on,
+                child: const OnScreenTours(
+                  consumerId: 'event:tab',
+                  tourIds: ['t1'],
+                  child: SizedBox(),
+                ),
+              ),
+        ),
+      ),
+    );
+    expect(registry.contains('t1'), isTrue);
+
+    shown.value = false;
+    await tester.pump();
+    expect(registry.contains('t1'), isFalse);
+
+    shown.value = true;
+    await tester.pump();
+    expect(registry.contains('t1'), isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(registry.contains('t1'), isFalse, reason: 'A closed tab leaves.');
+  });
+
+  testWidgets(
+    'a tour off screen stops its catalog poll and resumes on return',
+    (tester) async {
+      final registry = OnScreenTourRegistry();
+      final fetches = _Count();
+      final container = ProviderContainer(
+        overrides: [
+          onScreenTourRegistryProvider.overrideWithValue(registry),
+          roundRepositoryProvider.overrideWithValue(_NoRounds()),
+          liveRoundsIdProvider.overrideWith(
+            (ref) => Stream.value(const <String>[]),
+          ),
+          liveTourIdProvider.overrideWith(
+            (ref) => Stream.value(const <String>['tour']),
+          ),
+          gamesLocalStorage.overrideWith(
+            (ref) => _CountingGamesLocalStorage(ref, fetches),
+          ),
+        ],
+      );
+      final subscription = container.listen(
+        gamesTourProvider('tour'),
+        (_, _) {},
+      );
+      addTearDown(() {
+        subscription.close();
+        container.dispose();
+      });
+
+      await tester.pump();
+      await tester.pump();
+      final afterLoad = fetches.value;
+      await tester.pump(const Duration(seconds: 30));
+      expect(
+        fetches.value,
+        afterLoad,
+        reason: 'Nothing on screen shows the tour: no safety-net reads.',
+      );
+
+      registry.show('board:tab', ['tour']);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(fetches.value, afterLoad + 1);
+      await tester.pump(const Duration(seconds: 5));
+      expect(fetches.value, afterLoad + 2);
+
+      registry.hide('board:tab');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+      expect(fetches.value, afterLoad + 2);
+    },
+  );
+
+  testWidgets(
+    'a minimised window stops an active pane catalog poll and resumes it',
+    (tester) async {
+      final registry = OnScreenTourRegistry();
+      final fetches = _Count();
+      final container = ProviderContainer(
+        overrides: [
+          onScreenTourRegistryProvider.overrideWithValue(registry),
+          roundRepositoryProvider.overrideWithValue(_NoRounds()),
+          liveRoundsIdProvider.overrideWith(
+            (ref) => Stream.value(const <String>[]),
+          ),
+          liveTourIdProvider.overrideWith(
+            (ref) => Stream.value(const <String>['tour']),
+          ),
+          gamesLocalStorage.overrideWith(
+            (ref) => _CountingGamesLocalStorage(ref, fetches),
+          ),
+        ],
+      );
+      final subscription = container.listen(
+        gamesTourProvider('tour'),
+        (_, _) {},
+      );
+      addTearDown(() {
+        subscription.close();
+        container.dispose();
+      });
+
+      await tester.pump();
+      await tester.pump();
+      // The event's Games tab is in front: an active pane, and on screen.
+      container
+          .read(gamesTourProvider('tour').notifier)
+          .setDesktopPollingConsumer(consumerId: 'games:tab', active: true);
+      registry.show('event:tab', ['tour']);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      final visible = fetches.value;
+      expect(visible, greaterThan(0));
+
+      // Two minutes minimised: before, 24 full catalog reads.
+      registry.setAppVisible(false);
+      expect(registry.contains('tour'), isFalse);
+      await tester.pump(const Duration(minutes: 2));
+      expect(fetches.value, visible, reason: 'No reads while minimised.');
+
+      registry.setAppVisible(true);
+      expect(registry.contains('tour'), isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      expect(fetches.value, visible + 1, reason: 'Catches up on restore.');
+    },
+  );
+
   test(
     'the roster waits while the window is minimised and catches up',
     () async {
@@ -208,6 +359,47 @@ void main() {
       );
     },
   );
+}
+
+Games _game(String id) => Games(
+  id: id,
+  roundId: 'round',
+  roundSlug: 'round',
+  tourId: 'tour',
+  tourSlug: 'tour',
+);
+
+class _Count {
+  int value = 0;
+}
+
+class _CountingGamesLocalStorage extends GamesLocalStorage {
+  _CountingGamesLocalStorage(super.ref, this.fetches);
+
+  final _Count fetches;
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    fetches.value += 1;
+    return [_game('board-1')];
+  }
+}
+
+class _NoRounds extends RoundRepository {
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async => const [];
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) async => null;
 }
 
 class _CountingRoster implements TourRepository {

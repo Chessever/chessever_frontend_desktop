@@ -3,7 +3,9 @@ import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_paywall_copy.dart';
+import 'package:chessever/desktop/widgets/desktop_date_gate_prompt.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -177,5 +179,84 @@ void main() {
       ).isAllowed,
       isTrue,
     );
+  });
+
+  const locked = DesktopAccessDecision(
+    DesktopAccess.premiumRequired,
+    DesktopAccessReason.premiumPaidSource,
+  );
+  for (final afterAllowed in [false, true]) {
+    testWidgets(
+      'webapp opens paywall directly and rechecks access ($afterAllowed)',
+      (tester) async {
+        late BuildContext context;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (c) {
+                context = c;
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        var evaluations = 0;
+        var presentations = 0;
+        final admitted = await resolveDesktopDateGate(
+          context,
+          isWebApp: true,
+          title: 'Intermediate prompt',
+          body: 'Not shown on webapp',
+          evaluate: () {
+            evaluations++;
+            return evaluations > 1 && afterAllowed
+                ? const DesktopAccessDecision(
+                  DesktopAccess.allowed,
+                  DesktopAccessReason.allowedPremium,
+                )
+                : locked;
+          },
+          presentPaywall: (_, decision, accessContext) async {
+            presentations++;
+            expect(decision, locked);
+            return true;
+          },
+        );
+        expect(presentations, 1);
+        expect(evaluations, 2);
+        expect(admitted, afterAllowed);
+        expect(find.byType(DesktopDateGateDialog), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('native desktop keeps the explanation and dismiss path', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (c) {
+            context = c;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    final pending = resolveDesktopDateGate(
+      context,
+      isWebApp: false,
+      title: 'Native gate',
+      body: 'Native rule',
+      evaluate: () => locked,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopDateGateDialog), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(await pending, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

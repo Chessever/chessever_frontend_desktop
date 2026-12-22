@@ -243,6 +243,19 @@ Future<void> _tap(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+/// Taps a plain-text target (the Me / Someone else segmented control, a
+/// suggestion row) that is NOT an FButton. The segments are GestureDetectors
+/// over a Text, so hit the Text directly after scrolling it into view.
+Future<void> _tapSegment(WidgetTester tester, String text) async {
+  await tester.pump();
+  final target = find.text(text).last;
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target, warnIfMissed: false);
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pumpAndSettle();
+}
+
 // forui 0.16's input MergeSemantics hits a known debug framework assertion.
 // Match local_database_rename_dialog_test: these verify behavior, not semantics.
 // Screen-reader validation remains a reviewer/device check.
@@ -817,6 +830,78 @@ void main() {
       expect(publisher.saves.single.metadata.toJson()['authors'], [
         {'name': 'Owner'},
       ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'coauthor account selection and biography survive a save',
+    semanticsEnabled: false,
+    (tester) async {
+      final publisher =
+          _Publisher()
+            ..suggestions = const [
+              AuthorSuggestion(
+                id: 'account:writer',
+                name: 'Writer',
+                userId: '11111111-1111-4111-8111-111111111111',
+                authProject: 'production',
+              ),
+            ];
+      await _pump(tester, publisher);
+      await _tap(tester, 'Add an author');
+      await tester.enterText(
+        find.byKey(const ValueKey('book_coauthor_name_0')).first,
+        'Wri',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await _tapSegment(tester, 'Writer');
+      final biography =
+          find.byKey(const ValueKey('book_coauthor_about_0')).first;
+      await tester.ensureVisible(biography);
+      await tester.enterText(biography, 'A chess coach.');
+      await _tap(tester, 'Submit');
+      final author = publisher.saves.single.metadata.coAuthors.single;
+      expect(author.credit, AuthorCredit.self);
+      expect(author.userId, '11111111-1111-4111-8111-111111111111');
+      expect(author.about, 'A chess coach.');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'changing a linked coauthor name clears its account',
+    semanticsEnabled: false,
+    (tester) async {
+      final publisher =
+          _Publisher()
+            ..publication = const LibraryBookPublication(
+              status: 'draft',
+              metadata: LibraryBookMetadata(
+                title: 'Study',
+                author: 'Owner',
+                about: 'A chess study',
+                coAuthors: [
+                  BookAuthor(
+                    name: 'Writer',
+                    credit: AuthorCredit.self,
+                    userId: 'writer-id',
+                    authProject: 'project',
+                    about: 'A coach.',
+                  ),
+                ],
+              ),
+            );
+      await _pump(tester, publisher);
+      final field = find.byKey(const ValueKey('book_coauthor_name_0')).first;
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'New Writer');
+      await _tap(tester, 'Submit');
+      final author = publisher.saves.single.metadata.coAuthors.single;
+      expect(author.userId, isNull);
+      expect(author.credit, AuthorCredit.other);
+      expect(author.about, 'A coach.');
       expect(tester.takeException(), isNull);
     },
   );

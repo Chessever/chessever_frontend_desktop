@@ -6,9 +6,7 @@ import 'package:chessever/repository/local_storage/group_broadcast/group_broadca
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class _BroadcastStorage extends GroupBroadcastLocalStorage {
@@ -104,20 +102,6 @@ void main() {
       ]);
     },
   );
-
-  setUpAll(() async {
-    for (final entry
-        in {
-          FThemes.zinc.dark.typography.defaultFontFamily:
-              'packages/forui/assets/fonts/inter/Inter-Regular.ttf',
-          'Geist': 'assets/fonts/Geist-VariableFont_wght.ttf',
-          'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
-        }.entries) {
-      final loader = FontLoader(entry.key)
-        ..addFont(rootBundle.load(entry.value));
-      await loader.load();
-    }
-  });
 
   test(
     'Discovery folds only for a list that still scrolls, unfolds at top',

@@ -188,6 +188,48 @@ void main() {
   });
 
   testWidgets(
+    'existing and legacy tags are read at open and Cancel writes nothing',
+    (tester) async {
+      final likes = _Likes();
+      await _pump(tester, likes);
+      await tester.tap(find.text('like g1'));
+      await _settle(tester);
+      likes.seedTags('g1', ['Opening', 'Legacy tag']);
+      await tester.tap(find.text('Tag this game'));
+      await _settle(tester);
+      expect(
+        tester.widget<FCheckbox>(find.byType(FCheckbox).first).value,
+        isTrue,
+      );
+      await tester.tap(find.text('Wild Game'));
+      await tester.tap(find.text('Cancel'));
+      await _settle(tester);
+      expect(likes.writes, isEmpty);
+      expect(likes.state.requireValue.single.tags, ['Opening', 'Legacy tag']);
+      expect(find.text('Save'), findsNothing);
+      await _cleanup(tester);
+    },
+  );
+
+  testWidgets(
+    'Save preserves unknown legacy labels and can clear selected official tags',
+    (tester) async {
+      final likes = _Likes();
+      await _pump(tester, likes);
+      await tester.tap(find.text('like g1'));
+      await _settle(tester);
+      likes.seedTags('g1', ['Opening', 'Legacy tag']);
+      await tester.tap(find.text('Tag this game'));
+      await _settle(tester);
+      await tester.tap(find.text('Opening'));
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+      expect(likes.writes.single.$2, ['Legacy tag']);
+      await _cleanup(tester);
+    },
+  );
+
+  testWidgets(
     'false save result keeps a retryable draft and never reports success',
     (tester) async {
       final likes = _Likes()..failTags = true;

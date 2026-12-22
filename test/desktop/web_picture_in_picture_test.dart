@@ -103,6 +103,8 @@ DesktopBoardWindowPayload _pipPayload(String gameId, {String? label}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('is offered only in a configured browser that supports it', () {
     final unconfigured = WebPictureInPicture(isSupported: () => true);
     expect(unconfigured.isAvailable, isFalse);
