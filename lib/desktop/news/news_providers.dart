@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/news/news_content.dart';
+import 'package:chessever/desktop/news/news_coverage.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
@@ -116,12 +117,34 @@ Provider<NewsGroupRepository> newsGroupRepositoryProviderFor(
 class NewsCatalogState {
   NewsCatalogState({
     this.items = const [],
+    this.parents = const {},
     this.hasMore = true,
     this.loading = false,
     this.failed = false,
     this.refreshing = false,
     this.started = false,
-  }) : indexByKey = {for (var i = 0; i < items.length; i++) items[i].key: i};
+  }) : indexByKey = {for (var i = 0; i < items.length; i++) items[i].key: i} {
+    for (final entry in parents.entries) {
+      indexByKey[entry.key] = indexByKey[entry.value.key]!;
+    }
+  }
+
+  // Presentation only. Paging, filtering and direct reads use the full catalog.
+  final Map<String, FeedNews> parents;
+  late final Map<String, FeedNews> matches = coverageParents(items);
+  late final NewsCatalogState grouped =
+      matches.isEmpty
+          ? this
+          : NewsCatalogState(
+            items:
+                items.where((item) => !matches.containsKey(item.key)).toList(),
+            parents: matches,
+            hasMore: hasMore,
+            loading: loading,
+            failed: failed,
+            refreshing: refreshing,
+            started: started,
+          );
 
   final List<FeedNews> items;
   final bool hasMore;

@@ -604,6 +604,7 @@ class EventDetails {
               : EventSection.about,
       editions = _objects(json['editions']),
       tours = _objects(json['tours']),
+      sectionCount = (json['tours'] as List?)?.length,
       rounds = _objects(json['rounds']),
       entries = _objects(json['entries']),
       players = EventPlayers.parse(json['players']),
@@ -634,6 +635,7 @@ class EventDetails {
     required this.entries,
     this.tours = const [],
     this.canCombine = false,
+    this.sectionCount,
   }) : sections = const [
          EventSection.about,
          EventSection.games,
@@ -720,6 +722,10 @@ class EventDetails {
   final EventSection initialSection;
   final List<Map<String, dynamic>> editions;
   final List<Map<String, dynamic>> tours;
+
+  /// How many sections the event has, or null while that is not known. An
+  /// early page can know the count before it may offer [tours] to choose.
+  final int? sectionCount;
   final List<Map<String, dynamic>> rounds;
   final List<Map<String, dynamic>> entries;
   final EventPlayers? players;
@@ -939,6 +945,19 @@ EventDetailsRequest detailsForEvent(EventLocation location) => (
   coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
 );
 
+/// Whether any move has been recorded in a tour. False when that cannot be
+/// read, which leaves the live feed in charge.
+final eventTourPlayedProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, tour) async {
+    try {
+      final rounds = ref.read(roundRepositoryProvider);
+      return await rounds.getLatestRoundByLastMove(tour) != null;
+    } catch (_) {
+      return false;
+    }
+  },
+);
+
 // The live feed drops a tour between rounds. Remember positive evidence
 // for as long as this event is open, including through section changes.
 final eventTourStartedProvider = FutureProvider.autoDispose
@@ -956,16 +975,9 @@ final eventTourStartedProvider = FutureProvider.autoDispose
       });
       // A direct visit in a break may never have seen a live update.
       if (!result.isCompleted) {
-        unawaited(() async {
-          try {
-            final round = await ref
-                .read(roundRepositoryProvider)
-                .getLatestRoundByLastMove(tour);
-            if (round != null) started();
-          } catch (_) {
-            // A failed history read leaves the live subscription in charge.
-          }
-        }());
+        ref.listen(eventTourPlayedProvider(tour), (_, next) {
+          if (next.valueOrNull == true) started();
+        }, fireImmediately: true);
       }
       return result.future;
     });
@@ -990,7 +1002,7 @@ final eventStandingsReadyProvider = Provider.autoDispose
       // The event's dates speak for its only section. With several, a later
       // section may not have started, so it waits for its own evidence.
       return event.started ||
-          (event.tours.length <= 1 &&
+          (event.sectionCount == 1 &&
               eventBegunBefore(event.card, DateTime.now())) ||
           (tour != null &&
               ref.watch(eventTourStartedProvider(tour)).valueOrNull == true);

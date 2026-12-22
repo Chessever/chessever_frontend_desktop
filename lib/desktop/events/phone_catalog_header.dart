@@ -20,6 +20,7 @@ List<PhoneEventTab> phoneCatalogTabs({
   required EventLocation location,
   required ValueChanged<EventLocation> navigate,
   bool? started,
+  bool checkingPlayed = false,
   Widget Function(EventLocation location)? preview,
 }) {
   final section = details.sectionFor(location);
@@ -28,7 +29,12 @@ List<PhoneEventTab> phoneCatalogTabs({
   final labels = <String, String>{
     'about': 'About',
     'games': 'Games',
-    'standings': (started ?? details.started) ? 'Standings' : 'Players',
+    'standings':
+        (started ?? details.started)
+            ? 'Standings'
+            : checkingPlayed
+            ? ''
+            : 'Players',
     'players': 'Players',
     'bracket': 'Bracket',
     'results': 'Results',

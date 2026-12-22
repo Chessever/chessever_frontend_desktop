@@ -1761,7 +1761,7 @@ class _EventPosterInfoPanel extends StatelessWidget {
   }
 }
 
-class _DesktopEventVisual extends ConsumerWidget {
+class _DesktopEventVisual extends HookConsumerWidget {
   const _DesktopEventVisual({
     required this.event,
     required this.borderRadius,
@@ -1774,6 +1774,21 @@ class _DesktopEventVisual extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Every Home event card draws its cover here, whatever its layout.
+    final signedOut = SignedOutEventsPresentationScope.maybeOf(context) != null;
+    useEffect(() {
+      if (signedOut) return null;
+      var visible = true;
+      final warmup = ref.read(eventAddressWarmupProvider);
+      final timer = Timer(
+        EventAddressWarmup.delay,
+        () => warmup.request(event, () => visible),
+      );
+      return () {
+        visible = false;
+        timer.cancel();
+      };
+    }, [event.id, signedOut]);
     return ExcludeSemantics(child: _artwork(context, ref));
   }
 

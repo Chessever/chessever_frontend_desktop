@@ -148,18 +148,21 @@ class DesktopEventTab extends StatelessWidget {
                     ? Duration.zero
                     : DesktopMotion.feedbackDuration,
             curve: DesktopMotion.smoothOut,
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color:
-                    selected
-                        ? context.chessColors.active
-                        : context.chessColors.foreground,
-              ),
-            ),
+            child:
+                label.isEmpty
+                    ? const EventTabNamePending()
+                    : Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            selected
+                                ? context.chessColors.active
+                                : context.chessColors.foreground,
+                      ),
+                    ),
           ),
         ),
       ),
@@ -253,6 +256,7 @@ class _BroadcastPreview {
     entries: entries(location.section),
     tours: !withSections ? const [] : catalog?.tours ?? sections,
     // The website offers Combined for every group of several sections.
+    sectionCount: catalog?.sectionCount ?? groupTours.length,
     canCombine: withSections && (catalog?.canCombine ?? groupTours.length > 1),
   );
 
@@ -909,7 +913,21 @@ class _EventPage extends HookConsumerWidget {
     final tour = details.tour;
     final card = details.card;
     final isGames = section == EventSection.games;
-    final started = ref.watch(eventStandingsReadyProvider(details));
+    // Ask from the first frame whether this tour has been played. The Home
+    // card, the Events list and the catalog can disagree about an event
+    // between rounds, so until that answer is in, a tour that looked started
+    // stays started, and one that did not has no name for its tab yet.
+    final checkingPlayed =
+        details.hasStandings &&
+        tour != null &&
+        ref.watch(eventTourPlayedProvider(tour)).isLoading;
+    final startedTours = useRef(<String>{});
+    final started =
+        ref.watch(eventStandingsReadyProvider(details)) ||
+        (provisional || checkingPlayed) &&
+            details.hasStandings &&
+            startedTours.value.contains(tour);
+    if (started && tour != null) startedTours.value.add(tour);
     final waitingForTour =
         !details.hasStandings &&
         !provisional &&
@@ -1145,6 +1163,7 @@ class _EventPage extends HookConsumerWidget {
               navigate: navigate,
               preview: preview,
               started: started,
+              checkingPlayed: checkingPlayed,
             )
             : const <PhoneEventTab>[];
     // The same Round picker in the full header and in the bar it folds into.
@@ -1188,7 +1207,7 @@ class _EventPage extends HookConsumerWidget {
                 DesktopEventTab(
                   label:
                       tab == 'standings' && !started
-                          ? 'Players'
+                          ? (checkingPlayed ? '' : 'Players')
                           : tab == 'board-prizes'
                           ? 'Board Prizes'
                           : _capitalized(tab),
