@@ -31,7 +31,7 @@ final configuredLiveGroupBroadcastIdsProvider =
       (ref) => keepLiveStream(
         ref,
         ref.read(settingsRepositoryProvider).subscribeToLiveGroupBroadcastIds,
-      ).distinct(listEquals),
+      ).distinct((a, b) => setEquals(a.toSet(), b.toSet())),
     );
 
 final _strictLiveGroupBroadcastResolverProvider =
@@ -85,7 +85,8 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     }
 
     final stableIds = List<String>.unmodifiable(nextIds);
-    if (lastResolvedIds != null && listEquals(lastResolvedIds, stableIds)) {
+    if (lastResolvedIds != null &&
+        setEquals(lastResolvedIds!.toSet(), stableIds.toSet())) {
       return;
     }
 
@@ -181,11 +182,16 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     final nextRoundIds = List<String>.unmodifiable(
       settings?.liveRoundIds ?? const <String>[],
     );
+    // The server rewrites the same ids in another order every few seconds;
+    // only their contents count.
+    final sameEvents = setEquals(
+      nextConfigured.toSet(),
+      configuredLiveEntries.toSet(),
+    );
     final unchanged =
         hasSettingsSnapshot &&
-        listEquals(nextConfigured, configuredLiveEntries) &&
+        sameEvents &&
         setEquals(nextRoundIds.toSet(), liveRoundIds.toSet());
-    final sameEvents = listEquals(nextConfigured, configuredLiveEntries);
     configuredLiveEntries = nextConfigured;
     liveRoundIds = nextRoundIds;
     hasSettingsSnapshot = true;

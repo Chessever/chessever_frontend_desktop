@@ -545,6 +545,39 @@ void main() {
         expect(games.sweeps, 1);
       });
 
+      // The server rewrote the same ids in a new order every few seconds
+      // during Titled Tuesday; each rewrite cost every open tab an RPC.
+      test(
+        'the same live ids in another order are not checked again',
+        () async {
+          var checks = 0;
+          games = _FakeGameRepository(
+            ledger: (rounds) {
+              checks++;
+              return rounds;
+            },
+          );
+          container.dispose();
+          container = _sweepContainer(settings, games, () => clock);
+          listen();
+          await pumpEventQueue();
+          void rewrite(List<String> events, List<String> rounds) =>
+              settings.add(
+                _settings(liveGroupBroadcastIds: events, liveRoundIds: rounds),
+              );
+          rewrite(['x', 'y'], ['a', 'b']);
+          await pumpEventQueue();
+          final before = checks;
+          rewrite(['y', 'x'], ['b', 'a']);
+          rewrite(['x', 'y'], ['b', 'a']);
+          await pumpEventQueue();
+          expect(checks, before);
+          rewrite(['x', 'y'], ['b', 'a', 'c']);
+          await pumpEventQueue();
+          expect(checks, before + 1);
+        },
+      );
+
       test('reused evidence still ages out of its window', () {
         final boards = LiveBoardActivity(now: () => clock);
         games.activity = LiveGameActivity(
