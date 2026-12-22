@@ -9,8 +9,16 @@ enum StreamSound { audible, muted }
 /// player reports nothing and takes no commands.
 class StreamSoundReader {
   bool _playing = false;
+  bool _hasPlayed = false;
   bool? _muted;
   num? _volume;
+
+  /// Null until it has played: a player still loading says nothing yet about
+  /// what the viewer wants.
+  bool? get playing => _hasPlayed ? _playing : null;
+
+  /// Null until the player says so.
+  bool? get muted => _muted == null ? null : _muted! || turnedDown;
 
   /// The volume was turned down to nothing, so unmuting alone stays silent.
   bool get turnedDown => _volume == 0;
@@ -23,14 +31,19 @@ class StreamSoundReader {
       'Buffering' || 3 || null => _playing,
       _ => false,
     };
+    _hasPlayed |= _playing;
     if (report['muted'] case final bool muted) _muted = muted;
     if (report['volume'] case final num volume) _volume = volume;
-    if (!_playing || _muted == null) return null;
-    return _muted! || turnedDown ? StreamSound.muted : StreamSound.audible;
+    if (!_playing) return null;
+    return switch (muted) {
+      null => null,
+      true => StreamSound.muted,
+      false => StreamSound.audible,
+    };
   }
 
   /// The player is changing to another stream and keeps its sound setting.
-  void nextStream() => _playing = false;
+  void nextStream() => _playing = _hasPlayed = false;
 }
 
 const twitchPlayerProxy = 'twitch-embed-player-proxy';
@@ -51,6 +64,14 @@ Map<String, Object?> youtubeCommand(String command, List<Object> args) => {
   'event': 'command',
   'func': command,
   'args': args,
+};
+
+List<Map<String, Object?>> streamPlayCommands(
+  BroadcastVideoProvider provider,
+) => switch (provider) {
+  BroadcastVideoProvider.twitch => [twitchCommand(twitchPlay, null)],
+  BroadcastVideoProvider.youtube => [youtubeCommand('playVideo', const [])],
+  BroadcastVideoProvider.kick => const [],
 };
 
 /// What to send a player to mute or unmute it. YouTube takes its commands as

@@ -1,6 +1,5 @@
 import 'package:chessever/web/broadcast_video_show.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
-import 'package:chessever/desktop/services/stream_sound.dart';
 import 'package:webview_all/webview_all.dart';
 
 /// Native builds create their own WKWebView / WebView2 controller.
@@ -20,12 +19,13 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   required String sourceId,
   required bool play,
   required void Function() onShown,
-  required void Function(StreamSound? sound) onSound,
+  required bool? sound,
+  required void Function(Map<Object?, Object?> report) onReport,
 }) => BrowserBroadcastVideoShow.unsupported;
 
-void setBrowserBroadcastVideoMuted(
-  WebViewController controller, {
-  required bool muted,
-}) {}
+void sendBrowserBroadcastVideo(
+  WebViewController controller,
+  List<Map<String, Object?>> commands,
+) {}
 
 void releaseBrowserBroadcastVideo(WebViewController controller) {}

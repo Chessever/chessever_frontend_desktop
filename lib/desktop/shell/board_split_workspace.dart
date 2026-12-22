@@ -944,7 +944,7 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
     final tabs = ref.read(desktopTabsProvider.notifier);
     if (!armed) {
       // A tab let go before the drop armed was a click on it.
-      if (data is BoardTabDragPayload) tabs.activate(data.tabId);
+      if (data is BoardTabDragPayload) tabs.pick(data.tabId);
       return;
     }
     if (shown == null || shown.busy || shown.layoutKey != _currentLayoutKey) {
