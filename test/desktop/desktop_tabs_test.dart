@@ -70,6 +70,27 @@ void main() {
       expect(tabs.state.activeId, library);
     });
 
+    test('tells a tab the viewer picked from a page that opened', () {
+      // A stream plays on behind the first and stops behind the second.
+      final notifier = DesktopTabsNotifier();
+      final board = notifier.open(TabKind.board, reuseExisting: false);
+      final card = notifier.open(TabKind.playerScoreCard, reuseExisting: false);
+      expect(notifier.activeTabWasPicked, isFalse);
+
+      notifier.pick(board);
+      notifier.rename(board, title: 'Carlsen');
+      expect(notifier.activeTabWasPicked, isTrue);
+
+      // The same player's score card again: it only comes forward.
+      notifier.activate(card);
+      expect(notifier.activeTabWasPicked, isFalse);
+
+      notifier.activateNext();
+      expect(notifier.activeTabWasPicked, isTrue);
+      notifier.showHome();
+      expect(notifier.activeTabWasPicked, isFalse);
+    });
+
     test('closing the active tab returns to the previous active tab', () {
       final tabs = DesktopTabsNotifier();
       final board = tabs.open(TabKind.board, reuseExisting: false);

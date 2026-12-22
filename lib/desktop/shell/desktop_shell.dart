@@ -675,7 +675,7 @@ class DesktopShell extends HookConsumerWidget {
             onOpenTab: (id) {
               closeCompactChat();
               WebEvent.tabSelect.track(WebPlacement.tabs);
-              tabsNotifier.activate(id);
+              tabsNotifier.pick(id);
             },
             onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
             onProfile: () {
@@ -1195,7 +1195,7 @@ class DesktopShell extends HookConsumerWidget {
                                             feedbackScreenshotKey,
                                         compact: compactWeb,
                                         boardFocus: boardFocusActive,
-                                        onActivate: tabsNotifier.activate,
+                                        onActivate: tabsNotifier.pick,
                                       ),
                                     ),
                                   ),

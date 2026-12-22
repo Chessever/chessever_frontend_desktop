@@ -48,3 +48,11 @@ class DesktopTabScope extends InheritedWidget {
   bool updateShouldNotify(DesktopTabScope oldWidget) =>
       tabId != oldWidget.tabId;
 }
+
+/// How a stream was when its page left the screen, so that going back goes on
+/// from there. [muted] is null when the player never said.
+typedef StreamLeft = ({String streamId, bool playing, bool? muted});
+
+/// The streams left behind, by tab and event. Read when a player loads, so
+/// nothing rebuilds for it.
+final streamsLeftProvider = Provider<Map<String, StreamLeft>>((ref) => {});
