@@ -183,11 +183,6 @@ void main() {
         contains('Private event note'),
       );
       expect(notation.userNags[0], contains(16));
-
-      // A closed board's channels would retry for ever without a server.
-      await tester.pumpWidget(const SizedBox());
-      unawaited(Supabase.instance.client.removeAllChannels());
-      await tester.pump(const Duration(minutes: 1));
     },
   );
 

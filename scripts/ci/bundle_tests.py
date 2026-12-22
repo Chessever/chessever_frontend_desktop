@@ -96,8 +96,10 @@ def write_bundles(files, total, browser=False, folder=FOLDER, root=ROOT):
         return ([write_entry('browser', shared, folder, root, browser=True)] if shared else []) + alone
     entries = []
     if kinds['app']:
-        # A widget test can leave the database half open, so its real users go first.
-        order = sorted(kinds['app'], key=lambda file: ('AppDatabase.' not in texts[file], file))
+        # A widget test can leave the database half open and the client's flag
+        # never goes back, so the database's own users go first.
+        order = sorted(kinds['app'], key=lambda file: (
+            'AppDatabase.' not in texts[file], 'Supabase.initialize(' in texts[file], file))
         entries.append(write_entry('app', order, folder, root, binding=True))
     weight = {kind: sum(cost(file, root) for file in kinds[kind]) for kind in ('plain', 'widget')}
     room = max(2, total - len(entries))
