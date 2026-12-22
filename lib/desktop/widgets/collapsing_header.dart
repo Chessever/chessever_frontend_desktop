@@ -216,6 +216,7 @@ class CollapsingHeaderLayout extends StatefulWidget {
     this.resetKey,
     this.enabled = true,
     this.keepHeaderMounted = true,
+    this.minBodyHeight = 0,
     this.backgroundColor,
   });
 
@@ -227,6 +228,7 @@ class CollapsingHeaderLayout extends StatefulWidget {
     required Widget body,
     bool enabled = true,
     Object? resetKey,
+    double minBodyHeight = 0,
   }) {
     if (header is CollapsibleHeader && enabled) {
       return CollapsingHeaderLayout(
@@ -234,6 +236,7 @@ class CollapsingHeaderLayout extends StatefulWidget {
         header: header.expanded,
         collapsedBar: header.collapsed,
         resetKey: resetKey,
+        minBodyHeight: minBodyHeight,
         body: body,
       );
     }
@@ -262,6 +265,11 @@ class CollapsingHeaderLayout extends StatefulWidget {
   /// Whether the folded header stays in the tree (keeping its state, a
   /// playing video, a typed search). Home drops its tiles to save the work.
   final bool keepHeaderMounted;
+
+  /// The least room the body gets under an open header. When the header
+  /// leaves less (a video in a laptop window), the page itself scrolls, so a
+  /// list too short to fold the header can still be reached.
+  final double minBodyHeight;
 
   /// Painted under the header, so a peeking header covers the content.
   final Color? backgroundColor;
@@ -300,6 +308,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     canRequestFocus: false,
     skipTraversal: true,
   );
+  final _page = ScrollController(keepScrollOffset: false);
   final _layoutKey = GlobalKey();
   final _bodyKey = GlobalKey();
 
@@ -390,6 +399,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     _ownController?.dispose();
     _headerFocus.dispose();
     _barFocus.dispose();
+    _page.dispose();
     _open.dispose();
     _dock.dispose();
     super.dispose();
@@ -593,12 +603,35 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
     if (target != position.pixels) position.pointerScroll(delta);
   }
 
+  /// Whether scrolling the list folds the header (or already did). The page
+  /// only scrolls as a whole for a list that cannot.
+  bool get _listFolds {
+    if (_controller.phase != CollapsingHeaderPhase.expanded) return true;
+    final position = _usablePrimary()?.position;
+    return position != null &&
+        position.hasContentDimensions &&
+        position.maxScrollExtent > _foldRoom + CollapsingHeaderPolicy.foldAfter;
+  }
+
+  bool _pageTakes(double delta) =>
+      _page.hasClients &&
+      _page.position.hasContentDimensions &&
+      !_listFolds &&
+      _moves(_page.position, delta);
+
+  static bool _moves(ScrollPosition position, double delta) =>
+      (position.pixels + delta).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ) !=
+      position.pixels;
+
   /// The wheel over the header scrolls the list, as it does over the list.
   void _onHeaderSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || !widget.enabled) return;
     final delta =
         HardwareKeyboard.instance.isShiftPressed ? 0.0 : event.scrollDelta.dy;
-    if (delta == 0 || _usablePrimary() == null) return;
+    if (delta == 0 || _usablePrimary() == null || _pageTakes(delta)) return;
     GestureBinding.instance.pointerSignalResolver.register(
       event,
       (_) => _forward(delta),
@@ -608,7 +641,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
   /// Two-finger trackpad scrolling over the header (desktop precision
   /// touchpads report pan/zoom, not wheel events).
   void _onHeaderPanZoom(PointerPanZoomUpdateEvent event) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || _pageTakes(-event.panDelta.dy)) return;
     _forward(-event.panDelta.dy);
   }
 
@@ -671,7 +704,7 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
       ),
       RepaintBoundary(child: body),
     ];
-    return _CollapsingHeaderScope(
+    Widget layout({double? viewport}) => _CollapsingHeaderScope(
       controller: _controller,
       phase: phase,
       // The three children are built once per phase change. Animation
@@ -684,6 +717,8 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
               key: _layoutKey,
               open: _open.value,
               dock: _dock.value,
+              viewport: viewport,
+              minBodyHeight: widget.minBodyHeight,
               barHint:
                   widget.collapsedBar == null
                       ? 0
@@ -694,7 +729,36 @@ class _CollapsingHeaderLayoutState extends State<CollapsingHeaderLayout>
             ),
       ),
     );
+    if (widget.minBodyHeight <= 0) return layout();
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              controller: _page,
+              physics: _PageScrollPhysics(() => !_listFolds),
+              child: layout(viewport: constraints.maxHeight),
+            ),
+          ),
+    );
   }
+}
+
+/// Lets the page scroll only while its list cannot fold the header.
+class _PageScrollPhysics extends ClampingScrollPhysics {
+  const _PageScrollPhysics(this.allowed, {super.parent});
+
+  final bool Function() allowed;
+
+  @override
+  _PageScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _PageScrollPhysics(allowed, parent: buildParent(ancestor));
+
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) =>
+      allowed() && super.shouldAcceptUserOffset(position);
 }
 
 class _CollapsingHeaderScope extends InheritedWidget {
@@ -718,6 +782,8 @@ class _CollapsingHeaderRenderWidget extends MultiChildRenderObjectWidget {
     required this.open,
     required this.dock,
     required this.barHint,
+    required this.viewport,
+    required this.minBodyHeight,
     required this.backgroundColor,
     required super.children,
   }) : assert(children.length == 3);
@@ -725,6 +791,8 @@ class _CollapsingHeaderRenderWidget extends MultiChildRenderObjectWidget {
   final double open;
   final double dock;
   final double barHint;
+  final double? viewport;
+  final double minBodyHeight;
   final Color backgroundColor;
 
   @override
@@ -733,6 +801,8 @@ class _CollapsingHeaderRenderWidget extends MultiChildRenderObjectWidget {
         open: open,
         dock: dock,
         barHint: barHint,
+        viewport: viewport,
+        minBodyHeight: minBodyHeight,
         backgroundColor: backgroundColor,
       );
 
@@ -745,6 +815,8 @@ class _CollapsingHeaderRenderWidget extends MultiChildRenderObjectWidget {
       ..open = open
       ..dock = dock
       ..barHint = barHint
+      ..viewport = viewport
+      ..minBodyHeight = minBodyHeight
       ..backgroundColor = backgroundColor;
   }
 }
@@ -764,10 +836,14 @@ class _RenderCollapsingHeader extends RenderBox
     required double open,
     required double dock,
     required double barHint,
+    required double? viewport,
+    required double minBodyHeight,
     required Color backgroundColor,
   }) : _open = open,
        _dock = dock,
        _barHint = barHint,
+       _viewport = viewport,
+       _minBodyHeight = minBodyHeight,
        _backgroundColor = backgroundColor;
 
   double _open;
@@ -799,6 +875,25 @@ class _RenderCollapsingHeader extends RenderBox
     _barHint = value;
   }
 
+  /// The window onto the page when the page can scroll; null when this box
+  /// fills its parent.
+  double? _viewport;
+  set viewport(double? value) {
+    if (value == _viewport) return;
+    if ((value == null) != (_viewport == null)) {
+      markNeedsLayoutForSizedByParentChange();
+    }
+    _viewport = value;
+    markNeedsLayout();
+  }
+
+  double _minBodyHeight;
+  set minBodyHeight(double value) {
+    if (value == _minBodyHeight) return;
+    _minBodyHeight = value;
+    markNeedsLayout();
+  }
+
   double _lastBarHeight = 0;
 
   Color _backgroundColor;
@@ -822,7 +917,11 @@ class _RenderCollapsingHeader extends RenderBox
             : _lastBarHeight > 0
             ? _lastBarHeight
             : _barHint;
-    return math.max(0, _headerHeight - bar);
+    final room = _headerHeight - bar;
+    return math.max(0, switch (_viewport) {
+      final viewport? => math.min(room, viewport - bar - _minBodyHeight),
+      null => room,
+    });
   }
 
   bool get _docked => _dock >= 1;
@@ -855,21 +954,29 @@ class _RenderCollapsingHeader extends RenderBox
   }
 
   @override
-  bool get sizedByParent => true;
+  bool get sizedByParent => _viewport == null;
 
   @override
   Size computeDryLayout(covariant BoxConstraints constraints) =>
-      constraints.biggest;
+      Size(constraints.maxWidth, _viewport ?? constraints.maxHeight);
 
   @override
   void performLayout() {
-    final width = size.width;
+    final width = constraints.maxWidth;
     _header.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
     _bar.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
     _headerHeight = _header.size.height;
+    final t = _t;
+    if (_viewport case final viewport?) {
+      size = Size(
+        width,
+        _docked && t >= 1
+            ? math.max(viewport, _headerHeight + _minBodyHeight)
+            : viewport,
+      );
+    }
     _barHeight = math.min(_bar.size.height, size.height);
     if (_barHeight > 0) _lastBarHeight = _barHeight;
-    final t = _t;
     _shown =
         _barHeight + (math.max(_headerHeight, _barHeight) - _barHeight) * t;
     if (_docked && t >= 1) {
