@@ -161,6 +161,9 @@ TimeControlBucket? _kindOf(Tour tour) {
 bool _playsInADay(TimeControlBucket? kind) =>
     kind == TimeControlBucket.rapid || kind == TimeControlBucket.blitz;
 
+/// "Finals" for "Finals | Game 1".
+String _nameOf(Round round) => round.name.split('|').first.trim();
+
 DateTime _dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
 
 List<EventScheduleDay> _daysOf(
@@ -170,7 +173,10 @@ List<EventScheduleDay> _daysOf(
   final days = <(DateTime, TimeControlBucket?), Map<String, DateTime?>>{};
   for (final tour in tours) {
     final kind = _kindOf(tour);
-    final rounds = roundsByTourId[tour.id] ?? const <Round>[];
+    final rounds = [
+      for (final round in roundsByTourId[tour.id] ?? const <Round>[])
+        if (_nameOf(round).isNotEmpty) round,
+    ];
     final dates = {
       for (final round in rounds)
         if (round.startsAt case final startsAt?) _dayOf(startsAt.toLocal()),
@@ -185,8 +191,7 @@ List<EventScheduleDay> _daysOf(
               ? (dates.length == 1 && _playsInADay(kind) ? dates.single : null)
               : _dayOf(startsAt);
       if (date == null) continue;
-      final name = round.name.split('|').first.trim();
-      if (name.isEmpty) continue;
+      final name = _nameOf(round);
       final day = days.putIfAbsent((date, kind), () => {});
       final known = day[name];
       if (!day.containsKey(name) ||
@@ -197,15 +202,14 @@ List<EventScheduleDay> _daysOf(
   }
   return [
     for (final MapEntry(key: (date, kind), value: rounds) in days.entries)
-      if (rounds.values.any((startsAt) => startsAt != null))
-        EventScheduleDay(
-          date: date,
-          kind: kind,
-          rounds: [
-            for (final MapEntry(:key, :value) in rounds.entries)
-              EventScheduleRound(name: key, startsAt: value),
-          ]..sort(_byStart),
-        ),
+      EventScheduleDay(
+        date: date,
+        kind: kind,
+        rounds: [
+          for (final MapEntry(:key, :value) in rounds.entries)
+            EventScheduleRound(name: key, startsAt: value),
+        ]..sort(_byStart),
+      ),
   ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
 }
 

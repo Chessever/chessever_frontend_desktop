@@ -858,6 +858,19 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       ref,
       tours: detail.tours,
       selectedTourId: detail.aboutTourModel.id,
+      liveTourIds: detail.liveTourIds,
+      // Combined lists every category's rounds, not the selected one's.
+      firstRound:
+          ref.watch(combinedTournamentSelectedProvider)
+              ? null
+              : grouped.rounds
+                  .map((round) => round.startsAt)
+                  .nonNulls
+                  .fold<DateTime?>(
+                    null,
+                    (first, start) =>
+                        first == null || start.isBefore(first) ? start : first,
+                  ),
     );
   }
 

@@ -349,6 +349,9 @@ void main() {
       Widget child, {
       int games = 0,
       Duration? sinceStart,
+      List<String> live = const [],
+      DateTime? firstRound,
+      _Rounds? rounds,
     }) async {
       tester.view.physicalSize = const Size(1280, 900) * 2;
       tester.view.devicePixelRatio = 2;
@@ -366,7 +369,9 @@ void main() {
           selectedBroadcastModelProvider.overrideWith((ref) => _broadcast),
           combinedTournamentStoreProvider.overrideWithValue(_NoStore()),
           tourRepositoryProvider.overrideWithValue(_Tours(shift: shift)),
-          roundRepositoryProvider.overrideWithValue(_Rounds(shift: shift)),
+          roundRepositoryProvider.overrideWithValue(
+            rounds ?? _Rounds(shift: shift),
+          ),
           favoriteEventsProvider.overrideWith(_NoStars.new),
           liveTourIdProvider.overrideWith((_) => Stream.value(const [])),
           liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
@@ -384,7 +389,7 @@ void main() {
                 GamesAppBarModel(
                   id: 'r1',
                   name: 'Round 1',
-                  startsAt: categories.first.tour.dates.first,
+                  startsAt: firstRound ?? categories.first.tour.dates.first,
                   roundStatus: RoundStatus.upcoming,
                 ),
               ],
@@ -404,7 +409,7 @@ void main() {
                     .firstWhere((model) => model.tour.id == 'rapid-women')
                     .tour,
               ),
-              liveTourIds: const [],
+              liveTourIds: live,
               tours: categories,
             ),
           );
@@ -451,6 +456,65 @@ void main() {
       );
       expect(find.byType(EventBeforeStartView), findsNothing);
       expect(find.text('Pairings not published yet'), findsOneWidget);
+      await _close(tester);
+    });
+
+    const view = TournamentGamesView(tabId: 'tab', tournamentId: _groupId);
+
+    testWidgets('a group in play before its planned start has no countdown', (
+      tester,
+    ) async {
+      await pump(tester, view, live: ['rapid-women']);
+      expect(find.byType(EventBeforeStartView), findsNothing);
+      expect(find.text('Pairings not published yet'), findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('waits for a first round later than the date', (tester) async {
+      final firstRound = DateTime.now().add(const Duration(hours: 2));
+      await pump(
+        tester,
+        view,
+        sinceStart: const Duration(hours: 3),
+        firstRound: firstRound,
+        rounds: _Rounds(
+          shift: firstRound.toUtc().difference(
+            DateTime.utc(2026, 12, 26, 11, 5),
+          ),
+        ),
+      );
+      expect(find.byType(EventBeforeStartView), findsOneWidget);
+      expect(find.text('Round 1 starts'), findsOneWidget);
+      expect(find.text('Starting now'), findsNothing);
+      await _close(tester);
+    });
+
+    testWidgets('a moved start reads the rounds again', (tester) async {
+      final rounds = _Rounds();
+      await pump(tester, view, rounds: rounds);
+      expect(rounds.requests, 1);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(EventBeforeStartView)),
+      );
+      final moved = worldRapidBlitzCategories(
+        shift: _shift + const Duration(days: 1),
+      );
+      container
+          .read(tourDetailScreenProvider.notifier)
+          .setDataState(
+            TourDetailViewModel(
+              aboutTourModel: AboutTourModel.fromTour(
+                moved
+                    .firstWhere((model) => model.tour.id == 'rapid-women')
+                    .tour,
+              ),
+              liveTourIds: const [],
+              tours: moved,
+            ),
+          );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rounds.requests, 2);
       await _close(tester);
     });
 
