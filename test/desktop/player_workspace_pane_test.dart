@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'dart:async';
 
 import 'package:chessever/desktop/models/player_workspace_models.dart';
@@ -265,6 +266,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The paywall reads the stores' ratings over the network.
+          storeRatingsProvider.overrideWith(
+            (_) async => (ios: null, android: null),
+          ),
           ...desktopPremiumTestOverrides,
           playerWorkspaceRepositoryProvider.overrideWithValue(repository),
           _playerWorkspaceOverride(repository),
@@ -329,6 +334,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The paywall reads the stores' ratings over the network.
+          storeRatingsProvider.overrideWith(
+            (_) async => (ios: null, android: null),
+          ),
           ...desktopPremiumTestOverrides,
           playerWorkspaceRepositoryProvider.overrideWithValue(repository),
           _playerWorkspaceOverride(repository),
@@ -395,6 +404,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            // The paywall reads the stores' ratings over the network.
+            storeRatingsProvider.overrideWith(
+              (_) async => (ios: null, android: null),
+            ),
             subscriptionProvider.overrideWith((ref) => subscription),
             desktopEntitlementProvider.overrideWithValue(
               const DesktopEntitlementSnapshot(
@@ -504,6 +517,10 @@ Future<void> _pumpPlayerLibrary(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // The paywall reads the stores' ratings over the network.
+        storeRatingsProvider.overrideWith(
+          (_) async => (ios: null, android: null),
+        ),
         ...desktopPremiumTestOverrides,
         playerWorkspaceRepositoryProvider.overrideWithValue(repository),
         _playerWorkspaceOverride(repository),

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'dart:convert';
 
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -310,6 +311,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            // The paywall reads the stores' ratings over the network.
+            storeRatingsProvider.overrideWith(
+              (_) async => (ios: null, android: null),
+            ),
             subscriptionProvider.overrideWith(
               (_) => SubscriptionNotifier.stub(state),
             ),
@@ -452,6 +457,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The paywall reads the stores' ratings over the network.
+          storeRatingsProvider.overrideWith(
+            (_) async => (ios: null, android: null),
+          ),
           subscriptionProvider.overrideWith(
             (_) => SubscriptionNotifier.stub(_stripe('year')),
           ),

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
 import 'dart:async';
 
@@ -321,6 +322,10 @@ void main() {
     test('plies 19 and 20 are free, 21 is gated; player scope gated', () {
       final container = ProviderContainer(
         overrides: [
+          // The paywall reads the stores' ratings over the network.
+          storeRatingsProvider.overrideWith(
+            (_) async => (ios: null, android: null),
+          ),
           ..._accessOverrides(_TestSubscription(_free)),
           gamebaseRepositoryProvider.overrideWithValue(_CountingRepository()),
         ],
@@ -368,6 +373,10 @@ void main() {
         final subscription = _TestSubscription(_free);
         final container = ProviderContainer(
           overrides: [
+            // The paywall reads the stores' ratings over the network.
+            storeRatingsProvider.overrideWith(
+              (_) async => (ios: null, android: null),
+            ),
             ..._accessOverrides(subscription),
             gamebaseRepositoryProvider.overrideWithValue(repository),
             gamebaseExplorerProvider.overrideWith(

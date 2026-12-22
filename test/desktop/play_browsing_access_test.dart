@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +63,10 @@ void main() {
     addTearDown(tester.view.reset);
     final container = ProviderContainer(
       overrides: [
+        // The paywall reads the stores' ratings over the network.
+        storeRatingsProvider.overrideWith(
+          (_) async => (ios: null, android: null),
+        ),
         webVisitorProvider.overrideWithValue(visitor),
         subscriptionProvider.overrideWith(
           (_) => SubscriptionNotifier.stub(membership ?? SubscriptionState()),
