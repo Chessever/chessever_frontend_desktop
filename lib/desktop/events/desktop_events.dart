@@ -655,6 +655,33 @@ class EventDetails {
        ticketUrl = null,
        boardPrizes = null;
 
+  /// This event as it was just shown, on another of its sections. Everything
+  /// the sections share stays; what belongs to one of them is left out.
+  EventDetails.onSection(
+    EventDetails event, {
+    required String this.tour,
+    required this.rounds,
+  }) : card = event.card,
+       sections = event.sections,
+       initialSection = event.initialSection,
+       editions = event.editions,
+       tours = event.tours,
+       sectionCount = event.sectionCount,
+       entries = const [],
+       players = null,
+       hasPlayerRoster = event.hasPlayerRoster,
+       partnerNewsUnavailable = false,
+       edition = event.edition,
+       coverage = event.coverage,
+       canCombine = event.canCombine,
+       isSeries = event.isSeries,
+       nextEditionLabel = event.nextEditionLabel,
+       nextEditionHref = event.nextEditionHref,
+       latestSeriesWinner = event.latestSeriesWinner,
+       selectedEditionLabel = event.selectedEditionLabel,
+       ticketUrl = event.ticketUrl,
+       boardPrizes = null;
+
   // The API only sends coverage on Games. Broadcasts with rounds always
   // have standings, so keep the same destination on About and Schedule.
   List<String> get navigationCoverage =>

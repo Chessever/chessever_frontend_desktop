@@ -3024,13 +3024,14 @@ void main() {
           players: const [],
           groupBroadcastId: 'league',
         );
+        late final _HeldEventGroup groups;
         final container = ProviderContainer(
           overrides: [
             desktopEventsReaderProvider.overrideWithValue(
               DesktopEventsReader(client),
             ),
             groupBroadcastRepositoryProvider.overrideWithValue(
-              _WaitingEventGroup(
+              groups = _HeldEventGroup(
                 Future.value(
                   GroupBroadcast(
                     id: 'league',
@@ -3147,6 +3148,8 @@ void main() {
         // Another section of the same event: the header and its tabs stay
         // while that section's catalog loads.
         catalog = Completer<http.Response>();
+        // The page being left is enough: no lookup may hold the header.
+        groups.held = true;
         container
             .read(eventLocationByTabProvider.notifier)
             .update(
@@ -3158,8 +3161,11 @@ void main() {
                     )!,
               },
             );
+        await tester.pump();
+        expect(find.text('Schedule'), findsWidgets);
         for (var i = 0; i < 6; i++) {
           await tester.pump(const Duration(milliseconds: 50));
+          expect(find.text('Schedule'), findsWidgets);
         }
         expect(catalog.isCompleted, isFalse);
         // The phone heading names the section, which is now Blitz.
@@ -3304,6 +3310,17 @@ class _WaitingEventGroup implements GroupBroadcastRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HeldEventGroup extends _WaitingEventGroup {
+  _HeldEventGroup(super.result, {super.lookupDelay});
+  bool held = false;
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) =>
+      held
+          ? Completer<GroupBroadcast>().future
+          : super.getGroupBroadcastById(id);
 }
 
 class _EventRounds implements RoundRepository {
