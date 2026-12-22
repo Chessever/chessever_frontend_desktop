@@ -9,7 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// The owner is the account that chose the value or that it was read from. A
 /// value chosen with nobody signed in belongs to no account. Accounts that
 /// have already answered once are remembered too, for settings whose device
-/// choice wins over the account a single time.
+/// choice wins over the account a single time. So is a choice its account has
+/// not been told yet, because the device was offline.
 class AccountBoolDeviceRecord {
   AccountBoolDeviceRecord({this.ownerKey, this.answeredKey});
 
@@ -21,6 +22,11 @@ class AccountBoolDeviceRecord {
 
   /// Null until loaded, or when the record cannot be read: nobody's.
   String? _owner;
+
+  /// The account whose latest choice here never reached it; [_nobody] when
+  /// every choice did, null until loaded.
+  String? _unsent;
+  String? get _unsentKey => ownerKey == null ? null : '$ownerKey.unsent';
   final Set<String> _answered = <String>{};
   SharedPreferences? _preferences;
   Future<void>? _loading;
@@ -41,6 +47,7 @@ class AccountBoolDeviceRecord {
           _answered.addAll(preferences.getStringList(key) ?? const <String>[]);
         }
         if (ownerKey case final key?) _owner ??= preferences.getString(key);
+        if (_unsentKey case final key?) _unsent ??= preferences.getString(key);
       }
     } catch (error) {
       // Unknown owner: the value is kept off every account.
@@ -55,6 +62,28 @@ class AccountBoolDeviceRecord {
   }
 
   bool isOwnedBy(String account) => _owner == account;
+
+  /// Whether [account] still has to be told its latest choice on this device.
+  bool isUnsent(String account) => _unsent == account && _owner == account;
+
+  void markUnsent(String account) => _setUnsent(account);
+
+  void markSent(String account) {
+    if (_unsent == null || _unsent == account) _setUnsent(_nobody);
+  }
+
+  void _setUnsent(String value) {
+    if (_unsent == value) return;
+    _unsent = value;
+    final key = _unsentKey;
+    if (key == null) return;
+    _save(
+      (preferences) =>
+          value == _nobody
+              ? preferences.remove(key)
+              : preferences.setString(key, value),
+    );
+  }
 
   /// The device value now belongs to [account]; null for nobody.
   void setOwner(String? account) {

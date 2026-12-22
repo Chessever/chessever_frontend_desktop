@@ -121,6 +121,9 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
   String? _eventError;
   int _eventPick = 0;
 
+  /// Apply was pressed while the picked event was still loading.
+  bool _applyAfterPick = false;
+
   @override
   void initState() {
     super.initState();
@@ -172,6 +175,7 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
       _eventPick++;
       _pickingEventId = null;
       _eventError = null;
+      _applyAfterPick = false;
       _eco.clear();
       _min.clear();
       _max.clear();
@@ -221,18 +225,27 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
       error = "Couldn't load this event";
     }
     if (!mounted || pick != _eventPick) return;
+    final apply = _applyAfterPick && error == null;
     setState(() {
+      _applyAfterPick = false;
       _pickingEventId = null;
       _eventError = error;
       if (error == null) {
         _draft = _draft.copyWith(tourIds: tourIds, eventName: event.name);
       }
     });
+    if (apply) _apply();
   }
 
   void _apply() {
     if (!_validate()) {
       setState(() => _showErrors = true);
+      return;
+    }
+    // The event joins the query once its categories are read. Closing now
+    // would apply the filters without it.
+    if (_pickingEventId != null) {
+      setState(() => _applyAfterPick = true);
       return;
     }
     Navigator.of(context).pop(_composed);
@@ -348,10 +361,10 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
           DesktopDialogButton(label: 'Cancel', onPress: widget.onClose),
           const SizedBox(width: 10),
           DesktopDialogButton(
-            label: 'Apply',
+            label: _applyAfterPick ? 'Loading event…' : 'Apply',
             tone: DesktopDialogButtonTone.primary,
             icon: Icons.check_rounded,
-            onPress: _apply,
+            onPress: _applyAfterPick ? null : _apply,
           ),
         ],
       ),

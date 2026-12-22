@@ -7,6 +7,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// ids' one-minute refresh, so that timer always finds the next one due.
 const kLiveBoardSweepGap = Duration(seconds: 50);
 
+/// How long one sweep may take. Everyone joins the sweep already running, so
+/// one that never answered would stop the Live marks until a restart.
+const kLiveBoardSweepTimeout = Duration(seconds: 30);
+
 /// Board evidence older than this proves nothing: a game in it may have
 /// ended since.
 const kLiveBoardEvidenceMaxAge = Duration(minutes: 5);
@@ -62,10 +66,12 @@ class LiveBoardActivity {
   Future<void> _run(GameRepository games) async {
     final startedAt = _attemptedAt = _now();
     try {
-      _activity = await games.getLiveGameActivityByEvent(
-        within: kLiveGameActivityLookback,
-        tours: _tours,
-      );
+      _activity = await games
+          .getLiveGameActivityByEvent(
+            within: kLiveGameActivityLookback,
+            tours: _tours,
+          )
+          .timeout(kLiveBoardSweepTimeout);
       _readAt = startedAt;
     } catch (error) {
       debugPrint('[StrictLiveEvents] board activity query failed: $error');

@@ -48,6 +48,7 @@ import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
 import 'package:chessever/desktop/services/raw_pgn_mode_window_link.dart';
+import 'package:chessever/desktop/services/toby_window_link.dart';
 import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
@@ -560,6 +561,14 @@ Future<void> _desktopBoot({
       ),
     ),
     _bootPhase(
+      'toby window link',
+      () => initializeWindowToby(
+        container,
+        primary: true,
+        current: currentWindow,
+      ),
+    ),
+    _bootPhase(
       'raw pgn window link',
       () => listenForRawPgnModeChanges(
         () => container.read(rawPgnModeSyncProvider).accountChangedElsewhere(),
@@ -846,6 +855,7 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
     primary: false,
     current: currentWindow,
   );
+  await initializeWindowToby(container, primary: false, current: currentWindow);
   _bootLog('board window running app');
   runApp(
     SentryWidget(

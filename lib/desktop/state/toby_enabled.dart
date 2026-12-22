@@ -213,6 +213,15 @@ class TobyEnabledNotifier extends Notifier<bool> {
     _sync.localChanged();
   }
 
+  /// The switch as another window of this app just set it. That window (or
+  /// the main one) tells the account.
+  void mirror(bool value) {
+    _edited = true;
+    if (_disposed) return;
+    if (value != state) state = value;
+    _sync.mirrored();
+  }
+
   void _applyFromAccount(bool value) {
     if (_disposed || value == state) return;
     state = value;
