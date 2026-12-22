@@ -183,6 +183,10 @@ void main() {
         contains('Private event note'),
       );
       expect(notation.userNags[0], contains(16));
+
+      // The first board in a process waits 30 s for an engine that is not here.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
     },
   );
 

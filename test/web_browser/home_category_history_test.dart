@@ -45,7 +45,8 @@ void main() {
       container.read(ge.selectedGroupCategoryProvider.notifier).state = value;
 
   test('Discovery › Tournaments pushes; category tabs still replace', () async {
-    history.replaceState(null, '', '/');
+    // A new entry drops any forward ones an earlier test left behind.
+    history.pushState(null, '', '/');
     await WebUrlSync.start(container, viewport: () => const Size(393, 852));
     expect(path(), '/');
     final home = history.length;
