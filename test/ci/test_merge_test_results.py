@@ -5,13 +5,14 @@ Kept out of scripts/ci, whose test_*.py files all gate the App Store release.
 """
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/ci'))
 
 from merge_test_results import judge, render, split_known
-from run_tests import parse_flutter, parse_node
+from run_tests import parse_flutter, parse_node, run
 
 A, B = 'test/a_test.dart', 'test/b_test.dart'
 OK = {'flutter': 'success', 'worker': 'success'}
@@ -119,6 +120,14 @@ class Parsing(unittest.TestCase):
         event = {'type': 'test', 'file': '/repo/web/a_test.mjs', 'name': '/repo/web/a_test.mjs',
                  'result': 'pass', 'ms': 1, 'error': ''}
         self.assertEqual(parse_node([json.dumps(event)], self.ROOT)[0][0]['result'], 'fail')
+
+    def test_events_written_while_stopping_a_hung_run_are_left_out(self):
+        script = ('import signal, sys, time; f = open(sys.argv[1], "a", buffering=1); f.write("before\\n");'
+                  'signal.signal(signal.SIGTERM, lambda *_: (f.write("after\\n"), sys.exit(1))); time.sleep(60)')
+        with tempfile.TemporaryDirectory() as folder:
+            events = Path(folder) / 'events'
+            self.assertEqual(run([sys.executable, '-c', script, str(events)], 2, events), (None, ['before']))
+            self.assertIn('after', events.read_text())
 
     def test_cut_off_run_has_an_unfinished_test_and_no_total(self):
         tests, done, _ = parse_flutter([*self.events(), '{"type":"testDo'], self.ROOT)

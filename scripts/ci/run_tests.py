@@ -155,13 +155,22 @@ def parse_node(lines, root=ROOT):
     return tests, done, success
 
 
-def run(command, limit):
-    """Run command; return its exit code, or None when the limit was reached."""
+def read_lines(path):
+    return path.read_text(errors='replace').splitlines() if path.exists() else []
+
+
+def run(command, limit, events):
+    """Return (exit code, event lines); the code is None when time ran out.
+
+    After a timeout the lines end where the command was stopped, because
+    stopping it makes tests that were fine report errors.
+    """
     print('+', ' '.join(command[:9]), '...' if len(command) > 9 else '', flush=True)
     process = subprocess.Popen(command, cwd=ROOT, start_new_session=True)
     try:
-        return process.wait(timeout=limit)
+        return process.wait(timeout=limit), read_lines(events)
     except subprocess.TimeoutExpired:
+        lines = read_lines(events)
         for sign, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, 15)):
             try:
                 os.killpg(process.pid, sign)
@@ -171,7 +180,7 @@ def run(command, limit):
                 process.wait(timeout=grace)
             except subprocess.TimeoutExpired:
                 pass
-        return None
+        return None, lines
 
 
 def execute(identifier, files, limit, out, platform=(), node=False):
@@ -186,15 +195,10 @@ def execute(identifier, files, limit, out, platform=(), node=False):
                        '--reporter=failures-only', f'--file-reporter=json:{events}',
                        *platform, *files]
         begun = time.monotonic()
-        code = run(command, limit) if files else 0
-        lines = events.read_text(errors='replace').splitlines() if events.exists() else []
+        code, lines = run(command, limit, events) if files else (0, [])
     tests, done, success = (parse_node if node else parse_flutter)(lines)
     if code is None:
         status = 'timeout'
-        for test in tests:
-            # The test that was running when the run was stopped, not a failure.
-            if test['result'] == 'fail' and (not test['error'] or 'did not complete' in test['error']):
-                test['result'] = 'unfinished'
     elif done and tests and (code, success, any(test['result'] == 'fail' for test in tests)) in (
             (0, True, False), (1, False, True)):
         status = 'complete'
