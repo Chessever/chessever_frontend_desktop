@@ -493,10 +493,10 @@ class _ListLayoutState extends State<_ListLayout>
 
   @override
   Widget build(BuildContext context) {
-    // A list row is a scoreboard: the two players mirrored about the
-    // result, each rating hugging it and each name running outward from
-    // its own flag. Then the opening, the only free-length text, taking
-    // the room up to the eval, which closes the row at its right edge.
+    // A list row is a scoreboard: two players either side of the result,
+    // each part in a column of its own (see [_ListColumns]). Then the
+    // opening, the only free-length text, taking the room up to the eval,
+    // which closes the row at its right edge.
     final data = widget.data;
     final inPanel = DesktopGameListPanelScope.of(context);
     final leftIsWhite = _firstSideIsWhite(data);
@@ -523,12 +523,12 @@ class _ListLayoutState extends State<_ListLayout>
             showEval: widget.showEvaluationBar,
             hasMark: data.matchPlayAnchorIsWhite != null,
           );
-          Widget half(bool isWhite, {required bool mirrored}) {
+          Widget half(bool isWhite, {required bool clockFirst}) {
             final unit = _ListPlayerUnit(
               data: data,
               isWhite: isWhite,
               columns: columns,
-              mirrored: mirrored,
+              clockFirst: clockFirst,
             );
             return columns.showOpening
                 ? SizedBox(width: columns.sideWidth, child: unit)
@@ -537,14 +537,14 @@ class _ListLayoutState extends State<_ListLayout>
 
           return Row(
             children: [
-              half(leftIsWhite, mirrored: true),
+              half(leftIsWhite, clockFirst: true),
               const SizedBox(width: _ListColumns.resultGap),
               SizedBox(
                 width: _ListColumns.resultWidth,
                 child: Center(child: _ListResult(data: data)),
               ),
               const SizedBox(width: _ListColumns.resultGap),
-              half(!leftIsWhite, mirrored: false),
+              half(!leftIsWhite, clockFirst: false),
               if (columns.showOpening) ...[
                 const SizedBox(width: _ListColumns.openingGap),
                 Expanded(child: _ListOpeningCell(opening: data.openingName)),
@@ -632,21 +632,20 @@ const TextStyle _kListText = TextStyle(
 /// Column plan for a list row, decided from the row's width only, so every
 /// row of one list makes the same choices and the columns line up.
 ///
-/// The two player halves mirror each other about a fixed result slot. A
-/// half is, from the result outward: Elo, (match-play mark), then the
-/// player (flag, title, name, running clock). Every slot is fixed except
-/// the name slot. When the row is wide
-/// enough for the opening, the name slot is a step constant and the
+/// Both players read the same way: flag, title, name, (match-play mark),
+/// rating. Their clocks are the outermost columns: left of the left player,
+/// right of the right one. Every column is as wide whether it is filled or
+/// not, so nothing moves when a clock drops its hours, a game ends, or a
+/// player has no title or rating. Only the name gives way, by shortening.
+///
+/// With room for the opening the name slot is a step constant and the
 /// opening takes the rest; below that the halves share the row flexibly.
-/// Rhythm: 16 around the result, 10 from a rating to its flag, 8 from a
-/// flag to its name, 28 before the opening and before the eval, 20 at the
-/// row's edges. The eval closes the row at its right edge.
 @immutable
 class _ListColumns {
   const _ListColumns({
-    required this.showElo,
     required this.showEval,
     required this.showTitle,
+    required this.clock,
     required this.hasMark,
     required this.nameWidth,
   });
@@ -656,12 +655,23 @@ class _ListColumns {
 
   /// The result slot; the finished score plate is this wide.
   static const double resultWidth = 48;
-  static const double eloWidth = 32;
-  static const double eloGap = 10;
-  static const double markGap = 6;
-  static const double markWidth = 9;
+
+  /// "01:15:45" in the row's bold tabular figures.
+  static const double clockWidth = 62;
+  static const double clockGap = 12;
+
+  /// Where the clock shares a narrow row with the name.
+  static const double narrowClockWidth = 48;
   static const double flagWidth = 20;
   static const double flagGap = 8;
+
+  /// "WGM", the widest title.
+  static const double titleWidth = 28;
+  static const double titleGap = 4;
+  static const double eloGap = 10;
+  static const double eloWidth = 36;
+  static const double markGap = 6;
+  static const double markWidth = 9;
   static const double evalGap = 28;
 
   /// The signed score, right-aligned against its bar.
@@ -670,39 +680,36 @@ class _ListColumns {
   static const double evalTextWidth = 36;
   static const double evalWidth = evalBarWidth + evalTextGap + evalTextWidth;
   static const double openingGap = 28;
-  static const double minOpeningWidth = 160;
+  static const double minOpeningWidth = 120;
 
   /// The Likes heart and its gap, when it closes the row.
   static const double likesWidth = 38;
 
-  /// Name slot steps for the opening tiers, widest first.
-  /// Sized for a titled long name ("GM Praggnanandhaa, R.") or a name
-  /// with its running clock; wider steps only strand short names far
-  /// from the opening.
-  static const List<double> nameSteps = [208, 188, 168, 152];
+  /// Name slot steps for the opening tiers, widest first. The widest holds
+  /// "Praggnanandhaa, R."; more only strands short names from their rating.
+  static const List<double> nameSteps = [156, 140, 124, 106];
 
-  final bool showElo;
   final bool showEval;
-
-  /// Phone-width rows give the title up so the name keeps room beside a
-  /// running clock.
   final bool showTitle;
+  final _ListClockPlace clock;
   final bool hasMark;
 
   /// Fixed name slot in the opening tiers; 0 when the halves flex.
   final double nameWidth;
 
-  /// From a name to its running clock.
-  static const double clockGap = 12;
-
   bool get showOpening => nameWidth > 0;
 
   /// Everything in a half except the name.
   double get sideFixed =>
-      (showElo ? eloWidth + eloGap : 0) +
-      (hasMark ? markWidth + markGap : 0) +
+      switch (clock) {
+        _ListClockPlace.own => clockWidth + clockGap + eloGap + eloWidth,
+        _ListClockPlace.rating => eloGap + clockWidth,
+        _ListClockPlace.running => 0,
+      } +
       flagWidth +
-      flagGap;
+      flagGap +
+      (showTitle ? titleWidth + titleGap : 0) +
+      (hasMark ? markGap + markWidth : 0);
 
   double get sideWidth => sideFixed + nameWidth;
 
@@ -712,69 +719,70 @@ class _ListColumns {
     bool hasMark = false,
   }) {
     if (!width.isFinite) width = 1200;
-    // Narrow panes keep the players and the result; the Elo, then the
-    // eval and titles, then the opening join as the row widens.
-    final elo = width >= 400;
-    final eval = showEval && width >= 540;
-    final title = width >= 540;
-    var plan = _ListColumns(
-      showElo: elo,
+    // Narrow panes keep the players and the result; the ratings, then the
+    // titles, the clocks' own columns, the eval and the opening join as the
+    // row widens, each once the names have about 100 left.
+    final eval = showEval && width >= 752;
+    _ListColumns plan(double nameWidth) => _ListColumns(
       showEval: eval,
-      showTitle: title,
+      showTitle: width >= 540,
+      clock:
+          width >= 640
+              ? _ListClockPlace.own
+              : width >= 400
+              ? _ListClockPlace.rating
+              : _ListClockPlace.running,
       hasMark: hasMark,
-      nameWidth: 0,
+      nameWidth: nameWidth,
     );
+    final flexible = plan(0);
     final fixed =
-        2 * plan.sideFixed +
+        2 * flexible.sideFixed +
         2 * resultGap +
         resultWidth +
         (eval ? evalGap + evalWidth : 0) +
         openingGap +
         minOpeningWidth;
     for (final step in nameSteps) {
-      if (fixed + 2 * step <= width) {
-        plan = _ListColumns(
-          showElo: elo,
-          showEval: eval,
-          showTitle: title,
-          hasMark: hasMark,
-          nameWidth: step,
-        );
-        break;
-      }
+      if (fixed + 2 * step <= width) return plan(step);
     }
-    return plan;
+    return flexible;
   }
+}
+
+/// Where a running clock goes, by the room a row has.
+enum _ListClockPlace {
+  /// In a column of its own.
+  own,
+
+  /// In the rating's column, which is as wide as a clock, until the game ends.
+  rating,
+
+  /// Beside the name while it runs. There is no room for a rating either.
+  running,
 }
 
 int _ratingFor(GameCardData data, {required bool isWhite}) =>
     isWhite ? data.whiteRating : data.blackRating;
 
-/// A player's rating in its own fixed column beside the result: aligned
-/// toward the result on each side, blank when unrated.
-class _ListEloCell extends StatelessWidget {
-  const _ListEloCell({required this.rating, required this.alignEnd});
+/// A player's rating, right-aligned in its column, blank when unrated.
+class _ListRating extends StatelessWidget {
+  const _ListRating({required this.rating});
 
   final int rating;
-  final bool alignEnd;
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _ListColumns.eloWidth,
-      child: Text(
-        rating > 0 ? '$rating' : '',
-        maxLines: 1,
-        softWrap: false,
-        textAlign: alignEnd ? TextAlign.right : TextAlign.left,
-        style: _kListText.copyWith(
-          color: context.chessColors.secondary,
-          fontWeight: FontWeight.w500,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Text(
+    rating > 0 ? '$rating' : '',
+    maxLines: 1,
+    softWrap: false,
+    textAlign: TextAlign.right,
+    style: _kListText.copyWith(
+      color: context.chessColors.secondary,
+      fontWeight: FontWeight.w500,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
 }
 
 /// The middle column: "1–0" / "½–½" / "0–1" (left side first) on a small
@@ -1053,27 +1061,22 @@ class _HorizontalEvalBar extends StatelessWidget {
   }
 }
 
-/// One player's half of the list row's scoreboard, mirrored about the
-/// result: from the result outward it reads Elo, colour mark (match play),
-/// the player, and a running clock just past them. Both players read flag,
-/// title, name; the left one is right-aligned, so the name ends against its
-/// rating. Every slot is fixed except the name, so ratings and the inner
-/// edge of both players line up down the list, whatever the title, name
-/// length or game state. The winner's name is bold, the loser's dimmed.
+/// One player's half of a list row, in the columns of [_ListColumns]. Both
+/// halves read flag, title, name, rating; [clockFirst] puts the left one's
+/// clock before them and the right one's after. The winner's name is bold,
+/// the loser's dimmed.
 class _ListPlayerUnit extends StatelessWidget {
   const _ListPlayerUnit({
     required this.data,
     required this.isWhite,
     required this.columns,
-    required this.mirrored,
+    required this.clockFirst,
   });
 
   final GameCardData data;
   final bool isWhite;
   final _ListColumns columns;
-
-  /// True for the left half: its parts run toward the result on the right.
-  final bool mirrored;
+  final bool clockFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -1084,7 +1087,22 @@ class _ListPlayerUnit extends StatelessWidget {
     final result = _resultFor(data, isWhite: isWhite);
     final lost = data.status.isFinished && result == '0';
     final won = data.status.isFinished && result == '1';
-    final clock = _listClock(context, data, isWhite: isWhite, base: _kListText);
+    final running = _listClock(
+      context,
+      data,
+      isWhite: isWhite,
+      base: _kListText,
+    );
+    final clock =
+        running == null
+            ? null
+            // Hours past 99 shrink rather than spill.
+            : FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: running,
+            );
+    final rating = _ListRating(rating: _ratingFor(data, isWhite: isWhite));
     final pair = data.pairFor(isWhite: isWhite);
     final nameStyle = _kListText.copyWith(
       color:
@@ -1093,113 +1111,106 @@ class _ListPlayerUnit extends StatelessWidget {
               : context.chessColors.foreground,
       fontWeight: won ? FontWeight.w700 : FontWeight.w600,
     );
+    final player = Align(
+      alignment: Alignment.centerLeft,
+      child: GameCardPlayerActions.link(
+        context,
+        isWhite: isWhite,
+        name: name,
+        // A consultation pair: every member with their own flag and title,
+        // the last member's name the one that gives way.
+        child:
+            pair != null
+                ? DesktopConsultationPairName(
+                  pair: pair,
+                  style: nameStyle,
+                  titleStyle:
+                      columns.showTitle
+                          ? desktopPlainPlayerTitleStyle(
+                            context: context,
+                            compact: true,
+                            color: context.chessColors.accent,
+                          )
+                          : null,
+                  flag: const ConsultationPairFlagSize(
+                    width: _ListColumns.flagWidth,
+                    height: 14,
+                  ),
+                )
+                : DesktopCompactPlayerNameText(name: name, style: nameStyle),
+      ),
+    );
 
-    // The clock rides on the name's outer side, so it belongs to its
-    // player and stays clear of the rating. It never moves a column: the
-    // name gives way to it inside the fixed name slot.
-    final clockParts = <Widget>[
-      if (clock != null) ...[
-        if (!mirrored) const SizedBox(width: _ListColumns.clockGap),
-        clock,
-        if (mirrored) const SizedBox(width: _ListColumns.clockGap),
-      ],
-    ];
-    // A pair's flags sit with each member's name.
-    final flag =
-        pair == null
-            ? BackfilledFederationFlag(
+    return Row(
+      children: [
+        if (clockFirst && columns.clock == _ListClockPlace.own) ...[
+          SizedBox(width: _ListColumns.clockWidth, child: clock),
+          const SizedBox(width: _ListColumns.clockGap),
+        ],
+        // A pair's flags and titles sit with each member's name.
+        if (pair == null) ...[
+          SizedBox(
+            width: _ListColumns.flagWidth,
+            child: BackfilledFederationFlag(
               federation: isWhite ? data.whiteFederation : data.blackFederation,
               fideId: isWhite ? data.whiteFideId : data.blackFideId,
               width: _ListColumns.flagWidth,
               height: 14,
               borderRadius: BorderRadius.circular(2),
-            )
-            : null;
-    final identity = Row(
-      mainAxisSize: mirrored ? MainAxisSize.min : MainAxisSize.max,
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        if (pair == null && columns.showTitle && title.isNotEmpty) ...[
-          DesktopPlainPlayerTitle(
-            title: title,
-            compact: true,
-            color: context.chessColors.accent,
+            ),
           ),
-          const SizedBox(width: 5),
-        ],
-        Flexible(
-          child: GameCardPlayerActions.link(
-            context,
-            isWhite: isWhite,
-            name: name,
-            // A consultation pair: every member with their own flag and
-            // title, the last member's name the one that gives way.
-            child:
-                pair != null
-                    ? DesktopConsultationPairName(
-                      pair: pair,
-                      style: nameStyle,
-                      titleStyle:
-                          columns.showTitle
-                              ? desktopPlainPlayerTitleStyle(
-                                context: context,
-                                compact: true,
-                                color: context.chessColors.accent,
-                              )
-                              : null,
-                      flag: const ConsultationPairFlagSize(
-                        width: _ListColumns.flagWidth,
-                        height: 14,
+          const SizedBox(width: _ListColumns.flagGap),
+          if (columns.showTitle) ...[
+            SizedBox(
+              width: _ListColumns.titleWidth,
+              child:
+                  title.isEmpty
+                      ? null
+                      : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: DesktopPlainPlayerTitle(
+                          title: title,
+                          compact: true,
+                          color: context.chessColors.accent,
+                        ),
                       ),
-                      alignEnd: mirrored,
-                    )
-                    : DesktopCompactPlayerNameText(
-                      name: name,
-                      textAlign: mirrored ? TextAlign.right : TextAlign.left,
-                      style: nameStyle,
-                    ),
-          ),
-        ),
-        if (!mirrored) ...clockParts,
+            ),
+            const SizedBox(width: _ListColumns.titleGap),
+          ],
+        ],
+        Expanded(child: player),
+        if (columns.hasMark) ...[
+          const SizedBox(width: _ListColumns.markGap),
+          MatchPlayColorMark(isWhite: isWhite),
+        ],
+        ...switch (columns.clock) {
+          _ListClockPlace.own => [
+            const SizedBox(width: _ListColumns.eloGap),
+            SizedBox(width: _ListColumns.eloWidth, child: rating),
+          ],
+          _ListClockPlace.rating => [
+            const SizedBox(width: _ListColumns.eloGap),
+            SizedBox(width: _ListColumns.clockWidth, child: clock ?? rating),
+          ],
+          _ListClockPlace.running => [
+            if (clock != null) ...[
+              const SizedBox(width: _ListColumns.markGap),
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: _ListColumns.narrowClockWidth,
+                ),
+                child: clock,
+              ),
+            ],
+          ],
+        },
+        if (!clockFirst && columns.clock == _ListClockPlace.own) ...[
+          const SizedBox(width: _ListColumns.clockGap),
+          SizedBox(width: _ListColumns.clockWidth, child: clock),
+        ],
       ],
     );
-
-    // Listed from the result outward; the left half reverses it.
-    final outward = <Widget>[
-      if (columns.showElo) ...[
-        _ListEloCell(
-          rating: _ratingFor(data, isWhite: isWhite),
-          alignEnd: mirrored,
-        ),
-        const SizedBox(width: _ListColumns.eloGap),
-      ],
-      if (columns.hasMark) ...[
-        MatchPlayColorMark(isWhite: isWhite),
-        const SizedBox(width: _ListColumns.markGap),
-      ],
-      if (!mirrored && flag != null) ...[
-        flag,
-        const SizedBox(width: _ListColumns.flagGap),
-      ],
-      Expanded(
-        child:
-            mirrored
-                ? Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ...clockParts,
-                    if (flag != null) ...[
-                      flag,
-                      const SizedBox(width: _ListColumns.flagGap),
-                    ],
-                    Flexible(child: identity),
-                  ],
-                )
-                : identity,
-      ),
-    ];
-    return Row(children: mirrored ? outward.reversed.toList() : outward);
   }
 }
 
