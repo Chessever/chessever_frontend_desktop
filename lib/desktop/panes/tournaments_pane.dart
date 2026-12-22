@@ -56,6 +56,7 @@ import 'package:chessever/desktop/reports/reports_providers.dart'
 import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
 import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_event_countdown.dart';
@@ -1023,23 +1024,29 @@ class _SearchResultsView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(supabaseCombinedSearchProvider(query));
     final isPending = pendingQuery != null;
+    void retry() => ref.invalidate(supabaseCombinedSearchProvider(query));
+    Widget failed() =>
+        async.isLoading
+            ? const _LoadingState()
+            : _ErrorState(
+              title: "Search didn't finish",
+              message: 'Try again in a moment.',
+              onRetry: retry,
+            );
 
     return async.when(
       loading: () => const _LoadingState(),
-      error:
-          (e, _) => _ErrorState(
-            message: 'Search failed: $e',
-            onRetry:
-                () => ref.invalidate(supabaseCombinedSearchProvider(query)),
-          ),
+      error: (_, _) => failed(),
       data: (result) {
         if (result.isEmpty && !isPending) {
-          return _EmptySearch(query: query);
+          return result.playersFailed ? failed() : _EmptySearch(query: query);
         }
         return _SearchResultsBody(
           result: result,
           query: query,
           isPending: isPending,
+          onRetryPlayers: result.playersFailed ? retry : null,
+          retrying: async.isLoading,
           onClearSearch: onClearSearch,
           onOpenTournament: onOpenTournament,
           onOpenPlayer:
@@ -1064,6 +1071,8 @@ class _SearchResultsBody extends StatelessWidget {
     required this.result,
     required this.query,
     required this.isPending,
+    required this.onRetryPlayers,
+    required this.retrying,
     required this.onClearSearch,
     required this.onOpenTournament,
     required this.onOpenPlayer,
@@ -1072,6 +1081,11 @@ class _SearchResultsBody extends StatelessWidget {
   final EnhancedSearchResult result;
   final String query;
   final bool isPending;
+
+  /// Set when the player search failed, so the players shown may be missing
+  /// some.
+  final VoidCallback? onRetryPlayers;
+  final bool retrying;
   final VoidCallback onClearSearch;
   final void Function(GroupEventCardModel) onOpenTournament;
   final void Function(SearchPlayer) onOpenPlayer;
@@ -1149,6 +1163,14 @@ class _SearchResultsBody extends StatelessWidget {
                               ),
                             ],
                           ),
+                        ),
+                      ),
+                    if (onRetryPlayers case final onRetry?)
+                      SliverToBoxAdapter(
+                        child: PlayerSearchFailedNotice(
+                          onRetry: onRetry,
+                          retrying: retrying,
+                          padding: const EdgeInsets.only(bottom: 16),
                         ),
                       ),
                     if (players.isNotEmpty) ...[
@@ -3443,8 +3465,13 @@ class _LoadingState extends StatelessWidget {
 }
 
 class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
+  const _ErrorState({
+    this.title = 'Could not load tournaments',
+    required this.message,
+    required this.onRetry,
+  });
 
+  final String title;
   final String message;
   final VoidCallback onRetry;
 
@@ -3463,7 +3490,7 @@ class _ErrorState extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Could not load tournaments',
+              title,
               style: TextStyle(
                 color: context.chessColors.foreground,
                 fontSize: 14,

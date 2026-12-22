@@ -311,7 +311,9 @@ String _naturalOrderName(String value) {
   return '$givenNames $lastName'.trim();
 }
 
-String _normalize(String value) {
+/// [value] in lower case with accents written as plain letters, the way FIDE
+/// spells names ("Müller" as "muller").
+String foldNameAccents(String value) {
   var normalized = value.toLowerCase();
   const replacements = <String, String>{
     r'[àáâãäåāăą]': 'a',
@@ -344,7 +346,11 @@ String _normalize(String value) {
       replacement.value,
     );
   }
-  return normalized
+  return normalized;
+}
+
+String _normalize(String value) {
+  return foldNameAccents(value)
       .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();

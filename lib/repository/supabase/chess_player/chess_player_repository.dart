@@ -1,4 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever/repository/gamebase/memorial_player_local_search.dart'
+    show foldNameAccents;
 import 'package:chessever/repository/supabase/base_repository.dart';
 import 'package:chessever/repository/supabase/postgrest_filter_value.dart';
 
@@ -29,6 +31,23 @@ class ChessPlayer {
     );
   }
 }
+
+/// What a name search found. When [complete] is false part of the search
+/// failed, so players may be missing.
+class PlayerNameSearchResult {
+  const PlayerNameSearchResult(this.players, {this.complete = true});
+
+  final List<ChessPlayer> players;
+  final bool complete;
+}
+
+/// The words of [query] a name search looks for: lower case, without accents,
+/// and at least two letters long. `%`, `_`, `*` and `\` are pattern signs to
+/// the database and appear in no name, so they only separate words.
+List<String> playerNameSearchWords(String query) => foldNameAccents(query)
+    .split(RegExp(r'[\s,.%_*\\]+'))
+    .where((word) => word.length >= 2)
+    .toList(growable: false);
 
 // --- Provider ---
 
@@ -93,39 +112,106 @@ class ChessPlayerRepository extends BaseRepository {
     return (data as List).map((row) => ChessPlayer.fromMap(row)).toList();
   }
 
-  /// Players whose name holds every word of [query] in any order, so
-  /// "Magnus Carlsen" finds "Carlsen, Magnus". Words shorter than two
-  /// letters are ignored; `%`, `_` and `\` match themselves.
-  Future<List<ChessPlayer>> searchPlayersByNameWords({
+  /// The highest rated players whose name holds every word of [query] in any
+  /// order, so "Magnus Carlsen" finds "Carlsen, Magnus".
+  ///
+  /// Runs in the database's `search_chess_players`, which finds names by index.
+  /// Filtering `chess_players` by name from here walks all 1.97M rows for short
+  /// words, past the 3 seconds a signed-out visitor gets. Throws when nothing
+  /// could be searched.
+  Future<PlayerNameSearchResult> searchPlayersByNameWords({
     required String query,
     int limit = 30,
-    int offset = 0,
   }) async {
-    final words =
-        query
-            .trim()
-            .replaceAll(',', ' ')
-            .split(RegExp(r'\s+'))
-            .where((word) => word.length >= 2)
-            .toList();
-    if (words.isEmpty) return [];
+    final words = playerNameSearchWords(query);
+    if (words.isEmpty) return const PlayerNameSearchResult([]);
 
+    // Short words look up strong players first, and are done when those fill
+    // the list. Up to three letters the function only finds names that START
+    // with the word ("jan" would lose "Duda, Jan-Krzysztof"); with four it can
+    // still be slow.
+    final short = words.every((word) => word.length <= 4);
+    var strong = const <ChessPlayer>[];
+    var strongFailed = false;
+    if (short) {
+      try {
+        strong = await _strongPlayersByNameWords(words, limit);
+      } catch (_) {
+        strongFailed = true;
+      }
+      if (strong.length >= limit) return PlayerNameSearchResult(strong);
+    }
+
+    final List<ChessPlayer> named;
+    try {
+      named = await _playersFromSearchFunction(words, limit);
+    } catch (_) {
+      // One cheap second try, never the full table again.
+      if (!short) strong = await _strongPlayersByNameWords(words, limit);
+      if (strong.isEmpty) rethrow;
+      return PlayerNameSearchResult(strong, complete: false);
+    }
+
+    final strongIds = {for (final player in strong) player.fideid};
+    return PlayerNameSearchResult(
+      [
+        ...strong,
+        for (final player in named)
+          if (!strongIds.contains(player.fideid)) player,
+      ].take(limit).toList(growable: false),
+      complete: !strongFailed,
+    );
+  }
+
+  static const _nameSearchTimeout = Duration(seconds: 9);
+
+  Future<List<ChessPlayer>> _playersFromSearchFunction(
+    List<String> words,
+    int limit,
+  ) async {
+    final data = await supabase
+        .rpc(
+          'search_chess_players',
+          params: {
+            // The function lists names that start with the query first and cuts
+            // the list there, which can drop stronger players. No name starts
+            // with a repeated word, so repeating one leaves rating order.
+            'search_query': [...words, words.first].join(' '),
+            'max_results': limit,
+          },
+        )
+        .timeout(_nameSearchTimeout);
+    return [
+      for (final row in data as List)
+        if (ChessPlayer.fromMap(Map<String, dynamic>.from(row as Map))
+            case final player
+            // Without an exact match the function answers with lookalikes:
+            // "Tatar, Stefan" for "tata steel".
+            when words.every(player.name.toLowerCase().contains))
+          player,
+    ];
+  }
+
+  /// The same search among the few thousand players rated 2300 or more. The
+  /// rating bound keeps it small whatever the words are.
+  Future<List<ChessPlayer>> _strongPlayersByNameWords(
+    List<String> words,
+    int limit,
+  ) async {
     var builder = supabase
         .from('chess_players')
-        .select('fideid, name, title, rating, country');
+        .select('fideid, name, title, rating, country')
+        .gte('rating', 2300)
+        .lt('rating', 3300);
     for (final word in words) {
-      final escaped = word
-          .replaceAll(r'\', r'\\')
-          .replaceAll('%', r'\%')
-          .replaceAll('_', r'\_');
-      builder = builder.ilike('name', '%$escaped%');
+      builder = builder.ilike('name', '%$word%');
     }
     final data = await builder
-        .or('rating.lt.3300,rating.is.null')
         .order('rating', ascending: false, nullsFirst: false)
-        .range(offset, offset + limit - 1);
-
-    return (data as List).map((row) => ChessPlayer.fromMap(row)).toList();
+        .limit(limit)
+        .retry(enabled: false)
+        .timeout(_nameSearchTimeout);
+    return [for (final row in data) ChessPlayer.fromMap(row)];
   }
 
   /// Get players by country (FIDE federation code)

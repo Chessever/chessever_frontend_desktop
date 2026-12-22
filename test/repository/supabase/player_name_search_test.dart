@@ -1,0 +1,219 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+Map<String, dynamic> _row(int id, String name, int? rating) => {
+  'fideid': id,
+  'name': name,
+  'title': null,
+  'rating': rating,
+  'country': 'NOR',
+};
+
+/// Rows, or null for the error a cancelled statement gives.
+typedef _Answer = List<Map<String, dynamic>>? Function();
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final functionCalls = <Map<String, dynamic>>[];
+  final tableCalls = <Uri>[];
+  late _Answer function;
+  late _Answer table;
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'https://fixture.supabase.co',
+      anonKey: 'fixture-key',
+      httpClient: MockClient((request) async {
+        List<Map<String, dynamic>>? rows = const [];
+        if (request.url.path.endsWith('/rpc/search_chess_players')) {
+          functionCalls.add(jsonDecode(request.body) as Map<String, dynamic>);
+          rows = function();
+        } else if (request.url.path.endsWith('/chess_players')) {
+          tableCalls.add(request.url);
+          rows = table();
+        }
+        return http.Response(
+          jsonEncode(
+            rows ??
+                {
+                  'code': '57014',
+                  'message': 'canceling statement due to statement timeout',
+                },
+          ),
+          rows == null ? 500 : 200,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+  });
+  tearDownAll(() => Supabase.instance.dispose());
+  setUp(() {
+    functionCalls.clear();
+    tableCalls.clear();
+    function = () => const [];
+    table = () => const [];
+  });
+
+  List<String> names(PlayerNameSearchResult result) => [
+    for (final player in result.players) player.name,
+  ];
+
+  test('words drop case, accents, commas, dots and pattern signs', () {
+    expect(playerNameSearchWords(' Müller,  J.R. '), ['muller']);
+    expect(playerNameSearchWords('Carlsen, Magnus'), ['carlsen', 'magnus']);
+    expect(playerNameSearchWords(r'%% __ *\ a'), isEmpty);
+    expect(playerNameSearchWords("O'Connor 1503014"), ["o'connor", '1503014']);
+    expect(playerNameSearchWords('Карлсен'), ['карлсен']);
+  });
+
+  test('a name goes to the database function only, in rating order', () async {
+    function =
+        () => [
+          _row(1, 'Carlsen, Magnus', 2830),
+          _row(2, 'Sanico, Magnus Carlsen', 1500),
+        ];
+    final result = await ChessPlayerRepository().searchPlayersByNameWords(
+      query: 'Carlsen, Magnus',
+      limit: 25,
+    );
+    expect(functionCalls, [
+      {'search_query': 'carlsen magnus carlsen', 'max_results': 25},
+    ]);
+    expect(tableCalls, isEmpty);
+    expect(names(result), ['Carlsen, Magnus', 'Sanico, Magnus Carlsen']);
+    expect(result.complete, isTrue);
+  });
+
+  test('lookalikes without the typed words are left out', () async {
+    function = () => [_row(1, 'Tatar, Stefan', 2000)];
+    final result = await ChessPlayerRepository().searchPlayersByNameWords(
+      query: 'tata steel',
+    );
+    expect(result.players, isEmpty);
+    expect(result.complete, isTrue);
+  });
+
+  test('short words read strong players only, then the function', () async {
+    table = () => [_row(1, 'Duda, Jan-Krzysztof', 2730)];
+    function =
+        () => [
+          _row(2, 'Janssen, Ruud', 2500),
+          _row(1, 'Duda, Jan-Krzysztof', 2730),
+        ];
+    final repository = ChessPlayerRepository();
+    final mixed = await repository.searchPlayersByNameWords(
+      query: 'jan',
+      limit: 25,
+    );
+    expect(names(mixed), ['Duda, Jan-Krzysztof', 'Janssen, Ruud']);
+    expect(tableCalls.single.queryParametersAll['rating'], [
+      'gte.2300',
+      'lt.3300',
+    ]);
+    expect(functionCalls, hasLength(1));
+
+    functionCalls.clear();
+    tableCalls.clear();
+    function = () => null;
+    final partial = await repository.searchPlayersByNameWords(query: 'duda');
+    expect(names(partial), ['Duda, Jan-Krzysztof']);
+    expect(partial.complete, isFalse);
+    expect(tableCalls, hasLength(1), reason: 'the strong players are known');
+
+    functionCalls.clear();
+    final filled = await repository.searchPlayersByNameWords(
+      query: 'jan',
+      limit: 1,
+    );
+    expect(names(filled), ['Duda, Jan-Krzysztof']);
+    expect(functionCalls, isEmpty, reason: 'strong players fill the list');
+  });
+
+  test('a failed function gets one bounded second try', () async {
+    function = () => null;
+    table = () => [_row(1, 'Carlsen, Magnus', 2830)];
+    final repository = ChessPlayerRepository();
+    final result = await repository.searchPlayersByNameWords(query: 'carlsen');
+    expect(names(result), ['Carlsen, Magnus']);
+    expect(result.complete, isFalse);
+    expect(functionCalls, hasLength(1));
+    expect(
+      tableCalls.single.queryParametersAll['rating'],
+      contains('gte.2300'),
+    );
+
+    table = () => const [];
+    await expectLater(
+      repository.searchPlayersByNameWords(query: 'carlsen'),
+      throwsA(isA<PostgrestException>()),
+      reason: 'no strong match does not mean no match',
+    );
+    tableCalls.clear();
+    table = () => null;
+    await expectLater(
+      repository.searchPlayersByNameWords(query: 'carlsen'),
+      throwsA(isA<PostgrestException>()),
+    );
+    expect(tableCalls, hasLength(1));
+  });
+
+  test('nothing to search for sends no request', () async {
+    final result = await ChessPlayerRepository().searchPlayersByNameWords(
+      query: '%% a',
+    );
+    expect(result.players, isEmpty);
+    expect(functionCalls, isEmpty);
+    expect(tableCalls, isEmpty);
+  });
+
+  test('a failed search is marked, and searched again next time', () async {
+    final container = ProviderContainer(
+      overrides: [
+        liveGroupBroadcastIdsProvider.overrideWith(
+          (_) => Stream.value(const <String>[]),
+        ),
+        groupBroadcastRepositoryProvider.overrideWithValue(_NoEvents()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final provider = supabaseCombinedSearchProvider('zzqxname');
+    container.listen(provider, (_, _) {});
+
+    function = () => null;
+    expect((await container.read(provider.future)).playersFailed, isTrue);
+
+    function = () => [_row(9, 'Zzqxname, Test', 1800)];
+    container.invalidate(provider);
+    final retried = await container.read(provider.future);
+    expect(retried.playersFailed, isFalse);
+    expect(retried.playerResults.single.player?.name, 'Zzqxname, Test');
+    expect(retried.playerResults.single.player?.id, 'search_9');
+
+    functionCalls.clear();
+    container.invalidate(provider);
+    await container.read(provider.future);
+    expect(functionCalls, isEmpty, reason: 'a good answer is kept');
+  });
+}
+
+class _NoEvents extends Fake implements GroupBroadcastRepository {
+  @override
+  Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
+    String query, {
+    bool throwOnError = false,
+  }) async => [];
+}

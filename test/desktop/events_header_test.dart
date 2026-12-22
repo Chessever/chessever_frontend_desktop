@@ -1,5 +1,11 @@
 import 'dart:async';
 
+import 'package:chessever/widgets/search/search_result_model.dart';
+import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.dart';
+import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
+import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
 import 'package:chessever/desktop/state/tournament_live_first.dart';
@@ -168,6 +174,92 @@ void main() {
         ..addFont(rootBundle.load(entry.value));
       await loader.load();
     }
+  });
+
+  testWidgets('a failed search offers a retry instead of "no matches"', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const event = GroupEventCardModel(
+      id: 'cup',
+      title: 'Zzqx Cup',
+      dates: 'Dec 3',
+      maxAvgElo: 2600,
+      timeUntilStart: '',
+      tourEventCategory: TourEventCategory.completed,
+      timeControl: 'Rapid',
+      endDate: null,
+      startDate: null,
+    );
+    var answer = const EnhancedSearchResult(
+      tournamentResults: [],
+      playerResults: [],
+      playersFailed: true,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        botvinnikEnabledProvider.overrideWith(_BotvinnikOff.new),
+        forYouEventsProvider.overrideWith((_) => _ForYou()),
+        liveGroupBroadcastIdsProvider.overrideWith(
+          (_) => Stream.value(const <String>[]),
+        ),
+        tournamentLiveEventPrefetchProvider.overrideWith((_) {}),
+        tournamentLiveFirstStoreProvider.overrideWithValue(_LiveFirstStore()),
+        favoritePlayersProviderNew.overrideWith(_Favorites.new),
+        favoriteEventsProvider.overrideWith(_FavoriteEvents.new),
+        effectiveCountryProvider.overrideWithValue(const AsyncValue.loading()),
+        desktopGlobalSearchQueryProvider.overrideWith((_) => 'zzqx'),
+        supabaseCombinedSearchProvider.overrideWith((_, _) async => answer),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          builder: (_, child) => FTheme(data: FThemes.zinc.dark, child: child!),
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const Scaffold(body: TournamentsPane(tabId: 'events'));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Search didn't finish"), findsOneWidget);
+    expect(find.textContaining('No matches'), findsNothing);
+
+    // Events arrived, players did not: both are said.
+    answer = const EnhancedSearchResult(
+      tournamentResults: [
+        SearchResult(
+          tournament: event,
+          score: 100,
+          matchedText: 'Zzqx Cup',
+          type: SearchResultType.tournament,
+        ),
+      ],
+      playerResults: [],
+      playersFailed: true,
+    );
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Zzqx Cup'), findsOneWidget);
+    expect(find.byType(PlayerSearchFailedNotice), findsOneWidget);
+
+    answer = EnhancedSearchResult.empty();
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(PlayerSearchFailedNotice), findsNothing);
+    expect(find.text('No matches for "zzqx"'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 400));
   });
 
   testWidgets(
