@@ -25,7 +25,7 @@ List<PhoneEventTab> phoneCatalogTabs({
 }) {
   final section = details.sectionFor(location);
   final games = details.sections.contains(EventSection.games);
-  final active = details.activeTab(location, section);
+  final active = details.activeTab(location, section, started: started);
   final labels = <String, String>{
     'about': 'About',
     'games': 'Games',

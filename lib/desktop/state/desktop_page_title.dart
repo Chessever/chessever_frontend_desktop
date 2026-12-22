@@ -29,7 +29,7 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
   final section = location?.section;
   if (location != null &&
       section == EventSection.players &&
-      location.coverage != 'roster') {
+      !location.isPlayerList) {
     final event =
         ref.watch(eventDetailsProvider(detailsForEvent(location))).valueOrNull;
     if (event != null && ref.watch(eventStandingsReadyProvider(event))) {

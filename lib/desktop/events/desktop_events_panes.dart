@@ -979,7 +979,7 @@ class _EventPage extends HookConsumerWidget {
     final participantPage =
         section == EventSection.players &&
         details.hasStandings &&
-        location.coverage != 'roster';
+        !location.isPlayerList;
     final showStandings =
         participantPage &&
         (started || !details.sections.contains(EventSection.players));
@@ -989,7 +989,7 @@ class _EventPage extends HookConsumerWidget {
       for (final item in details.sections)
         if (details.showTab(item.name, section)) item,
     ];
-    final selectedTab = details.activeTab(location, section);
+    final selectedTab = details.activeTab(location, section, started: started);
     const combinedOption = '';
     final normalized =
         provisional || pendingContent != null
@@ -1011,9 +1011,8 @@ class _EventPage extends HookConsumerWidget {
                           as String?)
                       : null,
               coverage:
-                  section == EventSection.players &&
-                          location.coverage == 'roster'
-                      ? 'roster'
+                  location.isPlayerList
+                      ? location.coverage
                       : participantPage && started
                       ? 'standings'
                       : isGames &&
@@ -1163,6 +1162,7 @@ class _EventPage extends HookConsumerWidget {
                     .valueOrNull;
         final standings =
             target.section == EventSection.players &&
+            !target.isPlayerList &&
             details.hasStandings &&
             (started || !details.sections.contains(EventSection.players));
         if (standings ||

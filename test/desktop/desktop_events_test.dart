@@ -408,7 +408,7 @@ void main() {
     );
   });
 
-  testWidgets('an open roster picks up a newly linked live broadcast', (
+  testWidgets('the Players tab picks up a newly linked live broadcast', (
     tester,
   ) async {
     var calls = 0;
@@ -445,7 +445,10 @@ void main() {
     const address = '/events/open/players';
     final id = openEventLocation(
       container,
-      parseEventLocation(Uri.parse(address))!,
+      selectEventSection(
+        parseEventLocation(Uri.parse('/events/open'))!,
+        EventSection.players,
+      ),
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(

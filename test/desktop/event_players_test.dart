@@ -14,6 +14,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -130,9 +131,11 @@ Future<ProviderContainer> _event(
   WidgetTester tester,
   Size size, {
   bool fromGames = false,
+  bool live = false,
   bool legacy = false,
   Future<List<GamesTourModel>> Function(EventPlayerGamesKey)? load,
 }) async {
+  final started = fromGames || live;
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final container = ProviderContainer(
@@ -150,7 +153,7 @@ Future<ProviderContainer> _event(
             'title': 'Winter Invitational',
             'location': 'London, England',
             'state':
-                fromGames
+                started
                     ? 'live'
                     : load == null
                     ? 'upcoming'
@@ -172,9 +175,9 @@ Future<ProviderContainer> _event(
           ],
           'initialSection': 'about',
           'edition': '2026',
-          if (fromGames && request.section != EventSection.games)
+          if (started && request.section != EventSection.games)
             'tour': 'Main0001',
-          if (fromGames)
+          if (started)
             'rounds': [
               {'id': 'first', 'title': 'Round 1'},
             ],
@@ -366,6 +369,30 @@ void main() {
       expect(find.text('Announced players average 2697'), findsOneWidget);
       expect(note, findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final size in [const Size(1200, 840), const Size(390, 664)]) {
+    testWidgets('a direct Players link keeps the live roster at $size', (
+      tester,
+    ) async {
+      final container = await _event(tester, size, live: true);
+      expect(find.text('Masters'), findsOneWidget);
+      expect(find.text('Standings'), findsOneWidget);
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/invitational/players?edition=2026',
+      );
+      expect(
+        container.read(desktopPageTitleProvider),
+        'Winter Invitational Players',
+      );
+      await tester.tap(find.text('Standings'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/invitational/standings?edition=2026',
+      );
     });
   }
 

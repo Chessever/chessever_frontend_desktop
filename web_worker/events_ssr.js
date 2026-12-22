@@ -91,8 +91,7 @@ function eventBreadcrumbs(data, event) {
     trail.push({ name: data.card.title, item });
     if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
         (event.section === 'players' && hasStandings(data)))) {
-      const name = GAME_PANELS.get(event.view) ?? (event.roster ? 'Roster'
-        : event.section === 'players' ? participantsLabel(data) : SECTIONS[event.section]);
+      const name = GAME_PANELS.get(event.view) ?? (event.roster ? 'Roster' : SECTIONS[event.section]);
       trail.push({ name, item: `${item}/${event.view}` });
     }
   }
@@ -276,8 +275,9 @@ async function detail(data, event, site) {
   // tour and rounds. Keep the public records linked outside the tab strip.
   const participants = hasStandings(data);
   const label = participantsLabel(data);
-  const active = participants && (event.section === 'players' || (selected === 'games' && event.endpoint.searchParams.get('tab') === 'standings'))
+  const active = participants && selected === 'games' && query.get('tab') === 'standings'
     ? 'standings' : selected;
+  const participantView = label === 'Standings' ? 'standings' : 'players';
   const records = [];
   const tabs = sections.map((key) => {
     if (participants && key === 'players') {
@@ -290,7 +290,7 @@ async function detail(data, event, site) {
     }
     const tab = link(href(key), SECTIONS[key], key === active);
     return key === 'games' && participants
-      ? tab + link(href(label === 'Standings' ? 'standings' : 'players'), label, active === 'standings' && !event.roster) : tab;
+      ? tab + link(href(participantView), label, active === participantView && !event.roster) : tab;
   }).join('');
   const editions = picker('Edition', list(data.editions), data.edition, id => route(selected, new URLSearchParams({ edition: id })));
   const tours = [...list(data.tours)];

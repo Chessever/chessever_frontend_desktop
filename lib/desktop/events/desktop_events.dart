@@ -192,6 +192,14 @@ typedef EventLocation =
       bool combined,
     });
 
+// A direct player-list link stays on the list. The in-app participant tab
+// starts with no coverage and follows play into Standings.
+extension EventPlayerList on EventLocation {
+  bool get isPlayerList =>
+      section == EventSection.players &&
+      (coverage == 'players' || coverage == 'roster');
+}
+
 // Public tab paths backed by a different section in the Events API.
 const _eventPanels = {
   'bracket': EventSection.games,
@@ -224,6 +232,7 @@ EventLocation? parseEventLocation(Uri uri) {
   if (view != null && requestedSection == null) return null;
   final tab = query['tab'];
   final coverage = switch (view) {
+    'players' when tab != 'roster' => 'players',
     'player-standings' => 'players',
     _ when panel != null => view,
     _
@@ -258,9 +267,13 @@ Uri eventLocationUri(EventLocation location) {
   final coverage = location.coverage;
   // /players is the main participant page. Team events also have
   // individual standings, called "players" in Games coverage.
-  final view = coverage == 'players' ? 'player-standings' : coverage;
+  final view =
+      location.section == EventSection.games && coverage == 'players'
+          ? 'player-standings'
+          : coverage;
   final panel =
       location.section != null && _eventPanels[view] == location.section ||
+      location.isPlayerList ||
       location.section == EventSection.players && coverage == 'standings';
   return _path(
     [
@@ -739,17 +752,26 @@ class EventDetails {
   /// Results of a broadcast with standings are those standings: /results
   /// opens the Standings tab instead of a separate, often empty, page.
   EventSection sectionFor(EventLocation location) =>
-      (location.section == EventSection.players ||
-                  location.section == EventSection.results) &&
-              hasStandings
+      location.isPlayerList ||
+              (location.section == EventSection.players ||
+                      location.section == EventSection.results) &&
+                  hasStandings
           ? EventSection.players
           : sections.contains(location.section)
           ? location.section!
           : initialSection;
 
-  String activeTab(EventLocation location, EventSection section) {
+  String activeTab(
+    EventLocation location,
+    EventSection section, {
+    bool? started,
+  }) {
     if (section == EventSection.players && hasStandings) {
-      return location.coverage == 'roster' ? 'about' : 'standings';
+      if (location.coverage == 'roster' ||
+          location.isPlayerList && (started ?? this.started)) {
+        return 'about';
+      }
+      return 'standings';
     }
     final requested =
         section == EventSection.games

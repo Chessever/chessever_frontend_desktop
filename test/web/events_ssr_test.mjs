@@ -134,10 +134,10 @@ for (const [name, origin, mount, apex] of [
     assert.doesNotMatch(tabs, />Players<|\/results/);
     assert.match(html, /\/roster\?edition=2026&amp;tour=Open">View roster/);
     assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
-    assert.match(await read('/players'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
+    assert.match(await read('/players'), /2580/);
     assert.match(await read('/results'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
     assert.match(await read('/schedule'), /2026-12-15<\/td><td>12:00 UTC<\/td>.*\/games\?edition=2026&amp;tour=Open&amp;round=R2">Round 2<\/a>/);
-    assert.equal(calls.api.length, 5);
+    assert.equal(calls.api.length, 4);
   });
 }
 
@@ -190,15 +190,17 @@ test('a scheduled broadcast does not advertise an empty result or a duplicate pl
   assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
 });
 
-test('one participant URL follows the broadcast and only shows matching scores', async () => {
-  const url = 'https://chessever.com/events/world-championship/players';
-  for (const [state, roster, mismatch, label] of [
-    ['upcoming', false, false, 'Players'],
-    ['current', false, false, 'Players'],
-    ['live', false, false, 'Standings'],
-    ['past', false, false, 'Standings'],
-    ['live', false, true, 'Standings'],
-    ['live', true, false, 'Roster'],
+test('direct player lists stay separate from live and past standings', async () => {
+  const url = 'https://chessever.com/events/world-championship';
+  for (const [state, view, mismatch, label] of [
+    ['upcoming', 'players', false, 'Players'],
+    ['current', 'players', false, 'Players'],
+    ['live', 'players', false, 'Players'],
+    ['past', 'players', false, 'Players'],
+    ['live', 'standings', false, 'Standings'],
+    ['past', 'standings', false, 'Standings'],
+    ['live', 'standings', true, 'Standings'],
+    ['live', 'roster', false, 'Roster'],
   ]) {
     const { env, calls } = fixture((request) => {
       const results = new URL(request.url).searchParams.get('section') === 'results';
@@ -210,14 +212,20 @@ test('one participant URL follows the broadcast and only shows matching scores',
           : [{ title: 'A', group: 'roster', description: '2500' }],
       });
     }, true);
-    const target = roster ? url.replace('/players', '/roster') : url;
+    const target = url + '/' + view;
     const response = await worker.fetch(new Request(target + '?edition=2026&tour=Open'), env, ctx);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Link'), '<' + target + '>; rel="canonical"');
     const html = await response.text();
     const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
     assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
-    assert.equal(main.split('</aside>').at(-1).match(/aria-current="page"/g)?.length, 1);
+    const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+    if (view === 'roster' || (view === 'players' && ['live', 'past'].includes(state))) {
+      assert.doesNotMatch(tabs, /aria-current="page"/);
+      assert.match(tabs, /\/standings\?.*?>Standings</);
+    } else {
+      assert.match(tabs, new RegExp(`aria-current="page">${label}<`));
+    }
     assert.equal(calls.api.length, label === 'Standings' ? 2 : 1);
     if (label === 'Standings' && !mismatch) assert.match(main, /<td>1<\/td><td>A<\/td><td>1½/);
     else {

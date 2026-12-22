@@ -86,7 +86,16 @@ void main() {
       final live = _details(state: 'live');
       expect(live.hasStandings, isTrue);
       final location = _at('/events/sitges-2026/players');
-      expect(live.activeTab(location, live.sectionFor(location)), 'standings');
+      expect(location.isPlayerList, isTrue);
+      expect(
+        live.activeTab(location, live.sectionFor(location)),
+        isNot('standings'),
+      );
+      final standings = _at('/events/sitges-2026/standings');
+      expect(
+        live.activeTab(standings, live.sectionFor(standings)),
+        'standings',
+      );
     });
 
     test('an upcoming tour with no evidence still shows its roster', () {
