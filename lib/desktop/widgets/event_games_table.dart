@@ -6646,6 +6646,17 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
   TournamentGameSummary? _shown;
   TournamentGameSummary? _shownFor;
 
+  /// The row as last built and everything its two lines read. A tab switch
+  /// and most catalog refreshes change none of it.
+  Widget? _row;
+  Object? _rowFacts;
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _row = null;
+  }
+
   /// While the rail is paused the row watches nothing, which ends its live
   /// subscription, and stays as it was instead of falling back to the older
   /// catalog clocks.
@@ -6689,7 +6700,47 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
     final anchorIsWhite = widget.matchPlayAnchorIsWhite;
     final topIsWhite = anchorIsWhite ?? true;
     final showColorMarks = anchorIsWhite != null;
-    return Row(
+    final topPair = pairs.lookup(
+      topIsWhite ? displayed.whitePlayer : displayed.blackPlayer,
+    );
+    final bottomPair = pairs.lookup(
+      topIsWhite ? displayed.blackPlayer : displayed.whitePlayer,
+    );
+    final facts = (
+      (
+        displayed.id,
+        displayed.status,
+        displayed.lastMoveTime,
+        isLive,
+        whiteToMove,
+        selected,
+        anchorIsWhite,
+        topPair,
+        bottomPair,
+      ),
+      (
+        displayed.whitePlayer,
+        displayed.whiteFederation,
+        displayed.whiteFideId,
+        displayed.whiteTitle,
+        displayed.whiteRating,
+        displayed.whiteClockSeconds,
+        displayed.whiteCustomPoints,
+      ),
+      (
+        displayed.blackPlayer,
+        displayed.blackFederation,
+        displayed.blackFideId,
+        displayed.blackTitle,
+        displayed.blackRating,
+        displayed.blackClockSeconds,
+        displayed.blackCustomPoints,
+      ),
+    );
+    final built = _row;
+    if (built != null && _rowFacts == facts) return built;
+    _rowFacts = facts;
+    return _row = Row(
       children: [
         Expanded(
           child: Column(
@@ -6701,9 +6752,7 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
                 selected: selected,
                 clockActive: isLive && whiteToMove == topIsWhite,
                 showColorMark: showColorMarks,
-                pair: pairs.lookup(
-                  topIsWhite ? displayed.whitePlayer : displayed.blackPlayer,
-                ),
+                pair: topPair,
               ),
               const SizedBox(height: 5),
               _EventGamePlayerLine(
@@ -6712,9 +6761,7 @@ class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
                 selected: selected,
                 clockActive: isLive && whiteToMove == !topIsWhite,
                 showColorMark: showColorMarks,
-                pair: pairs.lookup(
-                  topIsWhite ? displayed.blackPlayer : displayed.whitePlayer,
-                ),
+                pair: bottomPair,
               ),
             ],
           ),
