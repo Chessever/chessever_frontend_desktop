@@ -33,16 +33,29 @@ import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 """
-# Two things live as long as the process. The serif would never finish loading
-# if a widget test's fake clock started it, and the audio player answers every
-# later test that brings the app back to the foreground.
+# What lives as long as the process. The serif would never finish loading if a
+# widget test's fake clock started it, and the audio player answers every later
+# test that brings the app back to the foreground.
 SHARED = """  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     WidgetsBinding.instance.removeObserver(AudioPlayerService.instance);
     await loadPremiumSerif();
+  });
+"""
+# Widget tests have no database. Finding that out takes real file access the
+# first time, which races their fake clock, so it happens here once.
+NO_DATABASE = """  setUpAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('com.tekartik.sqflite'),
+      (_) async => throw MissingPluginException(),
+    );
+    try {
+      await AppDatabase.instance.database;
+    } catch (_) {}
   });
 """
 # Puts back what files most often leave behind for the next one.
@@ -79,12 +92,11 @@ def split(files, total, root=ROOT):
     return [sorted(group[1]) for group in groups if group[1]]
 
 
-def write_entry(name, files, folder, root, binding=False, browser=False):
+def write_entry(name, files, folder, root, first='', browser=False):
     entry = folder / f'{name}_test.dart'
     # Relative, because a browser cannot load file: addresses.
     imports = ''.join(f"import '{os.path.relpath(root / file, folder)}' as t{n};\n" for n, file in enumerate(files))
     calls = ''.join(f"  _file('{file}', t{n}.main);\n" for n, file in enumerate(files))
-    first = SHARED if binding else ''
     entry.write_text(("@TestOn('browser')\nlibrary;\n\n" if browser else '') + HEADER + imports
                      + f'\nvoid main() {{\n{first}{calls}}}\n' + WRAPPER)
     return entry.relative_to(root).as_posix()
@@ -110,12 +122,13 @@ def write_bundles(files, total, browser=False, folder=FOLDER, root=ROOT):
         # never goes back, so the database's own users go first.
         order = sorted(kinds['app'], key=lambda file: (
             'AppDatabase.' not in texts[file], 'Supabase.initialize(' in texts[file], file))
-        entries.append(write_entry('app', order, folder, root, binding=True))
+        entries.append(write_entry('app', order, folder, root, SHARED))
     weight = {kind: sum(cost(file, root) for file in kinds[kind]) for kind in ('plain', 'widget')}
     room = max(2, total - len(entries))
     plain = round(room * weight['plain'] / (sum(weight.values()) or 1))
     plain = min(max(1, plain), room - 1)
     for kind, count in (('plain', plain), ('widget', room - plain)):
         for index, group in enumerate(split(kinds[kind], count, root)):
-            entries.append(write_entry(f'{kind}_{index}', group, folder, root, binding=kind == 'widget'))
+            entries.append(write_entry(f'{kind}_{index}', group, folder, root,
+                                       SHARED + NO_DATABASE if kind == 'widget' else ''))
     return entries + alone
