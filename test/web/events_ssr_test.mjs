@@ -132,7 +132,7 @@ for (const [name, origin, mount, apex] of [
     const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
     assert.match(tabs, />Standings</);
     assert.doesNotMatch(tabs, />Players<|\/results/);
-    assert.match(html, /\/roster\?edition=2026&amp;tour=Open">View roster/);
+    assert.match(html, /\/players\?edition=2026&amp;tour=Open">View roster/);
     assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
     assert.match(await read('/players'), /2580/);
     assert.match(await read('/results'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
@@ -200,7 +200,6 @@ test('direct player lists stay separate from live and past standings', async () 
     ['live', 'standings', false, 'Standings'],
     ['past', 'standings', false, 'Standings'],
     ['live', 'standings', true, 'Standings'],
-    ['live', 'roster', false, 'Roster'],
   ]) {
     const { env, calls } = fixture((request) => {
       const results = new URL(request.url).searchParams.get('section') === 'results';
@@ -220,7 +219,8 @@ test('direct player lists stay separate from live and past standings', async () 
     const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
     assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
     const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
-    if (view === 'roster' || (view === 'players' && ['live', 'past'].includes(state))) {
+    if (view === 'players' && ['live', 'past'].includes(state)) {
+      assert.match(main, /\/players\?edition=2026&amp;tour=Open" aria-current="page">View roster/);
       assert.doesNotMatch(tabs, /aria-current="page"/);
       assert.match(tabs, /\/standings\?.*?>Standings</);
     } else {

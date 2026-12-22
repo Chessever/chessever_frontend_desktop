@@ -196,8 +196,7 @@ typedef EventLocation =
 // starts with no coverage and follows play into Standings.
 extension EventPlayerList on EventLocation {
   bool get isPlayerList =>
-      section == EventSection.players &&
-      (coverage == 'players' || coverage == 'roster');
+      section == EventSection.players && coverage == 'players';
 }
 
 // Public tab paths backed by a different section in the Events API.
@@ -206,7 +205,6 @@ const _eventPanels = {
   'board-prizes': EventSection.games,
   'standings': EventSection.games,
   'player-standings': EventSection.games,
-  'roster': EventSection.players,
 };
 
 EventLocation? parseEventLocation(Uri uri) {
@@ -217,7 +215,8 @@ EventLocation? parseEventLocation(Uri uri) {
   final slug = parts[1];
   if (slug.isEmpty || slug == 'chesscom' || slug.contains('/')) return null;
   final query = uri.queryParameters;
-  final view = parts.elementAtOrNull(2);
+  final path = parts.elementAtOrNull(2);
+  final view = path == 'roster' ? 'players' : path;
   final panel = _eventPanels[view];
   final requestedSection =
       panel ??
@@ -232,8 +231,7 @@ EventLocation? parseEventLocation(Uri uri) {
   if (view != null && requestedSection == null) return null;
   final tab = query['tab'];
   final coverage = switch (view) {
-    'players' when tab != 'roster' => 'players',
-    'player-standings' => 'players',
+    'players' || 'player-standings' => 'players',
     _ when panel != null => view,
     _
         when requestedSection == EventSection.games &&
@@ -320,7 +318,11 @@ EventLocation eventCoverageLocation(
   edition: location.edition,
   tour: location.tour,
   round: tab == 'roster' ? null : location.round,
-  coverage: tab == 'standings' && !started ? null : tab,
+  coverage: switch (tab) {
+    'roster' => 'players',
+    'standings' when !started => null,
+    _ => tab,
+  },
   combined: false,
 );
 
@@ -767,8 +769,7 @@ class EventDetails {
     bool? started,
   }) {
     if (section == EventSection.players && hasStandings) {
-      if (location.coverage == 'roster' ||
-          location.isPlayerList && (started ?? this.started)) {
+      if (location.isPlayerList && (started ?? this.started)) {
         return 'about';
       }
       return 'standings';

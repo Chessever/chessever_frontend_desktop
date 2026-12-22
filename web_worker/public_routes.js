@@ -214,7 +214,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     }
   }
 
-  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games|players))?$/.exec(path);
+  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games|players|roster))?$/.exec(path);
   if (legacyEventTab && !isStaticFilePath(path)) {
     const [, slug, section] = legacyEventTab;
     const tab = query.get('tab');
@@ -222,7 +222,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     if (section === 'home' || (!section && ['home', 'about'].includes(tab))) view = 'about';
     if (section === 'games' && ['about', 'bracket', 'board-prizes', 'standings'].includes(tab)) view = tab;
     if (section === 'games' && tab === 'players') view = 'player-standings';
-    if (section === 'players' && tab === 'roster') view = tab;
+    if (section === 'roster' || (section === 'players' && tab === 'roster')) view = 'players';
     if (view) {
       location = `/events/${slug}/${view}`;
       query = new URLSearchParams(query);

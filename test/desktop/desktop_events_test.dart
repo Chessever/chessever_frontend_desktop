@@ -1139,16 +1139,28 @@ void main() {
     expect(invalid, defaultEventDirectory);
   });
 
+  test('roster aliases open the same player list and share /players', () {
+    const path = '/events/cup/players?edition=2026&tour=A';
+    final players = parseEventLocation(Uri.parse(path))!;
+    for (final alias in [
+      '/events/cup/roster?edition=2026&tour=A',
+      '$path&tab=roster',
+    ]) {
+      final location = parseEventLocation(Uri.parse(alias))!;
+      expect(location, players);
+      expect(location.isPlayerList, isTrue);
+      expect(eventLocationUri(location).toString(), path);
+    }
+  });
+
   test('dedicated event paths reopen the same panel as old query links', () {
     for (final (section, tab) in [
       ('games', 'board-prizes'),
       ('games', 'players'),
       ('games', 'standings'),
       ('games', 'bracket'),
-      ('players', 'roster'),
     ]) {
-      final filters =
-          'edition=2026&tour=A${section == 'games' ? '&round=R1&combined=1' : ''}';
+      const filters = 'edition=2026&tour=A&round=R1&combined=1';
       final legacy =
           parseEventLocation(
             Uri.parse('/events/cup/$section?$filters&tab=$tab'),

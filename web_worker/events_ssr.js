@@ -48,8 +48,9 @@ export function eventDocument(request, url) {
 
   const match = /^\/events\/([^/]+)(?:\/([a-z-]+))?$/.exec(path);
   if (!match) return null;
-  const [, slug, view] = match;
-  const section = GAME_PANELS.has(view) ? 'games' : view === 'roster' ? 'players' : view;
+  const [, slug, requested] = match;
+  const view = requested === 'roster' ? 'players' : requested;
+  const section = GAME_PANELS.has(view) ? 'games' : view;
   if (slug === 'chesscom' || !IDENTITY.test(slug) || (section && !Object.hasOwn(SECTIONS, section))) return null;
   const endpoint = new URL('/api/events/detail', PUBLIC_SITE);
   endpoint.searchParams.set('slug', slug);
@@ -60,7 +61,7 @@ export function eventDocument(request, url) {
   }
   if (GAME_PANELS.has(view)) endpoint.searchParams.set('tab', view === 'player-standings' ? 'players' : view);
   const suffix = view && view !== 'about' ? `/${view}` : '';
-  return { endpoint, section, view, combined: query.get('combined') === '1', roster: view === 'roster' || (section === 'players' && query.get('tab') === 'roster'),
+  return { endpoint, section, view, combined: query.get('combined') === '1',
     canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
 }
 
@@ -91,7 +92,7 @@ function eventBreadcrumbs(data, event) {
     trail.push({ name: data.card.title, item });
     if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
         (event.section === 'players' && hasStandings(data)))) {
-      const name = GAME_PANELS.get(event.view) ?? (event.roster ? 'Roster' : SECTIONS[event.section]);
+      const name = GAME_PANELS.get(event.view) ?? SECTIONS[event.section];
       trail.push({ name, item: `${item}/${event.view}` });
     }
   }
@@ -281,7 +282,7 @@ async function detail(data, event, site) {
   const records = [];
   const tabs = sections.map((key) => {
     if (participants && key === 'players') {
-      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href('roster'), 'View roster', event.roster));
+      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href('players'), 'View roster', active === 'players'));
       return '';
     }
     if (key === 'results' && (participants || (sections.includes('games') && data.card.state !== 'past'))) {
@@ -290,7 +291,7 @@ async function detail(data, event, site) {
     }
     const tab = link(href(key), SECTIONS[key], key === active);
     return key === 'games' && participants
-      ? tab + link(href(participantView), label, active === participantView && !event.roster) : tab;
+      ? tab + link(href(participantView), label, active === participantView) : tab;
   }).join('');
   const editions = picker('Edition', list(data.editions), data.edition, id => route(selected, new URLSearchParams({ edition: id })));
   const tours = [...list(data.tours)];
@@ -308,7 +309,7 @@ async function detail(data, event, site) {
     if (coverage.includes(query.get('tab'))) next.set('tab', query.get('tab'));
     return route('games', next);
   }) : '';
-  const showStandings = active === 'standings' && !event.roster && label === 'Standings';
+  const showStandings = active === 'standings' && label === 'Standings';
   const boards = showStandings ? await standings(site, event, data)
     : games ? await liveBoards(site, data, event) : '';
   const tools = editions + tour + rounds;
