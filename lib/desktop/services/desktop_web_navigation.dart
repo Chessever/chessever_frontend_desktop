@@ -774,7 +774,8 @@ Future<bool> _openWorkspaceLocation(
       if (resolved != null) {
         final section = switch (query['tab']) {
           'about' => EventSection.about,
-          'standings' when segments.length == 3 => EventSection.results,
+          'standings' when segments.length == 3 && query['combined'] != '1' =>
+            EventSection.players,
           // Written while an event opened from Home resolves its address.
           'schedule' when segments.length == 3 => EventSection.schedule,
           'news' when segments.length == 3 => EventSection.news,
@@ -789,7 +790,10 @@ Future<bool> _openWorkspaceLocation(
               section == EventSection.games
                   ? (segments.length == 5 ? segments[4] : query['round'])
                   : null,
-          coverage: section == EventSection.games ? query['tab'] : null,
+          coverage:
+              section == EventSection.games || section == EventSection.players
+                  ? query['tab']
+                  : null,
           combined: section == EventSection.games && query['combined'] == '1',
         ));
         return true;

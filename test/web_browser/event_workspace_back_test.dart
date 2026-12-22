@@ -343,13 +343,16 @@ void main() {
     test('event Back keeps $filter while sections replace in place', () async {
       final directory = '/events?filter=fide&status=past&q=London&$filter';
       const games = '/events/cup/games';
-      const standings = '/events/cup/games?round=R1&tab=standings';
+      const panel = '/events/cup/board-prizes?round=R1';
       const players = '/events/cup/players';
       await start(directory);
       final directoryTab = container.read(desktopTabsProvider).activeId;
       await visit(games);
-      await visit(standings);
-      await visit(players);
+      await visit(panel);
+      final link = filter.startsWith('date') ? players : '/events/cup/roster';
+      expect(await openDesktopWebLocation(Uri.parse(link), container), isTrue);
+      await flush();
+      expect(path(), players);
       // Switching sections inside one event does not trap Back.
       await traverse(() => history.back());
       expect(path(), directory);
@@ -391,7 +394,11 @@ void main() {
       restoreWebAuthReturnLocation();
       expect(path(), destination);
       await WebUrlSync.start(container);
-      expect(path(), destination);
+      await flush();
+      expect(
+        path(),
+        '/events/cup/standings?edition=2026&tour=open&round=R1&combined=1',
+      );
       final id = container.read(desktopTabsProvider).activeId;
       expect(
         container.read(eventLocationByTabProvider)[id],

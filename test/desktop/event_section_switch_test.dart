@@ -196,10 +196,10 @@ void main() {
   testWidgets('changing section on Standings never shows About', (
     tester,
   ) async {
-    final (container, tab) = await open(tester, '/events/cup/players?tour=a');
+    final (container, tab) = await open(tester, '/events/cup/standings?tour=a');
     await settle(tester);
     expect(selectedTab(tester), 'Standings');
-    go(container, tab, '/events/cup/players?tour=b');
+    go(container, tab, '/events/cup/standings?tour=b');
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 20));
       expect(selectedTab(tester), 'Standings', reason: 'frame $i');

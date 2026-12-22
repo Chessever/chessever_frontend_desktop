@@ -665,7 +665,14 @@ Future<void> setActiveTournament(
                 edition: target.edition,
                 tour: target.tour,
                 round: intent.round,
-                coverage: null,
+                coverage:
+                    intent.section == EventSection.players &&
+                            (tournament.tourEventCategory ==
+                                    TourEventCategory.live ||
+                                tournament.tourEventCategory ==
+                                    TourEventCategory.completed)
+                        ? 'standings'
+                        : null,
                 combined: false,
               )
               : target;

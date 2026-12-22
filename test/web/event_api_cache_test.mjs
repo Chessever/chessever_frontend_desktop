@@ -423,13 +423,15 @@ test('a browser Events document never waits for a head the edge does not hold ye
     // The website's head render never answers while this document is served.
     const html = await (await worker.fetch(browser(url), documentEnv(shell, reads, release.promise), ctx)).text();
     const head = html.split('</head>')[0];
-    assert.match(head, /<title>Chess Events \| ChessEver<\/title>/, url);
+    const games = url.endsWith('/games');
+    if (games) assert.match(head, /<title>World Championship – Games \| ChessEver<\/title>/);
+    else assert.match(head, /<title>Chess Events \| ChessEver<\/title>/, url);
     assert.equal(reads.length, 1, url);
     release.resolve();
     await ctx.settle();
     // The next visit has the website's own head, without a read.
     const next = await (await worker.fetch(browser(url), documentEnv(shell, reads, release.promise), context())).text();
-    assert.match(next.split('</head>')[0], /Website head/, url);
+    assert.match(next.split('</head>')[0], games ? /World Championship – Games/ : /Website head/, url);
     assert.equal(reads.length, 1, url);
   }
 });
