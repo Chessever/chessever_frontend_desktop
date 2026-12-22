@@ -8,9 +8,13 @@ import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_hero.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -24,7 +28,10 @@ import 'support/phone_screenshots.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(loadPhoneFonts);
+  setUpAll(() async {
+    await loadPhoneFonts();
+    await loadPremiumSerif();
+  });
   Future<List<Uri>> show(
     WidgetTester tester,
     Size size, {
@@ -35,6 +42,8 @@ void main() {
     bool fail = false,
     double textSize = 1,
     Future<SitePremiumPrices> Function()? load,
+    bool saleApplied = false,
+    StoreRatings ratings = (ios: null, android: null),
   }) async {
     final opened = <Uri>[];
     tester.view.devicePixelRatio = 1;
@@ -50,6 +59,8 @@ void main() {
           lifetimeSeatsProvider.overrideWith(
             (_) async => inventory == null ? 91 : await inventory(),
           ),
+          storeRatingsProvider.overrideWith((_) async => ratings),
+          saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
           if (checkout != null)
             sitePremiumCheckoutProvider.overrideWithValue(checkout),
           sitePremiumClockProvider.overrideWithValue(
@@ -112,6 +123,15 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  Future<void> buy(WidgetTester tester) async {
+    final action = find.byType(WebPremiumCheckoutButton);
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  }
+
   testWidgets('founding seat count and description follow the plan surface', (
     tester,
   ) async {
@@ -158,7 +178,7 @@ void main() {
     expect(checkout.requests, isEmpty);
     await tap(t, 'Monthly');
     expect(find.byType(LifetimeSeatBoard), findsNothing);
-    await tap(t, 'Upgrade to Premium');
+    await buy(t);
     expect(checkout.requests, hasLength(1));
   });
 
@@ -190,8 +210,8 @@ void main() {
   for (final plan in plans.entries) {
     final action =
         plan.key == 'lifetime'
-            ? 'Check Lifetime availability'
-            : 'Upgrade to Premium';
+            ? r'Get Lifetime for $499.99'
+            : 'Get ${plan.value}';
 
     testWidgets('Guest ${plan.key} opens in-app sign-in, dismiss keeps plan', (
       t,
@@ -199,10 +219,11 @@ void main() {
       final checkout = _Checkout()..accountId = null;
       final opened = await show(t, const Size(390, 760), checkout: checkout);
       await tap(t, plan.value);
-      Scrollable.of(t.element(find.text(action))).position.jumpTo(650);
+      expect(find.text(action), findsOneWidget);
+      await t.ensureVisible(find.text(action));
       await t.pumpAndSettle();
       await shot(t, '390-${plan.key}-cta');
-      await tap(t, action);
+      await buy(t);
       expect(find.text('Sign in to upgrade'), findsOneWidget);
       expect(find.textContaining('the ${plan.value} plan'), findsOneWidget);
       await shot(t, '390-${plan.key}-signin');
@@ -221,7 +242,8 @@ void main() {
         final opened = await show(t, const Size(1240, 880), checkout: checkout);
         await tap(t, plan.value);
         expect(checkout.requests, isEmpty);
-        await tap(t, action);
+        expect(find.text(action), findsOneWidget);
+        await buy(t);
         expect(opened, isEmpty);
         final request = checkout.requests.single;
         expect(request.method, 'POST');
@@ -253,7 +275,7 @@ void main() {
       checkout: checkout,
       time: () => DateTime.utc(2027, 1, 2),
     );
-    await tap(t, 'Upgrade to Premium');
+    await buy(t);
     expect(
       (jsonDecode(checkout.requests.single.body) as Map).containsKey(
         'promo_code',
@@ -268,7 +290,7 @@ void main() {
   ) async {
     final checkout = _Checkout()..accountId = null;
     final opened = await show(t, const Size(1440, 900), checkout: checkout);
-    await tap(t, 'Upgrade to Premium');
+    await buy(t);
     expect(find.text('Sign in to upgrade'), findsOneWidget);
     await tap(t, 'Not now');
     expect(opened, isEmpty);
@@ -280,7 +302,7 @@ void main() {
   ) async {
     final checkout = _Checkout()..active = true;
     await show(t, const Size(390, 760), checkout: checkout);
-    await tap(t, 'Upgrade to Premium');
+    await buy(t);
     expect(find.textContaining('already have Premium'), findsOneWidget);
     expect(checkout.requests, isEmpty);
     expect(checkout.opened, isEmpty);
@@ -291,7 +313,7 @@ void main() {
   ) async {
     final checkout = _Checkout()..pending = Completer<void>();
     await show(t, const Size(390, 760), checkout: checkout);
-    final action = find.text('Upgrade to Premium');
+    final action = find.byType(WebPremiumCheckoutButton);
     await t.ensureVisible(action);
     await t.pumpAndSettle();
     await t.tap(action);
@@ -312,21 +334,21 @@ void main() {
     final checkout =
         _Checkout()..url = 'https://checkout.stripe.com.example.org/other';
     final opened = await show(t, const Size(390, 760), checkout: checkout);
-    await tap(t, 'Upgrade to Premium');
+    await buy(t);
     expect(find.textContaining('Could not open checkout'), findsOneWidget);
     expect(checkout.opened, isEmpty);
     await tap(t, 'Lifetime');
     checkout.status = 409;
-    await tap(t, 'Check Lifetime availability');
+    await buy(t);
     expect(find.textContaining('sold out'), findsOneWidget);
     expect(checkout.opened, isEmpty);
     checkout.status = 503;
-    await tap(t, 'Check Lifetime availability');
+    await buy(t);
     expect(find.textContaining('Could not check Lifetime'), findsOneWidget);
     expect(checkout.opened, isEmpty);
     checkout.status = 200;
     checkout.url = _Checkout.destination;
-    await tap(t, 'Check Lifetime availability');
+    await buy(t);
     expect(checkout.opened, hasLength(1));
     expect(opened, isEmpty);
   });
@@ -334,20 +356,20 @@ void main() {
   for (final size in [
     const Size(1440, 940),
     const Size(1036, 850),
+    const Size(800, 1100),
     const Size(390, 760),
     const Size(320, 568),
     const Size(740, 360),
   ]) {
     testWidgets('Premium comparison fits the workspace at $size', (t) async {
       final links = await show(t, size);
-      expect(find.text(r'$6.08'), findsOneWidget);
-      expect(
-        find.image(
-          const AssetImage('assets/site_pages/premium-winter-poster.png'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('HOLIDAYS27'), findsOneWidget);
+      expect(find.text(r'$72.99'), findsOneWidget);
+      expect(find.text(r'first year · $6.08 a month'), findsOneWidget);
+      expect(find.text(r'Then $99.99/year. Cancel anytime.'), findsOneWidget);
+      expect(find.byType(SitePremiumWinterHero), findsOneWidget);
+      expect(find.byType(PremiumSaleCode), findsOneWidget);
+      // Every benefit of the plan is on the page, once.
+      expect(find.byType(PremiumBenefitCard), findsNWidgets(6));
       final width = size.width.toInt();
       await shot(t, '$width-annual');
       await tap(t, 'Monthly');
@@ -355,7 +377,9 @@ void main() {
       await shot(t, '$width-monthly');
       await tap(t, 'Lifetime');
       expect(find.text(r'$499.99'), findsOneWidget);
-      expect(find.textContaining('your first year'), findsNothing);
+      expect(find.text('Lifetime is not in the sale'), findsOneWidget);
+      expect(find.byType(PremiumSaleCode), findsNothing);
+      expect(find.textContaining('27% off'), findsNothing);
       expect(find.text('91 left'), findsOneWidget);
       expect(find.text('Founding seats'), findsOneWidget);
       expect(
@@ -369,7 +393,7 @@ void main() {
       await t.pumpAndSettle();
       await shot(t, '$width-lifetime');
       expect(links, isEmpty);
-      await tap(t, 'Check Lifetime availability');
+      await buy(t);
       expect(links.single.queryParameters['interval'], 'lifetime');
       expect(links.single.queryParameters['view'], 'plans');
     });
@@ -390,9 +414,7 @@ void main() {
         expect(t.takeException(), isNull);
         await tap(t, 'Get Premium');
         expect(
-          find
-              .textContaining(RegExp(r'Your chess\.\s+Without the ads\.'))
-              .hitTestable(),
+          find.textContaining('best year of chess').hitTestable(),
           findsOneWidget,
         );
         expect(links, isEmpty);
@@ -404,32 +426,45 @@ void main() {
     'Regional amount, selected interval and gift use their own destinations',
     (t) async {
       final links = await show(t, const Size(1200, 870), tier: 3);
-      expect(find.text(r'$1.95'), findsOneWidget);
-      await tap(t, 'Gift Premium');
+      expect(find.text(r'$23.35'), findsOneWidget);
+      expect(find.textContaining(r'$1.95 a month'), findsOneWidget);
+      await tap(t, 'Give a year as a gift');
       await tap(t, 'Monthly');
-      await tap(t, 'Upgrade to Premium');
+      await buy(t);
       expect(links.first.path, '/gift');
       expect(links.last.path, '/premium');
       expect(links.last.queryParameters['interval'], 'month');
     },
   );
+  testWidgets('Once checkout applies the sale, no code is asked for', (
+    t,
+  ) async {
+    await show(t, const Size(1200, 870), saleApplied: true);
+    expect(find.byType(PremiumSaleCode), findsNothing);
+    expect(find.text(r'Get Annual for $72.99'), findsOneWidget);
+    await tap(t, 'Lifetime');
+    expect(find.text(r'Get Lifetime for $499.99'), findsOneWidget);
+  });
+
   testWidgets('A long-lived page removes the offer when the sale ends', (
     t,
   ) async {
     var now = DateTime.utc(2027, 1, 1, 5, 58, 59);
     await show(t, const Size(1090, 900), time: () => now);
-    expect(find.text('HOLIDAYS27'), findsOneWidget);
+    expect(find.byType(PremiumSaleCode), findsOneWidget);
+    expect(find.byType(SitePremiumWinterHero), findsOneWidget);
     final local = now.add(const Duration(seconds: 1)).toLocal();
-    final day = DateFormat('EEEE, MMM d', 'en_US').format(local);
-    final time = DateFormat('h:mm a', 'en_US').format(local);
-    expect(
-      find.textContaining('Ends $day at $time (your local time).'),
-      findsOneWidget,
-    );
+    final day = DateFormat('MMMM d', 'en_US').format(local);
+    expect(find.text('27% off until $day'), findsOneWidget);
+    expect(find.text('Last day'), findsOneWidget);
     now = now.add(const Duration(seconds: 2));
     await t.pump(const Duration(seconds: 2));
-    expect(find.text('HOLIDAYS27'), findsNothing);
-    expect(find.text(r'$8.33'), findsOneWidget);
+    expect(find.byType(PremiumSaleCode), findsNothing);
+    expect(find.byType(SitePremiumWinterHero), findsNothing);
+    expect(find.byType(SitePremiumHero), findsOneWidget);
+    expect(find.textContaining('27% off'), findsNothing);
+    expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
+    expect(find.text(r'a year · $8.33 a month'), findsOneWidget);
     await tap(t, 'Monthly');
     expect(find.text(r'$10.99'), findsOneWidget);
   });
@@ -443,20 +478,15 @@ void main() {
         fail: true,
         textSize: 1.4,
       );
-      expect(find.text('HOLIDAYS27'), findsNothing);
+      expect(find.byType(PremiumSaleCode), findsNothing);
       expect(
         find.textContaining('Couldn’t load your local price'),
         findsOneWidget,
       );
       expect(find.text('Retry'), findsOneWidget);
       expect(find.textContaining('exact price before you pay'), findsOneWidget);
-      expect(find.text(r'$8.33'), findsNothing);
-      expect(
-        find.image(
-          const AssetImage('assets/site_pages/premium-winter-poster.png'),
-        ),
-        findsNothing,
-      );
+      expect(find.textContaining(r'$'), findsNothing);
+      expect(find.byType(SitePremiumWinterHero), findsNothing);
     },
   );
 
@@ -485,7 +515,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining(r'$'), findsNothing);
-      await tap(t, 'Upgrade to Premium');
+      await buy(t);
       expect(
         find.textContaining('Checking local prices. Try again'),
         findsNothing,
@@ -500,11 +530,11 @@ void main() {
     testWidgets('Retry loads the price and the holiday offer', (t) async {
       final calls = <int>[];
       await show(t, const Size(1240, 880), load: flaky([false, true], calls));
-      expect(find.text(r'$1.95'), findsNothing);
+      expect(find.text(r'$23.35'), findsNothing);
       await tap(t, 'Retry');
       expect(calls, hasLength(2));
-      expect(find.text(r'$1.95'), findsOneWidget);
-      expect(find.textContaining('with HOLIDAYS27, then'), findsOneWidget);
+      expect(find.text(r'$23.35'), findsOneWidget);
+      expect(find.byType(PremiumSaleCode), findsOneWidget);
       expect(find.text('Retry'), findsNothing);
     });
 
@@ -525,7 +555,7 @@ void main() {
       await t.pump(sitePremiumPriceBackoff(1) - sitePremiumPriceBackoff(0));
       await t.pump();
       expect(calls, hasLength(3));
-      expect(find.text(r'$1.95'), findsOneWidget);
+      expect(find.text(r'$23.35'), findsOneWidget);
       expect(sitePremiumPriceBackoff(9), const Duration(minutes: 2));
     });
 
@@ -540,7 +570,7 @@ void main() {
       await t.pump();
       await t.pump();
       expect(calls, hasLength(2));
-      expect(find.text(r'$1.95'), findsOneWidget);
+      expect(find.text(r'$23.35'), findsOneWidget);
     });
 
     testWidgets('A slow lookup reads as loading, not as a failure', (t) async {
@@ -554,11 +584,11 @@ void main() {
       );
       expect(find.text('Checking local prices…'), findsOneWidget);
       expect(find.text('Retry'), findsNothing);
-      await tap(t, 'Upgrade to Premium');
+      await buy(t);
       expect(checkout.opened, hasLength(1));
       pending.complete(SitePremiumPrices(DesktopPricing.prices[3]!));
       await t.pumpAndSettle();
-      expect(find.text(r'$1.95'), findsOneWidget);
+      expect(find.text(r'$23.35'), findsOneWidget);
     });
 
     testWidgets(
@@ -629,7 +659,7 @@ void main() {
         pendingPrice.complete(SitePremiumPrices(DesktopPricing.prices[1]!));
         pendingSeats.complete(91);
         await t.pumpAndSettle();
-        expect(find.text(r'$6.08'), findsOneWidget);
+        expect(find.text(r'$72.99'), findsOneWidget);
         expect(find.text('91 left'), findsOneWidget);
       },
     );

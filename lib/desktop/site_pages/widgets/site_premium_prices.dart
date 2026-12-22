@@ -27,6 +27,21 @@ final sitePremiumPricesProvider = FutureProvider<SitePremiumPrices>((ref) {
   return fetchSitePremiumPricesWithRetry(client, alive: () => alive);
 });
 
+/// Keep the campaign switch independent of whether the visitor closed the
+/// shell's banner. Long-lived tabs must stop quoting an expired promotion.
+final sitePremiumClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+/// Whether the checkout service takes HOLIDAYS27 off by itself.
+///
+/// It does so only for a code in `affiliate_discount_codes`. For any other
+/// code Stripe charges the regular price unless the buyer enters it on the
+/// payment page, so while this is false every surface that quotes the sale
+/// price must also say to enter the code. Turn it on only after the row is
+/// live and a checkout has been seen to open at the sale price.
+final saleAppliedAtCheckoutProvider = Provider<bool>((ref) => false);
+
 @immutable
 class SitePremiumPrices {
   const SitePremiumPrices(this.pricing);

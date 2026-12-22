@@ -11,6 +11,7 @@ import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_plans.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -343,7 +344,7 @@ void main() {
     testWidgets('a free reader still upgrades', (tester) async {
       final checkout = await show(tester, SubscriptionState());
       expect(find.text('Current plan'), findsNothing);
-      await press(tester, 'Upgrade to Premium');
+      await press(tester, 'Get Annual');
       expect(checkout.requests, hasLength(1));
     });
 
@@ -351,12 +352,12 @@ void main() {
       tester,
     ) async {
       final checkout = await show(tester, _stripe('year'));
-      // The member's plan is the one shown, badged on the selector and card,
+      // The member's plan is the one shown, badged on the selector,
       // and its button is grey and does nothing.
-      expect(find.text('Current plan'), findsNWidgets(3));
+      expect(find.text('Current plan'), findsNWidgets(2));
       expect(find.text('Renews Jan 12, 2027'), findsOneWidget);
       expect(find.text('Manage subscription'), findsOneWidget);
-      expect(find.text('Upgrade to Premium'), findsNothing);
+      expect(find.byType(WebPremiumCheckoutButton), findsNothing);
       await press(tester, 'Current plan');
       expect(checkout.requests, isEmpty);
 
@@ -427,7 +428,7 @@ void main() {
     ) async {
       final checkout = await show(tester, SubscriptionState(isLoading: true));
       expect(find.text('Checking your plan…'), findsOneWidget);
-      expect(find.text('Upgrade to Premium'), findsNothing);
+      expect(find.byType(WebPremiumCheckoutButton), findsNothing);
       await press(tester, 'Checking your plan…');
       expect(checkout.requests, isEmpty);
     });

@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:flutter/material.dart';
@@ -10,7 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/png_asset.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +28,7 @@ void main() {
       loader.addFont(rootBundle.load(entry.value));
       await loader.load();
     }
+    await loadPremiumSerif();
   });
 
   Future<void> capture(WidgetTester tester, String name) async {
@@ -75,7 +77,7 @@ void main() {
     for (final dismissal in ['close', 'escape', 'backdrop']) {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(find.text('ChessEver Premium'), findsOneWidget);
+      expect(find.textContaining('Premium for your next move'), findsOneWidget);
       switch (dismissal) {
         case 'close':
           await tester.tap(find.byIcon(Icons.close_rounded));
@@ -85,13 +87,30 @@ void main() {
           await tester.tapAt(const Offset(1, 1));
       }
       await tester.pumpAndSettle();
-      expect(find.text('ChessEver Premium'), findsNothing);
+      expect(find.textContaining('Premium for your next move'), findsNothing);
       expect(tester.takeException(), isNull);
     }
   });
+  ({PremiumQuote month, PremiumQuote year}) quotes(
+    DesktopTierPricing pricing, {
+    bool sale = false,
+  }) {
+    PremiumQuote quote(String interval, double amount) => PremiumQuote(
+      interval: interval,
+      regular: amount,
+      money: DesktopPricing.formatUsd,
+      sale: sale,
+    );
+    return (
+      month: quote('month', pricing.monthlyAmount),
+      year: quote('year', pricing.annualAmount),
+    );
+  }
+
   Future<void> pumpPlans(
     WidgetTester tester, {
-    DesktopResolvedPricing? pricing,
+    DesktopTierPricing? pricing,
+    bool sale = false,
     String interval = 'year',
     ValueChanged<String>? onChanged,
   }) => tester.pumpWidget(
@@ -101,9 +120,10 @@ void main() {
           child: SizedBox(
             width: 468,
             child: WebPremiumPlans(
-              pricing: pricing,
+              quotes: pricing == null ? null : quotes(pricing, sale: sale),
+              savings: pricing?.annualSavingsPercent ?? 0,
+              sale: sale,
               interval: interval,
-              showsTrial: false,
               onChanged: onChanged,
             ),
           ),
@@ -112,89 +132,95 @@ void main() {
     ),
   );
 
-  testWidgets('monthly and annual charges stay visible for either selection', (
+  testWidgets('each plan names its whole charge and its renewal', (
     tester,
   ) async {
-    for (final interval in ['month', 'year']) {
-      await pumpPlans(
-        tester,
-        pricing: DesktopPricing.resolveForCountry('US'),
-        interval: interval,
-      );
-      expect(find.text(r'$10.99'), findsOneWidget);
-      expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text('per year'), findsOneWidget);
-      expect(find.textContaining(r'$8.33 per month'), findsOneWidget);
-      expect(find.text('Save 24%'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    }
+    final us = DesktopPricing.prices[1]!;
+    await pumpPlans(tester, pricing: us);
+    expect(find.text(r'$99.99'), findsOneWidget);
+    expect(find.text(r'a year · $8.33 a month'), findsOneWidget);
+    await pumpPlans(tester, pricing: us, interval: 'month');
+    expect(find.text(r'$10.99'), findsOneWidget);
+    expect(find.text('a month'), findsOneWidget);
+    expect(
+      find.text('Annual costs 24% less than paying monthly'),
+      findsOneWidget,
+    );
+    expect(quotes(us).year.terms, r'Renews at $99.99/year. Cancel anytime.');
+    expect(tester.takeException(), isNull);
   });
-  testWidgets(
-    'regional annual equivalent and full annual charge, not USD examples',
-    (tester) async {
-      final pricing = DesktopResolvedPricing(
-        pricing: DesktopPricing.priceForTier(3),
-        currencyCode: 'EUR',
-        isRemote: true,
-      );
-      String? interval;
-      await pumpPlans(
-        tester,
-        pricing: pricing,
-        onChanged: (value) => interval = value,
-      );
-      expect(find.text('31.99 EUR'), findsOneWidget);
-      expect(
-        find.textContaining('2.67 EUR', findRichText: true),
-        findsOneWidget,
-      );
-      expect(find.text('4.49 EUR'), findsOneWidget);
-      expect(find.text('Save 41%'), findsOneWidget);
-      expect(find.textContaining(r'$99.99'), findsNothing);
-      final selected = tester
-          .widgetList<Semantics>(find.byType(Semantics))
-          .where((widget) => widget.properties.selected == true);
-      expect(selected, hasLength(1));
-      await tester.tap(find.text('4.49 EUR'));
-      expect(interval, 'month');
-      await tester.tap(find.text('31.99 EUR'));
-      // Forui keeps its pressed pointer state for 200ms, independently of frames.
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(interval, 'year');
-      expect(tester.takeException(), isNull);
-    },
-  );
 
-  testWidgets('equal annual and monthly totals show no savings badge', (
+  testWidgets('the sale prices only the first payment and never Lifetime', (
+    tester,
+  ) async {
+    final us = DesktopPricing.prices[1]!;
+    await pumpPlans(tester, pricing: us, sale: true);
+    expect(find.text(r'$72.99'), findsOneWidget);
+    expect(find.text(r'$99.99'), findsOneWidget);
+    expect(find.text(r'first year · $6.08 a month'), findsOneWidget);
+    expect(
+      quotes(us, sale: true).month.terms,
+      r'Then $10.99/month. Cancel anytime.',
+    );
+    const lifetime = PremiumQuote(
+      interval: 'lifetime',
+      regular: 499.99,
+      money: DesktopPricing.formatUsd,
+      sale: true,
+    );
+    expect(lifetime.price, r'$499.99');
+    expect(lifetime.was, isNull);
+  });
+
+  testWidgets('a regional price never shows a US example', (tester) async {
+    String? interval;
+    await pumpPlans(
+      tester,
+      pricing: DesktopPricing.prices[3]!,
+      onChanged: (value) => interval = value,
+    );
+    expect(find.text(r'$31.99'), findsOneWidget);
+    expect(find.textContaining(r'$2.67 a month'), findsOneWidget);
+    expect(find.textContaining('41% less'), findsOneWidget);
+    expect(find.textContaining(r'$99.99'), findsNothing);
+    final selected = tester
+        .widgetList<Semantics>(find.byType(Semantics))
+        .where((widget) => widget.properties.selected == true);
+    expect(selected, hasLength(1));
+    await tester.tap(find.text('Monthly'));
+    expect(interval, 'month');
+    await tester.tap(find.text('Annual'));
+    // Forui keeps its pressed pointer state for 200ms, independently of frames.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(interval, 'year');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('equal annual and monthly totals claim no saving', (
     tester,
   ) async {
     await pumpPlans(
       tester,
-      pricing: const DesktopResolvedPricing(
-        pricing: DesktopTierPricing(
-          tier: 1,
-          monthlyAmount: 9,
-          annualAmount: 108,
-        ),
-        currencyCode: 'USD',
-        isRemote: true,
+      pricing: const DesktopTierPricing(
+        tier: 1,
+        monthlyAmount: 9,
+        annualAmount: 108,
       ),
     );
-    expect(find.text(r'$108'), findsOneWidget);
-    expect(find.textContaining('Save '), findsNothing);
+    expect(find.textContaining(r'$108'), findsOneWidget);
+    expect(find.textContaining('less than paying monthly'), findsNothing);
   });
 
-  testWidgets('busy plans retain both prices but cannot change interval', (
+  testWidgets('busy plans keep the price but cannot change interval', (
     tester,
   ) async {
-    await pumpPlans(tester, pricing: DesktopPricing.resolveForCountry('US'));
-    expect(find.text(r'$10.99'), findsOneWidget);
+    await pumpPlans(tester, pricing: DesktopPricing.prices[1]!);
     expect(find.text(r'$99.99'), findsOneWidget);
-    final choices = tester.widgetList<FButton>(
+    final choices = tester.widgetList<DesktopKeyboardAction>(
       find.descendant(
         of: find.byType(WebPremiumPlans),
-        matching: find.byType(FButton),
+        matching: find.byType(DesktopKeyboardAction),
       ),
     );
     expect(choices, hasLength(2));
@@ -205,28 +231,29 @@ void main() {
     String? interval;
     await pumpPlans(
       tester,
-      pricing: DesktopPricing.resolveForCountry('US'),
+      pricing: DesktopPricing.prices[1]!,
       onChanged: (value) => interval = value,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
-    expect(interval, 'month');
+    expect(interval, 'year');
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
-    expect(interval, 'year');
+    expect(interval, 'month');
   });
 
   testWidgets(
     'unresolved prices never invent an amount; disabled checkout stays disabled',
     (tester) async {
       await pumpPlans(tester);
-      expect(find.text('—'), findsNWidgets(2));
-      expect(find.textContaining('Save '), findsNothing);
+      expect(find.textContaining(r'$'), findsNothing);
+      expect(find.textContaining('less than paying monthly'), findsNothing);
+      expect(find.text('Checking local prices…'), findsOneWidget);
       await tester.pumpWidget(
-        MaterialApp(
+        const MaterialApp(
           home: WebPremiumCheckoutButton(
             label: 'Continue to checkout',
             onPress: null,
@@ -234,10 +261,6 @@ void main() {
         ),
       );
       expect(tester.widget<FButton>(find.byType(FButton)).onPress, isNull);
-      expect(
-        tester.widget<Text>(find.text('Continue to checkout')).style!.color,
-        kWhiteColor70,
-      );
     },
   );
 
@@ -289,15 +312,13 @@ void main() {
                           headline: 'Unlock Countrymen games',
                           children: [
                             WebPremiumPlans(
-                              pricing: DesktopPricing.resolveForCountry('US'),
+                              quotes: quotes(DesktopPricing.prices[1]!),
                               interval: 'month',
-                              showsTrial: false,
                               onChanged: (_) {},
                             ),
                             const SizedBox(height: 20),
                             WebPremiumCheckoutButton(
                               label: 'Continue to checkout',
-                              isPlanAction: true,
                               onPress: () => purchased = true,
                             ),
                           ],
@@ -311,18 +332,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.runAsync(() async {
-          await precacheImage(
-            const AssetImage(PngAsset.premium2Icon),
-            tester.element(find.byType(WebPremiumPaywall)),
-          );
-        });
-        await tester.pumpAndSettle();
         await capture(
           tester,
           '${size.width.toInt()}-${size.height.toInt()}-${scale.toInt()}x-top',
         );
-        expect(find.text('Unlock Countrymen games'), findsOneWidget);
+        expect(find.textContaining('Unlock Countrymen games'), findsOneWidget);
         if (scale == 1 && size.width >= 390) {
           expect(
             tester.getRect(find.byType(WebPremiumCheckoutButton)).bottom,
