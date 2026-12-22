@@ -241,9 +241,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   /// The app tab this player belongs to, for the speaker icon on it.
   String? _tabId;
-  late final TabStreamSoundNotifier _tabSound = ref.read(
-    tabStreamSoundProvider.notifier,
-  );
+  late TabStreamSoundNotifier _tabSound;
   StreamSound? _sound;
 
   /// The player as it reports itself, and what it was asked to do.
@@ -400,6 +398,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         ),
       );
     }
+    if (forAnotherStream) {
+      // The embed page takes the mute for the viewer turning sound off.
+      _ignoreWebViewFailure(
+        controller.runJavaScript(
+          'setTimeout(() => '
+          'localStorage.setItem("ce-video-sound.v1", "on"), 1000);',
+        ),
+      );
+    }
   }
 
   void _releasePlayer(WebViewController controller) {
@@ -553,6 +560,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     super.didChangeDependencies();
     _tabId = DesktopTabScope.maybeOf(context);
     _streamsLeft = ref.read(streamsLeftProvider);
+    _tabSound = ref.read(tabStreamSoundProvider.notifier);
     // The overview starts with the stream closed, except on the way back to
     // one that was open.
     if (widget.eventOverview &&
