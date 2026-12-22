@@ -1959,28 +1959,33 @@ class _TabTitleWithSpeaker extends StatelessWidget {
   final double endInset;
   final Widget child;
 
-  /// The speaker reaches a little into the tab's own edge.
-  static const double _overhang = 6;
-  static const double _room = _TabSpeaker.width - _overhang + 4;
-
   @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      Positioned.fill(
-        child: ClipRect(
-          child: CustomSingleChildLayout(
-            delegate: _CenteredTitle(
-              start: speaker == null ? 0 : _room,
-              end: endInset,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      // The speaker reaches into the tab's own margin: a little, and nearly
+      // all the way on a narrow tab, whose names need the room.
+      final narrow = constraints.maxWidth < 150;
+      final overhang = narrow ? 10.0 : 6.0;
+      final room = _TabSpeaker.width - overhang + (narrow ? 1 : 4);
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: ClipRect(
+              child: CustomSingleChildLayout(
+                delegate: _CenteredTitle(
+                  start: speaker == null ? 0 : room,
+                  end: endInset,
+                ),
+                child: child,
+              ),
             ),
-            child: child,
           ),
-        ),
-      ),
-      if (speaker case final speaker?)
-        Positioned(left: -_overhang, top: 0, bottom: 0, child: speaker),
-    ],
+          if (speaker case final speaker?)
+            Positioned(left: -overhang, top: 0, bottom: 0, child: speaker),
+        ],
+      );
+    },
   );
 }
 
@@ -2165,7 +2170,7 @@ class _RegularTabChipContent extends StatelessWidget {
             ],
             if (speaker case final speaker?) ...[
               speaker,
-              SizedBox(width: w >= 100 ? 8 : 4),
+              SizedBox(width: w >= 100 ? 8 : 1),
             ] else if (w >= 100) ...[
               Icon(icon, size: _tabIconSize, color: iconColor),
               const SizedBox(width: 8),
@@ -2187,7 +2192,13 @@ class _RegularTabChipContent extends StatelessWidget {
           children: [
             Positioned.fill(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(12, 6, closeInset, 6),
+                padding: EdgeInsets.fromLTRB(
+                  // A narrow tab has no icon for the speaker to stand in for.
+                  speaker != null && w < 100 ? 2 : 12,
+                  6,
+                  closeInset,
+                  6,
+                ),
                 child: content,
               ),
             ),

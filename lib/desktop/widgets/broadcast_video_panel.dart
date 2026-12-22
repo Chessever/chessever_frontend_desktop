@@ -303,17 +303,16 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   static const _soundChannel = 'ChessEverStreamSound';
 
   /// Runs in the site's own embed page, which the providers report to, and
-  /// passes on what the tab's speaker icon needs. The YouTube greeting asks
-  /// for the full state again: the page may have had it before this ran.
+  /// passes on what the tab's speaker icon needs. It goes in while the page
+  /// still loads, because YouTube gives its full state only once.
   static const _soundScript = '''
 (() => {
   if (window.__chesseverStreamSound) return;
-  const frame = document.querySelector('iframe');
-  if (!frame) return;
   window.__chesseverStreamSound = true;
   let last = '';
   addEventListener('message', (event) => {
-    if (event.source !== frame.contentWindow) return;
+    const frame = document.querySelector('iframe');
+    if (!frame || event.source !== frame.contentWindow) return;
     let data = event.data;
     if (typeof data === 'string') {
       try { data = JSON.parse(data); } catch { return; }
@@ -330,12 +329,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     last = report;
     $_soundChannel.postMessage(report);
   });
-  if (/youtube/.test(frame.src)) {
-    frame.contentWindow.postMessage(
-      JSON.stringify({ event: 'listening', id: frame.id, channel: 'widget' }), '*');
-  }
 })();
 ''';
+
+  void _followNativeSound(WebViewController controller) {
+    if (_nativeProvider == null) return;
+    _ignoreWebViewFailure(controller.runJavaScript(_soundScript));
+  }
 
   void _onNativeSound(String message) {
     if (_nativeProvider == null) return;
@@ -540,6 +540,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             _maybeOpenExternally(uri);
             return NavigationDecision.prevent;
           },
+          onProgress: (_) => _followNativeSound(controller),
           onWebResourceError: (error) {
             if (error.isForMainFrame != true || !mounted) return;
             _markFrameFailed();
@@ -551,9 +552,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
           onPageFinished: (_) {
             _playerShown();
             unawaited(_verifyEmbedDocument());
-            if (_nativeProvider != null) {
-              _ignoreWebViewFailure(controller.runJavaScript(_soundScript));
-            }
+            _followNativeSound(controller);
           },
         ),
       ),
