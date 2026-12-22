@@ -21,6 +21,10 @@ final sitePremiumCheckoutProvider = Provider<SitePremiumCheckout?>(
   (ref) => kIsWeb ? const SitePremiumCheckout() : null,
 );
 
+/// The plan picked in the paywall, for a Premium page that is already open.
+/// The page selects it and clears the request. It never starts a purchase.
+final requestedPremiumPlanProvider = StateProvider<String?>((_) => null);
+
 class PremiumCheckoutProblem implements Exception {
   const PremiumCheckoutProblem(this.message);
   final String message;
@@ -35,6 +39,12 @@ class PremiumCheckoutProblem implements Exception {
     'Your partner code is not valid for this plan. '
     'Try again to continue without it.',
   );
+}
+
+/// The buyer moved to another tab or closed the paywall before checkout
+/// opened. Nothing failed and nothing is said.
+class PremiumCheckoutLeft implements Exception {
+  const PremiumCheckoutLeft();
 }
 
 /// Checkout refuses a partner code it knows but can no longer apply.
@@ -96,9 +106,8 @@ class SitePremiumCheckout {
     String? saleCode,
   }) async {
     void checkAccount() {
-      if (!stillHere() || accountId != account) {
-        throw PremiumCheckoutProblem.signedOut;
-      }
+      if (accountId != account) throw PremiumCheckoutProblem.signedOut;
+      if (!stillHere()) throw const PremiumCheckoutLeft();
     }
 
     final applied = attribution.forPlan(interval);
@@ -187,16 +196,21 @@ Future<bool> openSitePremiumCheckout({
   required bool Function() stillHere,
 }) async {
   final attribution = readPremiumAttribution();
-  final url = await checkout.create(
-    account: account,
-    interval: interval,
-    attribution: attribution,
-    stillHere: stillHere,
-    saleCode:
-        HolidayPhase.at(now) == HolidayPhase.sale
-            ? HolidayPhase.saleCode
-            : null,
-  );
+  final Uri url;
+  try {
+    url = await checkout.create(
+      account: account,
+      interval: interval,
+      attribution: attribution,
+      stillHere: stillHere,
+      saleCode:
+          HolidayPhase.at(now) == HolidayPhase.sale
+              ? HolidayPhase.saleCode
+              : null,
+    );
+  } on PremiumCheckoutLeft {
+    return false;
+  }
   if (!stillHere()) return false;
   if (account != checkout.accountId) throw PremiumCheckoutProblem.signedOut;
   // This hint is never revenue (the website reports the server receipt), so

@@ -23,13 +23,17 @@ import 'package:chessever/utils/host_platform.dart';
 
 /// Opens a Settings link the way the website footer does: a root-relative
 /// path stays in the app when the app has that page, otherwise it opens in
-/// the browser.
+/// the browser. The Mac App Store edition keeps Premium in the app, where
+/// Apple sells it.
+bool _settingsLinkOpensInApp(String href) =>
+    href.startsWith('/') &&
+    (kIsWeb ||
+        SitePage.landingPages.any((page) => page.path == href) ||
+        (isMacAppStore && href == SitePage.premium.path));
+
 void openSettingsLink(BuildContext context, String href) {
   final inWebApp = href.startsWith('/');
-  final opensInApp =
-      inWebApp &&
-      (kIsWeb || SitePage.landingPages.any((page) => page.path == href));
-  if (opensInApp) {
+  if (_settingsLinkOpensInApp(href)) {
     unawaited(
       openDesktopWebLocation(
         Uri.parse(href),
@@ -479,7 +483,11 @@ class SettingsImportantLinks extends StatelessWidget {
                           ),
                         ),
                         for (final (label, href) in links)
-                          _FooterLink(label: label, href: href),
+                          // The store edition sells no gifts.
+                          if (kIsWeb ||
+                              !isMacAppStore ||
+                              href != SitePage.gift.path)
+                            _FooterLink(label: label, href: href),
                       ],
                     ),
                   ),
@@ -506,10 +514,7 @@ class _FooterLinkState extends State<_FooterLink> {
 
   @override
   Widget build(BuildContext context) {
-    final external =
-        !widget.href.startsWith('/') ||
-        !(kIsWeb ||
-            SitePage.landingPages.any((page) => page.path == widget.href));
+    final external = !_settingsLinkOpensInApp(widget.href);
     void open() => openSettingsLink(context, widget.href);
     return DesktopKeyboardAction(
       onPress: open,

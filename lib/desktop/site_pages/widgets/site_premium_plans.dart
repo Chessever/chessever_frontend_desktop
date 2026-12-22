@@ -13,6 +13,7 @@ import 'package:chessever/desktop/site_pages/widgets/site_premium_hero.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -44,7 +45,10 @@ enum _Plan {
   final PremiumPlanPeriod period;
 }
 
-class SitePremiumPlans extends ConsumerStatefulWidget {
+/// The Premium page's plans. The Mac App Store edition sells Apple's own
+/// plans and prices here: it never asks for the website's prices, sale,
+/// seats or gift, and has no way to its checkout (App Review 3.1.1).
+class SitePremiumPlans extends StatelessWidget {
   const SitePremiumPlans({
     super.key,
     this.initialInterval,
@@ -56,10 +60,71 @@ class SitePremiumPlans extends ConsumerStatefulWidget {
   final SiteHrefHandler onLink;
 
   @override
-  ConsumerState<SitePremiumPlans> createState() => _PlansState();
+  Widget build(BuildContext context) =>
+      !kIsWeb && isMacAppStore
+          ? const _StorePremiumPlans()
+          : _WebsitePremiumPlans(
+            initialInterval: initialInterval,
+            document: document,
+            onLink: onLink,
+          );
 }
 
-class _PlansState extends ConsumerState<SitePremiumPlans> {
+class _StorePremiumPlans extends StatelessWidget {
+  const _StorePremiumPlans();
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = PremiumTone.of(context);
+    return DefaultTextStyle.merge(
+      style: TextStyle(
+        fontSize: 14,
+        color: context.chessColors.foreground,
+        height: 1.45,
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SitePremiumHero(
+                width: width,
+                wide:
+                    width >= 940 &&
+                    MediaQuery.textScalerOf(context).scale(14) <= 17,
+                tone: tone,
+                offer: const MacAppStorePlans(),
+              ),
+              SitePremiumUnlocks(
+                width: width,
+                tone: tone,
+                pictured: false,
+                websitePrices: false,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WebsitePremiumPlans extends ConsumerStatefulWidget {
+  const _WebsitePremiumPlans({
+    this.initialInterval,
+    required this.document,
+    required this.onLink,
+  });
+  final String? initialInterval;
+  final SitePageDocument document;
+  final SiteHrefHandler onLink;
+
+  @override
+  ConsumerState<_WebsitePremiumPlans> createState() => _PlansState();
+}
+
+class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   _Plan _plan = _Plan.annual;
 
   /// The reader (or the link that opened the page) chose a plan. Until then
@@ -97,12 +162,40 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
         _retrySeats();
       },
     );
+    ref.listenManual(requestedPremiumPlanProvider, (_, interval) {
+      if (interval != null) _selectRequested(interval);
+    });
     ref.listenManual(sitePremiumPricesProvider, _pricesChanged);
     ref.listenManual(lifetimeSeatsProvider, _seatsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(requestedPremiumPlanProvider) case final interval?) {
+        _selectRequested(interval);
+      }
       _retryPrices();
       _retrySeats();
     });
+  }
+
+  /// Shows the plan picked in the paywall, also on a page already open.
+  void _selectRequested(String interval) {
+    clearPendingPremiumPlan();
+    // The request may arrive while another widget builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final requests = ref.read(requestedPremiumPlanProvider.notifier);
+      if (requests.state == interval) requests.state = null;
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    if (_busy) return;
+    for (final plan in _Plan.values) {
+      if (plan.interval != interval) continue;
+      setState(() {
+        _plan = plan;
+        _picked = true;
+        _problem = null;
+      });
+    }
   }
 
   void _refresh() {

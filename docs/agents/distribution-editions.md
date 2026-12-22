@@ -15,7 +15,7 @@ the direct downloads, and never send the store edition down a website path.
 |---|---|---|
 | Apple sign-in | Supabase-hosted Apple OAuth in the default browser, back through `SupabaseOAuthLoopback` | Native Sign in with Apple sheet (`signInWithIdToken`); guideline 4 forbids leaving the app |
 | Google sign-in | Loopback OAuth in the default browser | Same flow inside an `ASWebAuthenticationSession` sheet (`DesktopAuthBrowser`, `DesktopWebAuthBridge.swift`) |
-| Subscriptions | Stripe Checkout via chessever.com; cancelling goes to the web account page | RevenueCat App Store purchases (`MacAppStoreBilling`), same account and `Chessever Subscription` entitlement as mobile; Stripe checkout throws |
+| Subscriptions | Stripe Checkout via chessever.com; cancelling goes to the web account page | RevenueCat App Store purchases (`MacAppStoreBilling`), same account and `Chessever Subscription` entitlement as mobile; Stripe checkout throws. `/premium` shows `MacAppStorePlans`, and links to the website's `/premium`, `/gift` and `/pricing` never open (`isWebsitePurchasePage`) |
 | Updates | `desktop_updater` and the Settings Updates card | The App Store; updater and its UI are off |
 | Engines | Bundled or downloaded into Application Support | Sealed helpers in `Contents/Helpers` only (`macAppStoreBundledPath`); nothing is extracted, downloaded or discovered elsewhere |
 | Files | Unsandboxed | App Sandbox; user-picked files kept via `MacSandboxFilePicker` bookmarks |
