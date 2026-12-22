@@ -990,7 +990,7 @@ class _EventPage extends HookConsumerWidget {
     final coverageTabs = details.navigationCoverage;
     final visibleSections = [
       for (final item in details.sections)
-        if (details.showTab(item.name, section)) item,
+        if (details.showTab(item.name)) item,
     ];
     final selectedTab = details.activeTab(location, section, started: started);
     const combinedOption = '';
@@ -1118,7 +1118,7 @@ class _EventPage extends HookConsumerWidget {
                     EventSection.results,
                   ])
                     if (data.sections.contains(item) &&
-                        !data.showTab(item.name, EventSection.about) &&
+                        !data.showTab(item.name) &&
                         (item == EventSection.players
                             ? data.hasPlayerRoster && started
                             : data.card.state != 'upcoming' || data.isSeries))
@@ -1237,7 +1237,7 @@ class _EventPage extends HookConsumerWidget {
           ),
           if (item == EventSection.games)
             for (final tab in coverageTabs)
-              if (details.showTab(tab, section) &&
+              if (details.showTab(tab) &&
                   !details.sections.any((s) => s.name == tab))
                 DesktopEventTab(
                   label:

@@ -60,7 +60,7 @@ List<PhoneEventTab> phoneCatalogTabs({
   }
   return [
     for (final entry in labels.entries)
-      if (details.showTab(entry.key, section))
+      if (details.showTab(entry.key))
         if (destinations[entry.key] case final destination?)
           PhoneEventTab(
             label: entry.value,

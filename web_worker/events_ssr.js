@@ -414,7 +414,8 @@ async function detail(data, event, site) {
   }
   const tabs = sections.map((key) => {
     if (participants && key === 'players') return '';
-    if (key === 'results' && (participants || (hasGames && data.card.state !== 'past'))) {
+    if (key === 'results' && (participants ||
+        (hasGames && data.card.state !== 'past' && !data.hasPublishedResults))) {
       records.push(link(href(key), 'View results', selected === key));
       return '';
     }

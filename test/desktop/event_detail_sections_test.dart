@@ -12,6 +12,8 @@ EventDetails _details({
   String state = 'upcoming',
   String? tour = 'open',
   String edition = '2026',
+  bool published = false,
+  List<Map<String, dynamic>> entries = const [],
   List<String> sections = const [
     'about',
     'games',
@@ -27,6 +29,8 @@ EventDetails _details({
   'initialSection': 'about',
   'tour': tour,
   'edition': edition,
+  'entries': entries,
+  if (published) 'hasPublishedResults': true,
   'rounds': rounds,
   if (coverage != null) 'coverage': coverage,
 });
@@ -37,6 +41,65 @@ void main() {
   setUp(resetEventStandingsMemory);
 
   group('Results tab', () {
+    test('published results stay visible regardless of the open section', () {
+      for (final published in [false, true]) {
+        for (final page in [
+          'about',
+          'games',
+          'players',
+          'schedule',
+          'results',
+        ]) {
+          final details = _details(
+            published: published,
+            entries:
+                page == 'results'
+                    ? [
+                      {
+                        'title':
+                            published
+                                ? 'Winner'
+                                : 'Standings are temporarily unavailable.',
+                      },
+                    ]
+                    : [],
+          );
+          expect(details.showTab('results'), published);
+          late EventLocation next;
+          final tabs = phoneCatalogTabs(
+            details: details,
+            location: _at('/events/sitges-2026/$page?edition=2026&tour=open'),
+            navigate: (value) => next = value,
+          );
+          final results = tabs.where((tab) => tab.label == 'Results');
+          expect(results.length, published ? 1 : 0);
+          if (published) {
+            expect(results.single.selected, page == 'results');
+            results.single.open();
+            expect(
+              eventLocationUri(next).toString(),
+              '/events/sitges-2026/results?edition=2026&tour=open',
+            );
+          }
+        }
+      }
+    });
+
+    test('published results never duplicate Standings', () {
+      expect(
+        _details(published: true, coverage: ['standings']).showTab('results'),
+        isFalse,
+      );
+    });
+
+    test('past and standalone results keep their existing visibility', () {
+      expect(_details(state: 'past').showTab('results'), isTrue);
+      expect(
+        _details(sections: ['about', 'results']).showTab('results'),
+        isTrue,
+      );
+    });
+
     test('/results opens the standings when the event has them', () {
       final event = _details(
         rounds: [
@@ -75,7 +138,7 @@ void main() {
         players.activeTab(location, players.sectionFor(location)),
         'standings',
       );
-      expect(players.showTab('players', EventSection.schedule), isFalse);
+      expect(players.showTab('players'), isFalse);
     });
 
     test('another tour or event does not inherit them', () {

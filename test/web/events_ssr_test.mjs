@@ -318,6 +318,21 @@ test('a scheduled broadcast links Results and Standings outside the tab strip', 
   assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
 });
 
+test('published Results stay in navigation across sections unless Standings replaces them', async () => {
+  for (const standings of [false, true]) {
+    const { env } = fixture(() => Response.json({
+      ...detail, sections: [...detail.sections, 'results'], coverage: standings ? ['standings'] : [],
+      hasPublishedResults: true, entries: [],
+    }), true);
+    for (const page of ['about', 'schedule', 'games', 'results']) {
+      const html = await (await worker.fetch(new Request(championship + '/' + page), env, ctx)).text();
+      const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+      assert.equal(tabs.includes('/results"'), !standings);
+      assert.equal(tabs.includes('aria-current="page">Results'), !standings && page === 'results');
+    }
+  }
+});
+
 test('upcoming standings are discoverable before rounds and keep their own canonical', async t => {
   modelMetadata(t, championship + '/games', []);
   const { env, calls } = fixture(() => Response.json({

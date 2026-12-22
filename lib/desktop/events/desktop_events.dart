@@ -649,6 +649,7 @@ class EventDetails {
       entries = _objects(json['entries']),
       players = EventPlayers.parse(json['players']),
       hasPlayerRoster = json['hasPlayerRoster'] == true,
+      hasPublishedResults = json['hasPublishedResults'] == true,
       partnerNewsUnavailable = json['partnerNewsUnavailable'] == true,
       edition = json['edition'] as String?,
       tour = json['tour'] as String?,
@@ -699,6 +700,7 @@ class EventDetails {
        editions = const [],
        players = null,
        hasPlayerRoster = false,
+       hasPublishedResults = false,
        partnerNewsUnavailable = false,
        coverage = const [],
        isSeries = false,
@@ -724,6 +726,7 @@ class EventDetails {
        entries = const [],
        players = null,
        hasPlayerRoster = event.hasPlayerRoster,
+       hasPublishedResults = event.hasPublishedResults,
        partnerNewsUnavailable = false,
        edition = event.edition,
        coverage = tour == event.tour ? event.coverage : const [],
@@ -810,18 +813,19 @@ class EventDetails {
         section == EventSection.games
             ? location.coverage ?? 'games'
             : section.name;
-    if (showTab(requested, section)) return requested;
+    if (showTab(requested)) return requested;
     return location.coverage == 'players' ? 'standings' : 'about';
   }
 
-  bool showTab(String name, EventSection section) {
+  bool showTab(String name) {
     if (name != 'players' && name != 'results') return true;
     if (hasStandings) return false;
-    // The API also advertises Results for every scheduled broadcast.
+    // Scheduled broadcasts advertise a Results route even before publication.
+    // Use event metadata so the tab is independent of the page being read.
     return name != 'results' ||
         !sections.contains(EventSection.games) ||
         card.state == 'past' ||
-        section == EventSection.results && entries.isNotEmpty;
+        hasPublishedResults;
   }
 
   final EventCardData card;
@@ -837,6 +841,7 @@ class EventDetails {
   final List<Map<String, dynamic>> entries;
   final EventPlayers? players;
   final bool hasPlayerRoster;
+  final bool hasPublishedResults;
   final bool partnerNewsUnavailable;
   final String? edition;
   final String? tour;
