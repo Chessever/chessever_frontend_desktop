@@ -488,8 +488,13 @@ class _ToolbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox.square(
     dimension: 48,
+    // The icon button is a button of its own and would stay without a name.
     child: Semantics(
+      container: true,
+      button: true,
       label: label,
+      onTap: onPress,
+      excludeSemantics: true,
       child: FButton.icon(
         style: desktopDialogIconButtonStyle(context),
         onPress: onPress,
