@@ -75,6 +75,7 @@ import 'package:chessever/screens/group_event/providers/sorting_all_event_provid
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -2648,6 +2649,7 @@ class _EventEntries extends ConsumerWidget {
           TourModel(tour: tour, roundStatus: RoundStatus.upcoming),
       ],
       selectedTourId: selected,
+      liveTourIds: ref.watch(liveTourIdProvider).valueOrNull ?? const [],
     );
     if (event == null) return (null, false);
     if (section == EventSection.about) {

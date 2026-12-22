@@ -43,6 +43,7 @@ Future<void> _pump(
   bool compact = false,
   bool light = false,
   bool strip = false,
+  Duration roundsLate = Duration.zero,
 }) async {
   tester.view.physicalSize =
       (compact ? const Size(390, 844) : const Size(1280, 800)) * 2;
@@ -71,7 +72,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         eventPlannedRoundsProvider.overrideWith(
-          (ref, ids) async => worldRapidBlitzRounds(shift: shift),
+          (ref, ids) async => worldRapidBlitzRounds(shift: shift - roundsLate),
         ),
         favoriteEventsProvider.overrideWith(() => _Stars(starred)),
       ],
@@ -255,6 +256,16 @@ void main() {
   testWidgets('waits once play was due', (tester) async {
     await _pump(tester, left: const Duration(minutes: -5));
     expect(find.text('Starting now'), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('counts to the event when its rounds were left in the past', (
+    tester,
+  ) async {
+    await _pump(tester, roundsLate: const Duration(days: 60));
+    expect(find.text('Play starts'), findsOneWidget);
+    expect(find.text('Starting now'), findsNothing);
+    expect(find.text('Schedule'), findsNothing);
     await _unmount(tester);
   });
 

@@ -27,6 +27,8 @@ import 'package:chessever/utils/event_time_control.dart';
 /// still. Until this long after the start the page keeps waiting for them.
 const Duration kEventStartGrace = Duration(hours: 1);
 
+typedef PlannedRoundsKey = ({String tourIds, DateTime startsAt});
+
 /// What an event page can say while there is no game to list yet.
 @immutable
 class EventBeforeStart {
@@ -50,6 +52,9 @@ class EventBeforeStart {
 
   String get tourIdsKey =>
       [for (final model in categories) model.tour.id].join(',');
+
+  /// A moved start is another key: its rounds were moved too.
+  PlannedRoundsKey get roundsKey => (tourIds: tourIdsKey, startsAt: startsAt);
 }
 
 /// Whether an event the website starts at [start] ("2026-12-26", or with a
@@ -63,16 +68,38 @@ bool mayStillStart(String? start, {DateTime? now}) {
 }
 
 /// Null once the category [selectedTourId] has started, and for an event
-/// without dates.
+/// without dates. A category in play ([liveTourIds]) before its planned start
+/// has started too: its date is wrong, or was moved forward.
+///
+/// [firstRound] is the start of the selected category's first round where it
+/// is known. Later than the category's date (an opening ceremony, a delay),
+/// it is the start.
 EventBeforeStart? resolveEventBeforeStart({
   required List<TourModel> tours,
   required String selectedTourId,
   required DateTime now,
+  Iterable<String> liveTourIds = const [],
+  DateTime? firstRound,
 }) {
   final categories = visibleEventCategories(tours);
-  DateTime? startOf(TourModel model) => model.tour.dates.firstOrNull;
-  bool ahead(TourModel model) =>
-      startOf(model)?.add(kEventStartGrace).isAfter(now) ?? false;
+  DateTime? startOf(TourModel model) {
+    final date = model.tour.dates.firstOrNull;
+    return date != null &&
+            firstRound != null &&
+            model.tour.id == selectedTourId &&
+            firstRound.isAfter(date)
+        ? firstRound
+        : date;
+  }
+
+  bool live(TourModel model) => liveTourIds.contains(model.tour.id);
+  bool ahead(TourModel model) {
+    final start = startOf(model);
+    if (start == null || !start.add(kEventStartGrace).isAfter(now)) {
+      return false;
+    }
+    return !(live(model) && start.isAfter(now));
+  }
 
   final selected = categories.firstWhereOrNull(
     (model) => model.tour.id == selectedTourId,
@@ -80,7 +107,8 @@ EventBeforeStart? resolveEventBeforeStart({
   if (selected == null || !ahead(selected)) return null;
   // A stage nobody has timed yet (a final) has not started either.
   final shown =
-      categories.every((model) => startOf(model) == null || ahead(model))
+      categories.every((model) => startOf(model) == null || ahead(model)) &&
+              !categories.any(live)
           ? categories
           : [selected];
   final startsAt = shown
@@ -116,11 +144,15 @@ EventBeforeStart? watchEventBeforeStart(
   WidgetRef ref, {
   required List<TourModel> tours,
   required String selectedTourId,
+  Iterable<String> liveTourIds = const [],
+  DateTime? firstRound,
 }) {
   final event = resolveEventBeforeStart(
     tours: tours,
     selectedTourId: selectedTourId,
     now: DateTime.now(),
+    liveTourIds: liveTourIds,
+    firstRound: firstRound,
   );
   if (event != null) ref.watch(_passedProvider(event.changesAt));
   return event;
@@ -128,11 +160,31 @@ EventBeforeStart? watchEventBeforeStart(
 
 /// The rounds of several tours, by tour id, for a comma-joined id list.
 final eventPlannedRoundsProvider = FutureProvider.autoDispose
-    .family<Map<String, List<Round>>, String>(
-      (ref, tourIdsKey) => ref
+    .family<Map<String, List<Round>>, PlannedRoundsKey>(
+      (ref, key) => ref
           .watch(roundRepositoryProvider)
-          .getRoundsByTourIds(tourIdsKey.split(',')),
+          .getRoundsByTourIds(key.tourIds.split(',')),
     );
+
+bool _roundAhead(EventScheduleRound round) =>
+    round.startsAt?.add(kEventStartGrace).isAfter(DateTime.now()) ?? false;
+
+/// [lanes] without the days that are over. While the event is still ahead,
+/// rounds timed in the past were never corrected: they say nothing.
+List<EventScheduleLane> _aheadOnly(List<EventScheduleLane> lanes) {
+  final ahead = [
+    for (final lane in lanes)
+      EventScheduleLane(
+        label: lane.label,
+        tourIds: lane.tourIds,
+        days: [
+          for (final day in lane.days)
+            if (day.rounds.any(_roundAhead)) day,
+        ],
+      ),
+  ];
+  return ahead.where((lane) => lane.days.isNotEmpty).toList();
+}
 
 /// The days of play of [event], once its rounds are read.
 AsyncValue<List<EventScheduleLane>> watchEventSchedule(
@@ -140,19 +192,21 @@ AsyncValue<List<EventScheduleLane>> watchEventSchedule(
   EventBeforeStart event,
   GroupBroadcast broadcast,
 ) => ref
-    .watch(eventPlannedRoundsProvider(event.tourIdsKey))
+    .watch(eventPlannedRoundsProvider(event.roundsKey))
     .whenData(
-      (rounds) => buildEventSchedule(
-        categories: event.categories,
-        roundsByTourId: rounds,
-        groupName: broadcast.name,
+      (rounds) => _aheadOnly(
+        buildEventSchedule(
+          categories: event.categories,
+          roundsByTourId: rounds,
+          groupName: broadcast.name,
+        ),
       ),
     );
 
 /// Whether every round of the selected category has a day to stand in.
 bool scheduleListsEveryRound(WidgetRef ref, EventBeforeStart event) {
   final rounds =
-      ref.watch(eventPlannedRoundsProvider(event.tourIdsKey)).valueOrNull;
+      ref.watch(eventPlannedRoundsProvider(event.roundsKey)).valueOrNull;
   if (rounds == null) return false;
   // By itself: another category has rounds of the same names.
   final own = buildEventSchedule(
@@ -163,7 +217,7 @@ bool scheduleListsEveryRound(WidgetRef ref, EventBeforeStart event) {
     roundsByTourId: rounds,
   );
   final listed = {
-    for (final lane in own)
+    for (final lane in _aheadOnly(own))
       for (final day in lane.days)
         for (final round in day.rounds) round.name,
   };
@@ -264,11 +318,10 @@ class EventStartStrip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.chessColors;
     final compact = isCompactWebLayout(context);
-    final first =
-        _laneOf(
-          _lanesOf(ref, event, broadcast),
-          event,
-        )?.days.firstOrNull?.rounds.firstOrNull;
+    final first = _laneOf(
+      _lanesOf(ref, event, broadcast),
+      event,
+    )?.days.firstOrNull?.rounds.firstWhereOrNull(_roundAhead);
     final startsAt = first?.startsAt ?? event.startsAt.toLocal();
     final when = Wrap(
       spacing: 14,
