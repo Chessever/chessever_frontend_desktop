@@ -21,3 +21,4 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - Publish the web build alongside authorized desktop releases from the same revision and `pubspec.yaml` version; a desktop push alone does not update chessever.com.
 - Deploy only through the manual Web deploy workflow (`web-deploy.yml`, from `main`), never from an older worktree's `build/web`.
 - After deploying, check the active Worker and the served `/version.json` against the intended version and build, and say so if verification is incomplete.
+- `wrangler deploy` is not instant: for up to about a minute (sometimes longer) some Cloudflare servers still run the previous Worker version, so a new page can get a 404 for its new `main.dart.<hash>.wasm`, and an old page for its old one. `retryBoot` in `web/flutter_bootstrap.js` covers both: it waits until the files download, then reloads, at most twice.
