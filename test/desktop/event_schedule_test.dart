@@ -4,6 +4,7 @@ import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_schedule.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/utils/event_time_control.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/world_rapid_blitz_2026.dart';
@@ -203,6 +204,59 @@ void main() {
       },
     );
     expect(lanes.single.days, isEmpty);
+  });
+
+  test('a name with two time controls gives none', () {
+    TimeControlBucket? kind(String name) =>
+        buildEventSchedule(
+          categories: [_category(name, id: 'one', tc: 'see website')],
+          roundsByTourId: {
+            'one': [_round('one', 'Round 1', DateTime(2027, 1, 2, 10))],
+          },
+        ).single.days.single.kind;
+    expect(kind('Saint Louis Rapid & Blitz'), isNull);
+    expect(kind('Saint Louis Rapid & Blitz | Rapid'), TimeControlBucket.rapid);
+  });
+
+  test('three stages in a day read as a range', () {
+    final lanes = buildEventSchedule(
+      categories: [_category('Cup')],
+      roundsByTourId: {
+        'Cup': [
+          for (final (hour, name)
+              in ['Quarterfinals', 'Semifinals', 'Finals'].indexed)
+            _round('Cup', name, DateTime(2027, 1, 2, 10 + hour)),
+        ],
+      },
+    );
+    expect(lanes.single.days.single.summary, 'Quarterfinals – finals');
+  });
+
+  test('the Section box drops only the name every section shares', () {
+    expect(
+      eventSectionLabels([
+        'X | Group Stage | A',
+        'X | Group Stage | B',
+        'X | Knockout',
+        'X | Combined',
+      ]),
+      ['Group Stage | A', 'Group Stage | B', 'Knockout', 'X | Combined'],
+    );
+    // Nothing shared, nothing dropped.
+    expect(eventSectionLabels(['Rapid | Open', 'Blitz | Women']), [
+      'Rapid | Open',
+      'Blitz | Women',
+    ]);
+    expect(eventSectionLabels(['Only one | Open']), ['Only one | Open']);
+  });
+
+  test('a start says whether an event can still be ahead', () {
+    final now = DateTime.utc(2026, 12, 26, 12);
+    expect(mayStillStart('2026-12-26', now: now), isTrue);
+    expect(mayStillStart('2026-12-26T11:30:00.000Z', now: now), isTrue);
+    expect(mayStillStart('2026-12-26T10:30:00.000Z', now: now), isFalse);
+    expect(mayStillStart('2026-12-12', now: now), isFalse);
+    expect(mayStillStart(null, now: now), isTrue);
   });
 
   test('rounds without a day are left out', () {

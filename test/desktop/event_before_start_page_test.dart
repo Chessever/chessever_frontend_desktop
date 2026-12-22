@@ -39,11 +39,8 @@ import '../support/world_rapid_blitz_2026.dart';
 const _groupId = 'fide_world_rapid_blitz_championships_2026';
 const _slug = 'fide-world-rapid-blitz-2026';
 
-/// Four days and some before the first round, whenever this runs.
-final _shift = DateTime.now()
-    .toUtc()
-    .add(const Duration(days: 4, hours: 7))
-    .difference(DateTime.utc(2026, 12, 26, 11, 5));
+/// Some days before the first round, whenever this runs.
+final _shift = worldRapidBlitzMorningShift();
 
 final _broadcast = GroupBroadcast(
   id: _groupId,
@@ -60,16 +57,26 @@ class _Groups implements GroupBroadcastRepository {
 }
 
 class _Tours implements TourRepository {
+  _Tours({Duration? shift}) : shift = shift ?? _shift;
+
+  final Duration shift;
+
   @override
   Future<List<Tour>> getTourByGroupId(String groupId) async => [
-    for (final model in worldRapidBlitzCategories(shift: _shift)) model.tour,
+    for (final model in worldRapidBlitzCategories(shift: shift)) model.tour,
   ];
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Rounds implements RoundRepository {
-  _Rounds({this.answer});
+  _Rounds({this.answer, this.untimed = false, Duration? shift})
+    : shift = shift ?? _shift;
+
+  /// Adds a round the organizer has not timed yet.
+  final bool untimed;
+
+  final Duration shift;
 
   /// Holds the rounds back until it completes.
   final Future<void>? answer;
@@ -79,7 +86,23 @@ class _Rounds implements RoundRepository {
   Future<Map<String, List<Round>>> getRoundsByTourIds(List<String> ids) async {
     requests++;
     await answer;
-    return worldRapidBlitzRounds(shift: _shift);
+    final rounds = worldRapidBlitzRounds(shift: shift);
+    if (!untimed) return rounds;
+    return {
+      ...rounds,
+      'rapid-open-1-30': [
+        ...rounds['rapid-open-1-30']!,
+        Round(
+          id: 'untimed',
+          slug: 'round-14',
+          tourId: 'rapid-open-1-30',
+          tourSlug: 'slug',
+          name: 'Round 14',
+          createdAt: DateTime(1970),
+          url: '',
+        ),
+      ],
+    };
   }
 
   @override
@@ -123,12 +146,18 @@ class _Engine extends EngineSettingsNotifierNew {
 }
 
 /// The website's own answer for one tab of the event.
-Map<String, dynamic> _details(String? section, String state, bool program) => {
+Map<String, dynamic> _details(
+  String? section,
+  String state,
+  bool program,
+  String? start,
+) => {
   'card': {
     'slug': _slug,
     // The website's own title, spelled unlike the broadcast's.
     'title': 'FIDE World Rapid and Blitz Championships 2026',
     'state': state,
+    'start': start,
     'location': 'Istanbul',
   },
   'sections': ['about', 'games', 'schedule'],
@@ -163,11 +192,13 @@ Future<_Rounds> _openEvent(
   String state = 'upcoming',
   bool program = false,
   Future<void>? answer,
+  bool untimed = false,
+  String? start,
 }) async {
   tester.view.physicalSize = const Size(1280, 900) * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
-  final rounds = _Rounds(answer: answer);
+  final rounds = _Rounds(answer: answer, untimed: untimed);
   final container = ProviderContainer(
     overrides: [
       desktopEventsReaderProvider.overrideWithValue(
@@ -180,6 +211,7 @@ Future<_Rounds> _openEvent(
                     request.url.queryParameters['section'],
                     state,
                     program,
+                    start,
                   ),
                 ),
               ),
@@ -276,6 +308,31 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('Schedule keeps its rows while a round has no time', (
+    tester,
+  ) async {
+    await _openEvent(tester, path: '/schedule', untimed: true);
+    expect(find.text('Website round row'), findsOneWidget);
+    expect(find.byType(EventScheduleList), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('an event between rounds that the website calls upcoming asks '
+      'for no plan', (tester) async {
+    for (final path in ['', '/schedule']) {
+      final rounds = await _openEvent(
+        tester,
+        path: path,
+        start: '2020-12-12T10:45:00.000Z',
+      );
+      expect(find.byType(EventStartPlaceholder), findsNothing);
+      expect(find.byType(EventStartStrip), findsNothing);
+      expect(find.byType(EventScheduleList), findsNothing);
+      expect(rounds.requests, 0);
+      await _close(tester);
+    }
+  });
+
   testWidgets('an event under way keeps its pages and asks for no plan', (
     tester,
   ) async {
@@ -296,21 +353,20 @@ void main() {
       tester.view.physicalSize = const Size(1280, 900) * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
-      final categories = worldRapidBlitzCategories(
-        shift:
-            sinceStart == null
-                ? _shift
-                : DateTime.now()
-                    .toUtc()
-                    .subtract(sinceStart)
-                    .difference(DateTime.utc(2026, 12, 26, 11, 5)),
-      );
+      final shift =
+          sinceStart == null
+              ? _shift
+              : DateTime.now()
+                  .toUtc()
+                  .subtract(sinceStart)
+                  .difference(DateTime.utc(2026, 12, 26, 11, 5));
+      final categories = worldRapidBlitzCategories(shift: shift);
       final container = ProviderContainer(
         overrides: [
           selectedBroadcastModelProvider.overrideWith((ref) => _broadcast),
           combinedTournamentStoreProvider.overrideWithValue(_NoStore()),
-          tourRepositoryProvider.overrideWithValue(_Tours()),
-          roundRepositoryProvider.overrideWithValue(_Rounds()),
+          tourRepositoryProvider.overrideWithValue(_Tours(shift: shift)),
+          roundRepositoryProvider.overrideWithValue(_Rounds(shift: shift)),
           favoriteEventsProvider.overrideWith(_NoStars.new),
           liveTourIdProvider.overrideWith((_) => Stream.value(const [])),
           liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
@@ -401,16 +457,21 @@ void main() {
     testWidgets('a page left open stops waiting an hour after the start', (
       tester,
     ) async {
+      // The page reads the real clock, so leave a busy machine time to open.
+      const left = Duration(seconds: 8);
+      final over = DateTime.now().add(left);
       await pump(
         tester,
         const TournamentGamesView(tabId: 'tab', tournamentId: _groupId),
-        sinceStart: kEventStartGrace - const Duration(seconds: 2),
+        sinceStart: kEventStartGrace - left,
       );
       expect(find.text('Starting now'), findsOneWidget);
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 2100)),
+        () => Future<void>.delayed(
+          over.difference(DateTime.now()) + const Duration(milliseconds: 100),
+        ),
       );
-      await tester.pump(const Duration(milliseconds: 2100));
+      await tester.pump(left);
       await tester.pump();
       expect(find.text('Starting now'), findsNothing);
       expect(find.text('Pairings not published yet'), findsOneWidget);

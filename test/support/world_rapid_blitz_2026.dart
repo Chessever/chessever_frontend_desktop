@@ -11,6 +11,20 @@ const kWorldRapidBlitzName = 'FIDE World Rapid & Blitz Championships 2026';
 const _rapid = '15 min + 10 sec / move';
 const _blitz = '3 min + 2 sec / move';
 
+/// Moves the event so its first round is at 09:05 on the fifth day from now,
+/// in the zone the test runs in: each day's rounds stay on one local date,
+/// whatever the time of day is.
+Duration worldRapidBlitzMorningShift() {
+  final now = DateTime.now();
+  return DateTime(
+    now.year,
+    now.month,
+    now.day + 5,
+    9,
+    5,
+  ).toUtc().difference(_utc(26, 11, 5));
+}
+
 DateTime _utc(int day, int hour, int minute) =>
     DateTime.utc(2026, 12, day, hour, minute);
 

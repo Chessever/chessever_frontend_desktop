@@ -555,18 +555,41 @@ List<String> distinctCategoryLabels(List<String> names, {String? eventName}) {
   final short = [for (final name in names) tournamentCategoryLabel(name)];
   final distinct = {for (final label in short) label.toLowerCase()};
   if (distinct.length == short.length) return short;
-  // The event's page may spell its title another way ("and" for "&"), so the
-  // opening that every category shares comes first.
-  final heads = [for (final name in names) name.split(' | ').first.trim()];
-  final family = heads.where(
-    (head) => names.every(
-      (name) => name.toLowerCase().startsWith(head.toLowerCase()),
-    ),
-  );
   return combinedSwitcherLabels(
     names,
-    groupName: family.isEmpty ? eventName : family.first,
+    groupName: _sharedEventName(names) ?? eventName,
   );
+}
+
+/// The opening every category's name shares. The event's page may spell its
+/// title another way ("and" for "&"), so this comes before that title.
+String? _sharedEventName(List<String> names) {
+  for (final name in names) {
+    final head = name.split(' | ').first.trim();
+    if (head.isNotEmpty &&
+        names.every(
+          (name) => name.toLowerCase().startsWith(head.toLowerCase()),
+        )) {
+      return head;
+    }
+  }
+  return null;
+}
+
+/// The names in the event header's Section box: whole, without the event's
+/// own name that every one of them opens with. A section the organizer calls
+/// "Combined" keeps its whole name, since the app's own choice has that one.
+List<String> eventSectionLabels(List<String> names) {
+  final event = _sharedEventName(names);
+  if (names.length < 2 || event == null) return names;
+  final labels = combinedSwitcherLabels(names, groupName: event);
+  bool taken(String label) =>
+      label.toLowerCase() == kCombinedCategoryLabel.toLowerCase() ||
+      labels.where((other) => other == label).length > 1;
+  return [
+    for (final (index, label) in labels.indexed)
+      taken(label) ? names[index] : label,
+  ];
 }
 
 /// Strip the parent broadcast title so the chip reads "Open" / "Women" /

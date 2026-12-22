@@ -3,6 +3,9 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/repository/supabase/round/round.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +37,7 @@ class _Stars extends FavoriteEventsNotifier {
 
 Future<void> _pump(
   WidgetTester tester, {
-  Duration left = const Duration(days: 4, hours: 7, minutes: 30, seconds: 30),
+  Duration? left,
   String selected = 'rapid-open-1-30',
   bool starred = false,
   bool compact = false,
@@ -45,10 +48,13 @@ Future<void> _pump(
       (compact ? const Size(390, 844) : const Size(1280, 800)) * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
-  final shift = DateTime.now()
-      .toUtc()
-      .add(left)
-      .difference(DateTime.utc(2026, 12, 26, 11, 5));
+  final shift =
+      left == null
+          ? worldRapidBlitzMorningShift()
+          : DateTime.now()
+              .toUtc()
+              .add(left)
+              .difference(DateTime.utc(2026, 12, 26, 11, 5));
   final event =
       resolveEventBeforeStart(
         tours: worldRapidBlitzCategories(shift: shift),
@@ -109,10 +115,18 @@ Future<void> _unmount(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('counts down and lists the days of play', (tester) async {
+  testWidgets('counts down to the first round', (tester) async {
+    await _pump(
+      tester,
+      left: const Duration(days: 4, hours: 7, minutes: 30, seconds: 30),
+    );
+    expect(find.bySemanticsLabel('Starts in 4d 07h 30m'), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('lists the days of play', (tester) async {
     await _pump(tester);
     expect(find.text('Round 1 starts'), findsOneWidget);
-    expect(find.bySemanticsLabel('Starts in 4d 07h 30m'), findsOneWidget);
     expect(find.text('Star event'), findsOneWidget);
     expect(find.text('Rapid'), findsNWidgets(3));
     expect(find.text('Blitz'), findsNWidgets(2));
@@ -141,6 +155,93 @@ void main() {
   testWidgets('fits a phone-size browser', (tester) async {
     await _pump(tester, compact: true);
     expect(find.text('Rounds 1–5'), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('long group names and a new month fit the narrowest phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 900) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    const names = [
+      'Challengers',
+      'Masters of the Northern Counties and Islands Under 1800',
+      'Amateurs',
+    ];
+    final start = DateTime(DateTime.now().year + 1, 1, 30, 10);
+    final tours = [
+      for (final name in names)
+        TourModel(
+          tour: Tour.fromJson({
+            'id': name,
+            'name': 'Festival | $name',
+            'slug': 'slug',
+            'info': {'tc': '90 min + 30 sec / move'},
+            'created_at': '2026-12-01T00:00:00Z',
+            'url': '',
+            'tier': 4,
+            'dates': [start.toUtc().toIso8601String()],
+            'players': const [],
+          }),
+          roundStatus: RoundStatus.upcoming,
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventPlannedRoundsProvider.overrideWith(
+            (ref, ids) async => {
+              for (final (index, name) in names.indexed)
+                name: [
+                  for (var day = 0; day < 4; day++)
+                    Round(
+                      id: '$name $day',
+                      slug: 'round',
+                      tourId: name,
+                      tourSlug: 'slug',
+                      name: 'Round ${day + 1}',
+                      createdAt: DateTime(1970),
+                      startsAt: DateTime(start.year, 1, 30 + day, 10 + index),
+                      url: '',
+                    ),
+                ],
+            },
+          ),
+          favoriteEventsProvider.overrideWith(() => _Stars(false)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: CompactWebLayout(
+            enabled: true,
+            child: Scaffold(
+              body: EventBeforeStartView(
+                event:
+                    resolveEventBeforeStart(
+                      tours: tours,
+                      selectedTourId: names.first,
+                      now: DateTime.now(),
+                    )!,
+                broadcast: GroupBroadcast(
+                  id: _eventId,
+                  createdAt: DateTime(2026),
+                  name: 'Festival',
+                  search: const [],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Jan'), findsNWidgets(2));
+    expect(find.text('Feb'), findsNWidgets(2));
+    for (final name in names) {
+      expect(tester.getRect(find.text(name).first).right, lessThan(320));
+    }
     await _unmount(tester);
   });
 

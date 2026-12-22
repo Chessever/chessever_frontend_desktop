@@ -1151,9 +1151,16 @@ class _EventPage extends HookConsumerWidget {
               event: data,
             )
             : _EventEntries(
-              // A live or finished event's page never asks for its plan.
+              // The page of an event under way never asks for its plan. The
+              // website can call one upcoming between two rounds, so its
+              // start and its played games are asked too.
               plannedTour:
                   data.card.state == 'upcoming' &&
+                          !started &&
+                          !data.coverage.contains('standings') &&
+                          mayStillStart(
+                            data.card.startsAt ?? data.card.start,
+                          ) &&
                           const {
                             EventSection.about,
                             EventSection.schedule,
@@ -1418,10 +1425,10 @@ class _EventPage extends HookConsumerWidget {
                           // Whole names all open with the event's own, and
                           // the field shows only its first letters.
                           for (final (index, label)
-                              in distinctCategoryLabels([
+                              in eventSectionLabels([
                                 for (final item in details.tours)
                                   item['title'] as String? ?? '',
-                              ], eventName: card.title).indexed)
+                              ]).indexed)
                             {'id': details.tours[index]['id'], 'title': label},
                         ],
                         selection: normalized.combined ? combinedOption : tour,
@@ -2649,6 +2656,11 @@ class _EventEntries extends ConsumerWidget {
     final lanes = watchEventSchedule(ref, event, broadcast);
     if (lanes.isLoading) return waiting;
     if (lanes.valueOrNull?.firstOrNull?.days.isEmpty ?? true) {
+      return (null, false);
+    }
+    // A round without a time has no day to stand in: the rows keep it.
+    if (entries.any((entry) => entry['round'] != null) &&
+        !scheduleListsEveryRound(ref, event)) {
       return (null, false);
     }
     return (EventScheduleList(event: event, broadcast: broadcast), true);

@@ -847,7 +847,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   /// are out already (hidden by the live filter, or in another round than the
   /// one picked) say otherwise, whatever the start time is.
   EventBeforeStart? _beforeStart(GroupedGamesData grouped) {
-    if (grouped.providerGameCount > 0 || grouped.allGames.isNotEmpty) {
+    if (grouped.providerGameCount > 0 ||
+        grouped.allGames.isNotEmpty ||
+        grouped.gamesByRound.values.any((games) => games.isNotEmpty)) {
       return null;
     }
     final detail = ref.watch(tourDetailScreenProvider).valueOrNull;

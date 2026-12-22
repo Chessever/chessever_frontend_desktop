@@ -60,7 +60,8 @@ class EventScheduleDay {
     }
     if (numbers.isEmpty) {
       if (named.length < 2) return named.firstOrNull ?? '';
-      return '${named.first}, ${_midSentence(named.last)}';
+      final between = named.length == 2 ? ', ' : ' – ';
+      return '${named.first}$between${_midSentence(named.last)}';
     }
     numbers.sort();
     final numbered =
@@ -144,10 +145,17 @@ String _whoPlays(String label) => [
 /// for the World Rapid Championship.
 TimeControlBucket? _kindOf(Tour tour) {
   final clock = timeControlBucketFor(fidePoolFromTimeControlText(tour.info.tc));
-  return clock ??
-      timeControlBucketFor(
-        _timeControlWord.allMatches(tour.name).lastOrNull?.group(1),
-      );
+  if (clock != null) return clock;
+  // The last part that names one, and only one: "Rapid & Blitz" is neither.
+  final named =
+      [
+        for (final part in tour.name.split('|'))
+          {
+            for (final word in _timeControlWord.allMatches(part))
+              word.group(1)!.toLowerCase(),
+          },
+      ].where((words) => words.isNotEmpty).lastOrNull;
+  return named?.length == 1 ? timeControlBucketFor(named!.single) : null;
 }
 
 bool _playsInADay(TimeControlBucket? kind) =>

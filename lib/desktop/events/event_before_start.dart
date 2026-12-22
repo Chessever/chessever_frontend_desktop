@@ -52,6 +52,16 @@ class EventBeforeStart {
       [for (final model in categories) model.tour.id].join(',');
 }
 
+/// Whether an event the website starts at [start] ("2026-12-26", or with a
+/// time) can still be ahead. A bare date is a day somewhere on Earth.
+bool mayStillStart(String? start, {DateTime? now}) {
+  final parsed = DateTime.tryParse(start ?? '');
+  if (parsed == null) return true;
+  final slack =
+      start!.contains('T') ? kEventStartGrace : const Duration(days: 2);
+  return parsed.add(slack).isAfter(now ?? DateTime.now());
+}
+
 /// Null once the category [selectedTourId] has started, and for an event
 /// without dates.
 EventBeforeStart? resolveEventBeforeStart({
@@ -92,8 +102,9 @@ final _passedProvider = Provider.autoDispose.family<bool, DateTime>((
 ) {
   final left = moment.difference(DateTime.now());
   if (left <= Duration.zero) return true;
-  // A browser's timer cannot wait longer than 24 days.
-  const longest = Duration(days: 1);
+  // Asked again each minute: a timer stands still while a computer sleeps,
+  // and a browser's cannot wait longer than 24 days.
+  const longest = Duration(minutes: 1);
   final timer = Timer(left < longest ? left : longest, ref.invalidateSelf);
   ref.onDispose(timer.cancel);
   return false;
@@ -137,6 +148,29 @@ AsyncValue<List<EventScheduleLane>> watchEventSchedule(
         groupName: broadcast.name,
       ),
     );
+
+/// Whether every round of the selected category has a day to stand in.
+bool scheduleListsEveryRound(WidgetRef ref, EventBeforeStart event) {
+  final rounds =
+      ref.watch(eventPlannedRoundsProvider(event.tourIdsKey)).valueOrNull;
+  if (rounds == null) return false;
+  // By itself: another category has rounds of the same names.
+  final own = buildEventSchedule(
+    categories: [
+      for (final model in event.categories)
+        if (model.tour.id == event.selectedTourId) model,
+    ],
+    roundsByTourId: rounds,
+  );
+  final listed = {
+    for (final lane in own)
+      for (final day in lane.days)
+        for (final round in day.rounds) round.name,
+  };
+  return (rounds[event.selectedTourId] ?? const <Round>[]).every(
+    (round) => listed.contains(round.name.split('|').first.trim()),
+  );
+}
 
 List<EventScheduleLane> _lanesOf(
   WidgetRef ref,
@@ -589,7 +623,7 @@ class _EventScheduleListState extends ConsumerState<EventScheduleList> {
                     ),
                 ],
                 selected: lane.label,
-                wrap: lanes.length > 3,
+                wrap: lanes.length > 3 || isCompactWebLayout(context),
                 height:
                     isCompactWebLayout(context)
                         ? 44
@@ -617,6 +651,9 @@ class _EventScheduleListState extends ConsumerState<EventScheduleList> {
                 _DayRow(
                   key: ValueKey((day.date, day.kind)),
                   day: day,
+                  showsMonth: lane.days.any(
+                    (other) => other.date.month != lane.days.first.date.month,
+                  ),
                   open: _openDay == (day.date, day.kind),
                   onToggle:
                       () => setState(() {
@@ -643,11 +680,15 @@ class _DayRow extends StatefulWidget {
   const _DayRow({
     super.key,
     required this.day,
+    required this.showsMonth,
     required this.open,
     required this.onToggle,
   });
 
   final EventScheduleDay day;
+
+  /// The event runs into another month, so a day number is not enough.
+  final bool showsMonth;
   final bool open;
   final VoidCallback onToggle;
 
@@ -694,6 +735,8 @@ class _DayRowState extends State<_DayRow> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (widget.showsMonth)
+                  Text(_months[day.date.month - 1], maxLines: 1, style: muted),
               ],
             ),
           ),
@@ -751,15 +794,17 @@ class _DayRowState extends State<_DayRow> {
         MouseRegion(
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
-          child: Semantics(
-            expanded: widget.open,
-            child: DesktopKeyboardAction(
-              label:
-                  '${_dayName(day.date)}, ${kind == null ? '' : '$kind, '}'
-                  '${day.summary}, ${_clock(day.startsAt)}',
-              focusRingRadius: 0,
-              onPress: widget.onToggle,
-              child: row,
+          child: MergeSemantics(
+            child: Semantics(
+              expanded: widget.open,
+              child: DesktopKeyboardAction(
+                label:
+                    '${_dayName(day.date)}, ${kind == null ? '' : '$kind, '}'
+                    '${day.summary}, ${_clock(day.startsAt)}',
+                focusRingRadius: 0,
+                onPress: widget.onToggle,
+                child: row,
+              ),
             ),
           ),
         ),
