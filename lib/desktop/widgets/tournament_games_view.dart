@@ -174,6 +174,7 @@ List<GamesAppBarModel> orderTournamentGamesTabRounds(
         scheduledStartsAt: round.startsAt,
         games: gamesByRound[round.id] ?? const <GamesTourModel>[],
         factsOf: matchPlayFactsOfTourModel,
+        identityOf: matchPlayIdentityOfTourModel,
         now: effectiveNow,
       ),
   };
@@ -1173,7 +1174,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       final visibleRoundGames = <GamesTourModel>[];
       final showMatches = shouldShowKnockoutMatchSections(
         isKnockout: grouped.isKnockoutTournament,
-        canGroup: KnockoutMatchDetector.canGroupConfirmedKnockout(roundGames),
+        canGroup:
+            grouped.isKnockoutTournament &&
+            KnockoutMatchDetector.canGroupConfirmedKnockout(roundGames),
         presentation: knockoutPresentation,
       );
       if (expanded) {

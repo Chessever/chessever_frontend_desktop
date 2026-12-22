@@ -960,6 +960,7 @@ void _sortRounds(
         scheduledStartsAt: _roundEventDateTime(round, roundSortMeta),
         games: gamesByRound[round.id] ?? const <GamesTourModel>[],
         factsOf: matchPlayFactsOfTourModel,
+        identityOf: matchPlayIdentityOfTourModel,
       ),
   };
   // Only a round with boards can be pinned as the next round.
