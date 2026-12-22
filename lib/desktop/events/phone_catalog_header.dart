@@ -76,6 +76,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
     required this.navigate,
     required this.tabs,
     required this.loading,
+    required this.loadsEvent,
     required this.hero,
     this.controls,
     this.roundActions,
@@ -87,6 +88,9 @@ class PhoneCatalogHeader extends ConsumerWidget {
   final ValueChanged<EventLocation> navigate;
   final List<PhoneEventTab> tabs;
   final bool loading;
+
+  /// The Games pane is on screen, and names the tab's event by itself.
+  final bool loadsEvent;
   final Widget hero;
   final Widget? controls;
   final Widget? roundActions;
@@ -140,17 +144,14 @@ class PhoneCatalogHeader extends ConsumerWidget {
     final heldIsShown =
         held != null &&
         shownTour != null &&
-        (heldTour == shownTour ||
+        (heldTour == (event: held.id, tour: shownTour) ||
             home != null &&
                 home.tourId == shownTour &&
                 home.groupId == held.id);
-    // Games and Standings load the event themselves. Elsewhere it is looked
-    // up, unless the tab already holds it.
+    // The Games pane loads the event itself. Elsewhere it is looked up,
+    // unless the tab already holds it.
     final owner =
-        heldIsShown ||
-                shownTour == null ||
-                section == EventSection.games ||
-                section == EventSection.players
+        heldIsShown || shownTour == null || loadsEvent
             ? null
             : ref.watch(eventBroadcastProvider(shownTour)).valueOrNull;
     final event =

@@ -269,6 +269,10 @@ void main() {
       expect(header().event?.id, isNot('older'), reason: 'frame $i');
     }
     expect(header().event?.id, 'group-a');
+    // The player list has no Games pane to name the event.
+    go(container, tab, '/events/cup/players?tour=a&tab=roster');
+    await settle(tester);
+    expect(header().event?.id, 'group-a');
     await close(tester);
   });
 }

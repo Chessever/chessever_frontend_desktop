@@ -13,7 +13,7 @@ class _World {
   final writes = <bool>[];
   Completer<bool?>? heldRead;
 
-  AccountBoolSync launch() => AccountBoolSync(
+  AccountBoolSync launch({bool primary = true}) => AccountBoolSync(
     readRemote: (_) async {
       if (offline) throw StateError('offline');
       return heldRead?.future ?? account;
@@ -26,7 +26,11 @@ class _World {
     readLocal: () => device,
     writeLocal: (value) => device = value,
     defaultValue: false,
-    record: AccountBoolDeviceRecord(ownerKey: 'owner', answeredKey: 'heard'),
+    record: AccountBoolDeviceRecord(
+      ownerKey: 'owner',
+      answeredKey: 'heard',
+      primary: primary,
+    ),
   );
 }
 
@@ -104,26 +108,67 @@ void main() {
     expect(world.device, isTrue);
   });
 
-  test('a choice sent by another window is not sent again later', () async {
-    final (world, board) = await online();
+  test('a board window leaves an unsent choice to the main window', () async {
+    final (world, main) = await online();
     world.offline = true;
     world.device = true;
-    board.localChanged();
-    await board.idle();
-    await pumpEventQueue();
-    world.offline = false;
-    // The main window starts, finds the marker and sends the choice.
-    final main = world.launch()..setUser('ann');
+    main.localChanged();
     await main.idle();
     await pumpEventQueue();
+    world.offline = false;
+    final board = world.launch(primary: false)..setUser('ann');
+    await board.idle();
+    expect(world.writes, isEmpty);
+    expect(world.device, isTrue);
+    main.pullAgain();
+    await main.idle();
     expect(world.writes, [true]);
-    // The phone changes it back. The board window must not undo that.
+    // From then on the board follows the account like any window.
     world.account = false;
     board.pullAgain();
     await board.idle();
+    expect((world.device, world.account), (false, false));
     expect(world.writes, [true]);
+  });
+
+  test('a second flip offline is kept after another window sent one', () async {
+    final (world, sync) = await online();
+    world.offline = true;
+    world.device = true;
+    sync.localChanged();
+    await sync.idle();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('owner.unsent');
+    world.device = false;
+    sync.localChanged();
+    await sync.idle();
+    await pumpEventQueue();
+    world
+      ..offline = false
+      ..account = true;
+    final next = world.launch()..setUser('ann');
+    await next.idle();
     expect((world.device, world.account), (false, false));
   });
+
+  test(
+    'a sent flip after a failed read does not outlive a newer one',
+    () async {
+      final world = _World()..offline = true;
+      final sync = world.launch()..setUser('ann');
+      world.device = true;
+      sync.localChanged();
+      await sync.idle();
+      world.offline = false;
+      world.device = false;
+      sync.localChanged();
+      await sync.idle();
+      world.account = true;
+      sync.pullAgain();
+      await sync.idle();
+      expect((world.device, world.account), (true, true));
+    },
+  );
 
   test('following another window writes nothing', () async {
     final (world, sync) = await online();

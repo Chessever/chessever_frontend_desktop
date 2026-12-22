@@ -187,6 +187,7 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
     keepOwnLocalOnce: true,
     record: AccountBoolDeviceRecord(
       ownerKey: kRawPgnModeOwnerPrefKey,
+      primary: ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
       answeredKey: kRawPgnModeAdoptedPrefKey,
     ),
     onPushed:

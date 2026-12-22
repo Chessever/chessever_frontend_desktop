@@ -12,7 +12,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// choice wins over the account a single time. So is a choice its account has
 /// not been told yet, because the device was offline.
 class AccountBoolDeviceRecord {
-  AccountBoolDeviceRecord({this.ownerKey, this.answeredKey});
+  AccountBoolDeviceRecord({
+    this.ownerKey,
+    this.answeredKey,
+    this.primary = true,
+  });
+
+  /// Whether this is the app's main window, the only one that sends a choice
+  /// another window or an earlier run left unsent. Each window has its own
+  /// copy of the preferences, so two of them could not agree who did.
+  final bool primary;
 
   /// Preference keys; null keeps that part in memory only.
   final String? ownerKey;
@@ -26,11 +35,11 @@ class AccountBoolDeviceRecord {
   /// The account whose latest choice here never reached it; [_nobody] when
   /// every choice did, null until loaded.
   String? _unsent;
+  String? _unsentElsewhere;
   String? get _unsentKey => ownerKey == null ? null : '$ownerKey.unsent';
   final Set<String> _answered = <String>{};
   SharedPreferences? _preferences;
   Future<void>? _loading;
-  Future<void> _saving = Future<void>.value();
 
   /// Reads the record once. A device value older than the record itself
   /// belongs to [current], the account this window STARTED with, because
@@ -48,7 +57,14 @@ class AccountBoolDeviceRecord {
           _answered.addAll(preferences.getStringList(key) ?? const <String>[]);
         }
         if (ownerKey case final key?) _owner ??= preferences.getString(key);
-        if (_unsentKey case final key?) _unsent ??= preferences.getString(key);
+        if (_unsentKey case final key?) {
+          final left = preferences.getString(key);
+          if (primary) {
+            _unsent ??= left;
+          } else {
+            _unsentElsewhere = left;
+          }
+        }
       }
     } catch (error) {
       // Unknown owner: the value is kept off every account.
@@ -67,26 +83,23 @@ class AccountBoolDeviceRecord {
   /// Whether [account] still has to be told its latest choice on this device.
   bool isUnsent(String account) => _unsent == account && _owner == account;
 
-  void markUnsent(String account) => _setUnsent(account);
+  /// Whether the main window still has to send [account]'s choice, as this
+  /// window found it when it opened. It leaves the value alone.
+  /// Asked once: by the next answer the main window has sent it.
+  bool takeUnsentElsewhere(String account) {
+    final left = _unsentElsewhere == account;
+    _unsentElsewhere = null;
+    return left;
+  }
+
+  void markUnsent(String account) {
+    // Written each time: another window may have cleared it since.
+    _unsent = null;
+    _setUnsent(account);
+  }
 
   void markSent(String account) {
     if (_unsent == null || _unsent == account) _setUnsent(_nobody);
-  }
-
-  /// Reads the marker again: another window, which has its own copy of this
-  /// record, may have sent the choice since.
-  Future<void> reloadUnsent() async {
-    final key = _unsentKey;
-    if (key == null) return;
-    try {
-      await _saving;
-      final preferences =
-          _preferences ??= await SharedPreferences.getInstance();
-      await preferences.reload();
-      _unsent = preferences.getString(key) ?? _nobody;
-    } catch (error) {
-      debugPrint('Setting record could not be read again: $error');
-    }
   }
 
   void _setUnsent(String value) {
@@ -96,7 +109,7 @@ class AccountBoolDeviceRecord {
     _unsent = value;
     final key = _unsentKey;
     if (key == null || value == _nobody && !ours) return;
-    _saving = _save(
+    _save(
       (preferences) =>
           value == _nobody
               ? preferences.remove(key)

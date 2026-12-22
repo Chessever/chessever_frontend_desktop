@@ -30,6 +30,7 @@ import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/state/account_bool_device_record.dart';
 import 'package:chessever/desktop/state/account_bool_sync.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 
 /// The device copy. Shared with builds before the account switch, whose
@@ -181,7 +182,10 @@ class TobyEnabledNotifier extends Notifier<bool> {
       writeRemote: store.write,
       readLocal: () => state,
       writeLocal: _applyFromAccount,
-      record: AccountBoolDeviceRecord(ownerKey: kTobyEnabledOwnerPrefKey),
+      record: AccountBoolDeviceRecord(
+        ownerKey: kTobyEnabledOwnerPrefKey,
+        primary: ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
+      ),
     );
     ref.listen<DesktopAccountIdentity>(
       desktopAccountIdentityProvider,

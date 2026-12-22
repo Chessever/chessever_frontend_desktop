@@ -3,6 +3,7 @@ library;
 
 import 'package:chessever/desktop/services/toby_window_link.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/desktop/state/toby_enabled.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/services.dart';
@@ -14,12 +15,15 @@ class _Account implements TobyAccountStore {
   bool? value;
 
   final writes = <(String, bool)>[];
+  bool offline = false;
 
   @override
-  Future<bool?> read(String userId) async => value;
+  Future<bool?> read(String userId) async =>
+      offline ? throw StateError('offline') : value;
 
   @override
   Future<void> write(String userId, bool next) async {
+    if (offline) throw StateError('offline');
     writes.add((userId, next));
     value = next;
   }
@@ -41,10 +45,18 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues(const {});
     final account = _Account();
-    ProviderContainer window({String user = 'ann', bool stale = false}) {
+    ProviderContainer window({
+      String user = 'ann',
+      bool stale = false,
+      bool main = false,
+    }) {
       final container = ProviderContainer(
         overrides: [
           tobyAccountStoreProvider.overrideWithValue(account),
+          if (!main)
+            desktopWindowRoleProvider.overrideWithValue(
+              DesktopWindowRole.detached,
+            ),
           desktopAccountIdentityProvider.overrideWith(
             () => _Identity(user, stale),
           ),
@@ -101,7 +113,7 @@ void main() {
       }
     });
 
-    final main = window();
+    final main = window(main: true);
     await initializeWindowToby(main, primary: true);
     main.read(tobyEnabledProvider.notifier).set(false);
     await tester.pump();
@@ -135,6 +147,21 @@ void main() {
     expect(main.read(tobyEnabledProvider), isFalse);
     expect(two.read(tobyEnabledProvider), isFalse);
     expect(account.value, isFalse);
+
+    // Offline in a board window that then closes: the main window sends it.
+    account
+      ..offline = true
+      ..value = false;
+    two.read(tobyEnabledProvider.notifier).set(true);
+    await tester.pump();
+    account.offline = false;
+    main.read(tobyEnabledProvider.notifier).pullAgain();
+    await tester.pump();
+    await main.read(tobyEnabledProvider.notifier).idle();
+    expect(account.value, isTrue);
+    expect(main.read(tobyEnabledProvider), isTrue);
+    main.read(tobyEnabledProvider.notifier).set(false);
+    await tester.pump();
 
     // Nor does a window of another reader follow or change it.
     final bob = await open('bob', user: 'bob');

@@ -1239,6 +1239,18 @@ class _EventPage extends HookConsumerWidget {
               checkingPlayed: checkingPlayed,
             )
             : const <PhoneEventTab>[];
+    // While a section request is pending, use only data known to belong
+    // to this section. Never paint the previous section's entries in it.
+    final panelReady =
+        normalized.coverage != 'board-prizes' &&
+        (isGames || showStandings) &&
+        tour != null;
+    final reusePanel =
+        provisional &&
+        !normalized.combined &&
+        (normalized.section == EventSection.games ||
+            (normalized.section == EventSection.players && showStandings));
+    final showsPanel = panelReady && (pendingContent == null || reusePanel);
     // The same Round picker in the full header and in the bar it folds into.
     final roundOption =
         (isGames || showStandings) &&
@@ -1438,6 +1450,7 @@ class _EventPage extends HookConsumerWidget {
         navigate: navigate,
         tabs: tabs,
         loading: false,
+        loadsEvent: showsPanel,
         hero: _EventHero(
           card: card,
           tourImage: broadcast?.image,
@@ -1468,18 +1481,7 @@ class _EventPage extends HookConsumerWidget {
     );
 
     final Widget body;
-    // While a section request is pending, use only data known to belong
-    // to this section. Never paint the previous section's entries in it.
-    final panelReady =
-        normalized.coverage != 'board-prizes' &&
-        (isGames || showStandings) &&
-        tour != null;
-    final reusePanel =
-        provisional &&
-        !normalized.combined &&
-        (normalized.section == EventSection.games ||
-            (normalized.section == EventSection.players && showStandings));
-    if (panelReady && (pendingContent == null || reusePanel)) {
+    if (showsPanel) {
       body = _EventGames(
         tabId: tabId,
         openingGroupId: opening?.groupId,
@@ -2172,10 +2174,11 @@ class _EventGames extends HookConsumerWidget {
                   },
                 );
           }
-          if (ref.read(tournamentTourByTabIdProvider)[tabId] != tour) {
+          final held = (event: group.id, tour: tour);
+          if (ref.read(tournamentTourByTabIdProvider)[tabId] != held) {
             ref
                 .read(tournamentTourByTabIdProvider.notifier)
-                .update((tours) => {...tours, tabId: tour});
+                .update((tours) => {...tours, tabId: held});
           }
           if (selectedGroup != group.id) {
             ref.read(selectedBroadcastModelProvider.notifier).state = group;
@@ -2584,7 +2587,7 @@ class _EventEntries extends StatelessWidget {
     final uri = Uri.https('chessever.com').resolveUri(link);
     if (uri.scheme != 'https' && uri.scheme != 'http') return;
     final container = ProviderScope.containerOf(context, listen: false);
-    if (uri.host == 'chessever.com' &&
+    if (const {'chessever.com', 'www.chessever.com'}.contains(uri.host) &&
         await openDesktopAttachment(uri, container)) {
       return;
     }

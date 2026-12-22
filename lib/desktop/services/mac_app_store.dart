@@ -24,7 +24,10 @@ bool isWebsitePurchasePage(Uri uri) {
     return false;
   }
   var path = uri.path.toLowerCase();
-  if (path.startsWith('/app/')) path = path.substring(4);
+  // Both mounts of the app on the website.
+  for (final mount in const ['/webapp', '/app']) {
+    if (path.startsWith('$mount/')) path = path.substring(mount.length);
+  }
   return _websitePurchasePaths.any(
     (page) => path == page || path.startsWith('$page/'),
   );

@@ -176,6 +176,7 @@ void main() {
       'https://www.chessever.com/premium/',
       'https://app.chessever.com/premium?view=plans&interval=year',
       'https://chessever.com/app/premium',
+      'https://www.chessever.com/webapp/premium',
       'https://chessever.com/gift',
       'https://chessever.com/pricing?action=checkout',
     ]) {

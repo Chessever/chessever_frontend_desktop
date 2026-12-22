@@ -12,10 +12,11 @@ WindowMethodChannel _channel(String id) =>
 /// the main window tells every board window, and a board window tells the main
 /// one, which passes it on.
 ///
-/// Only the look travels. The window where the reader flipped the switch is
-/// the one that writes it to the account, and every message names its reader,
-/// so a window still on another account ignores it. A new board window needs
-/// no message: it reads the value the main window saved on the device.
+/// A flip in a board window counts as one made in the main window too, which
+/// sends it to the account if the board window closes or is offline. Board
+/// windows only follow and write nothing for it. Every message names its
+/// reader, so a window still on another account ignores it. A new board window
+/// needs no message: it reads the value the main window saved on the device.
 Future<void> initializeWindowToby(
   ProviderContainer container, {
   required bool primary,
@@ -32,13 +33,13 @@ Future<void> initializeWindowToby(
     'reader': reader(),
     'value': value,
   };
-  void receive(Object? arguments) {
+  void receive(Object? arguments, void Function(bool value) follow) {
     if (stale()) return;
     if (arguments case {
       'reader': final Object? from,
       'value': final bool value,
     } when from == reader()) {
-      toby.mirror(value);
+      follow(value);
     }
   }
 
@@ -47,7 +48,7 @@ Future<void> initializeWindowToby(
     if (primary) {
       await _channel(
         'main',
-      ).setMethodCallHandler((call) async => receive(call.arguments));
+      ).setMethodCallHandler((call) async => receive(call.arguments, toby.set));
       container.listen(tobyEnabledProvider, (_, _) async {
         try {
           for (final window in await WindowController.getAll()) {
@@ -66,9 +67,9 @@ Future<void> initializeWindowToby(
         }
       });
     } else {
-      await _channel(
-        current.windowId,
-      ).setMethodCallHandler((call) async => receive(call.arguments));
+      await _channel(current.windowId).setMethodCallHandler(
+        (call) async => receive(call.arguments, toby.mirror),
+      );
       toby.onFlip = (value) async {
         // A window left on a signed-out account keeps its flips to itself.
         if (stale()) return;

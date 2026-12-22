@@ -123,14 +123,17 @@ class AccountBoolSync {
     final request = read.then<void>(
       (stored) async {
         await _record.load(_reader);
-        if (current() && _record.isUnsent(id)) await _record.reloadUnsent();
         if (!current()) return;
         _pulling = false;
         _apply(id, stored);
         if (_pullStale) _pull(id, afterWrites: true);
       },
       onError: (Object error) {
-        if (current()) _pulling = false;
+        if (current()) {
+          _pulling = false;
+          // Remembered as unsent; the next flip is judged by itself.
+          _editedDuringPull = false;
+        }
         // Unreachable account: the device value stands, and a later local
         // change still pushes because the account value is still unknown.
         debugPrint('$label could not be read from the account: $error');
@@ -156,6 +159,7 @@ class AccountBoolSync {
       }
       return;
     }
+    if (_record.takeUnsentElsewhere(id)) return;
     final own = _record.isOwnedBy(id);
     if (own && local != defaultValue && stored != local) {
       // No choice on the account yet: this one is worth keeping (the default
