@@ -80,20 +80,13 @@ void main() {
 
   test('an upcoming event resolves its tour in one round trip', () async {
     _answers = {'upcoming': _tour('t4')};
-    final watch = Stopwatch()..start();
     final id = await GameRepository().getMostRelevantTourId(
       tourIds: const ['t1', 't4'],
     );
-    watch.stop();
-    // ignore: avoid_print
-    print(
-      'getMostRelevantTourId (upcoming): ${_requests.length} requests, '
-      '${watch.elapsedMilliseconds} ms at ${_latency.inMilliseconds} ms '
-      'latency',
-    );
 
     expect(id, 't4');
-    expect(watch.elapsed, lessThan(_latency * 2));
+    // All asked at once, not one after the other.
+    expect(_maxInFlight, _requests.length);
   });
 
   test('lookups keep their priority order', () async {

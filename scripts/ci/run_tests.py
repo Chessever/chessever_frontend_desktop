@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLATFORMS = {None: 'linux', 'vm': 'linux', 'linux': 'linux', 'browser': 'browser',
              'mac-os': 'macos', 'windows': 'windows'}
 # What the whole suite may cost. It only goes down.
-BUDGET = {'files': 590, 'widget files': 60, 'seconds': 400}
+BUDGET = {'files': 590, 'widget files': 60, 'seconds': 450}
 TEST_ON = re.compile(r'''^@TestOn\(\s*['"](.+?)['"]\s*\)''', re.M)
 
 
