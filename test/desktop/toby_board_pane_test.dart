@@ -500,6 +500,71 @@ void main() {
     );
   });
 
+  testWidgets('raw PGN mode: an arrow drawn and erased is gone, the game\'s '
+      'hidden ones stay as they were', (tester) async {
+    await _pumpBoard(
+      tester,
+      toby: false,
+      args: BoardTabGameArgs(
+        gameId: _args.gameId,
+        pgn: _pgn.replaceFirst('Nc6 *', 'Nc6 {[%cal Rf1b5,Ga2a4]} *'),
+        label: _args.label,
+        whiteName: _args.whiteName,
+        blackName: _args.blackName,
+      ),
+    );
+    final settings = ProviderScope.containerOf(
+      tester.element(find.byType(BoardPane)),
+    ).read(boardSettingsProviderNew.notifier);
+    Future<void> raw(bool on) async {
+      await tester.runAsync(() => settings.toggleRawPgnMode(on));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    Set<(Square, Square?, Color)> arrows() => {
+      for (final shape in _boardShapes(tester).whereType<cg.Arrow>())
+        (shape.orig, shape.dest, shape.color),
+    };
+    Future<void> draw(Square from, Square to) async {
+      final board = find.byType(DesktopChessBoard);
+      Offset at(Square square) =>
+          tester.getTopLeft(board) +
+          Offset(square.file + 0.5, 7.5 - square.rank) *
+              (_boardSize(tester) / 8);
+      final gesture = await tester.startGesture(
+        at(from),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await gesture.moveTo(at(to));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+    }
+
+    final authored = arrows();
+    expect(authored, hasLength(2));
+    await raw(true);
+    expect(arrows(), isEmpty);
+
+    await draw(Square.d2, Square.d4);
+    // Over one the game already has, which cannot be seen.
+    await draw(Square.a2, Square.a4);
+    expect(arrows(), hasLength(2));
+    await draw(Square.d2, Square.d4);
+    await draw(Square.a2, Square.a4);
+    expect(arrows(), isEmpty);
+
+    await raw(false);
+    Set<(Square, Square?)> squares(Set<(Square, Square?, Color)> of) => {
+      for (final (from, to, _) in of) (from, to),
+    };
+    // The erased one is out of the game, too.
+    expect(squares(arrows()), squares(authored));
+    expect(arrows(), authored);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('a pin adds Toby\'s arrow beside the reader\'s shapes', (
     tester,
   ) async {

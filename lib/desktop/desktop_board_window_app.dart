@@ -7,6 +7,7 @@ import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
@@ -128,7 +129,9 @@ class _BoardWindowHome extends StatelessWidget {
 
 /// Keeps this engine's account identity alive (it polls what the main window
 /// published) and tells the user when the main window switched accounts. The
-/// board and its unsaved analysis are left untouched.
+/// board and its unsaved analysis are left untouched. Also keeps Raw PGN mode
+/// in step with that account, so a flip made in this window reaches it; a
+/// superseded session writes nothing.
 class _BoardWindowAccountWatcher extends ConsumerWidget {
   const _BoardWindowAccountWatcher({required this.child});
 
@@ -136,6 +139,7 @@ class _BoardWindowAccountWatcher extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(rawPgnModeSyncProvider);
     ref.listen<DesktopAccountIdentity>(desktopAccountIdentityProvider, (
       previous,
       next,

@@ -1,4 +1,4 @@
-import { missingPage } from './public_seo.js';
+import { gonePage } from './public_seo.js';
 import { appShell, boundedJson, profileHeader, escape } from './app_shell.js';
 import { publicContent, readPublicPage } from './page_ssr.js';
 
@@ -101,7 +101,7 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
     }
     if (response.status === 404) {
       await response.body?.cancel();
-      return missingPage();
+      return gonePage();
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();

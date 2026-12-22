@@ -14,13 +14,17 @@
 /// - every switch flipped here (Settings, the board menu, the notation move
 ///   menu, the ⌥⌘P / Ctrl+Alt+P shortcut) is written to the account;
 /// - an account with no row takes a non-default device value;
-/// - the first time this device hears from an account, a device "on" chosen
-///   while the setting was still device-only wins over the account's "off"
-///   once, so nobody loses the choice they made here.
+/// - the first time this device hears from an account, that reader's own
+///   device "on", chosen while the setting was still device-only, wins over
+///   the account's "off" once, so nobody loses the choice they made here;
+/// - a value another account chose here, or that was chosen signed out, is
+///   never written to the account that signs in next.
 ///
 /// Guests and signed-out readers keep the value on this device only. The
 /// upsert names only its own column, so a row the phone wrote keeps every
-/// other setting. Started from the shell (main window).
+/// other setting. Started from the shell (main window) and from each detached
+/// board window, which writes its own flips and then tells the main window to
+/// read the account again (`raw_pgn_mode_window_link.dart`).
 library;
 
 import 'dart:async';
@@ -28,14 +32,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
+import 'package:chessever/desktop/services/raw_pgn_mode_window_link.dart';
+import 'package:chessever/desktop/state/account_bool_device_record.dart';
 import 'package:chessever/desktop/state/account_bool_sync.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/toby_enabled.dart'
-    show kUserEngineSettingsTable, tobySyncUserId;
+    show accountSettingGuestId, kUserEngineSettingsTable, tobySyncUserId;
+import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 
 const String kRawPgnModeColumn = 'raw_pgn_mode';
@@ -46,6 +52,9 @@ const bool kRawPgnModeAccountDefault = false;
 /// Accounts this device has heard from at least once, so the one-time
 /// adoption of a device-only choice happens once per account.
 const String kRawPgnModeAdoptedPrefKey = 'desktop.rawPgnMode.accountAdopted.v1';
+
+/// The account the device value belongs to ([AccountBoolDeviceRecord]).
+const String kRawPgnModeOwnerPrefKey = 'desktop.rawPgnMode.owner.v1';
 
 /// The settings row's one line.
 const String kRawPgnModeDescription =
@@ -142,30 +151,14 @@ void toggleRawPgnMode(WidgetRef ref) {
   );
 }
 
-/// Keeps raw PGN mode in step with the signed-in account. Watch it once,
-/// from the shell.
+/// Keeps raw PGN mode in step with the signed-in account. Watched once per
+/// window: by the shell, and by a detached board window.
 final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
   final store = ref.read(rawPgnModeAccountStoreProvider);
   var disposed = false;
   // A value the account just wrote here: its own change event is not the
   // reader's and goes nowhere.
   bool? fromAccount;
-  SharedPreferences? preferences;
-  final adopted = <String>{};
-
-  Future<void> loadAdopted() async {
-    if (preferences != null) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      preferences = prefs;
-      adopted.addAll(
-        prefs.getStringList(kRawPgnModeAdoptedPrefKey) ?? const <String>[],
-      );
-    } catch (error) {
-      debugPrint('Raw PGN adoption record could not be read: $error');
-    }
-  }
-
   bool? deviceValue() =>
       ref.read(boardSettingsProviderNew).valueOrNull?.rawPgnMode;
 
@@ -173,7 +166,6 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
     // The account is asked once the device value is known, so the
     // comparison is made against the reader's own choice.
     readRemote: (id) async {
-      await loadAdopted();
       try {
         await ref.read(boardSettingsProviderNew.future);
       } catch (_) {
@@ -192,21 +184,15 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
     },
     defaultValue: kRawPgnModeAccountDefault,
     label: 'Raw PGN mode',
-    keepNonDefaultLocalOnce: (id) {
-      if (!adopted.add(id)) return false;
-      final prefs = preferences;
-      if (prefs != null) {
-        unawaited(
-          prefs
-              .setStringList(kRawPgnModeAdoptedPrefKey, adopted.toList())
-              .catchError((Object error) {
-                debugPrint('Raw PGN adoption could not be saved: $error');
-                return false;
-              }),
-        );
-      }
-      return true;
-    },
+    keepOwnLocalOnce: true,
+    record: AccountBoolDeviceRecord(
+      ownerKey: kRawPgnModeOwnerPrefKey,
+      answeredKey: kRawPgnModeAdoptedPrefKey,
+    ),
+    onPushed:
+        ref.read(desktopWindowRoleProvider) == DesktopWindowRole.detached
+            ? () => unawaited(announceRawPgnModeChange())
+            : null,
   );
 
   ref.listen<bool?>(
@@ -224,7 +210,10 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
   );
   ref.listen<DesktopAccountIdentity>(
     desktopAccountIdentityProvider,
-    (_, identity) => sync.setUser(tobySyncUserId(identity)),
+    (_, identity) => sync.setUser(
+      tobySyncUserId(identity),
+      guest: accountSettingGuestId(identity),
+    ),
     fireImmediately: true,
   );
 

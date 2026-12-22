@@ -3,6 +3,7 @@ import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+
 // Release-mode startup logging is intentional here — these are the only
 // signals users see when something goes wrong before the window appears.
 // ignore_for_file: avoid_print
@@ -46,6 +47,8 @@ import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
+import 'package:chessever/desktop/services/raw_pgn_mode_window_link.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
@@ -554,6 +557,12 @@ Future<void> _desktopBoot({
         container,
         primary: true,
         current: currentWindow,
+      ),
+    ),
+    _bootPhase(
+      'raw pgn window link',
+      () => listenForRawPgnModeChanges(
+        () => container.read(rawPgnModeSyncProvider).accountChangedElsewhere(),
       ),
     ),
   ]);

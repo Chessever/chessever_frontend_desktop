@@ -7,6 +7,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/state/board_annotations.dart';
 
+/// The reader changed their drawn [shapes] on a position from [before].
+typedef GraphicCommentaryChanged =
+    void Function(Set<cg.Shape> shapes, Set<cg.Shape> before);
+
 /// Captures secondary-button (right-click) gestures over the chessboard and
 /// converts them into circles / arrows on
 /// [boardAnnotationsProvider].
@@ -48,7 +52,7 @@ class BoardAnnotationLayer extends ConsumerStatefulWidget {
   /// Called after the user intentionally changes graphic commentary on this
   /// position. Hosts should persist the resulting set into the current move's
   /// PGN comment so arrows/circles survive navigation, move entry and export.
-  final ValueChanged<Set<cg.Shape>>? onShapesChanged;
+  final GraphicCommentaryChanged? onShapesChanged;
 
   @override
   ConsumerState<BoardAnnotationLayer> createState() =>
@@ -137,6 +141,9 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
         final dest = _hoverSquare ?? orig;
         final shouldCommit = _hoverSquare != null;
         if (shouldCommit) {
+          final before = ref
+              .read(boardAnnotationsProvider(tabId))
+              .shapesForPosition(widget.positionKey);
           if (orig == dest) {
             notifier.toggleCircle(
               orig,
@@ -155,6 +162,7 @@ class _BoardAnnotationLayerState extends ConsumerState<BoardAnnotationLayer> {
             ref
                 .read(boardAnnotationsProvider(tabId))
                 .shapesForPosition(widget.positionKey),
+            before,
           );
         }
         _resetGestureState();
@@ -224,9 +232,10 @@ class _InFlightShapePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size canvasSize) {
     final squareSize = size / 8;
-    final paint = Paint()
-      ..color = color.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke;
+    final paint =
+        Paint()
+          ..color = color.withValues(alpha: 0.55)
+          ..style = PaintingStyle.stroke;
 
     if (orig == dest) {
       // Draw a translucent ring on the origin square — the "I will plant
@@ -252,37 +261,39 @@ class _InFlightShapePainter extends CustomPainter {
       ..style = PaintingStyle.fill
       ..color = color.withValues(alpha: 0.55);
 
-    final shaft = Path()
-      ..moveTo(
-        fromCenter.dx + perp.dx * lineWidth / 2,
-        fromCenter.dy + perp.dy * lineWidth / 2,
-      )
-      ..lineTo(
-        shaftEnd.dx + perp.dx * lineWidth / 2,
-        shaftEnd.dy + perp.dy * lineWidth / 2,
-      )
-      ..lineTo(
-        shaftEnd.dx - perp.dx * lineWidth / 2,
-        shaftEnd.dy - perp.dy * lineWidth / 2,
-      )
-      ..lineTo(
-        fromCenter.dx - perp.dx * lineWidth / 2,
-        fromCenter.dy - perp.dy * lineWidth / 2,
-      )
-      ..close();
+    final shaft =
+        Path()
+          ..moveTo(
+            fromCenter.dx + perp.dx * lineWidth / 2,
+            fromCenter.dy + perp.dy * lineWidth / 2,
+          )
+          ..lineTo(
+            shaftEnd.dx + perp.dx * lineWidth / 2,
+            shaftEnd.dy + perp.dy * lineWidth / 2,
+          )
+          ..lineTo(
+            shaftEnd.dx - perp.dx * lineWidth / 2,
+            shaftEnd.dy - perp.dy * lineWidth / 2,
+          )
+          ..lineTo(
+            fromCenter.dx - perp.dx * lineWidth / 2,
+            fromCenter.dy - perp.dy * lineWidth / 2,
+          )
+          ..close();
     canvas.drawPath(shaft, paint);
 
-    final head = Path()
-      ..moveTo(toCenter.dx, toCenter.dy)
-      ..lineTo(
-        shaftEnd.dx + perp.dx * headSize / 2,
-        shaftEnd.dy + perp.dy * headSize / 2,
-      )
-      ..lineTo(
-        shaftEnd.dx - perp.dx * headSize / 2,
-        shaftEnd.dy - perp.dy * headSize / 2,
-      )
-      ..close();
+    final head =
+        Path()
+          ..moveTo(toCenter.dx, toCenter.dy)
+          ..lineTo(
+            shaftEnd.dx + perp.dx * headSize / 2,
+            shaftEnd.dy + perp.dy * headSize / 2,
+          )
+          ..lineTo(
+            shaftEnd.dx - perp.dx * headSize / 2,
+            shaftEnd.dy - perp.dy * headSize / 2,
+          )
+          ..close();
     canvas.drawPath(head, paint);
   }
 

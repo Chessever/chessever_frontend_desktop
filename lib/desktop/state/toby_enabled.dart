@@ -13,7 +13,8 @@
 /// - a pull that lands after the reader flipped the switch loses to it;
 /// - an account with no choice yet takes a non-default device value (so a
 ///   reader who had turned the old switch off keeps it off everywhere);
-/// - a push only goes out for a value the account does not already hold.
+/// - a push only goes out for a value the account does not already hold, and
+///   only for the account that chose it.
 ///
 /// Guests and signed-out readers keep the value on this device only.
 library;
@@ -25,6 +26,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
+import 'package:chessever/desktop/state/account_bool_device_record.dart';
 import 'package:chessever/desktop/state/account_bool_sync.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
@@ -32,6 +34,9 @@ import 'package:chessever/repository/local_storage/local_storage_repository.dart
 /// The device copy. Shared with builds before the account switch, whose
 /// "Toby analysis" switch wrote it.
 const String kTobyEnabledPrefKey = 'desktop.analysis.toby.v1';
+
+/// The account the device copy belongs to ([AccountBoolDeviceRecord]).
+const String kTobyEnabledOwnerPrefKey = 'desktop.analysis.toby.owner.v1';
 
 const String kUserEngineSettingsTable = 'user_engine_settings';
 const String kTobyEnabledColumn = 'toby_enabled';
@@ -118,6 +123,7 @@ class TobyAccountSync extends AccountBoolSync {
     required super.readLocal,
     required super.writeLocal,
     super.defaultValue = kTobyEnabledDefault,
+    super.record,
   }) : super(label: 'Toby setting');
 }
 
@@ -125,6 +131,12 @@ class TobyAccountSync extends AccountBoolSync {
 /// and signed-out readers keep it on this device.
 String? tobySyncUserId(DesktopAccountIdentity identity) =>
     identity.isPermanent && !identity.staleSession ? identity.userId : null;
+
+/// A guest's own session: its choices stay on this device, but are still its
+/// own should the same session become a permanent account. Null when signed
+/// out, or in a window whose session was superseded.
+String? accountSettingGuestId(DesktopAccountIdentity identity) =>
+    identity.isGuest && !identity.staleSession ? identity.userId : null;
 
 /// Whether Toby is on. True until the reader turns it off.
 final tobyEnabledProvider = NotifierProvider<TobyEnabledNotifier, bool>(
@@ -168,10 +180,14 @@ class TobyEnabledNotifier extends Notifier<bool> {
       writeRemote: store.write,
       readLocal: () => state,
       writeLocal: _applyFromAccount,
+      record: AccountBoolDeviceRecord(ownerKey: kTobyEnabledOwnerPrefKey),
     );
     ref.listen<DesktopAccountIdentity>(
       desktopAccountIdentityProvider,
-      (_, identity) => _sync.setUser(tobySyncUserId(identity)),
+      (_, identity) => _sync.setUser(
+        tobySyncUserId(identity),
+        guest: accountSettingGuestId(identity),
+      ),
       fireImmediately: true,
     );
     return cached ?? kTobyEnabledDefault;

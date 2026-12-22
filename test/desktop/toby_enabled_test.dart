@@ -42,6 +42,8 @@ class _Identity extends DesktopAccountIdentityNotifier {
 
   @override
   DesktopAccountIdentity build() => initial;
+
+  void become(DesktopAccountIdentity next) => state = next;
 }
 
 /// A fixed Toby switch the test can flip, for the surfaces that read it.
@@ -206,6 +208,32 @@ void main() {
       expect(container.read(tobyEnabledProvider), isFalse);
       expect(store.reads, isEmpty);
       expect(store.writes, isEmpty);
+    });
+
+    test('one account\'s "off" is not written to the next one', () async {
+      final store = _Store();
+      final container = _account(store);
+      container.read(tobyEnabledProvider);
+      await pumpEventQueue();
+      store.reads.last.complete(null);
+      final toby = container.read(tobyEnabledProvider.notifier);
+      await toby.idle();
+      toby.set(false);
+      await toby.idle();
+      expect(store.writes, [(_user, false)]);
+
+      final identity =
+          container.read(desktopAccountIdentityProvider.notifier) as _Identity;
+      identity.become(const DesktopAccountIdentity(generation: 2));
+      await pumpEventQueue();
+      identity.become(
+        const DesktopAccountIdentity(userId: 'next-reader', generation: 3),
+      );
+      await pumpEventQueue();
+      store.reads.last.complete(null);
+      await toby.idle();
+      expect(store.writes, [(_user, false)]);
+      expect(container.read(tobyEnabledProvider), isTrue);
     });
 
     test('a pull for an account that was left is dropped', () async {

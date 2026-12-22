@@ -20,7 +20,7 @@ void main() {
     await _pumpBoard(
       tester,
       container,
-      onShapesChanged: (shapes) => persistedShapes = shapes,
+      onShapesChanged: (shapes, _) => persistedShapes = shapes,
     );
 
     final gesture = await tester.createGesture(
@@ -115,7 +115,7 @@ void main() {
       await _pumpBoard(
         tester,
         container,
-        onShapesChanged: (shapes) => persistedShapes = shapes,
+        onShapesChanged: (shapes, _) => persistedShapes = shapes,
       );
 
       for (final key in keys) {
@@ -183,7 +183,7 @@ void main() {
           dest: Square.h4,
         ),
       ],
-      onShapesChanged: (shapes) => persistedShapes = shapes,
+      onShapesChanged: (shapes, _) => persistedShapes = shapes,
     );
 
     await tester.tapAt(_squareOffset(tester, Square.e2));
@@ -197,7 +197,7 @@ Future<void> _pumpBoard(
   WidgetTester tester,
   ProviderContainer container, {
   List<cg.Shape> persistentShapes = const <cg.Shape>[],
-  ValueChanged<Set<cg.Shape>>? onShapesChanged,
+  GraphicCommentaryChanged? onShapesChanged,
 }) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(

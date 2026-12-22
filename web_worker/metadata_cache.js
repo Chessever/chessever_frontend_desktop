@@ -6,7 +6,8 @@
 // HTML response, so the loader and Flutter itself started late on every
 // visit. The head changes rarely, so a stored copy answers at once and one
 // background read per isolate replaces it once it is older than
-// FRESH_SECONDS.
+// FRESH_SECONDS. A read that finds the page withdrawn (the website's own 404)
+// removes the copy; a failed one keeps it.
 
 const KEY_BASE = 'https://chessever.com/.chessever-apex-cache';
 // One key space per page family; the event one predates the others.
@@ -40,6 +41,13 @@ function refresh(key, load, cache, lifetime, kind) {
   let pending = inflight.get(key);
   if (pending) return pending;
   pending = load().then(async (result) => {
+    if (cache && result?.gone) {
+      try {
+        await cache.delete(key);
+      } catch {
+        // An unavailable cache has nothing to remove.
+      }
+    }
     if (cache && storable(result, kind)) {
       const body = JSON.stringify(result);
       if (body.length <= MAX_BODY) {

@@ -4,6 +4,9 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { cachedEventHead, cachedPageHead, isWatchHeadPath } from '../../web_worker/metadata_cache.js';
 import worker from '../../web_worker/index.js';
+import { loadPageDocument } from '../../web_worker/page_ssr.js';
+import { loadPlayerDocument } from '../../web_worker/player_ssr.js';
+import { missingPage } from '../../web_worker/public_seo.js';
 
 const CREATORS = 'https://chessever.com/_rankings/api/watch/creators?activity=all';
 
@@ -18,6 +21,7 @@ class MemoryCache {
       status: response.status, headers: [...response.headers], bytes: await response.arrayBuffer(),
     });
   }
+  async delete(key) { return this.entries.delete(typeof key === 'string' ? key : key.url); }
 }
 
 function context() {
@@ -225,5 +229,67 @@ test('a browser /app page answers before the website and is cached by its own ad
     assert.ok([...globalThis.caches.default.entries.keys()].some(key => key.includes('/document-head/v1/app/collections')));
   } finally {
     globalThis.caches = previous;
+  }
+});
+
+const later = 301_000;
+
+test('every kind of head drops its copy when the page is withdrawn, and keeps it through a failure', async t => {
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const site = answer => ({ fetch: async () => {
+    if (answer === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+    return new Response(answer === 404 ? 'gone' : 'upstream', { status: answer, headers: { 'Content-Type': 'text/html' } });
+  } });
+  withRewriter(t);
+  const value = { head: '<title>GM Magnus Carlsen</title>', markup: '' };
+  const page = path => ({ source: new URL(path, 'https://chessever.com'), metadataOnly: true, title: 'Page' });
+  const profile = { canonical: 'https://chessever.com/player/magnus-carlsen/1503014', identity: '1503014' };
+  const kinds = {
+    player: [profile.canonical, answer => loadPlayerDocument(site(answer), profile, true)],
+    event: ['/events/tata-steel', answer => loadPageDocument(site(answer), page('/events/tata-steel'))],
+    watch: ['/watch', answer => loadPageDocument(site(answer), page('/watch'))],
+    page: ['/app/events', answer => loadPageDocument(site(answer), page('/app/events'))],
+    document: ['/collections/book', answer => loadPageDocument(site(answer), page('/collections/book'))],
+  };
+  for (const [kind, [path, load]] of Object.entries(kinds)) {
+    const source = new URL(path, 'https://chessever.com');
+    const cache = new MemoryCache();
+    now = start;
+    await cachedPageHead(kind, source, async () => value, context(), cache);
+    now = start + later;
+    for (const failure of [500, 503, 'timeout']) {
+      const ctx = context();
+      assert.deepEqual(await cachedPageHead(kind, source, () => load(failure), ctx, cache), value);
+      await ctx.settle();
+      assert.equal(cache.entries.size, 1, `${kind} ${failure}`);
+    }
+    const ctx = context();
+    await cachedPageHead(kind, source, () => load(404), ctx, cache);
+    await ctx.settle();
+    assert.equal(cache.entries.size, 0, kind);
+    // The next visit no longer names the withdrawn page's old head.
+    const fallback = { head: '<title>Address</title>' };
+    assert.equal(await cachedPageHead(kind, source, () => load(404), context(), cache, fallback), fallback);
+  }
+});
+
+test('a page the website could not read just now keeps its copy', async () => {
+  // A collection it cannot load answers 200 with a bare noindex head.
+  const cache = new MemoryCache();
+  const source = new URL('https://chessever.com/collections/book');
+  const value = { head: '<title>Book</title>' };
+  const real = Date.now;
+  try {
+    await cachedPageHead('document', source, async () => value, context(), cache);
+    const start = real();
+    Date.now = () => start + later;
+    const ctx = context();
+    await cachedPageHead('document', source, async () => missingPage(), ctx, cache);
+    await ctx.settle();
+    assert.deepEqual(await cachedPageHead('document', source, async () => ({}), context(), cache), value);
+  } finally {
+    Date.now = real;
   }
 });
