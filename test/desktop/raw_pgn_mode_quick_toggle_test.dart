@@ -21,6 +21,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _user = '11111111-2222-4333-8444-555555555555';
+const _other = '99999999-2222-4333-8444-555555555555';
 const _signedIn = DesktopAccountIdentity(userId: _user, generation: 1);
 const _guest = DesktopAccountIdentity(
   userId: _user,
@@ -56,6 +57,8 @@ class _Identity extends DesktopAccountIdentityNotifier {
 
   @override
   DesktopAccountIdentity build() => initial;
+
+  void become(DesktopAccountIdentity next) => state = next;
 }
 
 /// The device's board settings, without the on-device cache.
@@ -249,6 +252,149 @@ void main() {
       expect(remote, isTrue);
       expect(local, isTrue);
     });
+  });
+
+  group('a value is only written for the account that chose it', () {
+    const signedOut = DesktopAccountIdentity(generation: 2);
+    const signedInOther = DesktopAccountIdentity(userId: _other, generation: 3);
+
+    void become(ProviderContainer container, DesktopAccountIdentity next) =>
+        (container.read(desktopAccountIdentityProvider.notifier) as _Identity)
+            .become(next);
+
+    /// The first account turns raw PGN on, then signs out.
+    Future<(ProviderContainer, _Store, AccountBoolSync)> firstReader() async {
+      final store = _Store();
+      final container = _container(
+        store: store,
+        settings: _Settings(const BoardSettingsNew()),
+      );
+      await container.read(boardSettingsProviderNew.future);
+      final sync = container.read(rawPgnModeSyncProvider);
+      await pumpEventQueue();
+      store.reads.last.complete(false);
+      await sync.idle();
+      await container
+          .read(boardSettingsProviderNew.notifier)
+          .toggleRawPgnMode(true);
+      await pumpEventQueue();
+      await sync.idle();
+      expect(store.writes, [(_user, true)]);
+      store.writes.clear();
+      become(container, signedOut);
+      await pumpEventQueue();
+      return (container, store, sync);
+    }
+
+    for (final stored in [false, null]) {
+      test(
+        'the next account to sign in keeps its own value ($stored)',
+        () async {
+          final (container, store, sync) = await firstReader();
+          become(container, signedInOther);
+          await pumpEventQueue();
+          store.reads.last.complete(stored);
+          await sync.idle();
+          await pumpEventQueue();
+          expect(store.writes, isEmpty);
+          expect(_raw(container), isFalse);
+
+          // Its own flip still reaches it.
+          await container
+              .read(boardSettingsProviderNew.notifier)
+              .toggleRawPgnMode(true);
+          await pumpEventQueue();
+          await sync.idle();
+          expect(store.writes, [(_other, true)]);
+        },
+      );
+    }
+
+    test('also when that account signs in after a restart', () async {
+      await firstReader();
+      final store = _Store();
+      final container = _container(
+        store: store,
+        settings: _Settings(const BoardSettingsNew(rawPgnMode: true)),
+        identity: signedInOther,
+      );
+      await container.read(boardSettingsProviderNew.future);
+      final sync = container.read(rawPgnModeSyncProvider);
+      await pumpEventQueue();
+      store.reads.single.complete(false);
+      await sync.idle();
+      expect(store.writes, isEmpty);
+      expect(_raw(container), isFalse);
+    });
+
+    test('a value from before the sync is not the next sign-in\'s', () async {
+      final store = _Store();
+      final container = _container(
+        store: store,
+        settings: _Settings(const BoardSettingsNew(rawPgnMode: true)),
+        identity: signedOut,
+      );
+      await container.read(boardSettingsProviderNew.future);
+      final sync = container.read(rawPgnModeSyncProvider);
+      await pumpEventQueue();
+      become(container, signedInOther);
+      await pumpEventQueue();
+      store.reads.single.complete(null);
+      await sync.idle();
+      expect(store.writes, isEmpty);
+      expect(_raw(container), isFalse);
+    });
+
+    test('the same account signing back in keeps its choice', () async {
+      final (container, store, sync) = await firstReader();
+      become(container, _signedIn);
+      await pumpEventQueue();
+      store.reads.last.complete(true);
+      await sync.idle();
+      expect(_raw(container), isTrue);
+      expect(store.writes, isEmpty);
+    });
+  });
+
+  group('a newer choice on the phone is not reverted', () {
+    /// No row yet; on here (written), then off on the phone.
+    Future<void> phoneTurnsItOff({required bool flipDuringPull}) async {
+      final store = _Store();
+      final container = _container(
+        store: store,
+        settings: _Settings(const BoardSettingsNew()),
+      );
+      await container.read(boardSettingsProviderNew.future);
+      final sync = container.read(rawPgnModeSyncProvider);
+      await pumpEventQueue();
+      if (!flipDuringPull) {
+        store.reads.last.complete(null);
+        await sync.idle();
+      }
+      await container
+          .read(boardSettingsProviderNew.notifier)
+          .toggleRawPgnMode(true);
+      await pumpEventQueue();
+      if (flipDuringPull) store.reads.last.complete(null);
+      await sync.idle();
+      expect(store.writes, [(_user, true)]);
+
+      sync.pullAgain();
+      await pumpEventQueue();
+      store.reads.last.complete(false);
+      await sync.idle();
+      expect(_raw(container), isFalse);
+      expect(store.writes, [(_user, true)]);
+    }
+
+    test(
+      'after an account with no row',
+      () => phoneTurnsItOff(flipDuringPull: false),
+    );
+    test(
+      'after a flip made during the first pull',
+      () => phoneTurnsItOff(flipDuringPull: true),
+    );
   });
 
   group('the in-game switch', () {

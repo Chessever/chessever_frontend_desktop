@@ -14,11 +14,16 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/widgets/library/game_video_submission.dart';
+
 import 'dart:async';
+
 import 'package:chessever/desktop/auth/visitor_nudge.dart';
 import 'package:chessever/desktop/auth/web_game_view.dart';
+
 import 'dart:convert';
+
 import '../state/event_player_board_games.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -1774,6 +1779,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     // Turning raw PGN mode on while the cursor sits in a side line moves it
     // to the mainline move the line branches from, so the board never shows
     // a position the notation hides. The game itself is not touched.
+    final rawPgnDrawings = useRef(RawPgnDrawings());
     final previousRawPgnMode = useRef<bool?>(null);
     useEffect(() {
       final wasOn = previousRawPgnMode.value;
@@ -7671,13 +7677,17 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 : const <cg.Shape>[],
                         onGraphicCommentaryChanged:
                             showBoardMoveDecorations
-                                ? (shapes) => setMoveGraphicCommentary(
+                                ? (shapes, before) => setMoveGraphicCommentary(
                                   pointer.value,
-                                  // Arrows hidden by raw PGN mode cannot be
-                                  // seen, so they are never erased: a shape
-                                  // drawn meanwhile joins them.
                                   notationRawPgnMode
-                                      ? {...storedPgnShapes, ...shapes}
+                                      ? rawPgnDrawings.value.merge(
+                                        move:
+                                            '${chessGame.value.gameId}:'
+                                            '${pointer.value.join('.')}',
+                                        stored: storedPgnShapes,
+                                        shapes: shapes,
+                                        before: before,
+                                      )
                                       : shapes,
                                 )
                                 : null,
@@ -10160,7 +10170,45 @@ String _pgnAnnotationColorCode(Color color) {
   if (color == AnnotationColor.red.color) return 'R';
   if (color == AnnotationColor.blue.color) return 'B';
   if (color == AnnotationColor.yellow.color) return 'Y';
+  // A shape read from the PGN is written back with its own letter.
+  for (final code in const ['R', 'B', 'Y', 'O']) {
+    if (color == _pgnAnnotationColor(code)) return code;
+  }
   return 'G';
+}
+
+/// What a move's graphic commentary becomes when the reader draws or erases
+/// in raw PGN mode, which hides the shapes stored in the game. Those cannot
+/// be seen, so they are never erased; the reader's own drawings are.
+@visibleForTesting
+class RawPgnDrawings {
+  /// Hidden shapes the reader drew over, by move: erasing the drawing leaves
+  /// the hidden one.
+  final Map<String, Set<String>> _drawnOver = <String, Set<String>>{};
+
+  Set<cg.Shape> merge({
+    required String move,
+    required Iterable<cg.Shape> stored,
+    required Set<cg.Shape> shapes,
+    required Set<cg.Shape> before,
+  }) {
+    // Compared as PGN writes them: a drawn shape and the same one read back
+    // from the game differ in shade.
+    Set<String> codes(Iterable<cg.Shape> of) => {
+      for (final shape in of) ..._pgnGraphicDirectivesFromShapes({shape}),
+    };
+    final shown = codes(before);
+    final now = codes(shapes);
+    final drawnOver = _drawnOver.putIfAbsent(move, () => <String>{});
+    drawnOver.addAll(now.difference(shown).intersection(codes(stored)));
+    final erased = shown.difference(now).difference(drawnOver);
+    drawnOver.removeAll(shown.difference(now));
+    final merged = <String, cg.Shape>{
+      for (final shape in stored.followedBy(shapes))
+        for (final code in codes([shape])) code: shape,
+    }..removeWhere((code, _) => erased.contains(code));
+    return merged.values.toSet();
+  }
 }
 
 String? _insertedLineSourceComment(String? sourceLabel) {
@@ -11751,7 +11799,7 @@ class _BoardArea extends ConsumerWidget {
   final ValueChanged<double> onBoardSizeChanged;
   final VoidCallback onBoardSizeReset;
   final VoidCallback onBoardSizeChangeEnd;
-  final ValueChanged<Set<cg.Shape>>? onGraphicCommentaryChanged;
+  final GraphicCommentaryChanged? onGraphicCommentaryChanged;
 
   /// Reports [desktopBoardColumnFitWidth] for the current height and board
   /// size, so the pane can lend the board column's dead space to the
@@ -12214,17 +12262,14 @@ class _BoardArea extends ConsumerWidget {
 
               void clearGraphicCommentaryForCurrentPosition() {
                 final positionKey = _fenPositionKey(fen);
-                final hasShapes =
-                    ref
-                        .read(boardAnnotationsProvider(tabId))
-                        .shapesForPosition(positionKey)
-                        .isNotEmpty ||
-                    pgnShapes.isNotEmpty;
-                if (!hasShapes) return;
+                final before = ref
+                    .read(boardAnnotationsProvider(tabId))
+                    .shapesForPosition(positionKey);
+                if (before.isEmpty && pgnShapes.isEmpty) return;
                 ref
                     .read(boardAnnotationsProvider(tabId).notifier)
                     .clear(positionKey: positionKey);
-                onGraphicCommentaryChanged?.call(const <cg.Shape>{});
+                onGraphicCommentaryChanged?.call(const <cg.Shape>{}, before);
               }
 
               return Listener(
@@ -12651,7 +12696,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
   final NormalMove? promotionMove;
   final void Function(Role? role) onPromotionSelection;
   final List<cg.Shape> pgnShapes;
-  final ValueChanged<Set<cg.Shape>>? onGraphicCommentaryChanged;
+  final GraphicCommentaryChanged? onGraphicCommentaryChanged;
   final LichessMoveAnnotation? boardAnnotation;
   final NagDisplay? boardAnnotationGlyph;
   final Square? boardAnnotationSquare;
@@ -12733,6 +12778,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
 
     void projectAnnotation(Square from, Square to, AnnotationColor color) {
       final notifier = ref.read(boardAnnotationsProvider(tabId).notifier);
+      final before = ref
+          .read(boardAnnotationsProvider(tabId))
+          .shapesForPosition(positionKey);
       if (from == to) {
         notifier.toggleCircle(from, color, positionKey: positionKey);
       } else {
@@ -12742,6 +12790,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
         ref
             .read(boardAnnotationsProvider(tabId))
             .shapesForPosition(positionKey),
+        before,
       );
     }
 
@@ -12945,17 +12994,17 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     pictureInPictureControl: pictureInPictureControl,
                     onProjectedAnnotation: projectAnnotation,
                     onPresentationPrimaryInput: () {
-                      final hasShapes =
-                          ref
-                              .read(boardAnnotationsProvider(tabId))
-                              .shapesForPosition(positionKey)
-                              .isNotEmpty ||
-                          pgnShapes.isNotEmpty;
-                      if (!hasShapes) return;
+                      final before = ref
+                          .read(boardAnnotationsProvider(tabId))
+                          .shapesForPosition(positionKey);
+                      if (before.isEmpty && pgnShapes.isEmpty) return;
                       ref
                           .read(boardAnnotationsProvider(tabId).notifier)
                           .clear(positionKey: positionKey);
-                      onGraphicCommentaryChanged?.call(const <cg.Shape>{});
+                      onGraphicCommentaryChanged?.call(
+                        const <cg.Shape>{},
+                        before,
+                      );
                     },
                     onPresentationStep: onWheelStep,
                     onPresentationJump: onPresentationJump,

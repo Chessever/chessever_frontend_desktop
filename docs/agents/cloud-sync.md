@@ -2,7 +2,8 @@
 
 Three features share account data with the phone app (`chessever-frontend`).
 The tables and their migrations live in the phone repo; this app owns none of
-them. Each sync starts from `DesktopShell`, main window only.
+them. Each sync starts from `DesktopShell`, main window only
+(Raw PGN and Toby also run in detached board windows).
 
 ## Prep profiles
 
@@ -101,3 +102,12 @@ phone's My Space, in the phone's two stores.
 - The For You event filter makes a draft card; kept criteria show only their
   kept card. In the browser a signed-out visitor sees the draft, and a star or
   pin asks for an account first.
+
+## Raw PGN and Toby switches
+
+Both are columns of `user_engine_settings`, kept in step by
+`lib/desktop/state/account_bool_sync.dart`. The device holds one copy whoever
+is signed in, so `account_bool_device_record.dart` stores which account that
+copy belongs to. Push a value only for the account that chose it: another
+reader's value, or one chosen signed out, gives way to the account's own value
+or the default.

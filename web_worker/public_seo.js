@@ -116,6 +116,12 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
   };
 }
 
+// `missing` also covers a page the website could not read just now, which it
+// answers with 200 and a bare noindex head. Only its real 404 is `gone`.
+export function gonePage() {
+  return { ...missingPage(), gone: true };
+}
+
 export function missingPage() {
   return { markup: '', robots: 'noindex, nofollow', head: '<title>ChessEver</title><meta name="robots" content="noindex, nofollow">', missing: true };
 }

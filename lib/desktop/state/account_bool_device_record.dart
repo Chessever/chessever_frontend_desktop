@@ -1,0 +1,88 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Whose value the device holds. The device keeps one copy of each account
+/// setting, whoever is signed in, so the copy alone cannot say who chose it:
+/// without this record one reader's choice would be written to the next
+/// account that signs in here.
+///
+/// The owner is the account that chose the value or that it was read from. A
+/// value chosen with nobody signed in belongs to no account. Accounts that
+/// have already answered once are remembered too, for settings whose device
+/// choice wins over the account a single time.
+class AccountBoolDeviceRecord {
+  AccountBoolDeviceRecord({this.ownerKey, this.answeredKey});
+
+  /// Preference keys; null keeps that part in memory only.
+  final String? ownerKey;
+  final String? answeredKey;
+
+  static const String _nobody = '';
+
+  /// Null until loaded, or when the record cannot be read: nobody's.
+  String? _owner;
+  final Set<String> _answered = <String>{};
+  SharedPreferences? _preferences;
+  Future<void>? _loading;
+
+  /// Reads the record once. A device value older than the record itself
+  /// belongs to [current], the account this window STARTED with, because
+  /// that reader has been using it. It never belongs to an account that
+  /// signs in later, nor to one the device had not heard from while it had
+  /// already heard from others.
+  Future<void> load(String? current) => _loading ??= _load(current);
+
+  Future<void> _load(String? current) async {
+    try {
+      if (ownerKey != null || answeredKey != null) {
+        final preferences = await SharedPreferences.getInstance();
+        _preferences = preferences;
+        if (answeredKey case final key?) {
+          _answered.addAll(preferences.getStringList(key) ?? const <String>[]);
+        }
+        if (ownerKey case final key?) _owner ??= preferences.getString(key);
+      }
+    } catch (error) {
+      // Unknown owner: the value is kept off every account.
+      debugPrint('Setting owner could not be read: $error');
+      _loading = null;
+      return;
+    }
+    if (_owner != null) return;
+    final known =
+        current != null && (_answered.isEmpty || _answered.contains(current));
+    setOwner(known ? current : null);
+  }
+
+  bool isOwnedBy(String account) => _owner == account;
+
+  /// The device value now belongs to [account]; null for nobody.
+  void setOwner(String? account) {
+    final next = account ?? _nobody;
+    if (_owner == next) return;
+    _owner = next;
+    final key = ownerKey;
+    if (key != null) _save((preferences) => preferences.setString(key, next));
+  }
+
+  /// Marks that [account] and this device have exchanged a value. True the
+  /// first time.
+  bool markAnswered(String account) {
+    if (!_answered.add(account)) return false;
+    final key = answeredKey;
+    if (key != null) {
+      _save(
+        (preferences) => preferences.setStringList(key, _answered.toList()),
+      );
+    }
+    return true;
+  }
+
+  Future<void> _save(Future<bool> Function(SharedPreferences) write) async {
+    try {
+      await write(_preferences ??= await SharedPreferences.getInstance());
+    } catch (error) {
+      debugPrint('Setting owner could not be saved: $error');
+    }
+  }
+}

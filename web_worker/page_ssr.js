@@ -1,4 +1,4 @@
-import { collectPublicHead, missingPage } from './public_seo.js';
+import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -445,14 +445,15 @@ export async function loadPageDocument(site, page) {
     const missing = response.status === 404;
     if (missing && !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return missingPage();
+      return gonePage();
     }
     if ((!response.ok && !missing) || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
       return { skipCard: response.status < 500, markup: preview(page, null, await listing) };
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl);
-    if (missing || content.seo?.missing) return missingPage();
+    if (missing) return gonePage();
+    if (content.seo?.missing) return missingPage();
     return {
       ...content.seo,
       schema: content.schema,
