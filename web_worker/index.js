@@ -10,7 +10,7 @@ import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
-import { eventDocument, eventSummary, loadEventDocument } from './events_ssr.js';
+import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
@@ -328,7 +328,14 @@ async function serveAppDocument(request, url, env, ctx) {
   if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
   if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
   asset.headers.append('Vary', 'User-Agent');
-  if (head) return previewHeaders(new Response(null, asset));
+  if (head) {
+    if (event?.view) {
+      const seo = await tabVerdict(event);
+      if (seo?.empty) asset.headers.set('X-Robots-Tag', 'noindex, follow');
+      if (seo) asset.headers.set('Link', `<${tabCanonical(event, seo)}>; rel="canonical"`);
+    }
+    return previewHeaders(new Response(null, asset));
+  }
 
   // Start the catalog read alongside the Next.js metadata read. The latter
   // is shared with the archive preview and never forwards browser cookies.
@@ -383,12 +390,18 @@ async function serveAppDocument(request, url, env, ctx) {
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
     const result = await document;
-    const { canonical: target, robots } = result;
+    let { canonical: target, robots } = result;
     // The country preview streams its CollectionPage with the visible rows. There is
     // no FAQ in the app preview, so only retain the upstream breadcrumbs.
     const schema = country?.description ? result.schema?.filter(node => node['@type'] === 'BreadcrumbList') : result.schema;
     let card = result.head || (crawler && publicPage && !result.missing &&
       (countryHead || (!result.skipCard && fallbackHead(publicPage))));
+    // Only tab previews need their content before committing the headers.
+    // The directory and landing page still stream immediately.
+    if (event?.view && !result.missing) {
+      const seo = await tabVerdict(event, eventMarkup, ctx);
+      ({ head: card, canonical: target, robots } = eventTabHead(event, result, card || fallbackHead(publicPage), seo));
+    }
     if (country?.description && crawler && card) {
       // Crawlers already wait for the table. Use its description even if a
       // new list arrived during the independently cached head's lifetime.
@@ -442,7 +455,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Home sends its heading and description with the loader; only the event
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
-  const markup = country ? standings.then(result => result.markup) : event ? eventMarkup
+  const markup = country ? standings.then(result => result.markup) : event ? eventMarkup.then(preview => preview.markup || '')
     : home ? loadHomeCards(site, page)
       : document.then(result => result.markup);
   const encoder = new TextEncoder();

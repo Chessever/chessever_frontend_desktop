@@ -1,3 +1,4 @@
+import { boardPrizes, pairings, playerStandings } from './event_coverage.js';
 import { liveBoards } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, sized } from './app_shell.js';
 
@@ -163,7 +164,8 @@ function directory(data, query) {
 }
 
 function eventFacts(card, showState = true) {
-  const dates = card.end && card.end !== card.start ? [card.start, card.end].filter(Boolean).join(' – ') : card.start;
+  const start = card.start || card.startsAt?.slice(0, 10);
+  const dates = card.end && card.end !== start ? [start, card.end].filter(Boolean).join(' – ') : start;
   const facts = [showState && Object.hasOwn(STATES, card.state) && STATES[card.state], dates, card.location].filter(Boolean);
   return facts.length ? `<p>${facts.map(escape).join(' · ')}</p>` : '';
 }
@@ -254,25 +256,109 @@ async function relatedSection(site, event, data, section) {
       return null;
     }
     const related = await boundedJson(response, section === 'games' ? 4_000_000 : 1_000_000);
+    // A mismatched edition cannot supply content for this page. Reserve
+    // null for transport failures so they don't suppress indexing.
     if (related.card?.slug !== data.card.slug || related.tour !== data.tour ||
-        related.edition !== data.edition) return null;
-    return { data: related, query };
+        related.edition !== data.edition) return undefined;
+    return related;
   } catch {
     return null;
   }
 }
 
-async function standings(site, event, data) {
-  if (event.combined || !data.tour || !data.sections.includes('results')) return '';
-  const results = await relatedSection(site, event, data, 'results');
-  if (!results) return '';
-  const rows = list(results.data.entries).filter(row => row?.group === 'standings');
-  return eventRows(rows, eventPath(data.card.slug), results.query);
+function roster(data) {
+  const players = data?.players;
+  const entries = list(players?.sections).flatMap(section => {
+    const people = list(section?.players).filter(player => player?.name).map(player => ({
+      title: player.name, description: [player.title, player.rating, player.federation].filter(Boolean).join(' · '),
+    }));
+    return section?.name && people.length ? [{ title: section.name }, ...people] : people;
+  });
+  if (entries.length) return entries;
+  if (players?.named) return [{ title: 'Players', description: players.named }];
+  return list(data?.entries).filter(row => row?.group === 'roster' || (row?.title === 'Players' && row.description));
+}
+
+async function standingsPreview(site, event, data, render) {
+  const sections = ['about', 'players', 'schedule'].filter(key => data.sections.includes(key));
+  const reads = await Promise.all(sections.map(key => relatedSection(site, event, data, key)));
+  const section = key => reads[sections.indexOf(key)];
+  const facts = list(section('about')?.entries).filter(row =>
+    row?.group === 'facts' && ['Format', 'Time control'].includes(row.title) && row.description);
+  const people = roster(section('players')).slice(0, 20);
+  const dates = list(section('schedule')?.entries).filter(row => row?.group === 'schedule' && row.title);
+  const context = render(facts) + (people.length ? '<h3>Players</h3>' + render(people) : '') +
+    (dates.length ? '<h3>Schedule</h3>' + render(dates) : '');
+  const start = data.card.start || data.card.startsAt;
+  return {
+    html: '<section class="panel"><p>' +
+      '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+      '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> ' +
+      'Standings will be available after the event starts.</p></section>' + context,
+    published: Boolean(start && (people.length || dates.length)),
+    unavailable: reads.includes(null),
+  };
+}
+
+async function tabContent(site, event, data, selection) {
+  const { view } = event;
+  const path = eventPath(data.card.slug);
+  const render = rows => eventRows(rows, path, selection);
+  const entries = list(data.entries).filter(row => row?.title);
+  const upcoming = !['live', 'past'].includes(data.card.state);
+  if (!view) {
+    const boards = data.initialSection === 'games' ? await liveBoards(site, data, event) : '';
+    return { html: boards + render(entries) };
+  }
+  if (view === 'standings' && upcoming) return standingsPreview(site, event, data, render);
+  if (!data.sections.includes(event.section) && !(view === 'players' && data.hasPlayerRoster)) return { html: '', published: false };
+  let html = '';
+  switch (view) {
+    case 'about':
+      html = render(entries);
+      break;
+    case 'players':
+      html = render(roster(data));
+      break;
+    case 'schedule':
+      html = render(entries.filter(row => row.group === 'schedule' || row.description));
+      break;
+    case 'news':
+      html = render(entries.filter(row => row.group === 'news' && row.href));
+      break;
+    case 'results': {
+      if (upcoming) break;
+      const published = entries.filter(row => row.description || row.href || list(row.cells).length);
+      const duplicate = data.tour && data.sections.includes('games') && published.length > 0 &&
+        published.every(row => row.group === 'standings');
+      return { html: render(published), published: !!published.length, duplicate };
+    }
+    case 'standings': {
+      if (event.combined || !data.tour || !data.sections.includes('results')) break;
+      const results = await relatedSection(site, event, data, 'results');
+      if (!results) return { html: '', published: false, unavailable: results === null };
+      html = render(list(results.entries).filter(row => row?.group === 'standings' && list(row.cells).length));
+      break;
+    }
+    case 'board-prizes':
+      if (!upcoming) html = boardPrizes(data.boardPrizes);
+      break;
+    case 'player-standings':
+      if (!upcoming && !event.combined && list(data.coverage).includes('players')) html = await playerStandings(data.tour);
+      break;
+    case 'bracket':
+      if (list(data.coverage).includes('bracket')) html = await pairings(data, event);
+      break;
+    case 'games':
+      html = await liveBoards(site, data, event) || await pairings(data, event);
+      break;
+  }
+  return { html: html ?? '', published: !!html, unavailable: html === null };
 }
 
 async function detail(data, event, site) {
   const path = eventPath(data?.card?.slug);
-  if (!path || typeof data.card.title !== 'string' || !Array.isArray(data.sections)) return '';
+  if (!path || typeof data.card.title !== 'string' || !Array.isArray(data.sections)) return {};
   const sections = data.sections.filter(key => Object.hasOwn(SECTIONS, key));
   const selected = sections.includes(event.section) ? event.section : data.initialSection;
   const query = event.endpoint.searchParams;
@@ -296,11 +382,12 @@ async function detail(data, event, site) {
   const hasGames = sections.includes('games');
   // The landing page can name just some panels. Supplement those links
   // from the same edition and tour without changing the visible tabs.
+  const content = tabContent(site, event, data, selection);
   const available = new Set(coverage);
   let gamesData;
   if (hasGames && event.section !== 'games' &&
       [...GAME_PANELS.keys()].some(view => view !== 'standings' && !available.has(coverageTab(view)))) {
-    gamesData = (await relatedSection(site, event, data, 'games'))?.data;
+    gamesData = await relatedSection(site, event, data, 'games');
     for (const tab of list(gamesData?.coverage)) available.add(tab);
   }
   if (hasGames) {
@@ -351,26 +438,27 @@ async function detail(data, event, site) {
     if (coverage.includes(query.get('tab'))) next.set('tab', query.get('tab'));
     return route('games', next);
   }) : '';
-  const showStandings = active === 'standings' && label === 'Standings';
-  const boards = pendingStandings
-    ? '<section class="panel"><h2>Standings</h2><p>' +
-      '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
-      '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> ' +
-      'Standings will be available after the event starts.</p></section>'
-    : showStandings ? await standings(site, event, data)
-    : games ? await liveBoards(site, data, event) : '';
+  const { html, published, unavailable, duplicate } = await content;
+  const seo = {
+    name: data.card.title, start: data.card.start || data.card.startsAt?.slice(0, 10),
+    upcoming, duplicate, slug: data.card.slug,
+    empty: published === false && !unavailable && !data.incompleteBroadcast &&
+      !(event.view === 'news' && data.partnerNewsUnavailable),
+  };
+  const heading = GAME_PANELS.get(event.view) ?? SECTIONS[event.view];
   const tools = editions + tour + rounds;
-  return `<div class="toolbar"><div><h1>${escape(data.card.title)}</h1>${eventFacts(data.card)}</div>` +
+  const body = `<div class="toolbar"><div><h1>${escape(data.card.title)}</h1>${eventFacts(data.card)}</div>` +
     `${link('events', 'All events')}</div>` +
     (tabs ? `<nav aria-label="Event sections">${tabs}</nav>` : '') +
     (tools ? `<div class="toolbar">${tools}</div>` : '') +
-    (boards || (games && !data.entries?.length && !query.has('tab') ? `<ul>${list(data.rounds).map(round => {
+    (heading ? `<h2>${heading}</h2>` : '') +
+    (html || (games && !data.entries?.length && !query.has('tab') ? `<ul>${list(data.rounds).map(round => {
       const next = new URLSearchParams(selection);
       next.set('round', round.id);
       return `<li>${link(route('games', next), round.title, query.get('round') === round.id)}</li>`;
     }).join('')}</ul>` : '')) +
-    (pendingStandings || (showStandings && boards) ? '' : eventRows(data.entries, path, selection)) +
     (records.length ? `<p>${records.join(' · ')}</p>` : '');
+  return { body, seo };
 }
 
 export async function loadEventDocument(site, event, document) {
@@ -380,22 +468,96 @@ export async function loadEventDocument(site, event, document) {
     }));
     if (!response.ok) {
       await response.body?.cancel();
-      return '';
+      return {};
     }
     const data = await boundedJson(response, 4_000_000);
-    const markup = event.endpoint.pathname.endsWith('/directory')
-      ? directory(data, event.endpoint.searchParams) : await detail(data, event, site);
-    if (!markup) return '';
+    const preview = event.endpoint.pathname.endsWith('/directory')
+      ? { body: directory(data, event.endpoint.searchParams) } : await detail(data, event, site);
+    if (!preview.body) return {};
 
     // Filtered directories intentionally omit JSON-LD. Only synthesize
     // breadcrumbs when the website preview itself was unavailable.
-    const seo = await document;
-    const breadcrumbs = seo?.head || seo?.schema?.length ? '' : eventBreadcrumbs(data, event);
-    return appShell('/events', data.card?.title ?? 'Events', markup) + breadcrumbs +
+    const metadata = await document;
+    const breadcrumbs = metadata?.head || metadata?.schema?.length ? '' : eventBreadcrumbs(data, event);
+    const markup = appShell('/events', data.card?.title ?? 'Events', preview.body) + breadcrumbs +
       `<script type="application/json" id="events-bootstrap" data-api="${escape(event.endpoint.href)}"` +
       ` data-rendered-at="${Date.now()}">${scriptJson(data)}</script>`;
+    return { markup, seo: preview.seo };
   } catch {
     // A missing event or failed API leaves the normal Flutter startup intact.
-    return '';
+    return {};
+  }
+}
+
+const TAB_COPY = {
+  about: 'Tournament overview and event details',
+  players: 'Participating chess players',
+  schedule: 'Round dates and start times',
+  games: 'Chess games and round pairings',
+  standings: 'Tournament rankings and scores',
+  results: 'Tournament results',
+  news: 'Published news and reports',
+  bracket: 'Knockout bracket and match pairings',
+  'board-prizes': 'Individual rankings and performances by board',
+  'player-standings': 'Individual player rankings and scores',
+};
+
+// Work on the sanitized head only. Preserve publisher, image, and schema
+// metadata even when the website supplied a generic Games share card.
+export function eventTabHead(event, result, card, seo) {
+  const slug = event.endpoint.searchParams.get('slug');
+  const root = PUBLIC_SITE + '/events/' + slug;
+  const item = list(result.schema).find(node => ['SportsEvent', 'EventSeries'].includes(node?.['@type']) && node.url === root);
+  const name = seo?.name || (typeof item?.name === 'string' && item.name.trim()) ||
+    slug.replaceAll('-', ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
+  const label = GAME_PANELS.get(event.view) ?? SECTIONS[event.view];
+  const title = name + ' – ' + label;
+  const start = seo?.start || item?.startDate;
+  const description = event.view === 'standings' && seo?.upcoming
+    ? `${name}${start ? ' starts on ' + start : ''}. Standings will be available after the event starts.`
+    : `${TAB_COPY[event.view]} for ${name}${start ? ' (' + start + ')' : ''}.`;
+  const canonical = tabCanonical(event, seo);
+  const robots = result.robots || (seo?.empty ? 'noindex, follow' : undefined);
+  let head = card.replace(/<title>[^<]*<\/title>|<link rel="canonical"[^>]*>/g, '')
+    .replace(/<meta (?:name|property)="(?:(?:og:|twitter:)?description|(?:og:|twitter:)title|og:url)"[^>]*>/g, '');
+  if (robots) head = head.replace(/<meta name="(?:robots|googlebot)"[^>]*>/g, '') +
+    `<meta name="robots" content="${escape(robots)}">`;
+  head += `<title>${escape(title)} | ChessEver</title><link rel="canonical" href="${escape(canonical)}">` +
+    `<meta name="description" content="${escape(description)}"><meta property="og:url" content="${escape(canonical)}">` +
+    ['og', 'twitter'].map(key => {
+      const attr = key === 'og' ? 'property' : 'name';
+      return `<meta ${attr}="${key}:title" content="${escape(title)}">` +
+        `<meta ${attr}="${key}:description" content="${escape(description)}">`;
+    }).join('');
+  return { head, canonical, robots };
+}
+
+// Share the latest content verdict with lightweight browser and HEAD requests.
+// Neither starts a catalog read. Keep the verdict separate from the website
+// head, which can outlive a round or the start of play by many hours.
+export function tabCanonical(event, seo) {
+  if (!seo) return event.canonical;
+  const base = PUBLIC_SITE + '/events/' + seo.slug;
+  return event.view === 'about' ? base : base + '/' + (seo.duplicate ? 'standings' : event.view);
+}
+
+export async function tabVerdict(event, preview, ctx) {
+  const cache = globalThis.caches?.default;
+  const key = PUBLIC_SITE + '/.chessever-apex-cache/event-tab/v1/' + event.view +
+    '/' + Number(event.combined) + event.endpoint.search;
+  if (preview) {
+    const { seo } = await preview;
+    if (seo && cache && key.length <= 2048) {
+      ctx?.waitUntil?.(cache.put(key, Response.json(seo, {
+        headers: { 'Cache-Control': 'public, max-age=30' },
+      })).catch(() => {}));
+    }
+    return seo;
+  }
+  if (!cache || key.length > 2048) return;
+  try {
+    return await (await cache.match(key))?.json();
+  } catch {
+    return undefined;
   }
 }
