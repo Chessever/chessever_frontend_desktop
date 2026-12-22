@@ -1,0 +1,11 @@
+# Tests that already fail on main in .github/workflows/tests.yml (Ubuntu).
+# Anything that fails and is not listed here turns the run red.
+#
+#   fail <file> :: <test name>    fails every time
+#   flaky <file> :: <test name>   fails sometimes
+#   hang <file>                   never finishes; run alone with a time limit
+#
+# Remove a line when its test is fixed. Never add one to get a branch green:
+# a new line needs a run of main that shows the same failure.
+hang test/desktop/steady_engine_session_test.dart
+hang test/widgets/raster_country_flag_test.dart
