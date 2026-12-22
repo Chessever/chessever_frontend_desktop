@@ -184,11 +184,7 @@ void main() {
       );
       expect(notation.userNags[0], contains(16));
 
-      // The first board in a process keeps trying an engine that is not here.
-      await tester.pumpWidget(const SizedBox());
-      for (var minute = 0; minute < 5; minute++) {
-        await tester.pump(const Duration(minutes: 1));
-      }
+      await _closeBoard(tester);
     },
   );
 
@@ -280,6 +276,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(railListenCount, 2);
+    await _closeBoard(tester);
   });
 }
 
@@ -433,5 +430,13 @@ class _TestGameStreamRepository extends GameStreamRepository {
     String tourId,
   ) {
     return updates;
+  }
+}
+
+/// A board keeps trying to start an engine, which is not here; let it give up.
+Future<void> _closeBoard(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  for (var minute = 0; minute < 5; minute++) {
+    await tester.pump(const Duration(minutes: 1));
   }
 }
