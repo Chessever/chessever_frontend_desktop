@@ -40,6 +40,7 @@ import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/web/broadcast_video_frame.dart';
 
@@ -245,9 +246,65 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   );
   StreamSound? _sound;
 
-  /// Native players only: the embed page's player as it reports itself.
-  StreamSoundReader _nativeSound = StreamSoundReader();
-  BroadcastVideoProvider? _nativeProvider;
+  /// The player as it reports itself, and what it was asked to do.
+  StreamSoundReader _player = StreamSoundReader();
+  BroadcastVideoProvider? _playerProvider;
+  bool _askedToPlay = true;
+
+  void _onReport(Map<Object?, Object?> report) =>
+      _onSound(_player.read(report));
+
+  void _newPlayer(BroadcastVideoProvider? provider) {
+    _player = StreamSoundReader();
+    _playerProvider = provider;
+    _onSound(null);
+  }
+
+  late Map<String, StreamLeft> _streamsLeft;
+  bool _windowVisible = true;
+  Timer? _continueTimer;
+
+  /// An event page and a board of the same event can take turns in one tab;
+  /// each keeps its own.
+  String get _leftKey =>
+      '$_tabId|${widget.eventOverview ? 'event' : 'board'}|$_storageKey';
+
+  /// Called as the stream's page leaves the screen, before the player hears
+  /// of it: Twitch pauses itself as soon as it is hidden.
+  void _rememberLeft() {
+    final streamId = _loadedStreamId;
+    if (_loadedEmbedUrl == null || streamId == null) return;
+    _streamsLeft[_leftKey] = (
+      streamId: streamId,
+      playing: _player.playing ?? _askedToPlay,
+      muted: _player.muted,
+    );
+  }
+
+  /// Back on screen with the player still there: one that paused itself goes
+  /// on. One that is gone is loaded again as it was left ([_loadEmbed]).
+  void _continueKeptPlayer() {
+    if (!_hasPreservedPlayer) return;
+    final left = _streamsLeft.remove(_leftKey);
+    if (left == null || !left.playing) return;
+    _continueTimer?.cancel();
+    // It first has to notice that it is visible again.
+    _continueTimer = Timer(const Duration(milliseconds: 400), () {
+      final provider = _playerProvider;
+      if (!mounted || !widget.active || provider == null) return;
+      if (_player.playing == false) _send(streamPlayCommands(provider));
+    });
+  }
+
+  /// True when another page took this one's place. False for a tab the viewer
+  /// picked themselves: there the stream plays on, and the speaker on its tab
+  /// says so.
+  bool get _leftForAnotherPage {
+    final tabId = _tabId;
+    if (tabId == null) return false;
+    final tabs = ref.read(desktopTabsProvider.notifier);
+    return tabs.currentState.activeId != tabId && !tabs.activeTabWasPicked;
+  }
 
   void _onSound(StreamSound? sound) {
     if (_sound == sound) return;
@@ -266,38 +323,40 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _toggleSound() {
-    final controller = _controller;
     final sound = _sound;
-    if (controller == null || sound == null) return;
-    final muted = sound == StreamSound.audible;
-    if (_nativeProvider case final provider?) {
-      for (final command in streamMuteCommands(
+    final provider = _playerProvider;
+    if (sound == null || provider == null) return;
+    _send(
+      streamMuteCommands(
         provider,
-        muted: muted,
-        turnedDown: _nativeSound.turnedDown,
-      )) {
-        final message = jsonEncode(
-          provider == BroadcastVideoProvider.youtube
-              ? jsonEncode(command)
-              : command,
-        );
-        _ignoreWebViewFailure(
-          controller.runJavaScript(
-            'document.querySelector("iframe")?.contentWindow'
-            '?.postMessage($message, "*");',
-          ),
-        );
-      }
-      return;
+        muted: sound == StreamSound.audible,
+        turnedDown: _player.turnedDown,
+      ),
+    );
+  }
+
+  void _send(List<Map<String, Object?>> commands) {
+    final controller = _controller;
+    if (controller == null) return;
+    if (kIsWeb) return sendBrowserBroadcastVideo(controller, commands);
+    for (final command in commands) {
+      final message = jsonEncode(
+        _playerProvider == BroadcastVideoProvider.youtube
+            ? jsonEncode(command)
+            : command,
+      );
+      _ignoreWebViewFailure(
+        controller.runJavaScript(
+          'document.querySelector("iframe")?.contentWindow'
+          '?.postMessage($message, "*");',
+        ),
+      );
     }
-    setBrowserBroadcastVideoMuted(controller, muted: muted);
   }
 
   void _releasePlayer(WebViewController controller) {
     releaseBrowserBroadcastVideo(controller);
-    _nativeProvider = null;
-    _nativeSound = StreamSoundReader();
-    _onSound(null);
+    _newPlayer(null);
   }
 
   static const _soundChannel = 'ChessEverStreamSound';
@@ -333,14 +392,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 ''';
 
   void _followNativeSound(WebViewController controller) {
-    if (_nativeProvider == null) return;
+    if (kIsWeb || _playerProvider == null) return;
     _ignoreWebViewFailure(controller.runJavaScript(_soundScript));
   }
 
   void _onNativeSound(String message) {
-    if (_nativeProvider == null) return;
+    if (_playerProvider == null) return;
     if (jsonDecode(message) case final Map<String, dynamic> report) {
-      _onSound(_nativeSound.read(report));
+      _onReport(report);
     }
   }
 
@@ -372,6 +431,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void didUpdateWidget(covariant BroadcastVideoPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      _rememberLeft();
+      if (_leftForAnotherPage) {
+        _cancelStopGrace();
+        _stopPlaybackNow();
+      }
+    } else if (!oldWidget.active && widget.active) {
+      _continueKeptPlayer();
+    }
     if (oldWidget.tourId != widget.tourId) {
       _lastResolvedBroadcast = null;
       _lastResolvedTourId = null;
@@ -436,6 +504,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _tabId = DesktopTabScope.maybeOf(context);
+    _streamsLeft = ref.read(streamsLeftProvider);
+    // The overview starts with the stream closed, except on the way back to
+    // one that was open.
+    if (widget.eventOverview &&
+        _controller == null &&
+        _streamsLeft.containsKey(_leftKey)) {
+      _overviewVideoVisible = true;
+    }
     final covered = BroadcastVideoFrameCover.coveredOf(context);
     if (covered == _coveredByOverlay) return;
     _coveredByOverlay = covered;
@@ -586,6 +662,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   Future<void> _loadEmbed(Uri url, BroadcastVideoStream? stream) async {
     try {
       final controller = _ensureController();
+      var left = _streamsLeft.remove(_leftKey);
+      if (left?.streamId != stream?.id) left = null;
+      final play = _askedToPlay = left?.playing ?? widget.watch == null;
       final shown =
           stream == null ||
                   stream.isAnalysis ||
@@ -595,20 +674,38 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 controller,
                 provider: stream.provider,
                 sourceId: stream.sourceId,
-                play: widget.watch == null,
+                play: play,
+                sound: switch (left?.muted) {
+                  final muted? => !muted,
+                  null => null,
+                },
                 onShown: _playerShown,
-                onSound: _onSound,
+                onReport: _onReport,
               );
       // A player that changes its own stream shows that itself.
       if (shown == BrowserBroadcastVideoShow.switched) {
+        _player.nextStream();
+        _onSound(null);
         _playerShown();
         return;
       }
       _showLoading(stream?.label);
-      if (shown == BrowserBroadcastVideoShow.loading) return;
+      if (shown == BrowserBroadcastVideoShow.loading) {
+        _newPlayer(stream?.provider);
+        return;
+      }
       _releasePlayer(controller);
-      if (!kIsWeb) _nativeProvider = stream?.provider;
-      await controller.loadRequest(url);
+      _newPlayer(stream?.provider);
+      await controller.loadRequest(
+        url.queryParameters.containsKey('autoplay')
+            ? url.replace(
+              queryParameters: {
+                ...url.queryParameters,
+                'autoplay': play ? '1' : '0',
+              },
+            )
+            : url,
+      );
     } catch (_) {
       if (mounted && _loadedEmbedUrl == url.toString()) _markFrameFailed();
     }
@@ -901,6 +998,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   @override
   void dispose() {
+    // A page of the same tab took its place, or the tab closed.
+    if (widget.active) _rememberLeft();
+    _continueTimer?.cancel();
     _retryTimer?.cancel();
     _stopTimer?.cancel();
     _loadingTimer?.cancel();
@@ -929,6 +1029,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _selectStream(BroadcastVideoStream stream) {
+    _streamsLeft.remove(_leftKey);
     if (widget.watch case final watch?) {
       _setVisible(true);
       watch.onSelect(stream);
@@ -956,6 +1057,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 
   void _setVisible(bool visible) {
     if (!visible) {
+      _streamsLeft.remove(_leftKey);
       _retryTimer?.cancel();
       _retryTimer = null;
       _cancelStopGrace();
@@ -1126,6 +1228,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     // return that skipped the watch used to drop the listener, refetch on
     // return, and blank the player because `data` looked empty.
     final windowVisible = ref.watch(liveGameStreamingLifecycleProvider);
+    if (windowVisible != _windowVisible) {
+      _windowVisible = windowVisible;
+      // The browser tab or window itself was left, not the page in it.
+      if (widget.active)
+        windowVisible ? _continueKeptPlayer() : _rememberLeft();
+    }
     // A tab switch or a hidden window ends the Windows fullscreen overlay
     // at once; the stop grace below still applies to playback.
     if (!widget.active || !windowVisible) _scheduleExitWindowsFullscreen();
@@ -1253,6 +1361,8 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   preferences.selectedId ??
                   (keepPlayingLiveBroadcast
                       ? _loadedStreamId
+                      : _streamsLeft.containsKey(_leftKey)
+                      ? _streamsLeft[_leftKey]!.streamId
                       : localAddedStreams.isNotEmpty
                       ? localAddedStreams.first.id
                       : widget.completed && remoteAnalysisStreams.isNotEmpty

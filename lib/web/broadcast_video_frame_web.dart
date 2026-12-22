@@ -101,6 +101,9 @@ final _players = Expando<_ProviderPlayer>('broadcast-video-player');
 /// frames them, so this is also what lets the next stream start in the player
 /// already on screen: about 0.2 s, where a new player takes about 2 s.
 ///
+/// [sound] is how this stream was left; null follows the remembered setting.
+/// [onReport] gets each of the player's own reports, partial as they come.
+///
 /// The embed page (chessever_web_frontend, `/embed/video`) stays the native
 /// apps' player; its URLs and its sound memory are followed here.
 BrowserBroadcastVideoShow showBrowserBroadcastVideo(
@@ -109,19 +112,26 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   required String sourceId,
   required bool play,
   required void Function() onShown,
-  required void Function(StreamSound? sound) onSound,
+  required bool? sound,
+  required void Function(Map<Object?, Object?> report) onReport,
 }) {
   final frame = _frameOf(controller);
   if (frame == null) return BrowserBroadcastVideoShow.unsupported;
   final player = _players[controller.platform] ??= _ProviderPlayer(frame);
-  player.onSound = onSound;
-  return player.show(provider, sourceId, play: play, onShown: onShown);
+  player.onReport = onReport;
+  return player.show(
+    provider,
+    sourceId,
+    play: play,
+    sound: sound,
+    onShown: onShown,
+  );
 }
 
-void setBrowserBroadcastVideoMuted(
-  WebViewController controller, {
-  required bool muted,
-}) => _players[controller.platform]?.setMuted(muted);
+void sendBrowserBroadcastVideo(
+  WebViewController controller,
+  List<Map<String, Object?>> commands,
+) => _players[controller.platform]?.send(commands);
 
 /// Stops the player at once and forgets it. The frame is blanked here, not
 /// left to the page leaving the screen, so nothing is heard from it after.
@@ -164,17 +174,12 @@ class _ProviderPlayer {
   int _unmuteTries = 0;
   bool _recovered = false;
 
-  void Function(StreamSound? sound)? onSound;
-  StreamSoundReader _sound = StreamSoundReader();
+  void Function(Map<Object?, Object?> report)? onReport;
 
-  void setMuted(bool muted) {
+  void send(List<Map<String, Object?>> commands) {
     final provider = _provider;
     if (!_ready || provider == null) return;
-    for (final command in streamMuteCommands(
-      provider,
-      muted: muted,
-      turnedDown: _sound.turnedDown,
-    )) {
+    for (final command in commands) {
       _send(provider, command);
     }
   }
@@ -183,6 +188,7 @@ class _ProviderPlayer {
     BroadcastVideoProvider provider,
     String sourceId, {
     required bool play,
+    required bool? sound,
     required void Function() onShown,
   }) {
     final inPlace =
@@ -194,8 +200,6 @@ class _ProviderPlayer {
     _sourceId = sourceId;
     _play = play;
     if (inPlace) {
-      _sound.nextStream();
-      onSound?.call(null);
       if (provider == BroadcastVideoProvider.twitch) {
         _resume = play;
         _twitch(twitchSetChannel, sourceId);
@@ -206,7 +210,7 @@ class _ProviderPlayer {
     }
     _reset();
     _onShown = onShown;
-    _wantsSound = _read(_soundKey) == 'on';
+    _wantsSound = sound ?? _read(_soundKey) == 'on';
     final volume = double.tryParse(_read(_volumeKey) ?? '');
     _wantsVolume =
         volume != null && volume > 0 && volume <= 100 ? volume.round() : null;
@@ -252,8 +256,6 @@ class _ProviderPlayer {
     _ready = _resume = _sawSound = _recovered = false;
     _startupVolume = null;
     _volumeTries = _unmuteTries = 0;
-    _sound = StreamSoundReader();
-    onSound?.call(null);
   }
 
   static Uri _url(
@@ -318,7 +320,7 @@ class _ProviderPlayer {
     _ready = true;
     _handshake?.cancel();
     _shown();
-    onSound?.call(_sound.read(state));
+    onReport?.call(state);
     final muted = state['muted'];
     if (_provider == BroadcastVideoProvider.twitch) {
       final playback = state['playback'];
