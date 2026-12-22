@@ -2400,10 +2400,9 @@ class _EventGames extends HookConsumerWidget {
                           eventOverview: true,
                           clientPlatform: platform,
                           maxPlayerWidth: 850,
-                          maxPlayerHeight:
-                              (MediaQuery.sizeOf(context).height * .44)
-                                  .clamp(160.0, 480.0)
-                                  .toDouble(),
+                          maxPlayerHeight: eventPlayerMaxHeight(
+                            MediaQuery.sizeOf(context).height,
+                          ),
                         ),
                       ),
                     ),
@@ -2434,6 +2433,16 @@ class _EventGames extends HookConsumerWidget {
     );
   }
 }
+
+/// The player's share of the window. A laptop window still gets Twitch's
+/// smallest player; only a really short one falls back to the stream's link.
+double eventPlayerMaxHeight(double windowHeight) =>
+    (windowHeight * .44)
+        .clamp(
+          windowHeight >= 600 ? BroadcastVideoProvider.twitch.minHeight : 160.0,
+          480.0,
+        )
+        .toDouble();
 
 /// Keeps room for the event's video row, so a row that arrives after the games
 /// does not push them down. Whether a round has video takes about a second to

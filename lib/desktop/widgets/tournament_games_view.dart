@@ -1437,6 +1437,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // fold); any other header stacks above them as before.
     final content = CollapsingHeaderLayout.wrap(
       header: phoneHeader ? null : header,
+      minBodyHeight: 240,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -41,8 +41,6 @@ import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/phone_today_cards.dart';
 import 'package:chessever/desktop/widgets/desktop_event_discovery_gate.dart';
-import 'package:chessever/desktop/state/botvinnik_dock.dart';
-import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
@@ -855,12 +853,6 @@ class TournamentsPane extends HookConsumerWidget {
                             ),
                           ),
                         ),
-                        const BotvinnikLaunchButton(
-                          screenContext: botvinnikHomeScreenContext,
-                          variant: BotvinnikLaunchVariant.icon,
-                          toolbarHeight: 44,
-                          tooltip: 'Ask Botvinnik about live chess',
-                        ),
                       ],
                     ),
                   ],
@@ -898,13 +890,6 @@ class TournamentsPane extends HookConsumerWidget {
       final toolbarActions = <Widget>[
         if (showLiveFirst) const TournamentLiveFirstToggle(),
         if (showGameView) const GameViewModeToggle(buttonSize: 38),
-        const BotvinnikLaunchButton(
-          screenContext: botvinnikHomeScreenContext,
-          variant: BotvinnikLaunchVariant.toolbar,
-          toolbarHeight: 38,
-          leadingGap: 8,
-          tooltip: 'Ask Botvinnik about live chess',
-        ),
       ];
       Widget toolbar({required bool inlineFormats}) => Row(
         children: [
