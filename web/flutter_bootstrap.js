@@ -89,6 +89,67 @@ function showBootMessage(title, body, actions) {
   reload.focus();
 }
 
+// Reads the page past the browser cache and requests every app file it names.
+// `files` is null while one of them is missing.
+function fetchAppFiles(onPage) {
+  // Read the whole page so the browser cache keeps the fresh copy.
+  return fetch(window.location.href, { cache: "reload", credentials: "same-origin" })
+    .then(function (response) { return response.text(); })
+    .then(function (html) {
+      if (onPage) onPage();
+      var names = html.match(/main\.dart\.[0-9a-f]{8}\.(?:mjs|wasm)/g) || [];
+      names = names.filter(function (name, i) { return names.indexOf(name) === i; });
+      return Promise.all(names.map(function (name) {
+        return fetch(name).catch(function () { return null; });
+      })).then(function (files) {
+        var ok = files.every(function (file) { return file && file.ok; });
+        return { names: names, files: ok ? files : null };
+      });
+    });
+}
+
+function readAll(files) {
+  return Promise.all(files.map(function (file) { return file.arrayBuffer(); }));
+}
+
+// For a long-open tab about to reload by itself (lib/web/web_auto_update.dart):
+// resolves to true once the files of another build are in the browser cache.
+window.__chesseverNewBuildReady = function () {
+  var running = _flutter.buildConfig.builds.map(function (build) {
+    return build.mainWasmPath;
+  });
+  return fetchAppFiles().then(function (app) {
+    var wasm = app.names.filter(function (name) { return /\.wasm$/.test(name); });
+    if (!app.files || !wasm.length || running.indexOf(wasm[0]) >= 0) return false;
+    return readAll(app.files).then(function () { return true; });
+  }).catch(function () { return false; });
+};
+
+// Notes what the page is sending from now on, so that the same reload never
+// cuts off a favourite or a like that is still on its way.
+var pendingWrites = null;
+window.__chesseverTrackWrites = function () {
+  if (pendingWrites) return;
+  pendingWrites = new Set();
+  var send = window.fetch;
+  window.fetch = function (input, init) {
+    var method = (init && init.method) || (input && input.method) || "GET";
+    var response = send.apply(window, arguments);
+    if (!/^(GET|HEAD)$/i.test(method)) {
+      var write = { at: Date.now() };
+      var done = function () { pendingWrites.delete(write); };
+      pendingWrites.add(write);
+      response.then(done, done);
+    }
+    return response;
+  };
+};
+window.__chesseverSendingSince = function (time) {
+  return !pendingWrites || Array.from(pendingWrites).some(function (write) {
+    return write.at <= time;
+  });
+};
+
 // A deploy replaces the hashed main.dart.<hash>.wasm/.mjs files, and for up to
 // about a minute some Cloudflare servers still run the version before it. A
 // page can then name a file that the server asked for it does not have (404),
@@ -115,30 +176,20 @@ function retryBoot() {
   var waiting = false;
   var check = function () {
     if (reloaded) return;
-    // Read the whole page so the browser cache keeps the fresh copy.
-    fetch(window.location.href, { cache: "reload", credentials: "same-origin" })
-      .then(function (response) { return response.text(); })
-      .then(function (html) {
-        if (!waiting) {
-          waiting = true;
-          window.clearTimeout(timer);
-          timer = window.setTimeout(reload, BOOT_FILES_WAIT_MS);
-        }
-        var names = html.match(/main\.dart\.[0-9a-f]{8}\.(?:mjs|wasm)/g) || [];
-        names = names.filter(function (name, i) { return names.indexOf(name) === i; });
-        return Promise.all(names.map(function (name) {
-          return fetch(name).catch(function () { return null; });
-        }));
-      })
-      .then(function (files) {
-        if (!files.every(function (file) { return file && file.ok; })) {
+    fetchAppFiles(function () {
+      if (waiting) return;
+      waiting = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reload, BOOT_FILES_WAIT_MS);
+    })
+      .then(function (app) {
+        if (!app.files) {
           window.setTimeout(check, BOOT_FILES_POLL_MS);
           return;
         }
         // All there: a slow download may take longer than the wait.
         window.clearTimeout(timer);
-        return Promise.all(files.map(function (file) { return file.arrayBuffer(); }))
-          .then(reload);
+        return readAll(app.files).then(reload);
       })
       .catch(reload);
   };
