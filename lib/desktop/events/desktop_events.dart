@@ -604,6 +604,7 @@ class EventDetails {
               : EventSection.about,
       editions = _objects(json['editions']),
       tours = _objects(json['tours']),
+      sectionCount = (json['tours'] as List?)?.length,
       rounds = _objects(json['rounds']),
       entries = _objects(json['entries']),
       players = EventPlayers.parse(json['players']),
@@ -634,6 +635,7 @@ class EventDetails {
     required this.entries,
     this.tours = const [],
     this.canCombine = false,
+    this.sectionCount,
   }) : sections = const [
          EventSection.about,
          EventSection.games,
@@ -720,6 +722,10 @@ class EventDetails {
   final EventSection initialSection;
   final List<Map<String, dynamic>> editions;
   final List<Map<String, dynamic>> tours;
+
+  /// How many sections the event has, or null while that is not known. An
+  /// early page can know the count before it may offer [tours] to choose.
+  final int? sectionCount;
   final List<Map<String, dynamic>> rounds;
   final List<Map<String, dynamic>> entries;
   final EventPlayers? players;
@@ -990,7 +996,7 @@ final eventStandingsReadyProvider = Provider.autoDispose
       // The event's dates speak for its only section. With several, a later
       // section may not have started, so it waits for its own evidence.
       return event.started ||
-          (event.tours.length <= 1 &&
+          (event.sectionCount == 1 &&
               eventBegunBefore(event.card, DateTime.now())) ||
           (tour != null &&
               ref.watch(eventTourStartedProvider(tour)).valueOrNull == true);

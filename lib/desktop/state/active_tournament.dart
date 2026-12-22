@@ -4,6 +4,7 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 
+import 'package:chessever/desktop/state/desktop_tab_event_page.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
@@ -380,6 +381,12 @@ Future<void> setActiveTournament(
     final cached = cache[tournament.id];
     final locations = container.read(eventLocationByTabProvider.notifier);
     final previews = container.read(eventPreviewByTabProvider.notifier);
+    HomeEventSource homeSource(EventLocation location, String primaryTour) => (
+      slug: location.slug,
+      edition: location.edition,
+      tourId: primaryTour,
+      groupId: tournament.id,
+    );
     void publish(EventLocation location, {required String primaryTour}) {
       // The address bar already shows this event's provisional broadcast
       // link (see provisionalEventPath). The canonical address replaces
@@ -392,15 +399,7 @@ Future<void> setActiveTournament(
       container
           .read(homeEventSourceByTabProvider.notifier)
           .update(
-            (sources) => {
-              ...sources,
-              tabId: (
-                slug: location.slug,
-                edition: location.edition,
-                tourId: primaryTour,
-                groupId: tournament.id,
-              ),
-            },
+            (sources) => {...sources, tabId: homeSource(location, primaryTour)},
           );
       locations.update((values) => {...values, tabId: location});
       previews.update(
@@ -456,6 +455,30 @@ Future<void> setActiveTournament(
             .tabs
             .any((tab) => tab.id == tabId && tab.kind == TabKind.eventDetail);
 
+    // The reader may press Back before the address is known. The opening
+    // then waits in the tab's history, and Forward must find it resolved.
+    bool isThisOpening(DesktopTabRoute route) =>
+        identical(route.page?.preview?.card, preview.card);
+    EventPagePreview? waitingInHistory() {
+      if (!previews.mounted) return null;
+      final tab =
+          container
+              .read(desktopTabsProvider)
+              .tabs
+              .where((tab) => tab.id == tabId)
+              .firstOrNull;
+      return [
+        ...?tab?.backHistory,
+        ...?tab?.forwardHistory,
+      ].where(isThisOpening).firstOrNull?.page?.preview;
+    }
+
+    void updateWaiting(DesktopTabRoute Function(DesktopTabRoute) change) =>
+        tabsNotifier.updateHistory(
+          tabId,
+          (route) => isThisOpening(route) ? change(route) : route,
+        );
+
     final canonical = await _resolveTournamentEvent(
       container,
       tournament,
@@ -464,7 +487,25 @@ Future<void> setActiveTournament(
               ? (id: hint, slug: slug)
               : null,
       onPrimaryTour: (tour) {
-        if (!stillOpening()) return;
+        if (!stillOpening()) {
+          final waiting = waitingInHistory();
+          if (waiting == null) return;
+          updateWaiting(
+            (route) => DesktopTabRoute(
+              kind: route.kind,
+              title: route.title,
+              subtitle: route.subtitle,
+              page: DesktopTabEventPage(
+                preview: (
+                  card: waiting.card,
+                  opening: waiting.opening,
+                  primaryTour: tour,
+                ),
+              ),
+            ),
+          );
+          return;
+        }
         previews.update(
           (values) => {
             ...values,
@@ -477,7 +518,9 @@ Future<void> setActiveTournament(
         );
       },
     );
-    if (!stillOpening()) return;
+    final showing = stillOpening();
+    final waiting = showing ? null : waitingInHistory();
+    if (!showing && waiting == null) return;
     if (canonical != null) {
       cache.remove(tournament.id);
       cache[tournament.id] = (
@@ -489,7 +532,10 @@ Future<void> setActiveTournament(
       // Early selections belong to this visit only. The cached Home link
       // remains Games. Never transfer selections across a redirected tour.
       final target = canonical.location;
-      final intent = container.read(eventPreviewByTabProvider)[tabId]?.opening;
+      final intent =
+          showing
+              ? container.read(eventPreviewByTabProvider)[tabId]?.opening
+              : waiting?.opening;
       final keepIntent =
           intent != null &&
           (intent.section != EventSection.games || intent.round != null) &&
@@ -497,19 +543,48 @@ Future<void> setActiveTournament(
           target.coverage == null &&
           !target.combined &&
           (target.tour == null || target.tour == canonical.tourId);
-      publish(
-        keepIntent
-            ? (
-              slug: target.slug,
-              section: intent.section,
-              edition: target.edition,
-              tour: target.tour,
-              round: intent.round,
-              coverage: null,
-              combined: false,
-            )
-            : target,
-        primaryTour: canonical.tourId,
+      final EventLocation resolved =
+          keepIntent
+              ? (
+                slug: target.slug,
+                section: intent.section,
+                edition: target.edition,
+                tour: target.tour,
+                round: intent.round,
+                coverage: null,
+                combined: false,
+              )
+              : target;
+      if (showing) {
+        publish(resolved, primaryTour: canonical.tourId);
+      } else {
+        updateWaiting(
+          (route) => DesktopTabRoute(
+            kind: route.kind,
+            title: route.title,
+            subtitle: route.subtitle,
+            page: DesktopTabEventPage(
+              location: resolved,
+              preview: (
+                card: card(resolved.slug),
+                opening: null,
+                primaryTour: canonical.tourId,
+              ),
+              home: homeSource(resolved, canonical.tourId),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (!showing) {
+      // No address: Forward opens the broadcast workspace instead.
+      updateWaiting(
+        (_) => DesktopTabRoute(
+          kind: TabKind.tournamentDetail,
+          title: tournament.title,
+          page: DesktopTabEventPage(tournament: tournament),
+        ),
       );
       return;
     }

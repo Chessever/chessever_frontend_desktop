@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/desktop_tab_event_page.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 
 const int _maxRouteHistoryEntries = 50;
@@ -199,11 +200,15 @@ class DesktopTabRoute {
     required this.kind,
     required this.title,
     this.subtitle,
+    this.page,
   });
 
   final TabKind kind;
   final String title;
   final String? subtitle;
+
+  /// The event this history entry shows. Not part of the route's identity.
+  final DesktopTabEventPage? page;
 
   factory DesktopTabRoute.fromTab(DesktopTab tab) {
     return DesktopTabRoute(
@@ -316,8 +321,51 @@ class DesktopTabsState {
 }
 
 class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
-  DesktopTabsNotifier()
+  DesktopTabsNotifier([this._ref])
     : super(const DesktopTabsState(tabs: [], activeId: desktopHomeTabId));
+
+  /// Reads the event a tab shows; absent in tests that build tabs alone.
+  final Ref? _ref;
+
+  DesktopTabRoute _leaving(DesktopTab tab) => DesktopTabRoute(
+    kind: tab.kind,
+    title: tab.title,
+    subtitle: tab.subtitle,
+    page: switch (_ref) {
+      final ref? => DesktopTabEventPage.capture(ref, tab.id, tab.kind),
+      null => null,
+    },
+  );
+
+  // Before the tab changes, so its pane never draws the previous event.
+  void _entering(String tabId, DesktopTabRoute route) {
+    if (_ref case final ref?) route.page?.restore(ref, tabId);
+  }
+
+  /// Rewrites entries of a tab the reader may have moved away from, such as
+  /// an event whose address was still being resolved.
+  void updateHistory(
+    String tabId,
+    DesktopTabRoute Function(DesktopTabRoute) change,
+  ) {
+    state = DesktopTabsState(
+      tabs: [
+        for (final tab in state.tabs)
+          if (tab.id == tabId)
+            tab.withRoute(
+              tab.route,
+              backHistory: [for (final route in tab.backHistory) change(route)],
+              forwardHistory: [
+                for (final route in tab.forwardHistory) change(route),
+              ],
+            )
+          else
+            tab,
+      ],
+      activeId: state.activeId,
+      activationHistory: state.activationHistory,
+    );
+  }
 
   /// Show the retained landing view without closing or reparenting any work.
   void showHome() {
@@ -474,7 +522,7 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     }
     final replaced = old.withRoute(
       route,
-      backHistory: _pushRoute(old.backHistory, old.route),
+      backHistory: _pushRoute(old.backHistory, _leaving(old)),
       forwardHistory: const <DesktopTabRoute>[],
     );
     final newTabs = [
@@ -540,8 +588,9 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     final updated = old.withRoute(
       previous,
       backHistory: old.backHistory.sublist(0, old.backHistory.length - 1),
-      forwardHistory: _pushRoute(old.forwardHistory, old.route),
+      forwardHistory: _pushRoute(old.forwardHistory, _leaving(old)),
     );
+    _entering(activeId, previous);
     final newTabs = [
       for (var i = 0; i < state.tabs.length; i++)
         if (i == idx) updated else state.tabs[i],
@@ -571,12 +620,13 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     final next = old.forwardHistory.last;
     final updated = old.withRoute(
       next,
-      backHistory: _pushRoute(old.backHistory, old.route),
+      backHistory: _pushRoute(old.backHistory, _leaving(old)),
       forwardHistory: old.forwardHistory.sublist(
         0,
         old.forwardHistory.length - 1,
       ),
     );
+    _entering(activeId, next);
     final newTabs = [
       for (var i = 0; i < state.tabs.length; i++)
         if (i == idx) updated else state.tabs[i],
@@ -817,7 +867,9 @@ List<DesktopTabRoute> _pushRoute(
   DesktopTabRoute route,
 ) {
   if (stack.isNotEmpty && stack.last == route) {
-    return stack;
+    return route.page == null
+        ? stack
+        : [...stack.take(stack.length - 1), route];
   }
   if (stack.length >= _maxRouteHistoryEntries) {
     return <DesktopTabRoute>[
@@ -830,7 +882,7 @@ List<DesktopTabRoute> _pushRoute(
 
 final desktopTabsProvider =
     StateNotifierProvider<DesktopTabsNotifier, DesktopTabsState>(
-      (ref) => DesktopTabsNotifier(),
+      DesktopTabsNotifier.new,
     );
 
 /// Convenience derived view of "what kind is the active tab". Lets the rest

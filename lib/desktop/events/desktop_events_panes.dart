@@ -253,6 +253,7 @@ class _BroadcastPreview {
     entries: entries(location.section),
     tours: !withSections ? const [] : catalog?.tours ?? sections,
     // The website offers Combined for every group of several sections.
+    sectionCount: catalog?.sectionCount ?? groupTours.length,
     canCombine: withSections && (catalog?.canCombine ?? groupTours.length > 1),
   );
 
