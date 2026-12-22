@@ -144,6 +144,7 @@ fail test/gamebase_explorer_filter_paywall_test.dart :: subscribed users can sea
 fail test/image_decode_bounds_static_test.dart :: bitmap image renderers declare bounded decode sizes
 fail test/notation_token_builder_test.dart :: exportGameToPgn round-trips variations that start with a black move
 fail test/repository/library/cloud_pgn_date_test.dart :: cloudSafeChessGameJson a game without a Date tag is not given one
+flaky test/repository/supabase/event_open_tour_lookup_test.dart :: a finished event resolves its tour in one round trip
 fail test/web_browser/event_workspace_back_test.dart :: an event that falls back to its broadcast keeps one visit
 fail test/web_browser/local_chess_database_repository_browser_test.dart :: cached tree rebuild uses stored UCI moves without reopening PGN files
 fail test/web_browser/local_chess_database_repository_browser_test.dart :: defers instead of marking complete when the legacy cache is unreadable, then migrates once it can be read

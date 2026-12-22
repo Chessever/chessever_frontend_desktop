@@ -111,7 +111,8 @@ def parse_flutter(lines, root=ROOT):
                 late.update(result='fail', error=f"{late['error']}\nAfter the test ended: {message}"[-3000:])
         elif kind == 'print' and 'EXCEPTION CAUGHT' in event['message']:
             # testWidgets prints the exception; its error only says "see above".
-            printed.setdefault(event['testID'], event['message'])
+            # The last one ended the test, earlier ones are often harmless.
+            printed[event['testID']] = event['message']
         elif kind == 'testDone':
             test, begun = started.pop(event['testID'])
             failed = event['result'] != 'success'
