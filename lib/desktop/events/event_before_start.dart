@@ -34,6 +34,7 @@ class EventBeforeStart {
     required this.categories,
     required this.selectedTourId,
     required this.startsAt,
+    required this.changesAt,
   });
 
   /// The categories the schedule covers: all of them before the event, else
@@ -43,6 +44,9 @@ class EventBeforeStart {
 
   /// The first of [categories] to start.
   final DateTime startsAt;
+
+  /// When this stops being true: that start, and its grace, are over.
+  final DateTime changesAt;
 
   String get tourIdsKey =>
       [for (final model in categories) model.tour.id].join(',');
@@ -64,14 +68,51 @@ EventBeforeStart? resolveEventBeforeStart({
     (model) => model.tour.id == selectedTourId,
   );
   if (selected == null || !ahead(selected)) return null;
-  final shown = categories.every(ahead) ? categories : [selected];
+  // A stage nobody has timed yet (a final) has not started either.
+  final shown =
+      categories.every((model) => startOf(model) == null || ahead(model))
+          ? categories
+          : [selected];
+  final startsAt = shown
+      .map(startOf)
+      .nonNulls
+      .reduce((a, b) => a.isBefore(b) ? a : b);
   return EventBeforeStart(
     categories: shown,
     selectedTourId: selectedTourId,
-    startsAt: shown
-        .map((model) => startOf(model)!)
-        .reduce((a, b) => a.isBefore(b) ? a : b),
+    startsAt: startsAt,
+    changesAt: startsAt.add(kEventStartGrace),
   );
+}
+
+/// Whether a moment has passed; its readers rebuild once when it does.
+final _passedProvider = Provider.autoDispose.family<bool, DateTime>((
+  ref,
+  moment,
+) {
+  final left = moment.difference(DateTime.now());
+  if (left <= Duration.zero) return true;
+  // A browser's timer cannot wait longer than 24 days.
+  const longest = Duration(days: 1);
+  final timer = Timer(left < longest ? left : longest, ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return false;
+});
+
+/// [resolveEventBeforeStart] now, and again when its answer changes, so a page
+/// left open does not say "Starting now" for the rest of the day.
+EventBeforeStart? watchEventBeforeStart(
+  WidgetRef ref, {
+  required List<TourModel> tours,
+  required String selectedTourId,
+}) {
+  final event = resolveEventBeforeStart(
+    tours: tours,
+    selectedTourId: selectedTourId,
+    now: DateTime.now(),
+  );
+  if (event != null) ref.watch(_passedProvider(event.changesAt));
+  return event;
 }
 
 /// The rounds of several tours, by tour id, for a comma-joined id list.

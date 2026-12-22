@@ -456,7 +456,7 @@ includes the round and finished-game controls. Returning to Games in
 the same workspace restores the user's round choices and list position.
 Opening a board uses the existing event game list and access rules.
 
-## Events before they start (23.19.1)
+## Events before they start (23.19.10)
 
 Desktop and both browser layouts share `lib/desktop/events/event_before_start.dart`.
 Until an event's first round (and one hour past it, for late pairings) About

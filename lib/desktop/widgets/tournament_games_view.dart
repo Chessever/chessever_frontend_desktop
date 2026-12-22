@@ -843,15 +843,19 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     }
   }
 
-  /// The event's plan while the selected category has not started, whatever
-  /// the live filter is: it has nothing to hide yet.
-  EventBeforeStart? _beforeStart() {
+  /// The event's plan while the selected category has not started. Games that
+  /// are out already (hidden by the live filter, or in another round than the
+  /// one picked) say otherwise, whatever the start time is.
+  EventBeforeStart? _beforeStart(GroupedGamesData grouped) {
+    if (grouped.providerGameCount > 0 || grouped.allGames.isNotEmpty) {
+      return null;
+    }
     final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
     if (detail == null) return null;
-    return resolveEventBeforeStart(
+    return watchEventBeforeStart(
+      ref,
       tours: detail.tours,
       selectedTourId: detail.aboutTourModel.id,
-      now: DateTime.now(),
     );
   }
 
@@ -1453,7 +1457,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                 (searching || grouped.matchFormatHeader == null))
               Expanded(
                 child: switch ((
-                  searching ? null : _beforeStart(),
+                  searching ? null : _beforeStart(grouped),
                   ref.watch(selectedBroadcastModelProvider),
                 )) {
                   (final event?, final broadcast?) => EventBeforeStartView(

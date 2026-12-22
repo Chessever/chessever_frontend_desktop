@@ -2622,20 +2622,25 @@ class _EventEntries extends ConsumerWidget {
   (Widget?, bool) _plan(WidgetRef ref) {
     final selected = plannedTour;
     if (selected == null) return (null, false);
-    const waiting = (EventStartPlaceholder(), true);
-    final group = ref.watch(_eventBroadcastProvider(selected));
+    // Rows the website already sent stay until the days of play are read.
+    final waiting =
+        section == EventSection.schedule &&
+                entries.any((entry) => entry['round'] != null)
+            ? (null, false)
+            : (const EventStartPlaceholder(), false);
+    final group = ref.watch(eventBroadcastProvider(selected));
     final broadcast = group.valueOrNull;
     if (broadcast == null) return group.isLoading ? waiting : (null, false);
     final members = ref.watch(initialGroupToursProvider(broadcast.id));
     final tours = members.valueOrNull;
     if (tours == null) return members.isLoading ? waiting : (null, false);
-    final event = resolveEventBeforeStart(
+    final event = watchEventBeforeStart(
+      ref,
       tours: [
         for (final tour in tours)
           TourModel(tour: tour, roundStatus: RoundStatus.upcoming),
       ],
       selectedTourId: selected,
-      now: DateTime.now(),
     );
     if (event == null) return (null, false);
     if (section == EventSection.about) {

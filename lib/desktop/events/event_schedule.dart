@@ -150,6 +150,9 @@ TimeControlBucket? _kindOf(Tour tour) {
       );
 }
 
+bool _playsInADay(TimeControlBucket? kind) =>
+    kind == TimeControlBucket.rapid || kind == TimeControlBucket.blitz;
+
 DateTime _dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
 
 List<EventScheduleDay> _daysOf(
@@ -166,10 +169,12 @@ List<EventScheduleDay> _daysOf(
     };
     for (final round in rounds) {
       final startsAt = round.startsAt?.toLocal();
-      // An untimed round belongs to a day only when there is just one.
+      // An untimed round belongs to a day only when there is just one, and
+      // only in fast chess: a classical event is not played in a day, its
+      // other rounds have no time yet.
       final date =
           startsAt == null
-              ? (dates.length == 1 ? dates.single : null)
+              ? (dates.length == 1 && _playsInADay(kind) ? dates.single : null)
               : _dayOf(startsAt);
       if (date == null) continue;
       final name = round.name.split('|').first.trim();
@@ -184,14 +189,15 @@ List<EventScheduleDay> _daysOf(
   }
   return [
     for (final MapEntry(key: (date, kind), value: rounds) in days.entries)
-      EventScheduleDay(
-        date: date,
-        kind: kind,
-        rounds: [
-          for (final MapEntry(:key, :value) in rounds.entries)
-            EventScheduleRound(name: key, startsAt: value),
-        ]..sort(_byStart),
-      ),
+      if (rounds.values.any((startsAt) => startsAt != null))
+        EventScheduleDay(
+          date: date,
+          kind: kind,
+          rounds: [
+            for (final MapEntry(:key, :value) in rounds.entries)
+              EventScheduleRound(name: key, startsAt: value),
+          ]..sort(_byStart),
+        ),
   ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
 }
 

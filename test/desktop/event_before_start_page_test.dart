@@ -69,11 +69,16 @@ class _Tours implements TourRepository {
 }
 
 class _Rounds implements RoundRepository {
+  _Rounds({this.answer});
+
+  /// Holds the rounds back until it completes.
+  final Future<void>? answer;
   int requests = 0;
 
   @override
   Future<Map<String, List<Round>>> getRoundsByTourIds(List<String> ids) async {
     requests++;
+    await answer;
     return worldRapidBlitzRounds(shift: _shift);
   }
 
@@ -157,11 +162,12 @@ Future<_Rounds> _openEvent(
   String path = '',
   String state = 'upcoming',
   bool program = false,
+  Future<void>? answer,
 }) async {
   tester.view.physicalSize = const Size(1280, 900) * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
-  final rounds = _Rounds();
+  final rounds = _Rounds(answer: answer);
   final container = ProviderContainer(
     overrides: [
       desktopEventsReaderProvider.overrideWithValue(
@@ -256,6 +262,20 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('Schedule keeps the rows it has until the days are read', (
+    tester,
+  ) async {
+    final answer = Completer<void>();
+    await _openEvent(tester, path: '/schedule', answer: answer.future);
+    expect(find.text('Website round row'), findsOneWidget);
+    answer.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Website round row'), findsNothing);
+    expect(find.byType(EventScheduleList), findsOneWidget);
+    await _close(tester);
+  });
+
   testWidgets('an event under way keeps its pages and asks for no plan', (
     tester,
   ) async {
@@ -267,11 +287,24 @@ void main() {
   });
 
   group('the event open in Games', () {
-    Future<void> pump(WidgetTester tester, Widget child) async {
+    Future<void> pump(
+      WidgetTester tester,
+      Widget child, {
+      int games = 0,
+      Duration? sinceStart,
+    }) async {
       tester.view.physicalSize = const Size(1280, 900) * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
-      final categories = worldRapidBlitzCategories(shift: _shift);
+      final categories = worldRapidBlitzCategories(
+        shift:
+            sinceStart == null
+                ? _shift
+                : DateTime.now()
+                    .toUtc()
+                    .subtract(sinceStart)
+                    .difference(DateTime.utc(2026, 12, 26, 11, 5)),
+      );
       final container = ProviderContainer(
         overrides: [
           selectedBroadcastModelProvider.overrideWith((ref) => _broadcast),
@@ -300,7 +333,7 @@ void main() {
                 ),
               ],
               allGames: const <GamesTourModel>[],
-              providerGameCount: 0,
+              providerGameCount: games,
             ),
           ),
         ],
@@ -351,6 +384,36 @@ void main() {
       }
       expect(find.byType(EventBeforeStartView), findsNothing);
       expect(find.text('Clear search'), findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('games that are out keep the page they had', (tester) async {
+      await pump(
+        tester,
+        const TournamentGamesView(tabId: 'tab', tournamentId: _groupId),
+        games: 4,
+      );
+      expect(find.byType(EventBeforeStartView), findsNothing);
+      expect(find.text('Pairings not published yet'), findsOneWidget);
+      await _close(tester);
+    });
+
+    testWidgets('a page left open stops waiting an hour after the start', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const TournamentGamesView(tabId: 'tab', tournamentId: _groupId),
+        sinceStart: kEventStartGrace - const Duration(seconds: 2),
+      );
+      expect(find.text('Starting now'), findsOneWidget);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2100)),
+      );
+      await tester.pump(const Duration(milliseconds: 2100));
+      await tester.pump();
+      expect(find.text('Starting now'), findsNothing);
+      expect(find.text('Pairings not published yet'), findsOneWidget);
       await _close(tester);
     });
 

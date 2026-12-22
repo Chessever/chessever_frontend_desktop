@@ -179,6 +179,32 @@ void main() {
     }
   });
 
+  test('a classical event with one timed round is not all played that day', () {
+    final lanes = buildEventSchedule(
+      categories: [_category('Open')],
+      roundsByTourId: {
+        'Open': [
+          _round('Open', 'Round 1', DateTime(2027, 1, 2, 10)),
+          for (var n = 2; n <= 9; n++) _round('Open', 'Round $n', null),
+        ],
+      },
+    );
+    expect(_read(lanes.single), ['2 classical Round 1']);
+  });
+
+  test('a day whose only timed round has no name is left out', () {
+    final lanes = buildEventSchedule(
+      categories: [_category('Blitz', tc: '3 min + 2 sec / move')],
+      roundsByTourId: {
+        'Blitz': [
+          _round('Blitz', ' ', DateTime(2027, 1, 2, 10)),
+          _round('Blitz', 'Round 2', null),
+        ],
+      },
+    );
+    expect(lanes.single.days, isEmpty);
+  });
+
   test('rounds without a day are left out', () {
     final lanes = buildEventSchedule(
       categories: [_category('League')],
@@ -215,6 +241,14 @@ void main() {
       final before = _before([early, late], 'Late', during)!;
       expect(before.tourIdsKey.split(','), ['Late']);
       expect(_before([early, late], 'Early', during), isNull);
+    });
+
+    test('a stage without a date has not started either', () {
+      final finals = _category('Finals');
+      final before = _before([early, late, finals], 'Late', now)!;
+      expect(before.tourIdsKey.split(','), ['Early', 'Late', 'Finals']);
+      expect(before.startsAt, DateTime(2026, 12, 26, 9));
+      expect(_before([early, late, finals], 'Finals', now), isNull);
     });
 
     test('waits a little for late pairings, not for ever', () {
