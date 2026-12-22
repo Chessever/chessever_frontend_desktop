@@ -456,6 +456,22 @@ includes the round and finished-game controls. Returning to Games in
 the same workspace restores the user's round choices and list position.
 Opening a board uses the existing event game list and access rules.
 
+## Events before they start (23.19.1)
+
+Desktop and both browser layouts share `lib/desktop/events/event_before_start.dart`.
+Until an event's first round (and one hour past it, for late pairings) About
+opens with a countdown and the event's star, Games shows the same with the days
+of play, and Schedule lists those days above any program the organizer
+published. Groups with different days get a switch (Open, Women). Times use the
+reader's time zone. Only an event the catalog calls upcoming, or a Games page
+without a game, reads the rounds; pages of live and past events ask for nothing
+new. `event_schedule.dart` follows the phone app's file of the same name.
+When two categories would read the same ("Women" in Rapid and in Blitz), the
+pickers use their whole names (`distinctCategoryLabels`).
+
+Open gap: a star made in a browser alerts through the phone app only. Browsers
+have no notifications of their own, and the page says so.
+
 ## Packages weighed (pub.dev, 2026-10-28)
 
 | Package | In use | Latest | Decision |

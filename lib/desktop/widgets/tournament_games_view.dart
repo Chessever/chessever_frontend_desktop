@@ -1,4 +1,5 @@
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart'
     show repertoireReplayFenForPgn;
 import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
@@ -842,6 +843,18 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     }
   }
 
+  /// The event's plan while the selected category has not started, whatever
+  /// the live filter is: it has nothing to hide yet.
+  EventBeforeStart? _beforeStart() {
+    final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
+    if (detail == null) return null;
+    return resolveEventBeforeStart(
+      tours: detail.tours,
+      selectedTourId: detail.aboutTourModel.id,
+      now: DateTime.now(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
@@ -1439,17 +1452,26 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             if (displayRounds.isEmpty &&
                 (searching || grouped.matchFormatHeader == null))
               Expanded(
-                child: TournamentGamesEmptyState(
-                  query: persistedQuery,
-                  liveOnly: liveOnly,
-                  roundsScheduled: grouped.rounds.isNotEmpty,
-                  onClearSearch: () {
-                    _searchController.clear();
-                    clearSearch();
-                    _searchFocus.requestFocus();
-                  },
-                  onShowAll: filter,
-                ),
+                child: switch ((
+                  searching ? null : _beforeStart(),
+                  ref.watch(selectedBroadcastModelProvider),
+                )) {
+                  (final event?, final broadcast?) => EventBeforeStartView(
+                    event: event,
+                    broadcast: broadcast,
+                  ),
+                  _ => TournamentGamesEmptyState(
+                    query: persistedQuery,
+                    liveOnly: liveOnly,
+                    roundsScheduled: grouped.rounds.isNotEmpty,
+                    onClearSearch: () {
+                      _searchController.clear();
+                      clearSearch();
+                      _searchFocus.requestFocus();
+                    },
+                    onShowAll: filter,
+                  ),
+                },
               )
             else
               Expanded(

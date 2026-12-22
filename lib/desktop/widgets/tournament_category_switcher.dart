@@ -2,6 +2,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'dart:async';
 
 import 'package:chessever/desktop/state/combined_tournament.dart';
+import 'package:chessever/desktop/combined/combined_section_labels.dart';
 import 'package:chessever/desktop/combined/tour_category_ordering.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -104,10 +105,14 @@ class _TournamentCategorySwitcherState
       (m) => m.tour.id == selectedId,
       orElse: () => tours.first,
     );
+    final labels = tournamentCategoryLabels(
+      tours,
+      eventName: ref.watch(selectedBroadcastModelProvider)?.name,
+    );
     final label =
         showingCombined
             ? kCombinedCategoryLabel
-            : tournamentCategoryLabel(selected.tour.name);
+            : labels[selected.tour.id] ?? selected.tour.name;
 
     void select(String tourId) {
       if (eventId == null) return;
@@ -138,7 +143,7 @@ class _TournamentCategorySwitcherState
           ),
         for (final model in tours)
           (
-            label: tournamentCategoryLabel(model.tour.name),
+            label: labels[model.tour.id] ?? model.tour.name,
             selected: !showingCombined && model.tour.id == selectedId,
             select: () => select(model.tour.id),
           ),
@@ -152,6 +157,7 @@ class _TournamentCategorySwitcherState
         popoverBuilder:
             (context, _) => _CategoryMenu(
               tours: tours,
+              labels: labels,
               selectedId:
                   showingCombined ? combinedTournamentCategoryId : selectedId,
               canCombine: canCombine,
@@ -268,12 +274,16 @@ class _SwitcherTriggerState extends State<_SwitcherTrigger> {
 class _CategoryMenu extends StatefulWidget {
   const _CategoryMenu({
     required this.tours,
+    required this.labels,
     required this.selectedId,
     required this.onPick,
     required this.canCombine,
   });
 
   final List<TourModel> tours;
+
+  /// Each category's name, by tour id ([tournamentCategoryLabels]).
+  final Map<String, String> labels;
   final String selectedId;
   final ValueChanged<String> onPick;
   final bool canCombine;
@@ -391,6 +401,7 @@ class _CategoryMenuState extends State<_CategoryMenu> {
                   return _CategoryRow(
                     key: selected ? _selectedRowKey : null,
                     model: model,
+                    label: widget.labels[model.tour.id] ?? model.tour.name,
                     selected: selected,
                     onTap: () => widget.onPick(model.tour.id),
                   );
@@ -408,11 +419,13 @@ class _CategoryRow extends StatefulWidget {
   const _CategoryRow({
     super.key,
     required this.model,
+    required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final TourModel model;
+  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -470,7 +483,7 @@ class _CategoryRowState extends State<_CategoryRow> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        tournamentCategoryLabel(tour.name),
+                        widget.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -519,6 +532,41 @@ class _CategoryRowState extends State<_CategoryRow> {
       ),
     );
   }
+}
+
+/// Each category's name in the switcher, by tour id.
+Map<String, String> tournamentCategoryLabels(
+  List<TourModel> tours, {
+  String? eventName,
+}) {
+  final labels = distinctCategoryLabels([
+    for (final model in tours) model.tour.name,
+  ], eventName: eventName);
+  return {
+    for (final (index, model) in tours.indexed) model.tour.id: labels[index],
+  };
+}
+
+/// The last part of a name is enough while every category has its own.
+/// World Rapid & Blitz has "Women" three times and "Boards 1-30" twice, so
+/// when any two would read the same, every category takes its whole title
+/// ("Rapid | Women", "Blitz | Stage 1 | Women"), as in the event directory.
+List<String> distinctCategoryLabels(List<String> names, {String? eventName}) {
+  final short = [for (final name in names) tournamentCategoryLabel(name)];
+  final distinct = {for (final label in short) label.toLowerCase()};
+  if (distinct.length == short.length) return short;
+  // The event's page may spell its title another way ("and" for "&"), so the
+  // opening that every category shares comes first.
+  final heads = [for (final name in names) name.split(' | ').first.trim()];
+  final family = heads.where(
+    (head) => names.every(
+      (name) => name.toLowerCase().startsWith(head.toLowerCase()),
+    ),
+  );
+  return combinedSwitcherLabels(
+    names,
+    groupName: family.isEmpty ? eventName : family.first,
+  );
 }
 
 /// Strip the parent broadcast title so the chip reads "Open" / "Women" /

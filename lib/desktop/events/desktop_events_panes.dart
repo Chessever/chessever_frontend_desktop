@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
@@ -60,6 +61,7 @@ import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/events/event_copy_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
+import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/providers/event_favorite_players_provider.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -1105,6 +1107,15 @@ class _EventPage extends HookConsumerWidget {
               event: data,
             )
             : _EventEntries(
+              // A live or finished event's page never asks for its plan.
+              plannedTour:
+                  data.card.state == 'upcoming' &&
+                          const {
+                            EventSection.about,
+                            EventSection.schedule,
+                          }.contains(target.section ?? data.initialSection)
+                      ? data.tour
+                      : null,
               related: [
                 if ((target.section ?? data.initialSection) ==
                     EventSection.about)
@@ -1348,7 +1359,14 @@ class _EventPage extends HookConsumerWidget {
                         items: [
                           if (canSelectCombined)
                             {'id': combinedOption, 'title': 'Combined'},
-                          ...details.tours,
+                          // Whole names all open with the event's own, and
+                          // the field shows only its first letters.
+                          for (final (index, label)
+                              in distinctCategoryLabels([
+                                for (final item in details.tours)
+                                  item['title'] as String? ?? '',
+                              ], eventName: card.title).indexed)
+                            {'id': details.tours[index]['id'], 'title': label},
                         ],
                         selection: normalized.combined ? combinedOption : tour,
                         onChange: (id) {
@@ -2415,17 +2433,22 @@ class _EventBoardPrizes extends HookWidget {
   }
 }
 
-class _EventEntries extends StatelessWidget {
+class _EventEntries extends ConsumerWidget {
   const _EventEntries({
     required this.entries,
     required this.section,
     required this.onRound,
+    this.plannedTour,
     this.related = const [],
     this.nextEditionLabel,
     this.nextEditionHref,
     this.latestSeriesWinner,
     this.selectedEditionLabel,
   });
+
+  /// The broadcast tour of an event still ahead, for its countdown (About)
+  /// and its days of play (Schedule).
+  final String? plannedTour;
   final List<Widget> related;
   final String? nextEditionLabel;
   final String? nextEditionHref;
@@ -2448,12 +2471,52 @@ class _EventEntries extends StatelessWidget {
     await launchUrl(uri);
   }
 
+  /// What to show above the entries, and whether it already lists the rounds.
+  (Widget?, bool) _plan(WidgetRef ref) {
+    final selected = plannedTour;
+    if (selected == null) return (null, false);
+    const waiting = (EventStartPlaceholder(), true);
+    final group = ref.watch(_eventBroadcastProvider(selected));
+    final broadcast = group.valueOrNull;
+    if (broadcast == null) return group.isLoading ? waiting : (null, false);
+    final members = ref.watch(initialGroupToursProvider(broadcast.id));
+    final tours = members.valueOrNull;
+    if (tours == null) return members.isLoading ? waiting : (null, false);
+    final event = resolveEventBeforeStart(
+      tours: [
+        for (final tour in tours)
+          TourModel(tour: tour, roundStatus: RoundStatus.upcoming),
+      ],
+      selectedTourId: selected,
+      now: DateTime.now(),
+    );
+    if (event == null) return (null, false);
+    if (section == EventSection.about) {
+      return (EventStartStrip(event: event, broadcast: broadcast), false);
+    }
+    final lanes = watchEventSchedule(ref, event, broadcast);
+    if (lanes.isLoading) return waiting;
+    if (lanes.valueOrNull?.firstOrNull?.days.isEmpty ?? true) {
+      return (null, false);
+    }
+    return (EventScheduleList(event: event, broadcast: broadcast), true);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (leading, listsRounds) = _plan(ref);
+    // The website's own round rows are one section in one order; the days of
+    // play say the same and more. An organizer's program stays: it also has
+    // the ceremonies and rest days.
+    final entries = [
+      for (final entry in this.entries)
+        if (!listsRounds || entry['round'] == null) entry,
+    ];
     final hasHighlights =
         section == EventSection.about &&
         (nextEditionLabel != null || latestSeriesWinner != null);
     if (entries.isEmpty &&
+        leading == null &&
         related.isEmpty &&
         !hasHighlights &&
         selectedEditionLabel == null) {
@@ -2479,14 +2542,14 @@ class _EventEntries extends StatelessWidget {
               : 'other');
       groups.putIfAbsent(group, () => []).add(entry);
     }
-    const headings = {
+    final headings = {
       'overview': 'Event overview',
       'facts': 'Tournament details',
       'stages': 'Event stages',
       'roster': 'Players',
       'standings': 'Standings',
       'awards': 'Documented results and prizes',
-      'schedule': 'Schedule',
+      'schedule': listsRounds ? 'Organizer’s program' : 'Schedule',
       'links': 'Event links',
     };
     const tableHeaders = {
@@ -2508,6 +2571,7 @@ class _EventEntries extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (leading != null) ...[leading, const SizedBox(height: 22)],
               if (related.isNotEmpty) Wrap(spacing: 8, children: related),
               if (hasHighlights) ...[
                 Wrap(
