@@ -1,0 +1,50 @@
+import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:flutter/widgets.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// A stream playing in a tab, and how to mute or unmute it from outside.
+typedef TabStream = ({StreamSound sound, VoidCallback toggle});
+
+/// The playing stream of each tab, by tab id. A tab shows one at a time.
+class TabStreamSoundNotifier extends StateNotifier<Map<String, TabStream>> {
+  TabStreamSoundNotifier() : super(const {});
+
+  final _owners = <String, Object>{};
+
+  /// [owner] is the player reporting: one that has just been replaced in its
+  /// tab cannot take away what its successor reported.
+  void report(String tabId, Object owner, TabStream? stream) {
+    if (!mounted) return;
+    if (stream == null) {
+      if (!identical(_owners[tabId], owner)) return;
+      _owners.remove(tabId);
+      state = {...state}..remove(tabId);
+      return;
+    }
+    _owners[tabId] = owner;
+    if (state[tabId]?.sound == stream.sound &&
+        state[tabId]?.toggle == stream.toggle) {
+      return;
+    }
+    state = {...state, tabId: stream};
+  }
+}
+
+final tabStreamSoundProvider =
+    StateNotifierProvider<TabStreamSoundNotifier, Map<String, TabStream>>(
+      (ref) => TabStreamSoundNotifier(),
+    );
+
+/// The tab a page is shown in.
+class DesktopTabScope extends InheritedWidget {
+  const DesktopTabScope({super.key, required this.tabId, required super.child});
+
+  final String tabId;
+
+  static String? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DesktopTabScope>()?.tabId;
+
+  @override
+  bool updateShouldNotify(DesktopTabScope oldWidget) =>
+      tabId != oldWidget.tabId;
+}

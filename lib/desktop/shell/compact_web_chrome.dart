@@ -14,7 +14,9 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/shell/desktop_main_routes.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
+import 'package:chessever/desktop/services/stream_sound.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_download_button.dart';
@@ -198,6 +200,7 @@ class _CompactWebMenu extends ConsumerWidget {
     final subscribed = ref.watch(
       subscriptionProvider.select((subscription) => subscription.isSubscribed),
     );
+    final streams = ref.watch(tabStreamSoundProvider);
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
     void select(VoidCallback action) {
@@ -351,6 +354,18 @@ class _CompactWebMenu extends ConsumerWidget {
                                         () => select(() => onOpenTab(tab.id)),
                                   ),
                                 ),
+                                if (streams[tab.id] case final stream?)
+                                  _ToolbarButton(
+                                    icon:
+                                        stream.sound == StreamSound.audible
+                                            ? Icons.volume_up_rounded
+                                            : Icons.volume_off_rounded,
+                                    label:
+                                        stream.sound == StreamSound.audible
+                                            ? 'Mute stream in ${tab.title}'
+                                            : 'Unmute stream in ${tab.title}',
+                                    onPress: stream.toggle,
+                                  ),
                                 if (tab.closable)
                                   _ToolbarButton(
                                     icon: Icons.close_rounded,
