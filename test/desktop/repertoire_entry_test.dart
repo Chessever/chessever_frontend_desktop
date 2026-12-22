@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
@@ -167,6 +169,30 @@ void main() {
     test('one entry, an opening or a position, opens only with access', () {
       expect(repertoireEntryGamesOpen(subscribed: false), isFalse);
       expect(repertoireEntryGamesOpen(subscribed: true), isTrue);
+    });
+
+    test('a guest and a free account may look, never open or copy', () {
+      for (final action in DesktopAction.values) {
+        final looks =
+            const {
+              DesktopAction.view,
+              DesktopAction.sort,
+              DesktopAction.filter,
+            }.contains(action) ||
+            desktopNeverGatedActions.contains(action);
+        final decision = desktopAccessWithoutMembership(
+          kRepertoireAccessContext.copyWith(
+            action: action,
+            quota: DesktopQuota.none,
+          ),
+        );
+        expect(decision.isAllowed, looks, reason: action.name);
+      }
+    });
+
+    test('a preview shows the first 20 games over all days', () {
+      expect(repertoirePreviewCounts([3, 30, 4]), [3, 17, 0]);
+      expect(repertoirePreviewCounts([2, 5]), [2, 5]);
     });
   });
 
