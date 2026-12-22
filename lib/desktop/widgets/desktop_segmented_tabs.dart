@@ -39,11 +39,15 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     this.expand = false,
     this.wrap = false,
     this.height = _kSegmentedTabsHeight,
+    this.noneSelected = false,
   });
 
   final List<DesktopSegmentedTab<T>> tabs;
   final T selected;
   final ValueChanged<T> onChanged;
+
+  /// When true no segment is highlighted (e.g. a multi-select filter is on).
+  final bool noneSelected;
   final bool expand;
   final double height;
 
@@ -118,7 +122,7 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
     required DesktopSegmentedTab<T> tab,
     bool compact = false,
   }) {
-    final isSelected = tab.value == selected;
+    final isSelected = !noneSelected && tab.value == selected;
     final icon = tab.mark ?? (tab.icon == null ? null : Icon(tab.icon));
     if (compact && icon != null) {
       return DesktopTooltip(

@@ -14,8 +14,7 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/reports/reports_providers.dart'
-    show ReportsFeedKey;
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_kind_restore.dart';
@@ -553,8 +552,9 @@ Map<String, Object?>? _continuationToJson(
       'playerProfileKey': _playerProfileKeyToJson(
         continuation.argument! as PlayerProfileKey,
       ),
-    if (continuation.argument is ReportsFeedKey)
-      'reportsFeedKey': (continuation.argument! as ReportsFeedKey).toJson(),
+    if (continuation.argument is ReportsQuery)
+      'reportsQuery':
+          reportsQueryUri(continuation.argument! as ReportsQuery).toString(),
   };
 }
 
@@ -604,12 +604,27 @@ BoardTabGamesContinuation? _continuationFromJson(Object? value) {
         _playerProfileKeyFromJson(keyJson.cast<String, Object?>()),
       );
     case BoardTabGamesContinuationKind.reports:
-      final keyJson = json['reportsFeedKey'];
-      final key =
-          keyJson is Map
-              ? ReportsFeedKey.fromJson(keyJson.cast<String, Object?>())
-              : const ReportsFeedKey();
-      return BoardTabGamesContinuation.reports(key);
+      final uri = Uri.tryParse(json['reportsQuery']?.toString() ?? '');
+      if (uri != null && uri.path.isNotEmpty) {
+        return BoardTabGamesContinuation.reports(parseReportsQuery(uri));
+      }
+      // A window opened by a build that keyed the feed on type and day.
+      // Read through the address codec so its day is a UTC day, as that
+      // build wrote it (`YYYY-MM-DD`), never a local midnight.
+      final legacy = json['reportsFeedKey'];
+      if (legacy is Map) {
+        final type = legacy['gameType']?.toString().trim() ?? '';
+        final day = legacy['day']?.toString().trim() ?? '';
+        return BoardTabGamesContinuation.reports(
+          parseReportsQuery(
+            Uri(
+              path: type.isEmpty ? '/app/reports' : '/app/reports/$type',
+              queryParameters: day.isEmpty ? null : {'date': day},
+            ),
+          ),
+        );
+      }
+      return const BoardTabGamesContinuation.reports(ReportsQuery.empty);
   }
 }
 

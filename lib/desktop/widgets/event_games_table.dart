@@ -53,9 +53,12 @@ import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/reports/reports_open.dart'
-    show reportInitialFenForGame, reportInitialFenForStoryPly;
+    show
+        reportInitialFenForStoryPly,
+        reportOpeningStoryPlies,
+        reportsQuerySingleType;
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show ReportsFeedKey, reportsFeedProvider, sortReportGames;
+    show reportsFeedProvider, sortReportGames;
 import 'package:chessever/desktop/reports/saved_game_report.dart'
     show hasSavedGameReport;
 import 'package:chessever/desktop/state/board_pane_session.dart';
@@ -77,6 +80,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/database_game_label.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
@@ -1999,7 +2003,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         );
       case BoardTabGamesContinuationKind.reports:
         final key = continuation.argument;
-        if (key is! ReportsFeedKey) return null;
+        if (key is! ReportsQuery) return null;
         final state = ref.watch(reportsFeedProvider(key));
         return snapshot(
           providerGames: _summariesFromGameModels(sortReportGames(state.items)),
@@ -4515,8 +4519,8 @@ Future<void> _navigateActiveEventGameNow(
       ) {
         if (boundaryContinuation.kind ==
                 BoardTabGamesContinuationKind.reports &&
-            boundaryContinuation.argument is ReportsFeedKey) {
-          final key = boundaryContinuation.argument! as ReportsFeedKey;
+            boundaryContinuation.argument is ReportsQuery) {
+          final key = boundaryContinuation.argument! as ReportsQuery;
           if (ref.read(reportsFeedProvider(key)).isLoading) {
             await ref.read(reportsFeedProvider(key).notifier).waitForInFlight();
             if (!context.mounted || isCurrentOwner?.call() == false) return;
@@ -5086,7 +5090,7 @@ List<TournamentGameSummary> _readContinuationProviderGames(
     ),
     BoardTabGamesContinuationKind.reports => () {
       final key = continuation.argument;
-      if (key is! ReportsFeedKey) return const <TournamentGameSummary>[];
+      if (key is! ReportsQuery) return const <TournamentGameSummary>[];
       final state = read(reportsFeedProvider(key));
       if (state == null) return const <TournamentGameSummary>[];
       return _summariesFromGameModels(sortReportGames(state.items));
@@ -5132,7 +5136,7 @@ bool _canLoadMoreContinuation(
       return state != null && state.hasMore && !state.isLoading;
     case BoardTabGamesContinuationKind.reports:
       final key = continuation.argument;
-      if (key is! ReportsFeedKey) return false;
+      if (key is! ReportsQuery) return false;
       final state = read(reportsFeedProvider(key));
       if (state == null || state.isLoading || !state.hasMore) return false;
       if (state.error != null) return allowErrorRetry;
@@ -5170,7 +5174,7 @@ bool _continuationHasMoreForPeek(
       return state == null || state.hasMore;
     case BoardTabGamesContinuationKind.reports:
       final key = continuation.argument;
-      if (key is! ReportsFeedKey) return false;
+      if (key is! ReportsQuery) return false;
       final state = readCached(reportsFeedProvider(key));
       return state == null || state.hasMore;
   }
@@ -5216,7 +5220,7 @@ Future<void> _loadMoreContinuation(
           .loadNextPage();
     case BoardTabGamesContinuationKind.reports:
       final key = continuation.argument;
-      if (key is! ReportsFeedKey) return;
+      if (key is! ReportsQuery) return;
       final provider = reportsFeedProvider(key);
       final notifier = ref.read(provider.notifier);
       final beforeCount = ref.read(provider).items.length;
@@ -7789,8 +7793,8 @@ Future<void> _openEventGame({
       kind == _GameListKind.source &&
               activeArgs?.routeGamesContinuation?.kind ==
                   BoardTabGamesContinuationKind.reports &&
-              activeArgs?.routeGamesContinuation?.argument is ReportsFeedKey
-          ? activeArgs!.routeGamesContinuation!.argument! as ReportsFeedKey
+              activeArgs?.routeGamesContinuation?.argument is ReportsQuery
+          ? activeArgs!.routeGamesContinuation!.argument! as ReportsQuery
           : null;
   final isReportsSource =
       kind == _GameListKind.source &&
@@ -7921,15 +7925,24 @@ Future<void> _openEventGame({
       _eventSeedForSourceGame(openGame, activeArgs),
       openGame,
     );
-    final feedStoryPlies =
+    // Only the games whose story opens at its moment (Missed Chance,
+    // Brilliant) keep a landing ply; with several types each game's own
+    // story type decides.
+    final feedState =
         reportsContinuationKey != null &&
                 ownerContainer.exists(
                   reportsFeedProvider(reportsContinuationKey),
                 )
-            ? ownerContainer
-                .read(reportsFeedProvider(reportsContinuationKey))
-                .storyPlies
-            : const <String, int>{};
+            ? ownerContainer.read(reportsFeedProvider(reportsContinuationKey))
+            : null;
+    final feedStoryPlies =
+        feedState == null
+            ? const <String, int>{}
+            : reportOpeningStoryPlies(
+              storyPlies: feedState.storyPlies,
+              storyTypes: feedState.storyTypes,
+              fallbackType: reportsQuerySingleType(reportsContinuationKey!),
+            );
     final mergedStoryPlies =
         !isReportsSource
             ? const <String, int>{}
@@ -7941,18 +7954,11 @@ Future<void> _openEventGame({
             });
     final nextInitialFen =
         isReportsSource
-            ? (reportsContinuationKey != null
-                ? reportInitialFenForGame(
-                  type: reportsContinuationKey.gameType,
-                  gameId: openGame.id,
-                  pgn: pgn,
-                  storyPlies: mergedStoryPlies,
-                )
-                : reportInitialFenForStoryPly(
-                  gameId: openGame.id,
-                  pgn: pgn,
-                  storyPlies: mergedStoryPlies,
-                ))
+            ? reportInitialFenForStoryPly(
+              gameId: openGame.id,
+              pgn: pgn,
+              storyPlies: mergedStoryPlies,
+            )
             : activeArgs?.initialFen;
     final args = BoardTabGameArgs(
       gameId: openGame.id,
