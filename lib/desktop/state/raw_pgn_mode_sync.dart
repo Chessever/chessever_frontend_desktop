@@ -179,6 +179,23 @@ bool takeRawPgnModeFlip(
   return true;
 }
 
+/// Reads the account again. A board window first lets the main window send the
+/// flips it took from it.
+Future<void> repullRawPgnMode(
+  AccountBoolSync sync, {
+  required bool detached,
+  bool Function()? stillOpen,
+}) async {
+  if (detached) await settleRawPgnModeInMainWindow();
+  if (stillOpen?.call() ?? true) sync.pullAgain();
+}
+
+/// The main window's answer to a board window about to read the account.
+Future<void> settleRawPgnMode(ProviderContainer container) async {
+  final sync = container.read(rawPgnModeSyncProvider)..pullAgain();
+  await sync.idle();
+}
+
 /// Keeps raw PGN mode in step with the signed-in account. Watched once per
 /// window: by the shell, and by a detached board window.
 final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
@@ -265,7 +282,14 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
         return;
       }
       lastPull = now;
-      sync.pullAgain();
+      unawaited(
+        repullRawPgnMode(
+          sync,
+          detached:
+              ref.read(desktopWindowRoleProvider) == DesktopWindowRole.detached,
+          stillOpen: () => !disposed,
+        ),
+      );
     },
   );
   ref.onDispose(() {

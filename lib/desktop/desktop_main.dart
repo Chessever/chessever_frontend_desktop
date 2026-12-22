@@ -572,6 +572,7 @@ Future<void> _desktopBoot({
       'raw pgn window link',
       () => listenForRawPgnModeFlips(
         (reader, value) => takeRawPgnModeFlip(container, reader, value),
+        onSettle: () => settleRawPgnMode(container),
       ),
     ),
   ]);

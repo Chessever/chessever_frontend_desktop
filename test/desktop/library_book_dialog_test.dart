@@ -441,6 +441,41 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a language returns with a video put back after an unanswered removal',
+      semanticsEnabled: false,
+      (tester) async {
+        final publisher =
+            _Publisher()
+              ..publication = const LibraryBookPublication(
+                status: 'draft',
+                bookId: 'book-1',
+                gameCount: 3,
+                metadata: LibraryBookMetadata(
+                  title: 'My study',
+                  author: 'Owner',
+                  about: 'A chess study',
+                  gameVideos: {'a': _clipA},
+                  gameVideoLanguages: {'a': 'en'},
+                ),
+              )
+              ..fail = true;
+        await _pump(tester, publisher);
+        LibraryGameVideos form() =>
+            tester.widget(find.byType(LibraryGameVideos));
+        form().onChanged(const {});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        publisher.fail = false;
+        form().onChanged(const {'a': _clipA});
+        await tester.pump();
+        await _tap(tester, 'Submit');
+        final body = publisher.saves.last.metadata.toJson();
+        expect(body['gameVideos'], {'a': _clipA});
+        expect(body['gameVideoLanguages'], {'a': 'en'});
+      },
+    );
+
     test('a save names only what the author added, changed or removed', () {
       expect(
         gameVideoChanges(

@@ -759,7 +759,12 @@ class _LibraryBookDialogState extends ConsumerState<LibraryBookDialog> {
       (game, _) => videos.containsKey(game) && videos[game] == null,
     );
     _unconfirmedVideos.addAll(videos.keys);
-    _unconfirmedLanguages.addAll(languages.keys);
+    _unconfirmedLanguages
+      ..addAll(languages.keys)
+      ..addAll([
+        for (final MapEntry(:key, :value) in videos.entries)
+          if (value == null) key,
+      ]);
     return ref
         .read(libraryBookPublisherProvider)
         .save(

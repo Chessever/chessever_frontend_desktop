@@ -11,10 +11,15 @@ const _channel = WindowMethodChannel(
 
 /// Main window only.
 Future<void> listenForRawPgnModeFlips(
-  bool Function(String? reader, bool value) onFlip,
-) async {
+  bool Function(String? reader, bool value) onFlip, {
+  required Future<void> Function() onSettle,
+}) async {
   try {
     await _channel.setMethodCallHandler((call) async {
+      if (call.method == 'settle') {
+        await onSettle();
+        return true;
+      }
       if (call.arguments case {
         'reader': final String? reader,
         'value': final bool value,
@@ -39,5 +44,17 @@ Future<bool> announceRawPgnModeFlip(String? reader, bool value) async {
   } catch (_) {
     // The main window is gone. This window writes to the account itself.
     return false;
+  }
+}
+
+/// Detached windows only. Waits until the main window has sent what it took,
+/// so the account does not answer a board window with the value before it.
+Future<void> settleRawPgnModeInMainWindow() async {
+  try {
+    await _channel
+        .invokeMethod<bool>('settle')
+        .timeout(const Duration(seconds: 10));
+  } catch (_) {
+    // The main window is gone or its request hangs: read the account anyway.
   }
 }

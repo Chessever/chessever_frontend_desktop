@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:chessever/desktop/desktop_board_window_app.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/raw_pgn_mode_window_link.dart';
@@ -131,6 +133,7 @@ void main() {
     main.read(rawPgnModeSyncProvider);
     await listenForRawPgnModeFlips(
       (reader, value) => takeRawPgnModeFlip(main, reader, value),
+      onSettle: () => settleRawPgnMode(main),
     );
     final board = _window(account, DesktopWindowRole.detached);
     await _open(tester, board);
@@ -145,16 +148,33 @@ void main() {
     account.offline = true;
     await board.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(false);
     await _settle(tester);
-    // It is the main window's to send now. The board window would undo
-    // whatever is chosen after it.
+    expect(account.value, isTrue);
     account.offline = false;
-    board.read(rawPgnModeSyncProvider).pullAgain();
+    // The app comes back: the main window sends it before the board window
+    // reads, so neither shows the value from before.
+    unawaited(
+      repullRawPgnMode(board.read(rawPgnModeSyncProvider), detached: true),
+    );
+    await _settle(tester);
+    expect(account.value, isFalse);
+    expect(_raw(board), isFalse);
+    expect(_raw(main), isFalse);
+    // It was the main window's to send. The board window does not send it
+    // again over a newer choice.
+    account.value = true;
+    unawaited(
+      repullRawPgnMode(board.read(rawPgnModeSyncProvider), detached: true),
+    );
     await _settle(tester);
     expect(account.value, isTrue);
+    expect(_raw(board), isTrue);
+    expect(_raw(main), isTrue);
+
+    // Offline again, and this time the board window closes.
     account.offline = true;
+    await board.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(false);
+    await _settle(tester);
     await tester.pumpWidget(const SizedBox.shrink());
-    expect(_raw(main), isFalse);
-    expect(account.value, isTrue);
     account.offline = false;
     main.read(rawPgnModeSyncProvider).pullAgain();
     await _settle(tester);
