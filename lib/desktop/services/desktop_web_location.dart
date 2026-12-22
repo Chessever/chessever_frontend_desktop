@@ -221,7 +221,21 @@ String _pathOf(String url) {
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((state) => state.active));
-  if (tab == null) return '/';
+  return tab == null ? '/' : _locationOf(ref, tab);
+});
+
+/// The address of any open tab, the ones in the background too.
+final desktopWebTabLocationProvider = Provider.autoDispose
+    .family<String, String>((ref, tabId) {
+      final tab = ref.watch(
+        desktopTabsProvider.select(
+          (state) => state.tabs.where((tab) => tab.id == tabId).firstOrNull,
+        ),
+      );
+      return tab == null ? '/' : _locationOf(ref, tab);
+    });
+
+String _locationOf(Ref ref, DesktopTab tab) {
   switch (tab.kind) {
     case TabKind.board:
       final args = ref.watch(
@@ -478,7 +492,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
     default:
       return desktopWebBasePath(tab.kind);
   }
-});
+}
 
 /// Capture page identity with the history entry. A tab can show several games
 /// of the SAME kind, so remembering only its id (or calling goBack once) loses

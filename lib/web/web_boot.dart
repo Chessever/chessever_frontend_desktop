@@ -16,6 +16,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'package:chessever/desktop/services/desktop_updater.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/web/boot_timings.dart';
@@ -62,7 +63,7 @@ import 'package:web/web.dart' as web;
 /// Runs the parts of `desktopMain` that make sense in a tab: SQLite (backed by
 /// IndexedDB through sqflite's web factory), Supabase, the same provider
 /// overrides, and [DesktopApp]. Window management, multi-window boards, the
-/// updater, file-open forwarding, local engines and the local chess library
+/// installer, file-open forwarding, local engines and the local chess library
 /// are desktop-only and never start here.
 Future<void> runChessEverWeb() async {
   await runZonedGuarded(_boot, (error, stack) {
@@ -427,4 +428,7 @@ void _arrive() {
 void _afterArrival() {
   _startSentryOnce();
   unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
+  // Here it only watches for a newer deploy: the Update button, and the
+  // reload of a long-open tab (web_auto_update.dart).
+  unawaited(DesktopUpdaterService.instance.initialize());
 }
