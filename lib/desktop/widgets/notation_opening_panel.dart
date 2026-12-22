@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -129,6 +131,13 @@ const double desktopEngineRightRailPaneMinimum = 120;
 @visibleForTesting
 const double desktopNotationRailFloor = 72;
 
+/// How many hidden boards keep their Explorer tables, and for how long, so
+/// going back and forth between a few boards builds nothing.
+@visibleForTesting
+const int maxHiddenExplorers = 3;
+@visibleForTesting
+const Duration hiddenExplorerKeepFor = Duration(minutes: 2);
+
 final localOpeningTreeCatalogProvider =
     FutureProvider.autoDispose<List<LocalOpeningTreeCatalogEntry>>((ref) async {
       ref.watch(localChessLibraryProvider.select((state) => state.treeBuilds));
@@ -214,6 +223,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.enginePanel,
     this.showEngine = true,
     this.showExplorer = true,
+    this.inFront = true,
     this.explorerOpenByDefault = false,
     this.explorerDefaultVisible = true,
     this.onRestoreEngine,
@@ -313,6 +323,12 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// Whether the opening explorer (and its toolbar button and `O` key) is
   /// offered. Play turns it off unless the player chose it as live help.
   final bool showExplorer;
+
+  /// Whether this board has the front of the workspace. Behind it, the
+  /// Explorer stays as it was and is told nothing new, so a live move, a
+  /// replay or another board's show/hide choice never makes a hidden board
+  /// ask the server. It catches up once, on the way back.
+  final bool inFront;
   final bool explorerOpenByDefault;
 
   /// What [explorerOpenByDefault] opens to while the reader has no stored
@@ -417,6 +433,44 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   late int _page = _readStoredPage();
   bool _buildExplorerPage = false;
+
+  /// The Explorer as last built in front; null while it is closed or dropped.
+  bool _explorerShown = false;
+  Widget? _explorerPage;
+  Timer? _dropExplorerTimer;
+
+  /// Hidden boards that still hold their Explorer tables, longest away first.
+  static final List<_NotationOpeningPanelState> _hiddenExplorers = [];
+
+  void _leftFront() {
+    if (_explorerPage == null) return;
+    _hiddenExplorers
+      ..remove(this)
+      ..add(this);
+    _dropExplorerTimer?.cancel();
+    _dropExplorerTimer = Timer(hiddenExplorerKeepFor, _dropHiddenExplorer);
+    if (_hiddenExplorers.length <= maxHiddenExplorers) return;
+    final oldest = _hiddenExplorers.removeAt(0);
+    // This runs while the tree builds; the other panel changes after it.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => oldest._dropHiddenExplorer(),
+    );
+  }
+
+  void _forgetHiddenExplorer() {
+    _dropExplorerTimer?.cancel();
+    _dropExplorerTimer = null;
+    _hiddenExplorers.remove(this);
+  }
+
+  /// Lets go of a hidden board's Explorer tables. The space stays, so the
+  /// notation is not laid out again; the way back builds and syncs them.
+  void _dropHiddenExplorer() {
+    if (!mounted || widget.inFront) return;
+    _forgetHiddenExplorer();
+    if (_explorerPage != null) setState(() => _explorerPage = null);
+  }
+
   int _pageRestoreToken = 0;
 
   String get _storeKey => widget.tabId ?? '__none__';
@@ -638,6 +692,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   @override
   void didUpdateWidget(covariant NotationOpeningPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.inFront != widget.inFront) {
+      widget.inFront ? _forgetHiddenExplorer() : _leftFront();
+    }
     if (!identical(oldWidget.phoneExplorer, widget.phoneExplorer)) {
       oldWidget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
       _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
@@ -700,6 +757,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   @override
   void dispose() {
+    _forgetHiddenExplorer();
     widget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
     _phonePages.dispose();
     _explorerSourceController.dispose();
@@ -894,11 +952,18 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       final page = next.clamp(0, 2);
       if (page != _page) _go(page, persist: false);
     });
-    final explorerVisible = _isExplorerVisible(
-      widget.explorerOpenByDefault && widget.showExplorer
-          ? _explorerPreference(ref.watch(_boardExplorerVisibilityProvider))
-          : null,
-    );
+    // A sign-in or a membership change can unlock what a hidden Explorer
+    // shows: it is read again on the way back, not from behind.
+    ref.listen(webVisitorProvider, (_, _) => _dropHiddenExplorer());
+    ref.listen(subscriptionProvider, (_, _) => _dropHiddenExplorer());
+    if (widget.inFront) {
+      _explorerShown = _isExplorerVisible(
+        widget.explorerOpenByDefault && widget.showExplorer
+            ? _explorerPreference(ref.watch(_boardExplorerVisibilityProvider))
+            : null,
+      );
+    }
+    final explorerVisible = _explorerShown;
     final buildExplorerPage =
         explorerVisible || (widget.phoneLayout && _phoneExplorerPeek);
     final notationPane = FocusScope(
@@ -914,9 +979,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
         child: widget.notationChild,
       ),
     );
-    final explorerPane = FocusScope(
-      node: _pageScopes[1],
-      child:
+    if (widget.inFront) {
+      _explorerPage =
           buildExplorerPage
               ? _OpeningExplorerPage(
                 tabId: widget.tabId,
@@ -951,7 +1015,11 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                 exactFenSearch: !_isInitialPositionFen(widget.startingFen),
                 phoneLayout: widget.phoneLayout,
               )
-              : ColoredBox(color: context.chessColors.panel),
+              : null;
+    }
+    final explorerPane = FocusScope(
+      node: _pageScopes[1],
+      child: _explorerPage ?? ColoredBox(color: context.chessColors.panel),
     );
     // Source and filters belong to the explorer, even when its tables are
     // independently resized. A phone keeps these actions in its own footer.
