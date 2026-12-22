@@ -6,6 +6,10 @@ const SECTIONS = {
   about: 'About', games: 'Games', players: 'Players', results: 'Results',
   schedule: 'Schedule', news: 'News',
 };
+const GAME_PANELS = new Map([
+  ['bracket', 'Bracket'], ['board-prizes', 'Board Prizes'],
+  ['standings', 'Standings'], ['player-standings', 'Player Standings'],
+]);
 const FILTERS = { all: 'Major Events', fide: 'All Events' };
 const STATES = { live: 'Live', upcoming: 'Upcoming', past: 'Past' };
 const PUBLIC_SITE = 'https://chessever.com';
@@ -42,10 +46,10 @@ export function eventDocument(request, url) {
     return { endpoint, section: null, canonical: `${PUBLIC_SITE}/events` };
   }
 
-  const match = /^\/events\/([^/]+)(?:\/([a-z]+))?$/.exec(path);
+  const match = /^\/events\/([^/]+)(?:\/([a-z-]+))?$/.exec(path);
   if (!match) return null;
   const [, slug, view] = match;
-  const section = view === 'bracket' ? 'games' : view;
+  const section = GAME_PANELS.has(view) ? 'games' : view === 'roster' ? 'players' : view;
   if (slug === 'chesscom' || !IDENTITY.test(slug) || (section && !Object.hasOwn(SECTIONS, section))) return null;
   const endpoint = new URL('/api/events/detail', PUBLIC_SITE);
   endpoint.searchParams.set('slug', slug);
@@ -54,9 +58,9 @@ export function eventDocument(request, url) {
     const value = query.get(key);
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
-  if (view === 'bracket') endpoint.searchParams.set('tab', 'bracket');
+  if (GAME_PANELS.has(view)) endpoint.searchParams.set('tab', view === 'player-standings' ? 'players' : view);
   const suffix = view && view !== 'about' ? `/${view}` : '';
-  return { endpoint, section, combined: query.get('combined') === '1', roster: section === 'players' && query.get('tab') === 'roster',
+  return { endpoint, section, view, combined: query.get('combined') === '1', roster: view === 'roster' || (section === 'players' && query.get('tab') === 'roster'),
     canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
 }
 
@@ -87,8 +91,9 @@ function eventBreadcrumbs(data, event) {
     trail.push({ name: data.card.title, item });
     if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
         (event.section === 'players' && hasStandings(data)))) {
-      const name = event.section === 'players' && !event.roster ? participantsLabel(data) : SECTIONS[event.section];
-      trail.push({ name, item: `${item}/${event.section}` });
+      const name = GAME_PANELS.get(event.view) ?? (event.roster ? 'Roster'
+        : event.section === 'players' ? participantsLabel(data) : SECTIONS[event.section]);
+      trail.push({ name, item: `${item}/${event.view}` });
     }
   }
   const schema = {
@@ -266,11 +271,7 @@ async function detail(data, event, site) {
   const games = event.section !== 'players' && selected === 'games';
   const combined = games && data.canCombine && event.combined;
   const coverage = list(data.coverage);
-  const href = (key, extra = {}) => {
-    const query = new URLSearchParams(selection);
-    for (const [name, value] of Object.entries(extra)) query.set(name, value);
-    return `${path}/${key}${query.size ? `?${query}` : ''}`;
-  };
+  const href = key => route(key, selection);
   // Coverage is only populated on Games. Other sections still carry the
   // tour and rounds. Keep the public records linked outside the tab strip.
   const participants = hasStandings(data);
@@ -280,7 +281,7 @@ async function detail(data, event, site) {
   const records = [];
   const tabs = sections.map((key) => {
     if (participants && key === 'players') {
-      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href(key, { tab: 'roster' }), 'View roster', event.roster));
+      if (data.hasPlayerRoster && label === 'Standings') records.push(link(href('roster'), 'View roster', event.roster));
       return '';
     }
     if (key === 'results' && (participants || (sections.includes('games') && data.card.state !== 'past'))) {
@@ -303,7 +304,7 @@ async function detail(data, event, site) {
   const rounds = games && !combined ? picker('Round', [{ id: '', title: 'All rounds' }, ...list(data.rounds)], query.get('round') ?? '', id => {
     const next = new URLSearchParams(selection);
     if (id) next.set('round', id);
-    if (query.get('tab') === 'bracket') return route('bracket', next);
+    if (GAME_PANELS.has(event.view)) return route(event.view, next);
     if (coverage.includes(query.get('tab'))) next.set('tab', query.get('tab'));
     return route('games', next);
   }) : '';

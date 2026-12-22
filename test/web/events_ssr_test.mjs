@@ -53,15 +53,19 @@ const detail = {
   entries: [{ title: '</script><script>alert(1)</script>', description: 'Event summary' }],
 };
 
-test('the bracket path loads Games coverage and keeps its canonical URL', async () => {
-  const { calls, env } = fixture(() => Response.json(detail), true);
-  const path = 'https://chessever.com/events/world-championship/bracket';
-  const response = await worker.fetch(new Request(path + '?tour=open&round=R1', {
-    headers: { Accept: 'text/html' },
-  }), env, ctx);
-  assert.equal(response.headers.get('Link'), `<${path}>; rel="canonical"`);
-  assert.equal(calls.api[0].url, 'https://chessever.com/api/events/detail?slug=world-championship&section=games&tour=open&round=R1&tab=bracket');
-});
+for (const [panel, tab] of [
+  ['bracket', 'bracket'], ['board-prizes', 'board-prizes'], ['player-standings', 'players'],
+]) {
+  test(`the ${panel} path loads Games coverage and keeps its canonical URL`, async () => {
+    const { calls, env } = fixture(() => Response.json(detail), true);
+    const path = `https://chessever.com/events/world-championship/${panel}`;
+    const response = await worker.fetch(new Request(path + '?tour=open&round=R1', {
+      headers: { Accept: 'text/html' },
+    }), env, ctx);
+    assert.equal(response.headers.get('Link'), `<${path}>; rel="canonical"`);
+    assert.equal(calls.api[0].url, `https://chessever.com/api/events/detail?slug=world-championship&section=games&tour=open&round=R1&tab=${tab}`);
+  });
+}
 
 function breadcrumbs(html) {
   return JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
@@ -75,7 +79,7 @@ for (const [name, origin, mount, apex] of [
   test(`renders a direct event document on the ${name}`, async () => {
     const { calls, env } = fixture(() => Response.json(detail), apex);
     const response = await worker.fetch(new Request(
-      `${origin}${mount}/events/world-championship/games?edition=2026&tour=qfkdt8mn&round=Rd2&tab=standings`, {
+      `${origin}${mount}/events/world-championship/standings?edition=2026&tour=qfkdt8mn&round=Rd2`, {
         headers: { Accept: 'text/html', Cookie: 'session=private', 'If-None-Match': '"shell"' },
       }), env, ctx);
     const html = await response.text();
@@ -89,7 +93,7 @@ for (const [name, origin, mount, apex] of [
     if (mount) assert.match(html, /<base href="\/webapp\/">/);
     assert.match(html, /<h1>World &lt;Championship&gt;<\/h1>/);
     assert.match(html, /Live · City &amp; Hall/);
-    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/games>; rel="canonical"');
+    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/standings>; rel="canonical"');
     assert.deepEqual(breadcrumbs(html), {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
@@ -97,7 +101,7 @@ for (const [name, origin, mount, apex] of [
         { '@type': 'ListItem', position: 1, name: 'ChessEver', item: 'https://chessever.com/' },
         { '@type': 'ListItem', position: 2, name: 'Chess Events', item: 'https://chessever.com/events' },
         { '@type': 'ListItem', position: 3, name: detail.card.title, item: 'https://chessever.com/events/world-championship' },
-        { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games' },
+        { '@type': 'ListItem', position: 4, name: 'Standings', item: 'https://chessever.com/events/world-championship/standings' },
       ],
     });
     assert.match(html, /href="events\/world-championship\/players\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
@@ -128,7 +132,7 @@ for (const [name, origin, mount, apex] of [
     const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
     assert.match(tabs, />Standings</);
     assert.doesNotMatch(tabs, />Players<|\/results/);
-    assert.match(html, /\/players\?edition=2026&amp;tour=Open&amp;tab=roster">View roster/);
+    assert.match(html, /\/roster\?edition=2026&amp;tour=Open">View roster/);
     assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
     assert.match(await read('/players'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
     assert.match(await read('/results'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
@@ -194,7 +198,7 @@ test('one participant URL follows the broadcast and only shows matching scores',
     ['live', false, false, 'Standings'],
     ['past', false, false, 'Standings'],
     ['live', false, true, 'Standings'],
-    ['live', true, false, 'Players'],
+    ['live', true, false, 'Roster'],
   ]) {
     const { env, calls } = fixture((request) => {
       const results = new URL(request.url).searchParams.get('section') === 'results';
@@ -206,10 +210,10 @@ test('one participant URL follows the broadcast and only shows matching scores',
           : [{ title: 'A', group: 'roster', description: '2500' }],
       });
     }, true);
-    const response = await worker.fetch(new Request(url + '?edition=2026&tour=Open' +
-      (roster ? '&tab=roster' : '')), env, ctx);
+    const target = roster ? url.replace('/players', '/roster') : url;
+    const response = await worker.fetch(new Request(target + '?edition=2026&tour=Open'), env, ctx);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('Link'), '<' + url + '>; rel="canonical"');
+    assert.equal(response.headers.get('Link'), '<' + target + '>; rel="canonical"');
     const html = await response.text();
     const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
     assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
@@ -429,7 +433,7 @@ test('standings use the public results of the same tour without changing the Gam
   const data = { ...detail, sections: ['games', 'results'], tour: 'tourid', edition: '2026', entries: [] };
   const { calls, env } = fixture(req => Response.json(req.url.includes('section=results')
     ? { ...data, entries: [{ group: 'standings', title: 'Player', cells: ['1', 'Player', '5.5'] }] } : data));
-  const url = 'https://app.chessever.com/events/world-championship/games?tab=standings';
+  const url = 'https://app.chessever.com/events/world-championship/standings';
   const html = await (await worker.fetch(new Request(url), env, ctx)).text();
   assert.match(calls.api[1].url, /section=results&tour=tourid&edition=2026/);
   assert.match(html, /<td>1<\/td><td>Player<\/td><td>5.5<\/td>/);

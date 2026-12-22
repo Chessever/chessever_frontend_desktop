@@ -1132,6 +1132,28 @@ void main() {
     expect(invalid, defaultEventDirectory);
   });
 
+  test('dedicated event paths reopen the same panel as old query links', () {
+    for (final (section, tab) in [
+      ('games', 'board-prizes'),
+      ('games', 'players'),
+      ('games', 'standings'),
+      ('games', 'bracket'),
+      ('players', 'roster'),
+    ]) {
+      final filters =
+          'edition=2026&tour=A${section == 'games' ? '&round=R1&combined=1' : ''}';
+      final legacy =
+          parseEventLocation(
+            Uri.parse('/events/cup/$section?$filters&tab=$tab'),
+          )!;
+      final view = tab == 'players' ? 'player-standings' : tab;
+      final canonical = '/events/cup/$view?$filters';
+      expect(eventLocationUri(legacy).toString(), canonical);
+      expect(parseEventLocation(Uri.parse(canonical)), legacy);
+      expect(parseEventLocation(Uri.parse('$canonical&tab=players')), legacy);
+    }
+  });
+
   test('website event sections preserve edition, tour, round and coverage', () {
     const path =
         '/events/open~TourId/games?edition=2026&tour=TourId&round=R1&tab=bracket';
@@ -1225,6 +1247,9 @@ void main() {
             ? 'R1'
             : null,
       );
+      if (tab.label == 'Board Prizes') {
+        expect(eventLocationUri(next).path, '/events/cup/board-prizes');
+      }
       if (tab.label == 'About') expect(next.section, EventSection.about);
       if (tab.label == 'Games') expect(next.coverage, isNull);
       if (tab.label == 'Standings') expect(next.section, EventSection.players);
@@ -1318,7 +1343,7 @@ void main() {
     );
     expect(
       container.read(desktopWebLocationProvider),
-      '/events/new-open/games?edition=2026&tour=TourId&round=R1&tab=standings',
+      '/events/new-open/standings?edition=2026&tour=TourId&round=R1',
     );
   });
 
@@ -2902,7 +2927,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       container.read(desktopWebLocationProvider),
-      '/events/league/games?round=round-1&tab=players',
+      '/events/league/player-standings?round=round-1',
     );
     await tester.tap(sectionPicker);
     await tester.pumpAndSettle();

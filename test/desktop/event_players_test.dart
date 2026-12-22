@@ -391,7 +391,7 @@ void main() {
         eventLocationUri(
           container.read(eventLocationByTabProvider)[id]!,
         ).toString(),
-        '/events/invitational/players?edition=2026&tab=roster',
+        '/events/invitational/roster?edition=2026',
       );
     },
   );

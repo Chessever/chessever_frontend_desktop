@@ -192,6 +192,15 @@ typedef EventLocation =
       bool combined,
     });
 
+// Public tab paths backed by a different section in the Events API.
+const _eventPanels = {
+  'bracket': EventSection.games,
+  'board-prizes': EventSection.games,
+  'standings': EventSection.games,
+  'player-standings': EventSection.games,
+  'roster': EventSection.players,
+};
+
 EventLocation? parseEventLocation(Uri uri) {
   final parts = uri.pathSegments;
   if (parts.length < 2 || parts.length > 3 || parts.first != 'events') {
@@ -199,25 +208,31 @@ EventLocation? parseEventLocation(Uri uri) {
   }
   final slug = parts[1];
   if (slug.isEmpty || slug == 'chesscom' || slug.contains('/')) return null;
-  // Bracket has its own public path but uses Games coverage in the API.
-  final bracket = parts.length == 3 && parts[2] == 'bracket';
-  final EventSection? section;
-  if (bracket) {
-    section = EventSection.games;
-  } else if (parts.length == 2) {
-    section = switch (uri.queryParameters['tab']) {
-      'home' || 'about' => EventSection.about,
-      _ => null,
-    };
-  } else {
-    section =
-        parts[2] == 'home'
-            ? EventSection.about
-            : EventSection.values.asNameMap()[parts[2]];
-    if (section == null) return null;
-  }
   final query = uri.queryParameters;
-  final coverage = bracket ? 'bracket' : query['tab'];
+  final view = parts.elementAtOrNull(2);
+  final panel = _eventPanels[view];
+  final section =
+      panel ??
+      switch (view) {
+        null => switch (query['tab']) {
+          'home' || 'about' => EventSection.about,
+          _ => null,
+        },
+        'home' => EventSection.about,
+        _ => EventSection.values.asNameMap()[view],
+      };
+  if (view != null && section == null) return null;
+  final tab = query['tab'];
+  final coverage = switch (view) {
+    'player-standings' => 'players',
+    _ when panel != null => view,
+    _
+        when section == EventSection.games &&
+            (tab == 'players' || tab == 'about') =>
+      tab,
+    _ when section != null && _eventPanels[tab] == section => tab,
+    _ => null,
+  };
   return (
     slug: slug,
     section: section,
@@ -227,38 +242,29 @@ EventLocation? parseEventLocation(Uri uri) {
         section == EventSection.games || section == EventSection.players
             ? query['round']
             : null,
-    coverage:
-        section == EventSection.players && coverage == 'roster'
-            ? 'roster'
-            : section == EventSection.games &&
-                const {
-                  'standings',
-                  'bracket',
-                  'players',
-                  'board-prizes',
-                  'about',
-                }.contains(coverage)
-            ? coverage
-            : null,
+    coverage: coverage,
     combined: section == EventSection.games && query['combined'] == '1',
   );
 }
 
 Uri eventLocationUri(EventLocation location) {
-  final bracket =
-      location.section == EventSection.games && location.coverage == 'bracket';
+  final coverage = location.coverage;
+  // /players is the main participant page. Team events also have
+  // individual standings, called "players" in Games coverage.
+  final view = coverage == 'players' ? 'player-standings' : coverage;
+  final panel =
+      location.section != null && _eventPanels[view] == location.section;
   return _path(
     [
       'events',
       location.slug,
-      if (location.section case final section?)
-        bracket ? 'bracket' : section.name,
+      if (location.section case final section?) panel ? view! : section.name,
     ],
     {
       if (location.edition case final edition?) 'edition': edition,
       if (location.tour case final tour?) 'tour': tour,
       if (location.round case final round?) 'round': round,
-      if (location.coverage case final coverage? when !bracket) 'tab': coverage,
+      if (!panel && coverage != null) 'tab': coverage,
       if (location.combined) 'combined': '1',
     },
   );

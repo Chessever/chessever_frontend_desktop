@@ -36,12 +36,13 @@ test('resolved bookmarks retain the edition, tour and round', async (t) => {
   const response = await worker.fetch(preview('/broadcast/league/tour/round/round-2?tab=standings&combined=1'), page);
   assert.equal(response.status, 307);
   assert.equal(response.headers.get('Location'),
-    '/events/major-league/games?edition=current&tour=tour&round=round-2&tab=standings&combined=1');
+    '/events/major-league/standings?edition=current&tour=tour&round=round-2&combined=1');
 });
 
 test('a provisional event address reopens its Schedule, News or About section', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ path: '/events/major-league/games?tour=tour' }));
   for (const [tab, target] of [
+    ['players', '/events/major-league/player-standings?tour=tour'],
     ['bracket', '/events/major-league/bracket?tour=tour'],
     ['schedule', '/events/major-league/schedule?tour=tour'],
     ['news', '/events/major-league/news?tour=tour'],

@@ -229,6 +229,10 @@ test('apex canonicalization preserves functional queries and OAuth returns', asy
       '/events/titled-tuesday/about?edition=2026', 307],
     ['/events/titled-tuesday/games?tour=abc&tab=about',
       '/events/titled-tuesday/about?tour=abc', 307],
+    ['/events/cup/games?round=R1&tab=players', '/events/cup/player-standings?round=R1', 307],
+    ['/events/cup/players?edition=2026&tab=roster', '/events/cup/roster?edition=2026', 307],
+    ['/events/cup/games?tab=board-prizes&round=2', '/events/cup/board-prizes?round=2', 307],
+    ['/events/cup/games?tour=abc&tab=standings&combined=1', '/events/cup/standings?tour=abc&combined=1', 307],
     ['/events/cup/games?tour=abc&tab=bracket&round=2', '/events/cup/bracket?tour=abc&round=2', 307],
     ['/calendar?date=2026-12-14&utm_medium=example', '/calendar?date=2026-12-14', 308],
     ['/calendar?date=2026-12-14', '/events?filter=fide&date=2026-12-14', 308],
@@ -256,7 +260,7 @@ test('dynamic broadcast redirects use the bound catalog and preserve context', a
   );
   assert.equal(response.status, 307);
   assert.equal(response.headers.get('Location'),
-    '/events/chess-cup/games?edition=2026&tour=abcdefgh&round=round-2&tab=standings&combined=1');
+    '/events/chess-cup/standings?edition=2026&tour=abcdefgh&round=round-2&combined=1');
 });
 
 test('ordinary Premium links stay in Flutter and checkout stays on the website API', async () => {

@@ -253,7 +253,7 @@
           case 'events':
             if (parts[2] === 'chesscom') return 'chesscom_archive';
             if (section) return 'event_' + section;
-            if (['about','games','players','results','schedule','news','standings','bracket'].includes(parts[3])) return 'event_' + parts[3];
+            if (['about','games','players','results','schedule','news','standings','bracket','roster','board-prizes','player-standings'].includes(parts[3])) return 'event_' + parts[3].replace('-', '_');
             return 'event';
           case 'broadcast':
             if (parts[4] === 'player') return 'player_scorecard';
