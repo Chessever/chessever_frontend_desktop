@@ -17,7 +17,6 @@ on:
   push:
     branches:
       - main
-      - t3/run-the-full-desktop-and-website-test # temporary, until this is on main
 
 permissions:
   contents: read

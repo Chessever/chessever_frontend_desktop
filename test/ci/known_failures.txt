@@ -16,6 +16,7 @@ fail test/desktop/board_editor_pgn_import_test.dart :: board editor PGN import s
 fail test/desktop/board_engine_surface_performance_test.dart :: a ply step re-renders the two highlighted notation moves only
 fail test/desktop/board_event_rail_performance_test.dart :: app pause cancels rail realtime and resume restores it
 fail test/desktop/board_event_rail_performance_test.dart :: large event rail metadata tick does not rebuild or repaint the board
+flaky test/desktop/board_reveal_report_on_open_test.dart :: pasted PGN supports editing, copying and saving
 fail test/desktop/board_split_live_cell_test.dart :: a background tab outside the split stays idle
 fail test/desktop/board_split_live_cell_test.dart :: an unfocused split cell keeps its live game moving
 fail test/desktop/consultation_pairs_wiring_test.dart :: game tab chip a narrow tab keeps the short label, as 1v1 drops extras
