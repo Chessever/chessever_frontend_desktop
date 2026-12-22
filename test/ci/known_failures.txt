@@ -124,7 +124,7 @@ flaky test/desktop/play_board_annotations_test.dart :: play board annotations ri
 fail test/desktop/play_board_layout_test.dart :: play board layout renders compact web Play gives Board and Tools room at Size(667.0, 375.0)
 fail test/desktop/play_session_castling_test.dart :: play session castling UCI normalization a finished single game stays on the Play board
 fail test/desktop/play_session_castling_test.dart :: play session castling UCI normalization cached fallback is replaced by fresh next-game args
-fail test/desktop/player_delete_pane_heartbeat_test.dart :: Players trash flow avoids sustained jank while Chess.com sync completes across lifecycle resume
+flaky test/desktop/player_delete_pane_heartbeat_test.dart :: Players trash flow avoids sustained jank while Chess.com sync completes across lifecycle resume
 fail test/desktop/position_search_location_test.dart :: referral follows the website and result links preserve the search position
 fail test/desktop/site_page_view_render_test.dart :: the FIDE landing page searches by ID and opens the result profile
 fail test/desktop/toby_performance_test.dart :: report view the explanation opens on a tap, not only on hover

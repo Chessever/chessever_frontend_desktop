@@ -107,9 +107,10 @@ def render(verdict, elsewhere, added=(), deleted=()):
              f"{len(verdict['new'])} new), {totals['skip']} skipped, "
              f"{len(verdict['hung'])} known hangs"]
 
-    def section(title, items):
+    def section(title, items, most=None):
         if items:
-            lines.extend(['', f'{title} ({len(items)}):', *(f'  {item}' for item in items)])
+            more = [f'  ... and {len(items) - most} more'] if most and len(items) > most else []
+            lines.extend(['', f'{title} ({len(items)}):', *(f'  {item}' for item in items[:most]), *more])
 
     section('RUN PROBLEMS', verdict['problems'])
     if verdict['new']:
@@ -118,9 +119,7 @@ def render(verdict, elsewhere, added=(), deleted=()):
             lines.append(f"  {test['file']} :: {test['name']}")
             detail = [line for line in test['error'].splitlines() if line.strip()]
             lines.extend(f'      {line[:200]}' for line in detail[:8])
-    missing = verdict['missing']
-    section('FILES WITHOUT A FINISHED RESULT',
-            missing[:40] + ([f'... and {len(missing) - 40} more'] if len(missing) > 40 else []))
+    section('FILES WITHOUT A FINISHED RESULT', verdict['missing'], most=40)
     section('Lines this branch adds to the known-failures list, which excuse nothing until merged',
             [f'{kind} {file} :: {name}' for kind, file, name in added])
     section('Test files this branch removes or renames', deleted)
