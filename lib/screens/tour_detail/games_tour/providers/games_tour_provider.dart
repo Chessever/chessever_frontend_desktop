@@ -339,7 +339,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         forceRefresh: forceRefresh,
         priorityRoundId: priorityRoundId,
         onPriorityRound: (roundGames) {
-          if (!isCurrent()) return;
+          // A retry behind games already on the page replaces them only with
+          // the whole catalog.
+          if (!isCurrent() || visibleGames.isNotEmpty) return;
           priorityRoundPublished = true;
           isCatalogComplete = false;
           // Replace a potentially huge cached catalog for this interim paint.
@@ -517,10 +519,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
       // Fetch fresh games from the server
       final gamesLocalStorageProvider = ref.read(gamesLocalStorage);
-      final freshGames = await gamesLocalStorageProvider.fetchAndSaveGames(
-        tourId,
-        forceRefresh: true,
-      );
+      final freshGames = await gamesLocalStorageProvider
+          .fetchAndSaveGames(tourId, forceRefresh: true)
+          .timeout(kLiveReadTimeout);
       if (!mounted) return;
       _readGate.reset();
 

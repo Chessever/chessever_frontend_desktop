@@ -226,6 +226,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // Waits after failed reads of the event list and of the rows' boards.
   final LiveRetryGate _listGate = LiveRetryGate();
   final LiveRetryGate _boardGate = LiveRetryGate();
+  // Live events whose own read failed; only these are asked for again.
+  final LiveRetryGate _hydrationGate = LiveRetryGate();
+  final Set<String> _failedHydrationIds = <String>{};
   DateTime? _lastScrollAt;
   bool _loadMoreRequested = false;
   final Set<String> _queuedTopGameEventIds = <String>{};
@@ -289,6 +292,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     // on the next check instead of after the rest of its wait.
     ref.listen<int>(liveRecoveryProvider, (_, _) {
       _boardGate.reset();
+      _hydrationGate.reset();
       if (!_listGate.failing) return;
       _listGate.reset();
       _lastRefreshAt = null;
@@ -464,6 +468,14 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Future<void> keepListCurrent({DateTime? now}) async {
     if (!mounted || _isFetching) return;
     final at = now ?? DateTime.now();
+    if (_failedHydrationIds.isNotEmpty && _hydrationGate.isOpen(at)) {
+      final live =
+          ref.read(liveGroupBroadcastIdsProvider).valueOrNull ??
+          const <String>[];
+      final again = _failedHydrationIds.intersection(live.toSet());
+      _failedHydrationIds.clear();
+      if (again.isNotEmpty) unawaited(hydrateEvents(again));
+    }
     if (!_listGate.isOpen(at)) return;
     final last = _lastRefreshAt;
     final age = last == null ? null : at.difference(last);
@@ -529,14 +541,17 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       // while the realtime settings stream is reconnecting.
       final liveIds = await _getLiveIdsSnapshot();
 
-      final broadcasts = await repo.getForYouGroupBroadcasts(
-        limit: limit,
-        offset: offset,
-        timeControlFilters: formatFilters.isNotEmpty ? formatFilters : null,
-        minElo: minElo,
-        maxElo: maxElo,
-        statusFilters: statusFilters.isNotEmpty ? statusFilters.toList() : null,
-      );
+      final broadcasts = await repo
+          .getForYouGroupBroadcasts(
+            limit: limit,
+            offset: offset,
+            timeControlFilters: formatFilters.isNotEmpty ? formatFilters : null,
+            minElo: minElo,
+            maxElo: maxElo,
+            statusFilters:
+                statusFilters.isNotEmpty ? statusFilters.toList() : null,
+          )
+          .timeout(kLiveReadTimeout);
 
       debugPrint(
         '[ForYou] RPC fetched ${broadcasts.length} events (offset: $offset, filters: format=$formatFilters, elo=$hasEloFilter, status=$statusFilters)',
@@ -589,10 +604,14 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         var canonicalEvents = _sortPageOnceForSession(models);
         if (keepsTail) {
           final readIds = models.map((event) => event.id).toSet();
+          // The feed's own order differs from the server's, so a row missing
+          // from this read may just rank below it. Only finished ones go.
           canonicalEvents = <GroupEventCardModel>[
             ...canonicalEvents,
-            for (final event in _sessionEvents.skip(limit))
-              if (!readIds.contains(event.id)) event,
+            for (final event in _sessionEvents)
+              if (!readIds.contains(event.id) &&
+                  event.tourEventCategory != TourEventCategory.completed)
+                event,
           ];
         }
         canonicalEvents = _retainHydratedLiveEvents(canonicalEvents, liveIds);
@@ -703,8 +722,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       try {
         final broadcasts = await ref
             .read(groupBroadcastRepositoryProvider)
-            .getGroupBroadcastsByIdsOrNames(missing.toList(growable: false));
+            .getGroupBroadcastsByIdsOrNames(missing.toList(growable: false))
+            .timeout(kLiveReadTimeout);
         if (!mounted) return;
+        _failedHydrationIds.removeAll(missing);
+        if (_failedHydrationIds.isEmpty) _hydrationGate.reset();
         if (broadcasts.isNotEmpty) {
           additions = broadcasts
               .map(
@@ -718,9 +740,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       } catch (e, stack) {
         debugPrint('[ForYou] Event hydration failed: $e');
         _logErrorToSentry(e, stack);
-        // Nothing asks for these events again until the live ids change, so
-        // the list is read again after the wait.
-        if (mounted) _listGate.failed(DateTime.now());
+        // Nothing else asks for these events until the live ids change.
+        _failedHydrationIds.addAll(missing);
+        _hydrationGate.failed(DateTime.now());
       } finally {
         _hydratingEventIds.removeAll(missing);
       }
@@ -760,12 +782,14 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     int? maxElo,
   }) async {
     try {
-      return await repo.getLiveFirstGroupBroadcasts(
-        timeControlFilters:
-            timeControlFilters.isNotEmpty ? timeControlFilters : null,
-        minElo: minElo,
-        maxElo: maxElo,
-      );
+      return await repo
+          .getLiveFirstGroupBroadcasts(
+            timeControlFilters:
+                timeControlFilters.isNotEmpty ? timeControlFilters : null,
+            minElo: minElo,
+            maxElo: maxElo,
+          )
+          .timeout(kLiveReadTimeout);
     } catch (error, stackTrace) {
       debugPrint('[ForYou] Live-first ordering query failed: $error');
       if (shouldReportForYouLiveFirstQueryFailure(error)) {
@@ -1513,7 +1537,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           .getForYouFavoritePlayerFideIdsByEventIds(
             eventIds: eventIds,
             favoriteFideIds: snapshot.fideIds,
-          );
+          )
+          .timeout(kLiveReadTimeout);
       return (matches: matches, authoritative: true);
     } catch (e, stack) {
       debugPrint('[ForYou] Favorite player count prefetch failed: $e');
@@ -1653,8 +1678,9 @@ final forYouEventsProvider =
 final forYouLiveBoardCheckProvider = Provider.autoDispose<void>((ref) {
   if (!ref.watch(liveGameStreamingLifecycleProvider)) return;
   if (!ref.watch(shouldStreamProvider)) return;
-  final notifier = ref.read(forYouEventsProvider.notifier);
   void check() {
+    // Read each time: applying a filter replaces the notifier.
+    final notifier = ref.read(forYouEventsProvider.notifier);
     if (!notifier.mounted) return;
     unawaited(notifier.keepListCurrent());
     unawaited(notifier.checkLiveBoards());

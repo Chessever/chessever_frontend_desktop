@@ -151,10 +151,10 @@ class _GroupEventScreenController
   Timer? _currencyTimer;
   DateTime? _listReadAt;
   bool _showsGivenList = false;
-  final LiveRetryGate _emptyListGate = LiveRetryGate();
+  final LiveRetryGate _listGate = LiveRetryGate();
 
   /// Re-reads the list in place while it stays open: when it is old, and
-  /// sooner when it came back empty, which is what a failed read looks like.
+  /// after a wait when the last read failed.
   /// Past only grows and is paged, so it is left alone.
   void _keepListCurrent() {
     if (tourEventCategory != GroupEventCategory.current &&
@@ -166,14 +166,11 @@ class _GroupEventScreenController
       if (!ref.read(liveGameStreamingLifecycleProvider)) return;
       final now = DateTime.now();
       final readAt = _listReadAt;
-      final empty = state.valueOrNull?.isEmpty ?? true;
       final due =
-          empty
-              ? _emptyListGate.isOpen(now)
-              : readAt == null ||
-                  now.difference(readAt).abs() >= _kListStaleAfter;
-      if (!due) return;
-      empty ? _emptyListGate.failed(now) : _emptyListGate.reset();
+          _listGate.failing ||
+          readAt == null ||
+          now.difference(readAt).abs() >= _kListStaleAfter;
+      if (!due || !_listGate.isOpen(now)) return;
       unawaited(loadTours(inPlace: true));
     }
 
@@ -634,8 +631,12 @@ class _GroupEventScreenController
 
       if (inputBroadcast != null) {
         tour = inputBroadcast;
-      } else if (inPlace ||
-          appliedFilter.hasEloFilter ||
+      } else if (inPlace) {
+        tour = await ref
+            .read(groupBroadcastLocalStorage(tourEventCategory))
+            .refreshFromServer()
+            .timeout(kLiveReadTimeout);
+      } else if (appliedFilter.hasEloFilter ||
           appliedFilter.formatsAndStates.any(
             const {'live', 'completed'}.contains,
           )) {
@@ -653,8 +654,13 @@ class _GroupEventScreenController
       }
 
       if (!mounted) return;
-      // An empty answer to a background read is a failed one.
-      if (inPlace && tour.isEmpty && state.hasValue) return;
+      // A first load answers with nothing when neither the server nor the
+      // saved copy could be read.
+      if (inPlace || tour.isNotEmpty) {
+        _listGate.reset();
+      } else {
+        _listGate.failed(DateTime.now());
+      }
       if (tourEventCategory == GroupEventCategory.upcoming) {
         final upcoming = upcomingBroadcastCards(
           _applyClientFilter(tour, liveIds: const []),
@@ -721,6 +727,7 @@ class _GroupEventScreenController
 
       state = AsyncValue.data(_present(sortedTours, liveIds: strictLiveIds));
     } catch (error, stackTrace) {
+      _listGate.failed(DateTime.now());
       if (mounted && !(inPlace && state.hasValue)) {
         state = AsyncValue.error(error, stackTrace);
       }

@@ -6,6 +6,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 final Random _random = Random();
 
+/// A repeated read that has not answered by now counts as failed. Without
+/// it, one request lost in a network change would block every later one.
+const Duration kLiveReadTimeout = Duration(seconds: 20);
+
 /// Wait before trying a failed read again: longer after each failure, and
 /// randomised so that open tabs do not all come back at the same moment.
 Duration liveRetryDelay(int attempt, {Random? random}) {

@@ -213,7 +213,9 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
     Duration(seconds: 1),
     Duration(seconds: 3),
   ];
-  const stableConnectionWindow = Duration(seconds: 10);
+  // Longer than a Realtime join's own 10 s timeout, so a join that never
+  // answers does not count as a working connection.
+  const stableConnectionWindow = Duration(seconds: 30);
 
   late void Function(int epoch) startRemoteSynchronously;
 
@@ -400,7 +402,9 @@ Stream<T> _lifecycleRetainedStream<T>({
     Duration(seconds: 1),
     Duration(seconds: 3),
   ];
-  const stableConnectionWindow = Duration(seconds: 10);
+  // Longer than a Realtime join's own 10 s timeout, so a join that never
+  // answers does not count as a working connection.
+  const stableConnectionWindow = Duration(seconds: 30);
 
   late void Function(int epoch) startRemoteSynchronously;
 

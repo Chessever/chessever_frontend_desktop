@@ -264,6 +264,23 @@ void _refreshRuleTests() {
       expect(shown(), unorderedEquals([_eventId, 'new_event']));
       expect(loading, isNot(contains(true)));
 
+      // Applying a filter replaces the feed; the checks follow the new one.
+      container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      async.elapse(const Duration(seconds: 1));
+      container.invalidate(forYouEventsProvider);
+      async.elapse(const Duration(seconds: 1));
+      games.inPlay = [_live('caruana-sindarov-1')];
+      async.elapse(kForYouLiveBoardCheckInterval);
+      expect(games.liveChecks, greaterThan(1));
+      expect(
+        container
+            .read(forYouTopGamesSnapshotCacheProvider)[_eventId]
+            ?.visibleGames
+            .first
+            .gameId,
+        'caruana-sindarov-1',
+      );
+
       container.dispose();
     });
   });
