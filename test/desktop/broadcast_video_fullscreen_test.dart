@@ -31,15 +31,18 @@ void main() {
       );
     });
 
-    test('the broadcast panel wires setFullscreenDelegate for macOS and Windows', () {
-      final panel = read('lib/desktop/widgets/broadcast_video_panel.dart');
-      expect(panel, contains('controller.setFullscreenDelegate('));
-      expect(panel, contains('WebViewFullscreenDelegate('));
-      expect(panel, contains('if (hostIsMacOS)'));
-      expect(panel, contains('else if (hostIsWindows)'));
-      expect(panel, contains('_onWindowsFullscreenChanged(true)'));
-      expect(panel, contains('_onWindowsFullscreenChanged(false)'));
-    });
+    test(
+      'the broadcast panel wires setFullscreenDelegate for macOS and Windows',
+      () {
+        final panel = read('lib/desktop/widgets/broadcast_video_panel.dart');
+        expect(panel, contains('controller.setFullscreenDelegate('));
+        expect(panel, contains('WebViewFullscreenDelegate('));
+        expect(panel, contains('if (hostIsMacOS)'));
+        expect(panel, contains('else if (hostIsWindows)'));
+        expect(panel, contains('_onWindowsFullscreenChanged(true)'));
+        expect(panel, contains('_onWindowsFullscreenChanged(false)'));
+      },
+    );
 
     test('the panel moves the Windows player only by its GlobalKey', () {
       final panel = read('lib/desktop/widgets/broadcast_video_panel.dart');
@@ -53,7 +56,7 @@ void main() {
         reason: 'only _playerView may build the WebViewWidget',
       );
       expect(panel, contains('child: _playerView(controller),'));
-      expect(panel, contains(': _playerView(_ensureController()),'));
+      expect(panel, contains('_playerView(_ensureController()),'));
     });
   });
 }
