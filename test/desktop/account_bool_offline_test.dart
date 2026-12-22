@@ -170,6 +170,25 @@ void main() {
     },
   );
 
+  test('a value chosen signed out never reaches the next account', () async {
+    final (world, main) = await online();
+    world.account = null;
+    // A window nobody is signed in to, opened before Ann took the device.
+    final old = world.launch(primary: false)..setUser(null);
+    await old.idle();
+    main.setUser(null);
+    main.setUser('ann');
+    await main.idle();
+    world.device = true;
+    old.localChanged();
+    await old.idle();
+    await pumpEventQueue();
+    final next = world.launch()..setUser('ann');
+    await next.idle();
+    expect(world.writes, isEmpty);
+    expect(world.device, isFalse);
+  });
+
   test('following another window writes nothing', () async {
     final (world, sync) = await online();
     world.heldRead = Completer<bool?>();

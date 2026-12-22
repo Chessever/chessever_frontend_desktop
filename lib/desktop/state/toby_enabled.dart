@@ -140,6 +140,11 @@ String? tobySyncUserId(DesktopAccountIdentity identity) =>
 String? accountSettingGuestId(DesktopAccountIdentity identity) =>
     identity.isGuest && !identity.staleSession ? identity.userId : null;
 
+/// Who is using the device: the synced account, a guest, or nobody. Windows
+/// name it in their messages, so a flip never crosses accounts.
+String? accountSettingReader(DesktopAccountIdentity identity) =>
+    tobySyncUserId(identity) ?? accountSettingGuestId(identity);
+
 /// Whether Toby is on. True until the reader turns it off.
 final tobyEnabledProvider = NotifierProvider<TobyEnabledNotifier, bool>(
   TobyEnabledNotifier.new,
@@ -218,6 +223,10 @@ class TobyEnabledNotifier extends Notifier<bool> {
     _sync.localChanged();
     onFlip?.call(value);
   }
+
+  /// The same reader's flip in a board window, which counts as one made here
+  /// even when this window already shows that value.
+  void take(bool value) => value == state ? _sync.localChanged() : set(value);
 
   /// Told each time the reader flips the switch in this window.
   void Function(bool value)? onFlip;

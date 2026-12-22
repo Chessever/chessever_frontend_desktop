@@ -108,13 +108,21 @@ class AccountBoolDeviceRecord {
     final ours = _unsent != null && _unsent != _nobody;
     _unsent = value;
     final key = _unsentKey;
-    if (key == null || value == _nobody && !ours) return;
+    // A board window's choice is kept by the main window, which it tells.
+    if (key == null || !primary || value == _nobody && !ours) return;
     _save(
       (preferences) =>
           value == _nobody
               ? preferences.remove(key)
               : preferences.setString(key, value),
     );
+  }
+
+  /// The reader just chose the value here. Written each time: another window
+  /// may have named someone else on disk since this one looked.
+  void claim(String? account) {
+    _owner = null;
+    setOwner(account);
   }
 
   /// The device value now belongs to [account]; null for nobody.

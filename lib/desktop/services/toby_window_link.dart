@@ -23,10 +23,8 @@ Future<void> initializeWindowToby(
   WindowController? current,
 }) async {
   final toby = container.read(tobyEnabledProvider.notifier);
-  String? reader() {
-    final identity = container.read(desktopAccountIdentityProvider);
-    return tobySyncUserId(identity) ?? accountSettingGuestId(identity);
-  }
+  String? reader() =>
+      accountSettingReader(container.read(desktopAccountIdentityProvider));
 
   bool stale() => container.read(desktopAccountIdentityProvider).staleSession;
   Map<String, Object?> message(bool value) => {
@@ -46,9 +44,9 @@ Future<void> initializeWindowToby(
   try {
     current ??= await WindowController.fromCurrentEngine();
     if (primary) {
-      await _channel(
-        'main',
-      ).setMethodCallHandler((call) async => receive(call.arguments, toby.set));
+      await _channel('main').setMethodCallHandler(
+        (call) async => receive(call.arguments, toby.take),
+      );
       container.listen(tobyEnabledProvider, (_, _) async {
         try {
           for (final window in await WindowController.getAll()) {

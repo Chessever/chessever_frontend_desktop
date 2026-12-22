@@ -21,12 +21,15 @@ const _user = '11111111-2222-4333-8444-555555555555';
 class _Account implements RawPgnModeAccountStore {
   bool? value = false;
   final writes = <bool>[];
+  bool offline = false;
 
   @override
-  Future<bool?> read(String userId) async => value;
+  Future<bool?> read(String userId) async =>
+      offline ? throw StateError('offline') : value;
 
   @override
   Future<void> write(String userId, bool next) async {
+    if (offline) throw StateError('offline');
     writes.add(next);
     value = next;
   }
@@ -126,19 +129,35 @@ void main() {
     final main = _window(account, DesktopWindowRole.main);
     await main.read(boardSettingsProviderNew.future);
     main.read(rawPgnModeSyncProvider);
-    await listenForRawPgnModeChanges(
-      () => main.read(rawPgnModeSyncProvider).accountChangedElsewhere(),
+    await listenForRawPgnModeFlips(
+      (reader, value) => takeRawPgnModeFlip(main, reader, value),
     );
     final board = _window(account, DesktopWindowRole.detached);
     await _open(tester, board);
 
     await board.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(true);
     await _settle(tester);
-    expect(account.writes, [true]);
+    expect(account.writes, isNotEmpty);
+    expect(account.writes, everyElement(isTrue));
     expect(_raw(main), isTrue);
-    // The main window took the value; it did not write one of its own.
-    expect(account.writes, [true]);
+
+    // Offline, and the board window closes: the main window still sends it.
+    account.offline = true;
+    await board.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(false);
+    await _settle(tester);
     await tester.pumpWidget(const SizedBox.shrink());
+    expect(_raw(main), isFalse);
+    expect(account.value, isTrue);
+    account.offline = false;
+    main.read(rawPgnModeSyncProvider).pullAgain();
+    await _settle(tester);
+    expect(_raw(main), isFalse);
+    expect(account.value, isFalse);
+
+    // Another reader's window is not followed.
+    takeRawPgnModeFlip(main, 'someone-else', true);
+    await _settle(tester);
+    expect(_raw(main), isFalse);
   });
 
   testWidgets('a superseded board window writes to no account', (tester) async {

@@ -570,8 +570,8 @@ Future<void> _desktopBoot({
     ),
     _bootPhase(
       'raw pgn window link',
-      () => listenForRawPgnModeChanges(
-        () => container.read(rawPgnModeSyncProvider).accountChangedElsewhere(),
+      () => listenForRawPgnModeFlips(
+        (reader, value) => takeRawPgnModeFlip(container, reader, value),
       ),
     ),
   ]);

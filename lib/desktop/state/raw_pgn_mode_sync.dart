@@ -23,8 +23,8 @@
 /// Guests and signed-out readers keep the value on this device only. The
 /// upsert names only its own column, so a row the phone wrote keeps every
 /// other setting. Started from the shell (main window) and from each detached
-/// board window, which writes its own flips and then tells the main window to
-/// read the account again (`raw_pgn_mode_window_link.dart`).
+/// board window, which writes its own flips and also tells the main window
+/// (`raw_pgn_mode_window_link.dart`).
 library;
 
 import 'dart:async';
@@ -40,7 +40,11 @@ import 'package:chessever/desktop/state/account_bool_device_record.dart';
 import 'package:chessever/desktop/state/account_bool_sync.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/toby_enabled.dart'
-    show accountSettingGuestId, kUserEngineSettingsTable, tobySyncUserId;
+    show
+        accountSettingGuestId,
+        accountSettingReader,
+        kUserEngineSettingsTable,
+        tobySyncUserId;
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 
@@ -151,6 +155,27 @@ void toggleRawPgnMode(WidgetRef ref) {
   );
 }
 
+/// The main window's side of a flip made in a detached board window: the same
+/// reader's flip counts as one made here.
+void takeRawPgnModeFlip(
+  ProviderContainer container,
+  String? reader,
+  bool value,
+) {
+  final identity = container.read(desktopAccountIdentityProvider);
+  if (identity.staleSession || accountSettingReader(identity) != reader) return;
+  final sync = container.read(rawPgnModeSyncProvider);
+  final current =
+      container.read(boardSettingsProviderNew).valueOrNull?.rawPgnMode;
+  if (current == value) {
+    sync.localChanged();
+  } else {
+    unawaited(
+      container.read(boardSettingsProviderNew.notifier).toggleRawPgnMode(value),
+    );
+  }
+}
+
 /// Keeps raw PGN mode in step with the signed-in account. Watched once per
 /// window: by the shell, and by a detached board window.
 final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
@@ -190,10 +215,6 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
       primary: ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
       answeredKey: kRawPgnModeAdoptedPrefKey,
     ),
-    onPushed:
-        ref.read(desktopWindowRoleProvider) == DesktopWindowRole.detached
-            ? () => unawaited(announceRawPgnModeChange())
-            : null,
   );
 
   ref.listen<bool?>(
@@ -207,6 +228,11 @@ final rawPgnModeSyncProvider = Provider<AccountBoolSync>((ref) {
       }
       fromAccount = null;
       sync.localChanged();
+      final identity = ref.read(desktopAccountIdentityProvider);
+      if (ref.read(desktopWindowRoleProvider) == DesktopWindowRole.detached &&
+          !identity.staleSession) {
+        unawaited(announceRawPgnModeFlip(accountSettingReader(identity), next));
+      }
     },
   );
   ref.listen<DesktopAccountIdentity>(

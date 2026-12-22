@@ -31,7 +31,6 @@ class AccountBoolSync {
     required this.defaultValue,
     this.label = 'Setting',
     this.keepOwnLocalOnce = false,
-    this.onPushed,
     AccountBoolDeviceRecord? record,
   }) : _record = record ?? AccountBoolDeviceRecord();
 
@@ -50,9 +49,6 @@ class AccountBoolSync {
   /// non-default device choice, made before the setting was synced, wins
   /// over the stored value once. Off: the account always wins a pull.
   final bool keepOwnLocalOnce;
-
-  /// A value reached the account.
-  final void Function()? onPushed;
 
   final AccountBoolDeviceRecord _record;
 
@@ -74,8 +70,6 @@ class AccountBoolSync {
   bool _editedDuringPull = false;
   bool _pulling = false;
 
-  /// Another window changed the account while a pull was in flight.
-  bool _pullStale = false;
   int _pushes = 0;
   Future<void> _writes = Future<void>.value();
   final Set<Future<void>> _inflight = <Future<void>>{};
@@ -95,7 +89,6 @@ class AccountBoolSync {
           _record.markAnswered(id);
           // Only the reader's latest word settles it.
           if (push == _pushes && !_editedDuringPull) _record.markSent(id);
-          onPushed?.call();
         })
         .catchError((Object error) {
           debugPrint('$label could not be saved to the account: $error');
@@ -110,7 +103,6 @@ class AccountBoolSync {
     final pull = ++_pullAt;
     bool current() => _generation == at && _pullAt == pull;
     _pulling = true;
-    _pullStale = false;
     _editedDuringPull = false;
     Future<bool?> read;
     try {
@@ -126,7 +118,6 @@ class AccountBoolSync {
         if (!current()) return;
         _pulling = false;
         _apply(id, stored);
-        if (_pullStale) _pull(id, afterWrites: true);
       },
       onError: (Object error) {
         if (current()) {
@@ -190,7 +181,6 @@ class AccountBoolSync {
     _userId = normalized;
     _remote = null;
     _pulling = false;
-    _pullStale = false;
     _editedDuringPull = false;
     if (normalized != null) _pull(normalized);
   }
@@ -204,23 +194,9 @@ class AccountBoolSync {
     _pull(id, afterWrites: true);
   }
 
-  /// Another window of this app wrote the account's value: the account wins,
-  /// and a pull already in flight may have read the older one.
-  void accountChangedElsewhere() {
-    final id = _userId;
-    if (id == null) return;
-    _record.markAnswered(id);
-    _record.markSent(id);
-    if (_pulling) {
-      _pullStale = true;
-    } else {
-      pullAgain();
-    }
-  }
-
   /// The device value was written by the reader.
   void localChanged() {
-    _record.setOwner(_reader);
+    _record.claim(_reader);
     if (_pulling) _editedDuringPull = true;
     final id = _userId;
     if (id == null) return;
@@ -242,7 +218,6 @@ class AccountBoolSync {
     if (_pulling && _editedDuringPull) return;
     _pullAt += 1;
     _pulling = false;
-    _pullStale = false;
     _editedDuringPull = false;
     _remote = null;
   }

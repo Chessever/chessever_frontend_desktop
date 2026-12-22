@@ -1,27 +1,40 @@
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 
 /// How a detached board window, which runs in its own engine, tells the main
-/// window that it wrote Raw PGN mode to the account. Only the news travels:
-/// the main window reads the value from its own account.
+/// window that its reader flipped Raw PGN mode. The main window takes the flip
+/// as its own, so it reaches the account even when the board window closes or
+/// is offline. The message names the reader: a flip never crosses accounts.
 const _channel = WindowMethodChannel(
   'chessever/raw_pgn_mode',
   mode: ChannelMode.unidirectional,
 );
 
 /// Main window only.
-Future<void> listenForRawPgnModeChanges(void Function() onChanged) async {
+Future<void> listenForRawPgnModeFlips(
+  void Function(String? reader, bool value) onFlip,
+) async {
   try {
-    await _channel.setMethodCallHandler((_) async => onChanged());
+    await _channel.setMethodCallHandler((call) async {
+      if (call.arguments case {
+        'reader': final String? reader,
+        'value': final bool value,
+      }) {
+        onFlip(reader, value);
+      }
+    });
   } catch (_) {
     // Multi-window support is optional.
   }
 }
 
 /// Detached windows only.
-Future<void> announceRawPgnModeChange() async {
+Future<void> announceRawPgnModeFlip(String? reader, bool value) async {
   try {
-    await _channel.invokeMethod<void>('changed');
+    await _channel.invokeMethod<void>('flipped', {
+      'reader': reader,
+      'value': value,
+    });
   } catch (_) {
-    // The main window is gone; it reads the account when it next starts.
+    // The main window is gone. This window writes to the account itself.
   }
 }
