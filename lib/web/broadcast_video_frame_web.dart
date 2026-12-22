@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/services/stream_sound.dart';
 import 'package:chessever/web/broadcast_video_show.dart';
 import 'package:web/web.dart' as web;
 import 'package:webview_all/webview_all.dart';
@@ -108,24 +109,26 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   required String sourceId,
   required bool play,
   required void Function() onShown,
+  required void Function(StreamSound? sound) onSound,
 }) {
   final frame = _frameOf(controller);
   if (frame == null) return BrowserBroadcastVideoShow.unsupported;
   final player = _players[controller.platform] ??= _ProviderPlayer(frame);
+  player.onSound = onSound;
   return player.show(provider, sourceId, play: play, onShown: onShown);
 }
 
-/// Forgets the player before its frame is blanked.
+void setBrowserBroadcastVideoMuted(
+  WebViewController controller, {
+  required bool muted,
+}) => _players[controller.platform]?.setMuted(muted);
+
+/// Stops the player at once and forgets it. The frame is blanked here, not
+/// left to the page leaving the screen, so nothing is heard from it after.
 void releaseBrowserBroadcastVideo(WebViewController controller) {
   _players[controller.platform]?.release();
   _players[controller.platform] = null;
 }
-
-const _twitchProxy = 'twitch-embed-player-proxy';
-// Twitch's own command numbers (player.twitch.tv/js/embed/v1.js).
-const _twitchPlay = 3;
-const _twitchSetChannel = 5;
-const _twitchSetMuted = 10;
 
 /// The site's keys (`video-playback.ts`): one sound setting for every player.
 const _soundKey = 'ce-video-sound.v1';
@@ -161,6 +164,21 @@ class _ProviderPlayer {
   int _unmuteTries = 0;
   bool _recovered = false;
 
+  void Function(StreamSound? sound)? onSound;
+  StreamSoundReader _sound = StreamSoundReader();
+
+  void setMuted(bool muted) {
+    final provider = _provider;
+    if (!_ready || provider == null) return;
+    for (final command in streamMuteCommands(
+      provider,
+      muted: muted,
+      turnedDown: _sound.turnedDown,
+    )) {
+      _send(provider, command);
+    }
+  }
+
   BrowserBroadcastVideoShow show(
     BroadcastVideoProvider provider,
     String sourceId, {
@@ -176,9 +194,11 @@ class _ProviderPlayer {
     _sourceId = sourceId;
     _play = play;
     if (inPlace) {
+      _sound.nextStream();
+      onSound?.call(null);
       if (provider == BroadcastVideoProvider.twitch) {
         _resume = play;
-        _twitch(_twitchSetChannel, sourceId);
+        _twitch(twitchSetChannel, sourceId);
       } else {
         _youtube(play ? 'loadVideoById' : 'cueVideoById', [sourceId]);
       }
@@ -213,7 +233,11 @@ class _ProviderPlayer {
     return BrowserBroadcastVideoShow.loading;
   }
 
-  void release() => _reset();
+  void release() {
+    final playing = _src != null;
+    _reset();
+    if (playing) _frame.src = 'about:blank';
+  }
 
   void _reset() {
     _handshake?.cancel();
@@ -228,6 +252,8 @@ class _ProviderPlayer {
     _ready = _resume = _sawSound = _recovered = false;
     _startupVolume = null;
     _volumeTries = _unmuteTries = 0;
+    _sound = StreamSoundReader();
+    onSound?.call(null);
   }
 
   static Uri _url(
@@ -278,7 +304,7 @@ class _ProviderPlayer {
     if (data is! Map) return;
     final state = switch (_provider) {
       BroadcastVideoProvider.twitch
-          when data['namespace'] == _twitchProxy &&
+          when data['namespace'] == twitchPlayerProxy &&
               data['eventName'] == 'UPDATE_STATE' =>
         data['params'],
       BroadcastVideoProvider.youtube
@@ -292,12 +318,13 @@ class _ProviderPlayer {
     _ready = true;
     _handshake?.cancel();
     _shown();
+    onSound?.call(_sound.read(state));
     final muted = state['muted'];
     if (_provider == BroadcastVideoProvider.twitch) {
       final playback = state['playback'];
       if (_resume && playback == 'Ready' && state['channelName'] == _sourceId) {
         _resume = false;
-        _twitch(_twitchPlay, null);
+        _twitch(twitchPlay, null);
       }
       _syncTwitch(
         muted is bool ? muted : null,
@@ -327,7 +354,7 @@ class _ProviderPlayer {
         !_sawSound &&
         _unmuteTries < _soundAttempts) {
       _unmuteTries++;
-      _twitch(_twitchSetMuted, false);
+      _twitch(twitchSetMuted, false);
     } else if (_unmuteTries > 0 &&
         muted == false &&
         playing == false &&
@@ -337,8 +364,8 @@ class _ProviderPlayer {
       // The browser stopped it for making sound without a click: better
       // playing muted than stopped.
       _recovered = true;
-      _twitch(_twitchSetMuted, true);
-      _twitch(_twitchPlay, null);
+      _twitch(twitchSetMuted, true);
+      _twitch(twitchPlay, null);
     }
     _rememberSound(muted, playing: playing);
   }
@@ -374,13 +401,18 @@ class _ProviderPlayer {
     }
   }
 
-  void _twitch(int command, Object? params) => _post(
-    {'namespace': _twitchProxy, 'eventName': command, 'params': params}.jsify(),
-  );
+  void _twitch(int command, Object? params) =>
+      _send(BroadcastVideoProvider.twitch, twitchCommand(command, params));
 
-  void _youtube(String command, List<Object> args) => _post(
-    jsonEncode({'event': 'command', 'func': command, 'args': args}).toJS,
-  );
+  void _youtube(String command, List<Object> args) =>
+      _send(BroadcastVideoProvider.youtube, youtubeCommand(command, args));
+
+  void _send(BroadcastVideoProvider provider, Map<String, Object?> command) =>
+      _post(
+        provider == BroadcastVideoProvider.youtube
+            ? jsonEncode(command).toJS
+            : command.jsify(),
+      );
 
   // Nothing in these messages is private, and until the player is there the
   // frame has no origin of its own to name.

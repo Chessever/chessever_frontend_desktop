@@ -1,0 +1,72 @@
+import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+
+/// What a playing stream sounds like. A stream that is not playing, or whose
+/// player does not say, has none.
+enum StreamSound { audible, muted }
+
+/// Follows one player's own reports. Twitch and YouTube send only part of
+/// their state at a time, so what a report leaves out stays as it was. Kick's
+/// player reports nothing and takes no commands.
+class StreamSoundReader {
+  bool _playing = false;
+  bool? _muted;
+  num? _volume;
+
+  /// The volume was turned down to nothing, so unmuting alone stays silent.
+  bool get turnedDown => _volume == 0;
+
+  StreamSound? read(Map<Object?, Object?> report) {
+    final playback = report['playback'] ?? report['playerState'];
+    _playing = switch (playback) {
+      'Playing' || 1 => true,
+      // Buffering, and reports that say nothing about it.
+      'Buffering' || 3 || null => _playing,
+      _ => false,
+    };
+    if (report['muted'] case final bool muted) _muted = muted;
+    if (report['volume'] case final num volume) _volume = volume;
+    if (!_playing || _muted == null) return null;
+    return _muted! || turnedDown ? StreamSound.muted : StreamSound.audible;
+  }
+
+  /// The player is changing to another stream and keeps its sound setting.
+  void nextStream() => _playing = false;
+}
+
+const twitchPlayerProxy = 'twitch-embed-player-proxy';
+
+// Twitch's own command numbers (player.twitch.tv/js/embed/v1.js).
+const twitchPlay = 3;
+const twitchSetChannel = 5;
+const twitchSetMuted = 10;
+const twitchSetVolume = 11;
+
+Map<String, Object?> twitchCommand(int command, Object? params) => {
+  'namespace': twitchPlayerProxy,
+  'eventName': command,
+  'params': params,
+};
+
+Map<String, Object?> youtubeCommand(String command, List<Object> args) => {
+  'event': 'command',
+  'func': command,
+  'args': args,
+};
+
+/// What to send a player to mute or unmute it. YouTube takes its commands as
+/// JSON text, Twitch as they are. [turnedDown] also brings the volume back.
+List<Map<String, Object?>> streamMuteCommands(
+  BroadcastVideoProvider provider, {
+  required bool muted,
+  required bool turnedDown,
+}) => switch (provider) {
+  BroadcastVideoProvider.twitch => [
+    if (!muted && turnedDown) twitchCommand(twitchSetVolume, 0.5),
+    twitchCommand(twitchSetMuted, muted),
+  ],
+  BroadcastVideoProvider.youtube => [
+    if (!muted && turnedDown) youtubeCommand('setVolume', const [50]),
+    youtubeCommand(muted ? 'mute' : 'unMute', const []),
+  ],
+  BroadcastVideoProvider.kick => const [],
+};
