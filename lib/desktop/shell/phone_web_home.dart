@@ -1084,6 +1084,7 @@ class PhoneSectionTitles extends StatelessWidget {
       builder: (context, bounds) {
         final widths = _widths(context, bounds.maxWidth);
         final centers = <double>[];
+        final bar = labels.length > 3 ? 44.0 : 64.0;
         var start = 0.0;
         for (final width in widths) {
           centers.add(start + width / 2);
@@ -1140,14 +1141,14 @@ class PhoneSectionTitles extends StatelessWidget {
                     alignment: AlignmentDirectional.bottomStart,
                     child: Padding(
                       padding: EdgeInsetsDirectional.only(
-                        start: math.max(0, center - 32),
+                        start: math.max(0, center - bar / 2),
                       ),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: context.chessColors.accent,
                           borderRadius: BorderRadius.all(Radius.circular(3)),
                         ),
-                        child: SizedBox(width: 64, height: 3),
+                        child: SizedBox(width: bar, height: 3),
                       ),
                     ),
                   );
