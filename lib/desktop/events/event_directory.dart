@@ -383,7 +383,9 @@ class DesktopEventsPane extends HookConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: chesscom ? PageGrid.compactGutter : 8,
+                      ),
                       child: phoneTitles(),
                     ),
                     Padding(

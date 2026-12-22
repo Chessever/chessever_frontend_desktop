@@ -1032,6 +1032,47 @@ class PhoneSectionTitles extends StatelessWidget {
   final double Function() position;
   final ValueChanged<int> onTap;
 
+  static const _fontSize = 19.0;
+
+  /// Four titles do not fit at the size of three.
+  static const _denseFontSize = 14.5;
+
+  TextStyle _style(BuildContext context, {required bool bold}) => TextStyle(
+    fontSize: labels.length > 3 ? _denseFontSize : _fontSize,
+    fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+  );
+
+  /// Each title's share of the row. Three share it equally; more get their
+  /// own width (at its boldest, so selecting moves nothing) and an equal part
+  /// of what is left, so the gaps between them are the same.
+  List<double> _widths(BuildContext context, double width) {
+    if (labels.length <= 3) {
+      return [for (final _ in labels) width / labels.length];
+    }
+    final natural = [
+      for (final label in labels)
+        () {
+          final text = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: DefaultTextStyle.of(
+                context,
+              ).style.merge(_style(context, bold: true)),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final measured = text.width + 6;
+          text.dispose();
+          return measured;
+        }(),
+    ];
+    final total = natural.reduce((a, b) => a + b);
+    if (total >= width) return [for (final w in natural) w * width / total];
+    final gap = (width - total) / labels.length;
+    return [for (final w in natural) w + gap];
+  }
+
   @override
   Widget build(BuildContext context) => Container(
     color:
@@ -1039,76 +1080,83 @@ class PhoneSectionTitles extends StatelessWidget {
             ? context.chessColors.navigationSurface
             : null,
     height: 48,
-    child: Stack(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    child: LayoutBuilder(
+      builder: (context, bounds) {
+        final widths = _widths(context, bounds.maxWidth);
+        final centers = <double>[];
+        var start = 0.0;
+        for (final width in widths) {
+          centers.add(start + width / 2);
+          start += width;
+        }
+        return Stack(
           children: [
-            for (final (index, label) in labels.indexed)
-              Expanded(
-                child: Semantics(
-                  selected: index == selected,
-                  child: DesktopTappable(
-                    onPress: () => onTap(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: labels.length > 3 ? 14.5 : 19,
-                              fontWeight:
-                                  index == selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                              color:
-                                  index == selected ||
-                                          !context.chessColors.isLight
-                                      ? context.chessColors.navigationTitle
-                                      : context.chessColors.navigationLabel,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, label) in labels.indexed)
+                  SizedBox(
+                    width: widths[index],
+                    child: Semantics(
+                      selected: index == selected,
+                      child: DesktopTappable(
+                        onPress: () => onTap(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                style: _style(
+                                  context,
+                                  bold: index == selected,
+                                ).copyWith(
+                                  color:
+                                      index == selected ||
+                                              !context.chessColors.isLight
+                                          ? context.chessColors.navigationTitle
+                                          : context.chessColors.navigationLabel,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-          ],
-        ),
-        IgnorePointer(
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              final offset = position();
-              return Align(
-                alignment: AlignmentDirectional(
-                  offset.clamp(0.0, labels.length - 1.0) *
-                          2 /
-                          (labels.length - 1) -
-                      1,
-                  1,
-                ),
-                child: FractionallySizedBox(
-                  widthFactor: 1 / labels.length,
-                  child: Center(
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: context.chessColors.accent,
-                        borderRadius: BorderRadius.all(Radius.circular(3)),
+              ],
+            ),
+            IgnorePointer(
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) {
+                  final offset = position().clamp(0.0, labels.length - 1.0);
+                  final from = offset.floor(), to = offset.ceil();
+                  final center =
+                      centers[from] +
+                      (centers[to] - centers[from]) * (offset - from);
+                  return Align(
+                    alignment: AlignmentDirectional.bottomStart,
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: math.max(0, center - 32),
                       ),
-                      child: SizedBox(width: 64, height: 3),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.chessColors.accent,
+                          borderRadius: BorderRadius.all(Radius.circular(3)),
+                        ),
+                        child: SizedBox(width: 64, height: 3),
+                      ),
                     ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

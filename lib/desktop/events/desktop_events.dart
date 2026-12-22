@@ -539,7 +539,8 @@ class EventCardData {
       },
       section = EventSection.values.asNameMap()[json['section']],
       round = json['round'] as String?,
-      nextRoundAt = json['nextRoundAt'] as String?;
+      nextRoundAt = json['nextRoundAt'] as String?,
+      nextRoundDateOnly = json['nextRoundDateOnly'] == true;
 
   const EventCardData.preview({
     required this.slug,
@@ -558,6 +559,7 @@ class EventCardData {
        section = null,
        round = null,
        nextRoundAt = null,
+       nextRoundDateOnly = false,
        edition = null;
 
   final String slug;
@@ -567,6 +569,9 @@ class EventCardData {
   final String? startsAt;
   final String? round;
   final String? nextRoundAt;
+
+  /// The next round's day is known, its time is not.
+  final bool nextRoundDateOnly;
   final String? end;
   final String? location;
   final String? edition;

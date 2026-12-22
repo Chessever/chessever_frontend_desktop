@@ -228,6 +228,11 @@ String? _roundLine(EventCardData card, DateTime now) {
   if (time == null) return null;
   final next = DateTime.tryParse(time);
   if (next == null || !next.isAfter(now)) return null;
+  // A day without a time is a calendar day, never moved to local time.
+  if (card.nextRoundDateOnly) {
+    final day = DateFormat.MMMd('en_US').format(next.toUtc());
+    return round.isEmpty ? 'Next round · $day' : '$round · $day';
+  }
   final remaining = next.difference(now);
   final local = next.toLocal();
   final label = switch (remaining.inMinutes) {
