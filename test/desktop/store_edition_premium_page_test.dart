@@ -155,11 +155,26 @@ void main() {
     expect(container.read(desktopWebLocationProvider), '/premium');
   });
 
+  test('Premium and Account links stay in the app', () {
+    String? at(String link) =>
+        desktopAttachmentLocation(Uri.parse(link))?.location.path;
+    const promo = 'https://chessever.com/premium?promo_code=ROOK&action=buy';
+    const account = 'https://chessever.com/account';
+    expect(at(promo), '/premium');
+    expect(desktopAttachmentLocation(Uri.parse(promo))!.website, isFalse);
+    expect(at(account), endsWith('/settings'));
+    // The website downloads still sell on the website.
+    debugIsMacAppStoreOverride = false;
+    expect(desktopAttachmentLocation(Uri.parse(promo))!.website, isTrue);
+    expect(at(account), isNull);
+  });
+
   test('no link opens a website purchase page in the browser', () async {
     for (final link in [
       'https://chessever.com/premium',
       'https://www.chessever.com/premium/',
       'https://app.chessever.com/premium?view=plans&interval=year',
+      'https://chessever.com/app/premium',
       'https://chessever.com/gift',
       'https://chessever.com/pricing?action=checkout',
     ]) {

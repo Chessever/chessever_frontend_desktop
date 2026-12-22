@@ -223,6 +223,13 @@ typedef HomeEventSource =
 final homeEventSourceByTabProvider =
     StateProvider<Map<String, HomeEventSource>>((ref) => const {});
 
+/// The tour whose event [tournamentByTabIdProvider] holds for a tab, set with
+/// it by the Games pane. Another tour on screen means that event is the one
+/// shown before.
+final tournamentTourByTabIdProvider = StateProvider<Map<String, String>>(
+  (_) => const {},
+);
+
 /// A player can enter a board before the website answers. Give Back a valid
 /// Events destination in that case. The Events API accepts a tour qualified
 /// by ID and resolves its current series and edition when the page is read.

@@ -13,20 +13,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Account implements TobyAccountStore {
   bool? value;
 
+  final writes = <(String, bool)>[];
+
   @override
   Future<bool?> read(String userId) async => value;
 
   @override
-  Future<void> write(String userId, bool next) async => value = next;
+  Future<void> write(String userId, bool next) async {
+    writes.add((userId, next));
+    value = next;
+  }
 }
 
 class _Identity extends DesktopAccountIdentityNotifier {
-  _Identity(this.stale);
+  _Identity(this.user, this.stale);
+  final String user;
   final bool stale;
 
   @override
   DesktopAccountIdentity build() =>
-      DesktopAccountIdentity(userId: 'ann', generation: 1, staleSession: stale);
+      DesktopAccountIdentity(userId: user, generation: 1, staleSession: stale);
 }
 
 void main() {
@@ -35,11 +41,13 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues(const {});
     final account = _Account();
-    ProviderContainer window({bool stale = false}) {
+    ProviderContainer window({String user = 'ann', bool stale = false}) {
       final container = ProviderContainer(
         overrides: [
           tobyAccountStoreProvider.overrideWithValue(account),
-          desktopAccountIdentityProvider.overrideWith(() => _Identity(stale)),
+          desktopAccountIdentityProvider.overrideWith(
+            () => _Identity(user, stale),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -60,7 +68,7 @@ void main() {
       (call) async => switch (call.method) {
         'getWindowDefinition' => definition(current),
         'getAllWindows' => [
-          for (final id in ['primary', 'closed', 'one', 'two', 'old'])
+          for (final id in ['primary', 'closed', 'one', 'two', 'old', 'bob'])
             definition(id),
         ],
         _ => throw MissingPluginException(),
@@ -98,10 +106,16 @@ void main() {
     main.read(tobyEnabledProvider.notifier).set(false);
     await tester.pump();
 
-    Future<ProviderContainer> open(String id, {bool stale = false}) async {
+    Future<ProviderContainer> open(
+      String id, {
+      String user = 'ann',
+      bool stale = false,
+    }) async {
       current = id;
-      final container = window(stale: stale);
+      final container = window(user: user, stale: stale);
       await initializeWindowToby(container, primary: false);
+      await tester.pump();
+      await container.read(tobyEnabledProvider.notifier).idle();
       return container;
     }
 
@@ -122,10 +136,30 @@ void main() {
     expect(two.read(tobyEnabledProvider), isFalse);
     expect(account.value, isFalse);
 
+    // Nor does a window of another reader follow or change it.
+    final bob = await open('bob', user: 'bob');
+    expect(bob.read(tobyEnabledProvider), isFalse);
+    account.writes.clear();
+    bob.read(tobyEnabledProvider.notifier).set(true);
+    await tester.pump();
+    expect(main.read(tobyEnabledProvider), isFalse);
+    expect(account.writes, [('bob', true)]);
+    account.value = false;
+
     // A window left on a signed-out account changes nobody else's switch.
     old.read(tobyEnabledProvider.notifier).set(true);
     await tester.pump();
     expect(main.read(tobyEnabledProvider), isFalse);
     expect(account.value, isFalse);
+
+    // The phone turned Toby on since the main window last looked. Opening a
+    // board window takes that value and writes nothing.
+    account
+      ..value = true
+      ..writes.clear();
+    final late = await open('one');
+    expect(late.read(tobyEnabledProvider), isTrue);
+    expect(account.writes, isEmpty);
+    expect(account.value, isTrue);
   });
 }

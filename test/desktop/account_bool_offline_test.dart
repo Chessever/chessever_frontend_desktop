@@ -103,4 +103,39 @@ void main() {
     expect(world.writes, isEmpty);
     expect(world.device, isTrue);
   });
+
+  test('a choice sent by another window is not sent again later', () async {
+    final (world, board) = await online();
+    world.offline = true;
+    world.device = true;
+    board.localChanged();
+    await board.idle();
+    await pumpEventQueue();
+    world.offline = false;
+    // The main window starts, finds the marker and sends the choice.
+    final main = world.launch()..setUser('ann');
+    await main.idle();
+    await pumpEventQueue();
+    expect(world.writes, [true]);
+    // The phone changes it back. The board window must not undo that.
+    world.account = false;
+    board.pullAgain();
+    await board.idle();
+    expect(world.writes, [true]);
+    expect((world.device, world.account), (false, false));
+  });
+
+  test('following another window writes nothing', () async {
+    final (world, sync) = await online();
+    world.heldRead = Completer<bool?>();
+    sync.pullAgain();
+    await pumpEventQueue();
+    sync.mirrored();
+    world.device = true;
+    // The older answer arrives late.
+    world.heldRead!.complete(false);
+    await sync.idle();
+    expect(world.device, isTrue);
+    expect(world.writes, isEmpty);
+  });
 }

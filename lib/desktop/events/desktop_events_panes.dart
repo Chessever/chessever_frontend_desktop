@@ -32,6 +32,7 @@ import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -970,7 +971,7 @@ class _EventPage extends HookConsumerWidget {
         details.card.state == 'live' &&
         details.rounds.isEmpty &&
         !details.keepsStandings &&
-        !details.coverage.contains('standings')) {
+        !details.standingsKnown) {
       final rounds = ref.watch(initialTourRoundsProvider(tour)).valueOrNull;
       if (rounds != null) details.noteRounds(any: rounds.isNotEmpty);
     }
@@ -2171,6 +2172,11 @@ class _EventGames extends HookConsumerWidget {
                   },
                 );
           }
+          if (ref.read(tournamentTourByTabIdProvider)[tabId] != tour) {
+            ref
+                .read(tournamentTourByTabIdProvider.notifier)
+                .update((tours) => {...tours, tabId: tour});
+          }
           if (selectedGroup != group.id) {
             ref.read(selectedBroadcastModelProvider.notifier).state = group;
             ref.read(tourDetailScreenProvider.notifier).selectLinkedTour(tour);
@@ -2582,6 +2588,7 @@ class _EventEntries extends StatelessWidget {
         await openDesktopAttachment(uri, container)) {
       return;
     }
+    if (!kIsWeb && isMacAppStore && isWebsitePurchasePage(uri)) return;
     await launchUrl(uri);
   }
 

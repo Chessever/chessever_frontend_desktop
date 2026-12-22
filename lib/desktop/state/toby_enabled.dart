@@ -22,6 +22,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -211,15 +212,23 @@ class TobyEnabledNotifier extends Notifier<bool> {
     state = value;
     _save(value);
     _sync.localChanged();
+    onFlip?.call(value);
   }
 
-  /// The switch as another window of this app just set it. That window (or
-  /// the main one) tells the account.
+  /// Told each time the reader flips the switch in this window.
+  void Function(bool value)? onFlip;
+
+  /// Reads the account again: a choice made on another device, or one made
+  /// here offline that still has to be sent.
+  void pullAgain() => _sync.pullAgain();
+
+  /// The switch as the same reader has it in another window of this app.
+  /// Whoever flipped it there tells the account; nothing is written here.
   void mirror(bool value) {
     _edited = true;
     if (_disposed) return;
-    if (value != state) state = value;
     _sync.mirrored();
+    if (value != state) state = value;
   }
 
   void _applyFromAccount(bool value) {
@@ -239,3 +248,22 @@ class TobyEnabledNotifier extends Notifier<bool> {
         });
   }
 }
+
+/// The least time between two foreground re-reads of the account.
+const Duration kTobyRepullInterval = Duration(minutes: 1);
+
+/// Re-reads the switch when the app comes back to the foreground. Watched by
+/// the main window's shell, which tells the board windows.
+final tobyForegroundSyncProvider = Provider<void>((ref) {
+  final toby = ref.read(tobyEnabledProvider.notifier);
+  var last = DateTime.now();
+  final lifecycle = AppLifecycleListener(
+    onResume: () {
+      final now = DateTime.now();
+      if (now.difference(last) < kTobyRepullInterval) return;
+      last = now;
+      toby.pullAgain();
+    },
+  );
+  ref.onDispose(lifecycle.dispose);
+});

@@ -23,7 +23,8 @@ bool isWebsitePurchasePage(Uri uri) {
   if (host != 'chessever.com' && !host.endsWith('.chessever.com')) {
     return false;
   }
-  final path = uri.path.toLowerCase();
+  var path = uri.path.toLowerCase();
+  if (path.startsWith('/app/')) path = path.substring(4);
   return _websitePurchasePaths.any(
     (page) => path == page || path.startsWith('$page/'),
   );

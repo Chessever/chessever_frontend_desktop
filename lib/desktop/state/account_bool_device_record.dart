@@ -30,6 +30,7 @@ class AccountBoolDeviceRecord {
   final Set<String> _answered = <String>{};
   SharedPreferences? _preferences;
   Future<void>? _loading;
+  Future<void> _saving = Future<void>.value();
 
   /// Reads the record once. A device value older than the record itself
   /// belongs to [current], the account this window STARTED with, because
@@ -72,12 +73,30 @@ class AccountBoolDeviceRecord {
     if (_unsent == null || _unsent == account) _setUnsent(_nobody);
   }
 
-  void _setUnsent(String value) {
-    if (_unsent == value) return;
-    _unsent = value;
+  /// Reads the marker again: another window, which has its own copy of this
+  /// record, may have sent the choice since.
+  Future<void> reloadUnsent() async {
     final key = _unsentKey;
     if (key == null) return;
-    _save(
+    try {
+      await _saving;
+      final preferences =
+          _preferences ??= await SharedPreferences.getInstance();
+      await preferences.reload();
+      _unsent = preferences.getString(key) ?? _nobody;
+    } catch (error) {
+      debugPrint('Setting record could not be read again: $error');
+    }
+  }
+
+  void _setUnsent(String value) {
+    if (_unsent == value) return;
+    // A marker this window never saw is another window's to clear.
+    final ours = _unsent != null && _unsent != _nobody;
+    _unsent = value;
+    final key = _unsentKey;
+    if (key == null || value == _nobody && !ours) return;
+    _saving = _save(
       (preferences) =>
           value == _nobody
               ? preferences.remove(key)

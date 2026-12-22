@@ -8,32 +8,55 @@ WindowMethodChannel _channel(String id) =>
     WindowMethodChannel('chessever/toby/$id', mode: ChannelMode.unidirectional);
 
 /// Keeps the Toby switch the same in every open window. Each board window runs
-/// in its own engine, so a flip in one is unknown to the others until told:
+/// in its own engine, so a change in one is unknown to the others until told:
 /// the main window tells every board window, and a board window tells the main
 /// one, which passes it on.
+///
+/// Only the look travels. The window where the reader flipped the switch is
+/// the one that writes it to the account, and every message names its reader,
+/// so a window still on another account ignores it. A new board window needs
+/// no message: it reads the value the main window saved on the device.
 Future<void> initializeWindowToby(
   ProviderContainer container, {
   required bool primary,
   WindowController? current,
 }) async {
   final toby = container.read(tobyEnabledProvider.notifier);
+  String? reader() {
+    final identity = container.read(desktopAccountIdentityProvider);
+    return tobySyncUserId(identity) ?? accountSettingGuestId(identity);
+  }
+
+  bool stale() => container.read(desktopAccountIdentityProvider).staleSession;
+  Map<String, Object?> message(bool value) => {
+    'reader': reader(),
+    'value': value,
+  };
+  void receive(Object? arguments) {
+    if (stale()) return;
+    if (arguments case {
+      'reader': final Object? from,
+      'value': final bool value,
+    } when from == reader()) {
+      toby.mirror(value);
+    }
+  }
+
   try {
     current ??= await WindowController.fromCurrentEngine();
     if (primary) {
-      await _channel('main').setMethodCallHandler((call) async {
-        // A flip in a board window counts as one made here, so it reaches the
-        // account even if that window closes first.
-        if (call.arguments case final bool value) toby.set(value);
-        return container.read(tobyEnabledProvider);
-      });
+      await _channel(
+        'main',
+      ).setMethodCallHandler((call) async => receive(call.arguments));
       container.listen(tobyEnabledProvider, (_, _) async {
         try {
           for (final window in await WindowController.getAll()) {
             if (window.windowId == current!.windowId) continue;
             try {
-              await _channel(
-                window.windowId,
-              ).invokeMethod<void>('set', container.read(tobyEnabledProvider));
+              await _channel(window.windowId).invokeMethod<void>(
+                'set',
+                message(container.read(tobyEnabledProvider)),
+              );
             } catch (_) {
               // A window can close while the list is being enumerated.
             }
@@ -43,32 +66,18 @@ Future<void> initializeWindowToby(
         }
       });
     } else {
-      bool? fromMain;
-      void mirror(bool value) {
-        fromMain = value;
-        toby.mirror(value);
-      }
-
-      var received = false;
-      await _channel(current.windowId).setMethodCallHandler((call) async {
-        received = true;
-        if (call.arguments case final bool value) mirror(value);
-      });
-      container.listen(tobyEnabledProvider, (_, value) async {
+      await _channel(
+        current.windowId,
+      ).setMethodCallHandler((call) async => receive(call.arguments));
+      toby.onFlip = (value) async {
         // A window left on a signed-out account keeps its flips to itself.
-        if (value == fromMain ||
-            container.read(desktopAccountIdentityProvider).staleSession) {
-          return;
-        }
-        fromMain = value;
+        if (stale()) return;
         try {
-          await _channel('main').invokeMethod<bool>('set', value);
+          await _channel('main').invokeMethod<void>('set', message(value));
         } catch (_) {
           // The main window is gone. This window wrote the account itself.
         }
-      });
-      final value = await _channel('main').invokeMethod<bool>('get');
-      if (!received && value != null) mirror(value);
+      };
     }
   } catch (_) {
     // If the other engine has exited, keep the local value.

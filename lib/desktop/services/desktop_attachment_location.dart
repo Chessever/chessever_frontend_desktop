@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
@@ -85,7 +87,8 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       root == 'account' &&
       uri.host != 'app.chessever.com' &&
       !schemeLink) {
-    return null;
+    // The store edition manages the membership in its own Settings.
+    return !kIsWeb && isMacAppStore ? local('settings') : null;
   }
   // News and Reports are workspace tabs; the path keeps the article or the
   // report type for the navigator to select.
@@ -95,7 +98,10 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   // The website's content pages (About, FAQ, legal, marketing) open in a
   // site-page tab.
   if (!prefixed && SitePage.ofPath('/$page') != null) {
-    return SitePage.usesWebsite(uri) ? handoff(path) : local(page);
+    final storePage = !kIsWeb && isMacAppStore && isWebsitePurchasePage(uri);
+    return SitePage.usesWebsite(uri) && !storePage
+        ? handoff(path)
+        : local(page);
   }
   if (root == 'reports') return local(['app', ...path].join('/'));
   if (root == 'repertoire') return local(['app', ...path].join('/'));

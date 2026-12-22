@@ -131,23 +131,30 @@ class PhoneCatalogHeader extends ConsumerWidget {
     // event that owns the section on screen.
     final shownTour = details.tour;
     final held = ref.watch(tournamentForTabProvider(tabId));
-    final owner =
-        shownTour == null
-            ? null
-            : ref.watch(eventBroadcastProvider(shownTour)).valueOrNull;
     final home = ref.watch(
       homeEventSourceByTabProvider.select((sources) => sources[tabId]),
     );
+    final heldTour = ref.watch(
+      tournamentTourByTabIdProvider.select((tours) => tours[tabId]),
+    );
     final heldIsShown =
         held != null &&
-        (owner != null
-            ? held.id == owner.id
-            : details.card.groupIds.contains(held.id) ||
-                home != null &&
-                    home.tourId == shownTour &&
-                    home.groupId == held.id);
+        shownTour != null &&
+        (heldTour == shownTour ||
+            home != null &&
+                home.tourId == shownTour &&
+                home.groupId == held.id);
+    // Games and Standings load the event themselves. Elsewhere it is looked
+    // up, unless the tab already holds it.
+    final owner =
+        heldIsShown ||
+                shownTour == null ||
+                section == EventSection.games ||
+                section == EventSection.players
+            ? null
+            : ref.watch(eventBroadcastProvider(shownTour)).valueOrNull;
     final event =
-        heldIsShown
+        heldIsShown || owner != null && held?.id == owner.id
             ? held
             : owner == null
             ? null

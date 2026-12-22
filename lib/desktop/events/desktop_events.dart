@@ -744,6 +744,14 @@ class EventDetails {
         card.state == 'live' && !_toursWithoutRounds.contains(key);
   }
 
+  /// Whether standings were already seen for this tour, here or before.
+  bool get standingsKnown =>
+      coverage.contains('standings') ||
+      tour != null &&
+          _toursWithStandings.contains(
+            _standingsKey(card.slug, edition, tour!),
+          );
+
   /// Records whether the broadcast lists any round for this tour. Sections
   /// that omit the rounds cannot tell the two apart by themselves.
   void noteRounds({required bool any}) {

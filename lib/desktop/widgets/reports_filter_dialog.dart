@@ -234,7 +234,8 @@ class _ReportsFilterFormState extends ConsumerState<ReportsFilterForm> {
         _draft = _draft.copyWith(tourIds: tourIds, eventName: event.name);
       }
     });
-    if (apply) _apply();
+    // Not when the reader is already closing the dialog.
+    if (apply && (ModalRoute.of(context)?.isCurrent ?? true)) _apply();
   }
 
   void _apply() {

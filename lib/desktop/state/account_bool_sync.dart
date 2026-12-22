@@ -67,6 +67,9 @@ class AccountBoolSync {
   /// Bumped on every account change so a stale pull cannot apply.
   int _generation = 0;
 
+  /// Bumped to drop the answer of the pull in flight.
+  int _pullAt = 0;
+
   /// The reader flipped the switch while a pull was in flight: it loses.
   bool _editedDuringPull = false;
   bool _pulling = false;
@@ -104,6 +107,8 @@ class AccountBoolSync {
 
   void _pull(String id, {bool afterWrites = false}) {
     final at = _generation;
+    final pull = ++_pullAt;
+    bool current() => _generation == at && _pullAt == pull;
     _pulling = true;
     _pullStale = false;
     _editedDuringPull = false;
@@ -118,13 +123,14 @@ class AccountBoolSync {
     final request = read.then<void>(
       (stored) async {
         await _record.load(_reader);
-        if (_generation != at) return;
+        if (current() && _record.isUnsent(id)) await _record.reloadUnsent();
+        if (!current()) return;
         _pulling = false;
         _apply(id, stored);
         if (_pullStale) _pull(id, afterWrites: true);
       },
       onError: (Object error) {
-        if (_generation == at) _pulling = false;
+        if (current()) _pulling = false;
         // Unreachable account: the device value stands, and a later local
         // change still pushes because the account value is still unknown.
         debugPrint('$label could not be read from the account: $error');
@@ -140,6 +146,7 @@ class AccountBoolSync {
     // the sync only until the first one.
     final first = _record.markAnswered(id);
     if (_editedDuringPull || _record.isUnsent(id)) {
+      _editedDuringPull = false;
       // The reader's latest word is the value, on both sides.
       if (stored != local) {
         _push(id, local);
@@ -222,14 +229,18 @@ class AccountBoolSync {
     if (!_pulling) _push(id, local);
   }
 
-  /// The device value was written by the reader in another window, which
-  /// tells the account. A pull in flight here may have read the older one.
+  /// The device value is about to follow another window of the same reader,
+  /// which tells the account itself. Nothing is written from here: a pull in
+  /// flight may have read the older value, so its answer is dropped, and the
+  /// next flip here is always sent. A flip made here that still waits for
+  /// that pull keeps waiting, or it would never be sent.
   void mirrored() {
-    if (_pulling) {
-      _editedDuringPull = true;
-    } else if (_userId != null) {
-      _remote = readLocal();
-    }
+    if (_pulling && _editedDuringPull) return;
+    _pullAt += 1;
+    _pulling = false;
+    _pullStale = false;
+    _editedDuringPull = false;
+    _remote = null;
   }
 
   /// Settles every request in flight. Tests await it.
