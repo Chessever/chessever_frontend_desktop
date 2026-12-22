@@ -16,8 +16,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The list row's fixed column grid: two halves mirrored about the result.
 /// Finished, live and not-started rows, with short, long, titled and
-/// untitled names, all land their flags, the inner edge of their names,
-/// ratings, result and opening on the same x. Pins the grid the
+/// untitled names, all land the inner edge of both players, their ratings,
+/// result and opening on the same x. Pins the grid the
 /// Home sections showed broken: a variable-width score pill pushing the
 /// black side around, live clocks appearing between name and rating, and
 /// titles lengthening or vanishing from row to row.
@@ -27,12 +27,19 @@ void main() {
   ) async {
     await _pumpRows(tester, _wideRows, 1400);
 
-    // Flags: both player columns start at the same x on every row.
+    // Flags: each comes first in its player, so the right column of them
+    // lines up and the left one sits just before its own title or name.
     for (final row in _wideRows) {
       final flags = _inRow(row.id, find.byType(BackfilledFederationFlag));
+      final whiteStart =
+          row.whiteTitle.isEmpty
+              ? _nameLeft(tester, row.id, _whiteNameFragment[row.id]!)
+              : tester
+                  .getRect(_inRow(row.id, find.text(row.whiteTitle)).first)
+                  .left;
       expect(
-        tester.getRect(flags.at(0)).left,
-        closeTo(_flagLeft(tester, _wideRows.first.id, 0), 0.001),
+        tester.getRect(flags.at(0)).right + 8,
+        closeTo(whiteStart, 0.001),
         reason: '${row.id} white flag',
       );
       expect(
@@ -48,7 +55,7 @@ void main() {
     }
 
     // The halves mirror about the result: the left name is right-aligned
-    // so it ends against its flag on every row, titled or not, live or
+    // so it ends against its rating on every row, titled or not, live or
     // finished, and a long name truncates inside its slot instead of
     // pushing anything.
     final whiteNameRights = {
@@ -132,8 +139,7 @@ void main() {
     // without moving the name's inner edge.
     final whiteClock = tester.getRect(_inRow('live', find.text('11:03')));
     final blackClock = tester.getRect(_inRow('live', find.text('19:39')));
-    final whiteTitle = tester.getRect(_inRow('live', find.text('GM')).first);
-    expect(whiteClock.right + 12, closeTo(whiteTitle.left, 0.001));
+    expect(whiteClock.right + 12, closeTo(_flagLeft(tester, 'live', 0), 0.001));
     expect(
       blackClock.left - 12,
       closeTo(_nameRight(tester, 'live', 'Esi'), 0.001),
