@@ -251,13 +251,47 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   BroadcastVideoProvider? _playerProvider;
   bool _askedToPlay = true;
 
-  void _onReport(Map<Object?, Object?> report) =>
-      _onSound(_player.read(report));
+  void _onReport(Map<Object?, Object?> report) {
+    _onSound(_player.read(report));
+    // Muted or unmuted from its tab while hidden: that is how to go on.
+    final left = _streamsLeft[_leftKey];
+    final muted = _player.muted;
+    if (!widget.active && left != null && muted != null) {
+      _streamsLeft[_leftKey] = (
+        streamId: left.streamId,
+        playing: left.playing,
+        muted: muted,
+      );
+    }
+  }
 
   void _newPlayer(BroadcastVideoProvider? provider) {
+    final previous = _playerProvider;
     _player = StreamSoundReader();
     _playerProvider = provider;
     _onSound(null);
+    final tabs = _tabSound;
+    // Kick starts with sound and never says so.
+    if (provider == BroadcastVideoProvider.kick) {
+      scheduleMicrotask(() => tabs.soundStarted(this, _quiet));
+    } else if (previous == BroadcastVideoProvider.kick) {
+      scheduleMicrotask(() => tabs.soundStopped(this));
+    }
+  }
+
+  /// Another stream started with sound.
+  void _quiet() {
+    final provider = _playerProvider;
+    if (!mounted || provider == null) return;
+    if (provider == BroadcastVideoProvider.kick) {
+      // It takes no commands. The one on screen is left to the viewer.
+      if (!widget.active) _stopPlaybackNow();
+      return;
+    }
+    _send(
+      streamMuteCommands(provider, muted: true, turnedDown: false),
+      forAnotherStream: true,
+    );
   }
 
   late Map<String, StreamLeft> _streamsLeft;
@@ -310,16 +344,21 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     if (_sound == sound) return;
     _sound = sound;
     final tabId = _tabId;
-    if (tabId == null) return;
     final tabs = _tabSound;
     // Players are also stopped while widgets build or go away.
-    scheduleMicrotask(
-      () => tabs.report(
+    scheduleMicrotask(() {
+      if (sound == StreamSound.audible) {
+        tabs.soundStarted(this, _quiet);
+      } else {
+        tabs.soundStopped(this);
+      }
+      if (tabId == null) return;
+      tabs.report(
         tabId,
         this,
         sound == null ? null : (sound: sound, toggle: _toggleSound),
-      ),
-    );
+      );
+    });
   }
 
   void _toggleSound() {
@@ -335,10 +374,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
-  void _send(List<Map<String, Object?>> commands) {
+  void _send(
+    List<Map<String, Object?>> commands, {
+    bool forAnotherStream = false,
+  }) {
     final controller = _controller;
     if (controller == null) return;
-    if (kIsWeb) return sendBrowserBroadcastVideo(controller, commands);
+    if (kIsWeb) {
+      return sendBrowserBroadcastVideo(
+        controller,
+        commands,
+        forAnotherStream: forAnotherStream,
+      );
+    }
     for (final command in commands) {
       final message = jsonEncode(
         _playerProvider == BroadcastVideoProvider.youtube

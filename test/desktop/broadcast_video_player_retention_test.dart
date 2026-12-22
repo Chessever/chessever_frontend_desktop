@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
 import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -249,5 +250,17 @@ void main() {
     expect(youtube.read({'volume': 40}), isNull);
     expect(youtube.read({'playerState': 1}), StreamSound.audible);
     expect(youtube.read({'playerState': 2}), isNull);
+  });
+
+  test('a stream that starts with sound quiets the older one only', () {
+    final quieted = <String>[];
+    final streams = TabStreamSoundNotifier();
+    streams.soundStarted('old', () => quieted.add('old'));
+    streams.soundStarted('new', () => quieted.add('new'));
+    expect(quieted, ['old']);
+
+    streams.soundStopped('old');
+    streams.soundStarted('new', () => quieted.add('new'));
+    expect(quieted, ['old']);
   });
 }

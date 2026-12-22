@@ -10,6 +10,22 @@ class TabStreamSoundNotifier extends StateNotifier<Map<String, TabStream>> {
   TabStreamSoundNotifier() : super(const {});
 
   final _owners = <String, Object>{};
+  final _sounding = <Object, VoidCallback>{};
+
+  /// One stream has sound at a time: when [owner] starts, the others are
+  /// quieted through the callback they gave here.
+  void soundStarted(Object owner, VoidCallback quiet) {
+    final others = [
+      for (final other in _sounding.entries)
+        if (!identical(other.key, owner)) other.value,
+    ];
+    _sounding[owner] = quiet;
+    for (final quietOther in others) {
+      quietOther();
+    }
+  }
+
+  void soundStopped(Object owner) => _sounding.remove(owner);
 
   /// [owner] is the player reporting: one that has just been replaced in its
   /// tab cannot take away what its successor reported.
