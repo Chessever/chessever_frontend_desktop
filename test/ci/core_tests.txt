@@ -1,0 +1,73 @@
+# Run by scripts/quick_tests.sh before every push, whatever changed: the places
+# where a bug costs users money, access or data. Keep it at 60 files or fewer
+# and only fast ones; the whole set should add seconds, not minutes.
+
+# Checkout and entitlements
+test/desktop/collection_purchase_client_test.dart
+test/desktop/desktop_access_decision_test.dart
+test/desktop/desktop_access_policy_test.dart
+test/desktop/desktop_billing_checkout_test.dart
+test/desktop/desktop_pricing_resolution_test.dart
+test/desktop/desktop_subscription_lifecycle_test.dart
+test/desktop/freemium_quota_repository_test.dart
+test/desktop/gift_checkout_test.dart
+test/desktop/web_phone_access_policy_test.dart
+
+# Mac App Store edition: Apple's purchase, never the website's prices
+test/desktop/mac_app_store_billing_test.dart
+test/desktop/store_collection_purchase_test.dart
+test/desktop/store_edition_premium_page_test.dart
+
+# Sign-in and account switching
+test/desktop/account_bool_offline_test.dart
+test/desktop/auth_upgrade_guard_test.dart
+test/desktop/desktop_account_deletion_test.dart
+test/desktop/desktop_auth_gate_test.dart
+test/desktop/desktop_website_sign_in_test.dart
+test/desktop/guest_account_merge_test.dart
+test/desktop/web_redirect_sign_in_test.dart
+test/web/shared_auth_session_test.dart
+
+# Local data and settings
+test/desktop/local_chess_database_open_guard_test.dart
+test/desktop/local_chess_pgn_append_test.dart
+test/desktop/local_chess_write_serialization_test.dart
+test/desktop/local_pgn_atomic_write_test.dart
+test/desktop/local_pgn_source_recovery_test.dart
+test/desktop/local_sqlite_resqlite_compat_test.dart
+
+# Saved games
+test/desktop/board_save_boundary_test.dart
+test/desktop/cloud_save_identity_test.dart
+test/desktop/detached_board_save_identity_test.dart
+test/desktop/library_failed_cloud_save_cleanup_test.dart
+test/desktop/local_database_save_source_test.dart
+test/library_cloud_changes_test.dart
+
+# Sync
+test/desktop/play_cloud_sync_test.dart
+test/desktop/play_settings_cloud_test.dart
+test/desktop/prep_cloud_sync_test.dart
+test/desktop/repertoire_sync_controller_test.dart
+test/desktop/repertoire_sync_ledger_test.dart
+
+# URLs and history (the Back button itself is tested in test/web_browser)
+test/desktop/desktop_deep_link_incoming_test.dart
+test/desktop/desktop_deep_link_router_test.dart
+test/desktop/desktop_web_location_test.dart
+test/desktop/site_page_routing_test.dart
+
+# Event pages, live games and clocks
+test/desktop/live_board_position_retention_test.dart
+test/desktop/pre_start_clock_test.dart
+test/desktop/tournament_detail_loading_regression_test.dart
+test/live_event_feed_test.dart
+test/live_game_card_provider_test.dart
+test/pgn_clock_parsing_test.dart
+test/tour_detail/games_tour_initial_load_test.dart
+
+# Desktop updater
+test/desktop/desktop_update_recovery_marker_test.dart
+test/desktop/desktop_updater_hardening_test.dart
+test/desktop/desktop_updater_state_test.dart
+test/desktop/desktop_updater_transfer_test.dart
