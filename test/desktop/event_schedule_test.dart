@@ -259,6 +259,20 @@ void main() {
     expect(mayStillStart(null, now: now), isTrue);
   });
 
+  test('a round without a name is left out, and its day with it', () {
+    final lanes = buildEventSchedule(
+      categories: [_category('Blitz', tc: '3 min + 2 sec / move')],
+      roundsByTourId: {
+        'Blitz': [
+          _round('Blitz', '', DateTime(2027, 1, 1, 10)),
+          _round('Blitz', 'Round 1', DateTime(2027, 1, 2, 10)),
+          _round('Blitz', 'Round 2', null),
+        ],
+      },
+    );
+    expect(_read(lanes.single), ['2 blitz Rounds 1–2']);
+  });
+
   test('rounds without a day are left out', () {
     final lanes = buildEventSchedule(
       categories: [_category('League')],
@@ -303,6 +317,36 @@ void main() {
       expect(before.tourIdsKey.split(','), ['Early', 'Late', 'Finals']);
       expect(before.startsAt, DateTime(2026, 12, 26, 9));
       expect(_before([early, late, finals], 'Finals', now), isNull);
+    });
+
+    test('is over for a group in play before its planned start', () {
+      EventBeforeStart? read(String selected, String live) =>
+          resolveEventBeforeStart(
+            tours: [early, late],
+            selectedTourId: selected,
+            now: now,
+            liveTourIds: [live],
+          );
+      expect(read('Early', 'Early'), isNull);
+      // The other group's own days are still ahead.
+      expect(read('Late', 'Early')!.tourIdsKey, 'Late');
+    });
+
+    test('waits for a first round later than the date', () {
+      final ceremony = DateTime(2026, 12, 26, 12);
+      final firstRound = DateTime(2026, 12, 26, 15);
+      EventBeforeStart? read(DateTime? first, DateTime at) =>
+          resolveEventBeforeStart(
+            tours: [early],
+            selectedTourId: 'Early',
+            now: at,
+            firstRound: first,
+          );
+      expect(read(null, ceremony), isNull);
+      expect(read(firstRound, ceremony)!.startsAt, firstRound);
+      expect(read(firstRound, DateTime(2026, 12, 26, 16, 1)), isNull);
+      // A round left in the past changes nothing.
+      expect(read(DateTime(2026, 12, 1), ceremony), isNull);
     });
 
     test('waits a little for late pairings, not for ever', () {
