@@ -582,100 +582,127 @@ void main() {
     });
   });
 
-  for (final sections in [1, 2]) {
-    testWidgets(
-      'an opening event with $sections section(s) names its tab once',
-      (tester) async {
-        resetEventStandingsMemory();
-        final response = Completer<http.Response>();
-        final container = ProviderContainer(
-          overrides: [
-            groupBroadcastRepositoryProvider.overrideWithValue(
-              _UnavailableCoverage(true, null),
-            ),
-            initialGroupToursProvider.overrideWith(
-              (_, group) async => [
-                for (var i = 1; i <= sections; i++)
-                  Tour(
-                    id: 'tour-$i',
-                    name: 'Section $i',
-                    slug: 'section-$i',
-                    info: const TourInfo(),
-                    createdAt: DateTime.utc(2026, 5),
-                    url: '',
-                    tier: 1,
-                    dates: const [],
-                    players: const [],
-                    groupBroadcastId: group,
-                  ),
-              ],
-            ),
-            // Scheduled, with nothing played yet.
-            roundRepositoryProvider.overrideWithValue(_ScheduledRounds()),
-            gamesLocalStorage.overrideWith(_HomeGames.new),
-            shouldStreamProvider.overrideWith((_) => false),
-            liveTourIdProvider.overrideWith((_) => Stream.value(const [])),
-            liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
-            desktopEventsReaderProvider.overrideWithValue(
-              DesktopEventsReader(
-                MockClient(
-                  (request) =>
-                      request.url.path.endsWith('/resolve')
-                          ? response.future
-                          : Completer<http.Response>().future,
+  for (final (sections, completed) in [(1, false), (2, false), (2, true)]) {
+    testWidgets('an opening event with $sections section(s) names its tab once '
+        '(completed on Home: $completed)', (tester) async {
+      resetEventStandingsMemory();
+      final response = Completer<http.Response>();
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(
+            _UnavailableCoverage(true, null),
+          ),
+          initialGroupToursProvider.overrideWith(
+            (_, group) async => [
+              for (var i = 1; i <= sections; i++)
+                Tour(
+                  id: 'tour-$i',
+                  name: 'Section $i',
+                  slug: 'section-$i',
+                  info: const TourInfo(),
+                  createdAt: DateTime.utc(2026, 5),
+                  url: '',
+                  tier: 1,
+                  dates: const [],
+                  players: const [],
+                  groupBroadcastId: group,
                 ),
-              ),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        await tester.binding.setSurfaceSize(const Size(1280, 800));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              home: Consumer(
-                builder: (context, ref, _) {
-                  final active = ref.watch(desktopTabsProvider).active;
-                  return active?.kind == TabKind.eventDetail
-                      ? Scaffold(
-                        body: DesktopEventDetailPane(tabId: active!.id),
-                      )
-                      : TextButton(
-                        onPressed: () => setActiveTournament(ref, _event()),
-                        child: const Text('Open'),
-                      );
-                },
-              ),
+            ],
+          ),
+          // Scheduled, with nothing played yet.
+          roundRepositoryProvider.overrideWithValue(_ScheduledRounds()),
+          gamesLocalStorage.overrideWith(_HomeGames.new),
+          shouldStreamProvider.overrideWith((_) => false),
+          liveTourIdProvider.overrideWith((_) => Stream.value(const [])),
+          liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(
+              MockClient((request) async {
+                final path = request.url.path;
+                if (path.endsWith('/resolve')) return response.future;
+                if (path.endsWith('/directory')) {
+                  // The Events list still calls it current.
+                  return http.Response(
+                    jsonEncode({
+                      'view': 'timeline',
+                      'groups': [
+                        {
+                          'title': 'Between rounds',
+                          'cards': [
+                            {
+                              'slug': 'serbian-cup',
+                              'title': 'Serbian Cup in the list',
+                              'state': 'current',
+                              'start': '2026-05-21',
+                            },
+                          ],
+                        },
+                      ],
+                    }),
+                    200,
+                  );
+                }
+                return Completer<http.Response>().future;
+              }),
             ),
           ),
-        );
-        await tester.tap(find.text('Open'));
-        final labels = <String>{};
-        Future<void> watch() async {
-          for (var i = 0; i < 8; i++) {
-            await tester.pump(const Duration(milliseconds: 20));
-            for (final label in ['Players', 'Standings']) {
-              if (find.text(label).evaluate().isNotEmpty) labels.add(label);
-            }
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) {
+                final active = ref.watch(desktopTabsProvider).active;
+                return active?.kind == TabKind.eventDetail
+                    ? Scaffold(body: DesktopEventDetailPane(tabId: active!.id))
+                    : TextButton(
+                      onPressed:
+                          () => setActiveTournament(
+                            ref,
+                            _event().copyWith(
+                              tourEventCategory:
+                                  completed
+                                      ? TourEventCategory.completed
+                                      : null,
+                            ),
+                          ),
+                      child: const Text('Open'),
+                    );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      final labels = <String>{};
+      Future<void> watch() async {
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          for (final label in ['Players', 'Standings']) {
+            if (find.text(label).evaluate().isNotEmpty) labels.add(label);
           }
         }
+      }
 
-        await watch();
-        final expected = {sections == 1 ? 'Standings' : 'Players'};
-        expect(labels, expected);
-        response.complete(
-          http.Response('{"path":"/events/serbian-cup/games"}', 200),
-        );
-        await watch();
-        expect(labels, expected);
-        await tester.pumpWidget(const SizedBox.shrink());
-        for (var second = 0; second < 60; second++) {
-          await tester.pump(const Duration(seconds: 1));
-        }
-      },
-    );
+      await watch();
+      final expected = {sections == 1 || completed ? 'Standings' : 'Players'};
+      expect(labels, expected);
+      response.complete(
+        http.Response('{"path":"/events/serbian-cup/games"}', 200),
+      );
+      await watch();
+      expect(find.text('Serbian Cup in the list'), findsOneWidget);
+      expect(labels, expected);
+      await tester.pumpWidget(const SizedBox.shrink());
+      for (var second = 0; second < 60; second++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    });
   }
 
   testWidgets('a community event from tabless Home opens an event tab', (
