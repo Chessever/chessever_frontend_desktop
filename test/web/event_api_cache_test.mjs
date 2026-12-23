@@ -457,3 +457,21 @@ test('the phone Events link starts the same first read as /events', async () => 
   assert.equal(await api('https://chessever.com/app/events?date=2026-12-01'), undefined);
   assert.equal(await api('https://chessever.com/app/events', 'Googlebot/2.1'), undefined);
 });
+
+test('a reader that gives up first leaves the shared read alive for the next one', async () => {
+  const kept = [];
+  let finish;
+  const slow = { fetch: () => new Promise((resolve) => { finish = resolve; }) };
+  const url = 'https://chessever.com/api/events/directory?filter=all&view=timeline&status=current&page=0&stuck=1';
+  const reader = new AbortController();
+  const first = cachedEventApi(new Request(url, { signal: reader.signal }), slow,
+    { waitUntil: (promise) => kept.push(promise) }, null);
+  const gaveUp = assert.rejects(first);
+  await new Promise((resolve) => setTimeout(resolve));
+  reader.abort();
+  await gaveUp;
+  // The runtime drops a read nothing holds, and it then blocks this key forever.
+  assert.equal(kept.length, 1);
+  finish(Response.json({ groups: [] }));
+  await Promise.all(kept);
+});
