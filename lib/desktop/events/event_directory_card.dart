@@ -8,8 +8,9 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 
-/// The phone Events card uses a 5:4 cover beside the title and two compact
-/// detail lines. All cards share the directory clock and its one data fetch.
+/// One event of the Events list: its poster over its name in the wide page's
+/// grid ([posterWidth]), or a small cover beside it on a phone. All cards share
+/// the directory clock and its one data fetch.
 class EventDirectoryCard extends StatelessWidget {
   const EventDirectoryCard({
     super.key,
@@ -18,7 +19,14 @@ class EventDirectoryCard extends StatelessWidget {
     required this.compact,
     required this.now,
     this.live,
+    this.posterWidth,
   });
+
+  /// The shape broadcast posters are made in, so they show whole.
+  static const posterAspect = 2.0;
+
+  /// The width of a grid card. Null draws the row with a small cover.
+  final double? posterWidth;
 
   final EventCardData card;
 
@@ -38,32 +46,14 @@ class EventDirectoryCard extends StatelessWidget {
     ].join(' · ');
     final isLive = live ?? card.state == 'live';
     final status = isLive ? null : _roundLine(card, now);
+    if (posterWidth case final width?) {
+      return _surface(context, _poster(context, width, isLive, status));
+    }
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final titleSize = compact ? 14.0 : 16.0;
-    // Home's event card chrome: the card surface, a quiet resting edge and
-    // an edge-only hover, so a card reads the same in both lists.
-    const radius = BorderRadius.all(Radius.circular(12));
-    return FButton.raw(
-      onPress: onOpen,
-      style: FButtonStyle.ghost(
-        (style) => style.copyWith(
-          decoration: FWidgetStateMap({
-            WidgetState.hovered | WidgetState.focused: BoxDecoration(
-              color: context.chessColors.panel,
-              borderRadius: radius,
-              border: Border.all(
-                color: context.chessColors.accent.withValues(alpha: .45),
-              ),
-            ),
-            WidgetState.any: BoxDecoration(
-              color: context.chessColors.panel,
-              borderRadius: radius,
-              border: Border.all(color: context.chessColors.edge),
-            ),
-          }),
-        ),
-      ),
-      child: Padding(
+    return _surface(
+      context,
+      Padding(
         padding: EdgeInsets.all(compact ? 6 : 10),
         child: Row(
           children: [
@@ -137,6 +127,141 @@ class EventDirectoryCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  // Home's event card chrome: the card surface, a quiet resting edge and an
+  // edge-only hover, so a card reads the same in both lists.
+  Widget _surface(BuildContext context, Widget child) {
+    const radius = BorderRadius.all(Radius.circular(12));
+    return FButton.raw(
+      onPress: onOpen,
+      style: FButtonStyle.ghost(
+        (style) => style.copyWith(
+          decoration: FWidgetStateMap({
+            WidgetState.hovered | WidgetState.focused: BoxDecoration(
+              color: context.chessColors.panel,
+              borderRadius: radius,
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: .45),
+              ),
+            ),
+            WidgetState.any: BoxDecoration(
+              color: context.chessColors.panel,
+              borderRadius: radius,
+              border: Border.all(color: context.chessColors.edge),
+            ),
+          }),
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _poster(
+    BuildContext context,
+    double width,
+    bool isLive,
+    String? status,
+  ) {
+    final colors = context.chessColors;
+    final location = eventLocationLabel(card.location);
+    final quiet = TextStyle(color: colors.secondary, fontSize: 12, height: 1.4);
+    return Padding(
+      // Inside the card's own edge, which the poster must not cover.
+      padding: const EdgeInsets.all(1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(11),
+              ),
+              child: AspectRatio(
+                aspectRatio: posterAspect,
+                child: ColoredBox(
+                  color: colors.hover,
+                  child: _posterPicture(context, width),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    card.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.foreground,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
+                    ),
+                  ),
+                  // Dates and status sit on one line across the row.
+                  const Spacer(),
+                  const SizedBox(height: 6),
+                  Text(
+                    [
+                      if (_dateRange(card) case final dates?) dates,
+                      if (location.isNotEmpty) location,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: quiet,
+                  ),
+                  if (isLive) ...[
+                    const SizedBox(height: 4),
+                    LiveIndicator.label(detail: card.round, ellipsize: true),
+                  ] else if (card.winner case final winner?) ...[
+                    const SizedBox(height: 4),
+                    _WinnerLine(winner, fontSize: 12),
+                  ] else if (status != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: quiet.copyWith(
+                        color: colors.active,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _posterPicture(BuildContext context, double width) {
+    final fallback = EventFallbackArtwork(
+      title: card.title,
+      location: card.location ?? card.venue,
+      width: width,
+      height: width / posterAspect,
+    );
+    final url = eventArtworkUrl(card.image);
+    return url == null
+        ? fallback
+        : eventBanner(
+          eventBannerImage(
+            url,
+            desktopEventBannerDecodeWidth(
+              width * MediaQuery.devicePixelRatioOf(context),
+            ),
+          ),
+          wholeBelow: 1.45,
+          failed: fallback,
+        );
   }
 }
 

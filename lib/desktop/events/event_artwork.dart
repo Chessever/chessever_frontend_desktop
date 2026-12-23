@@ -190,14 +190,15 @@ class EventHeroArtwork extends HookWidget {
       // Only a smaller decode of the same picture or the matching tour can
       // bridge a catalog update. A previous event's picture must never linger.
       final interim = cached != source ? cached ?? preview : preview;
-      final fallback = interim == null ? logo : _banner(interim, failed: logo);
-      return _banner(
+      final fallback =
+          interim == null ? logo : eventBanner(interim, failed: logo);
+      return eventBanner(
         source,
         loading: fallback,
         failed:
             tour == null || tour == url
                 ? missing
-                : _banner(eventBannerImage(tour, target), failed: missing),
+                : eventBanner(eventBannerImage(tour, target), failed: missing),
       );
     }
 
@@ -209,10 +210,13 @@ class EventHeroArtwork extends HookWidget {
   }
 }
 
-Widget _banner(
+/// [image] filling its box, or whole when it is narrower than [wholeBelow]
+/// (width over height) and a crop would cut its name.
+Widget eventBanner(
   ImageProvider image, {
   Widget? loading,
   required Widget failed,
+  double wholeBelow = _WholeNarrowPicture.photograph,
 }) => Image(
   image: image,
   fit: BoxFit.cover,
@@ -220,7 +224,11 @@ Widget _banner(
       (_, child, frame, _) =>
           frame == null
               ? loading ?? child
-              : _WholeNarrowPicture(image: image, child: child),
+              : _WholeNarrowPicture(
+                image: image,
+                maxAspect: wholeBelow,
+                child: child,
+              ),
   errorBuilder: (_, _, _) => failed,
 );
 
@@ -231,12 +239,17 @@ Widget _banner(
 ///
 /// Built once [image] has decoded, so its size is known in the first frame.
 class _WholeNarrowPicture extends StatefulWidget {
-  const _WholeNarrowPicture({required this.image, required this.child});
+  const _WholeNarrowPicture({
+    required this.image,
+    required this.maxAspect,
+    required this.child,
+  });
 
   /// Below a 4:3 photograph, which looks better filling the box.
-  static const maxAspect = 1.3;
+  static const photograph = 1.3;
 
   final ImageProvider image;
+  final double maxAspect;
   final Widget child;
 
   @override
@@ -283,8 +296,7 @@ class _WholeNarrowPictureState extends State<_WholeNarrowPicture> {
   @override
   Widget build(BuildContext context) {
     final image = _info?.image;
-    if (image == null ||
-        image.width >= image.height * _WholeNarrowPicture.maxAspect) {
+    if (image == null || image.width >= image.height * widget.maxAspect) {
       return widget.child;
     }
     return CustomPaint(

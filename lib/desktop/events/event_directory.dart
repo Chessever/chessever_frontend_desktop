@@ -1039,9 +1039,13 @@ class _DirectoryResults extends HookConsumerWidget {
         builder: (context, bounds) {
           // Wide pages span the pane and keep the cards on the page grid.
           final inset = compact ? 0.0 : PageInset.of(context);
+          final gap = compact ? 9.0 : PageGrid.space4;
+          final width = bounds.maxWidth - 2 * inset;
+          // Posters as wide as they stay easy to read, four to a full page.
           final columns =
-              !compact && bounds.maxWidth - 2 * inset >= 760 ? 2 : 1;
-          final gap = compact ? 9.0 : 14.0;
+              compact ? 1 : math.max(1, (width + gap) ~/ (264 + gap));
+          final posterWidth =
+              columns == 1 ? null : (width - gap * (columns - 1)) / columns;
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
@@ -1166,29 +1170,35 @@ class _DirectoryResults extends HookConsumerWidget {
                         itemBuilder:
                             (context, index) => Padding(
                               padding: EdgeInsets.only(bottom: gap),
-                              child: Row(
-                                spacing: gap,
-                                children: [
-                                  for (
-                                    int i = index * columns;
-                                    i < (index + 1) * columns;
-                                    i++
-                                  )
-                                    Expanded(
-                                      child:
-                                          i >= value.length
-                                              ? const SizedBox.shrink()
-                                              : EventDirectoryCard(
-                                                card: value[i],
-                                                live: value[i].isLiveAmong(
-                                                  liveIds,
+                              child: IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  spacing: gap,
+                                  children: [
+                                    for (
+                                      int i = index * columns;
+                                      i < (index + 1) * columns;
+                                      i++
+                                    )
+                                      Expanded(
+                                        child:
+                                            i >= value.length
+                                                ? const SizedBox.shrink()
+                                                : EventDirectoryCard(
+                                                  card: value[i],
+                                                  live: value[i].isLiveAmong(
+                                                    liveIds,
+                                                  ),
+                                                  compact: compact,
+                                                  posterWidth: posterWidth,
+                                                  now: now,
+                                                  onOpen:
+                                                      () => select(value[i]),
                                                 ),
-                                                compact: compact,
-                                                now: now,
-                                                onOpen: () => select(value[i]),
-                                              ),
-                                    ),
-                                ],
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                       ),
