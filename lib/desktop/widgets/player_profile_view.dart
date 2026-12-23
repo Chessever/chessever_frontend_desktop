@@ -2196,34 +2196,6 @@ class _RatingHistoryChartPainter extends CustomPainter {
       }
     }
 
-    // The highest rating shown, unless it is the current one.
-    final top = ratings.indexOf(maxRating.round());
-    if (hoveredIndex == null && maxRating > ratings.last && spread > 0) {
-      final at = Offset(
-        plot.left + plot.width * top / (points.length - 1),
-        plot.bottom - plot.height * (maxRating - domainMin) / domainSpread,
-      );
-      canvas.drawCircle(at, 4, Paint()..color = palette.panel);
-      canvas.drawCircle(
-        at,
-        3.4,
-        Paint()
-          ..color = color
-          ..strokeWidth = 1.8
-          ..style = PaintingStyle.stroke,
-      );
-      final edge = at.dx > plot.right - 60;
-      _paintChartLabel(
-        canvas,
-        'High ${points[top].rating}',
-        at + Offset(edge ? -9 : 9, -5),
-        color: palette.foreground,
-        fontFamily: fontFamily,
-        alignRight: edge,
-        centerVertically: true,
-      );
-    }
-
     final last = Offset(
       plot.right,
       plot.bottom -
