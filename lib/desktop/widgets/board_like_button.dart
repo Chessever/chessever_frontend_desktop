@@ -154,7 +154,7 @@ class _DesktopBoardLikeButtonState extends ConsumerState<DesktopBoardLikeButton>
                   duration: const Duration(milliseconds: 140),
                   curve: Curves.easeOut,
                   height: 40,
-                  constraints: const BoxConstraints(minWidth: 54),
+                  constraints: const BoxConstraints(minWidth: 46),
                   padding: EdgeInsets.symmetric(
                     horizontal: countAdjacent ? 8 : 0,
                   ),

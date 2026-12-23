@@ -1856,7 +1856,7 @@ class _SegmentBar extends ConsumerWidget {
           ),
           selected: explorerOpen,
           onTap: onToggleExplorer,
-          width: 54,
+          width: 46,
           height: 40,
           glyphSize: 19,
           boxed: true,
@@ -1966,7 +1966,7 @@ class _SegmentBar extends ConsumerWidget {
                           maxWidth:
                               navigation == null
                                   ? constraints.maxWidth
-                                  : constraints.maxWidth * .34,
+                                  : math.max(98, constraints.maxWidth * .34),
                           maxHeight: 40,
                         ),
                         child: FittedBox(
@@ -2149,15 +2149,16 @@ class _ExplorerNavigationCluster extends StatelessWidget {
       autoReplayShortcutLabel;
   @override
   Widget build(BuildContext context) {
-    final buttonHeight = compact ? 40.0 : 44.0;
-    final glyphSize = compact ? 20.0 : null;
+    // The strip's own edge takes two pixels.
+    final buttonHeight = compact ? 38.0 : 42.0;
+    final glyphSize = compact ? 21.0 : 25.0;
     final controls = <Widget>[
       _RailIconButton(
         icon: Icons.first_page_rounded,
         tooltip: _tooltipWithShortcut('First move', firstMoveShortcutLabel),
         enabled: canGoBack && onFirstMove != null,
         onTap: onFirstMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2170,7 +2171,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         ),
         enabled: canGoBack && onPreviousMove != null,
         onTap: onPreviousMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2183,7 +2184,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         ),
         enabled: onPlayPause != null && (canGoForward || isPlaying),
         onTap: onPlayPause ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2193,7 +2194,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         tooltip: _tooltipWithShortcut('Next move', nextMoveShortcutLabel),
         enabled: (canStepForward ?? canGoForward) && onNextMove != null,
         onTap: onNextMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2214,20 +2215,28 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         selected: onReturnLive != null,
         enabled: onReturnLive != null || (canGoForward && onLastMove != null),
         onTap: onReturnLive ?? onLastMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
         showLiveDot: hasUnseenLiveMove,
       ),
     ];
-    return Row(
-      children: [
-        for (var i = 0; i < controls.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(child: controls[i]),
-        ],
-      ],
+    final colors = context.chessColors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.isLight ? colors.panel : const Color(0xFF24262A),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: colors.isLight ? colors.divider : const Color(0xFF35373E),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Row(
+          children: [for (final control in controls) Expanded(child: control)],
+        ),
+      ),
     );
   }
 }
@@ -2249,9 +2258,13 @@ class _RailIconButton extends StatefulWidget {
     this.width = 40,
     this.height = 40,
     this.boxed = false,
+    this.segment = false,
     this.showLiveDot = false,
     this.glyphSize,
   });
+
+  /// One part of a strip that draws the frame for all of them.
+  final bool segment;
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
@@ -2346,8 +2359,9 @@ class _RailIconButtonState extends State<_RailIconButton>
 
   Widget _buildBody(bool active) {
     final play =
-        widget.icon == Icons.play_arrow_rounded ||
-        widget.icon == Icons.pause_rounded;
+        !widget.segment &&
+        (widget.icon == Icons.play_arrow_rounded ||
+            widget.icon == Icons.pause_rounded);
     final foreground =
         !widget.enabled
             ? const Color(0xFF6A6D73)
