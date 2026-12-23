@@ -119,7 +119,7 @@ const double _kTileArtAspect = 174 / 108;
 /// From this width the eight tiles share one row, in the phone's own
 /// proportions, so Home opens on its events. Narrower, the grid is four by
 /// two, then two by four.
-const double _kOneRowFrom = 980;
+const double _kOneRowFrom = 860;
 const double _kTwoColumnBelow = 640;
 
 /// How the grid lays its tiles out at [width].
@@ -138,7 +138,7 @@ const double _kTwoColumnBelow = 640;
     tileWidth: tileWidth,
     tileHeight:
         columns == _kGridEntries.length
-            ? (tileWidth / _kTileArtAspect).clamp(72.0, kDiscoveryTileHeight)
+            ? (tileWidth / _kTileArtAspect).clamp(68.0, kDiscoveryTileHeight)
             : kDiscoveryTileHeight,
   );
 }
@@ -523,6 +523,7 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
   @override
   Widget build(BuildContext context) {
     final overArt = widget.overArt;
+    final small = widget.width < 116;
     final radius = BorderRadius.circular(overArt ? 12 : 14);
     final edge =
         _focused
@@ -573,9 +574,9 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                           ? const _TileFootFade()
                           : _TileFade(highlighted: _hovered || _focused),
                       Positioned(
-                        left: overArt ? 12 : 16,
-                        bottom: overArt ? 9 : 13,
-                        right: overArt ? 8 : 16,
+                        left: overArt ? (small ? 9 : 12) : 16,
+                        bottom: overArt ? (small ? 7 : 9) : 13,
+                        right: overArt ? 6 : 16,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -586,7 +587,7 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: context.chessColors.navigationTitle,
-                                fontSize: overArt ? 14 : 16,
+                                fontSize: overArt ? (small ? 13 : 14) : 16,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: overArt ? 0 : 0.2,
                               ),

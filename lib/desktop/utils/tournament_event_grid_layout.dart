@@ -9,11 +9,12 @@ enum TournamentEventGridNavigationIntent {
   end,
 }
 
-/// Side padding of the Current/Past grid, spacing between cards, and the
-/// narrowest a card may get before the grid drops a column (Home v3: cards
-/// fill `repeat(auto-fill, minmax(200px, 1fr))` with a 14px gap).
-const double kTournamentEventGridPadding = 20;
-const double kTournamentEventGridSpacing = 14;
+/// Side padding of Home (the open event's gutter, so nothing shifts between
+/// the two), spacing between cards, and the narrowest a card may get before
+/// the grid drops a column (Home v3: cards fill
+/// `repeat(auto-fill, minmax(200px, 1fr))`).
+const double kTournamentEventGridPadding = 24;
+const double kTournamentEventGridSpacing = 16;
 const double kTournamentEventCardMinWidth = 200;
 
 /// Columns the Current/Past grid shows in a pane [width] wide. The keyboard

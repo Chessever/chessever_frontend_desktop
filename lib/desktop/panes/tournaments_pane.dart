@@ -66,6 +66,7 @@ import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_underline_tab.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
@@ -414,7 +415,9 @@ class TournamentsPane extends HookConsumerWidget {
     );
     final discoveryGrid = useMemoized(
       () => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(
+          horizontal: kTournamentEventGridPadding,
+        ),
         child: DesktopCollectionCards(actions: discoveryActions),
       ),
       [discoveryActions],
@@ -487,32 +490,31 @@ class TournamentsPane extends HookConsumerWidget {
     }
 
     final forYou = selectedCategory == ge.GroupEventCategory.forYou;
-    final dates = DesktopSegmentedTabs<ge.GroupEventCategory>(
-      tabs: compact ? _compactCategoryTabs : _categoryTabs,
-      selected: selectedCategory,
-      expand: compact,
-      height: compact ? 48 : 38,
-      onChanged: selectCategory,
-    );
     final categories = Row(
-      mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
       children: [
         FTheme(
           data: context.chessColors.forui,
           child: SizedBox(
-            height: compact ? 48 : 38,
+            height: 48,
             child: FButton(
               style: desktopSegmentButtonStyle(context, selected: forYou),
               selected: forYou,
               mainAxisSize: MainAxisSize.min,
-              prefix: compact ? null : const Icon(Icons.auto_awesome_outlined),
               onPress: () => selectCategory(ge.GroupEventCategory.forYou),
               child: const Text('For You'),
             ),
           ),
         ),
         const SizedBox(width: 6),
-        if (compact) Expanded(child: dates) else dates,
+        Expanded(
+          child: DesktopSegmentedTabs<ge.GroupEventCategory>(
+            tabs: _compactCategoryTabs,
+            selected: selectedCategory,
+            expand: true,
+            height: 48,
+            onChanged: selectCategory,
+          ),
+        ),
       ],
     );
     final showFormats = !forYou && !hasQuery && access.isAllowed;
@@ -887,37 +889,25 @@ class TournamentsPane extends HookConsumerWidget {
         ],
       );
     } else {
-      final toolbarActions = <Widget>[
-        if (showLiveFirst) const TournamentLiveFirstToggle(),
-        if (showGameView) const GameViewModeToggle(buttonSize: 38),
-      ];
-      Widget toolbar({required bool inlineFormats}) => Row(
-        children: [
-          categories,
-          if (inlineFormats) ...[const SizedBox(width: 10), formats],
-          if (access.isAllowed) ...[const SizedBox(width: 10), filters],
-          // The folded Discovery grid, centred between the
-          // category controls and the view controls.
-          Expanded(
-            child: LayoutBuilder(
-              builder:
-                  (context, constraints) =>
-                      constraints.maxWidth < DesktopDiscoveryDock.width + 24
-                          ? const SizedBox.shrink()
-                          : Center(
-                            child: ListenableBuilder(
-                              listenable: discoveryFold,
-                              builder:
-                                  (context, _) => DesktopDiscoveryDock(
-                                    visible: discoveryFold.collapsed,
-                                    actions: discoveryActions,
-                                  ),
-                            ),
-                          ),
-            ),
-          ),
-          ...toolbarActions,
+      final toolbar = _HomeToolbar(
+        selected: hasQuery ? null : selectedCategory,
+        onSelect: selectCategory,
+        formats: showFormats ? formats : null,
+        controls: [
+          if (access.isAllowed) filters,
+          if (showLiveFirst) const TournamentLiveFirstToggle(),
+          if (showGameView)
+            const GameViewModeToggle(segmented: true, buttonSize: 38),
         ],
+        // The folded Discovery grid, between the lists and the controls.
+        dock: ListenableBuilder(
+          listenable: discoveryFold,
+          builder:
+              (context, _) => DesktopDiscoveryDock(
+                visible: discoveryFold.collapsed,
+                actions: discoveryActions,
+              ),
+        ),
       );
       // Keep the discovery shortcuts mounted above all category bodies.
       // The fold slides the toolbar and list down by paint only, so the
@@ -931,32 +921,7 @@ class TournamentsPane extends HookConsumerWidget {
           // A folded Home builds no tiles (and none of the mosaic's faces).
           keepHeaderMounted: false,
           header: discoveryGrid,
-          body: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (constraints.maxWidth >= 1280) {
-                      return toolbar(inlineFormats: showFormats);
-                    }
-                    return Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        categories,
-                        if (access.isAllowed) filters,
-                        ...toolbarActions,
-                        if (showFormats) formats,
-                      ],
-                    );
-                  },
-                ),
-              ),
-              Expanded(child: body),
-            ],
-          ),
+          body: Column(children: [toolbar, Expanded(child: body)]),
         ),
       );
     }
@@ -1072,7 +1037,8 @@ class _SearchResultsBody extends StatelessWidget {
     return DesktopScrollHost(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final horizontalPadding = compact ? 12.0 : 20.0;
+          final horizontalPadding =
+              compact ? 12.0 : kTournamentEventGridPadding;
           final width = math.max(
             0.0,
             constraints.maxWidth - horizontalPadding * 2,
@@ -1095,7 +1061,7 @@ class _SearchResultsBody extends StatelessWidget {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   horizontalPadding,
-                  4,
+                  compact ? 4 : 18,
                   horizontalPadding,
                   24,
                 ),
@@ -2142,29 +2108,124 @@ class _EmptySearch extends StatelessWidget {
   }
 }
 
-const List<DesktopSegmentedTab<ge.GroupEventCategory>> _categoryTabs = [
-  DesktopSegmentedTab(
-    value: ge.GroupEventCategory.past,
-    label: 'Past',
-    icon: Icons.history_outlined,
-  ),
-  DesktopSegmentedTab(
-    value: ge.GroupEventCategory.current,
-    label: 'Current',
-    icon: Icons.bolt_outlined,
-  ),
-  DesktopSegmentedTab(
-    value: ge.GroupEventCategory.upcoming,
-    label: 'Upcoming',
-    icon: Icons.date_range_outlined,
-  ),
-];
-
 const _compactCategoryTabs = [
   DesktopSegmentedTab(value: ge.GroupEventCategory.past, label: 'Past'),
   DesktopSegmentedTab(value: ge.GroupEventCategory.current, label: 'Current'),
   DesktopSegmentedTab(value: ge.GroupEventCategory.upcoming, label: 'Upcoming'),
 ];
+
+/// Home's lists as one line of type over a rule, with what narrows and shows
+/// them at its end. The line stays while the list scrolls under it.
+class _HomeToolbar extends StatelessWidget {
+  const _HomeToolbar({
+    required this.selected,
+    required this.onSelect,
+    required this.formats,
+    required this.controls,
+    required this.dock,
+  });
+
+  /// Null while search results are shown.
+  final ge.GroupEventCategory? selected;
+  final ValueChanged<ge.GroupEventCategory> onSelect;
+
+  /// The time controls and other quick filters of a dated list. They take a
+  /// line of their own where the first has no room.
+  final Widget? formats;
+  final List<Widget> controls;
+  final Widget dock;
+
+  static const List<(ge.GroupEventCategory, String)> _lists = [
+    (ge.GroupEventCategory.forYou, 'For You'),
+    (ge.GroupEventCategory.past, 'Past'),
+    (ge.GroupEventCategory.current, 'Current'),
+    (ge.GroupEventCategory.upcoming, 'Upcoming'),
+  ];
+  static const double _height = 52;
+  static const double _labelSize = 15;
+  static const double _formatsWidth = 356;
+  static const double _controlsWidth = 330;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Border(bottom: BorderSide(color: context.chessColors.divider));
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tabs = DesktopUnderlineTab.widthOf(context, [
+          for (final (_, label) in _lists) label,
+        ], fontSize: _labelSize);
+        final room =
+            constraints.maxWidth -
+            2 * kTournamentEventGridPadding -
+            tabs -
+            _controlsWidth;
+        final inline = formats != null && room >= _formatsWidth;
+        final spare = room - (inline ? _formatsWidth : 0);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: _height,
+              decoration: BoxDecoration(border: line),
+              padding: const EdgeInsets.only(
+                left: kTournamentEventGridPadding - DesktopUnderlineTab.padding,
+                right: kTournamentEventGridPadding,
+              ),
+              child: Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: math.max(
+                        tabs - math.max(0, -room),
+                        constraints.maxWidth * .4,
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final (list, label) in _lists)
+                            DesktopUnderlineTab(
+                              label: label,
+                              selected: list == selected,
+                              height: _height,
+                              fontSize: _labelSize,
+                              onPress: () => onSelect(list),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child:
+                        spare >= DesktopDiscoveryDock.width + 24
+                            ? Center(child: dock)
+                            : const SizedBox.shrink(),
+                  ),
+                  if (inline) ...[formats!, const SizedBox(width: 8)],
+                  for (final (index, control) in controls.indexed) ...[
+                    if (index > 0) const SizedBox(width: 8),
+                    control,
+                  ],
+                ],
+              ),
+            ),
+            if (formats != null && !inline)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  kTournamentEventGridPadding,
+                  12,
+                  kTournamentEventGridPadding,
+                  0,
+                ),
+                child: Align(alignment: Alignment.centerLeft, child: formats),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 String _formatCaption(EventFormat format) =>
     format == EventFormat.standard ? 'Classical' : format.caption;
@@ -2885,7 +2946,7 @@ class _TournamentEventGrid extends StatelessWidget {
           physics: const DesktopScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
             compact ? 12 : kTournamentEventGridPadding,
-            8,
+            compact ? 8 : 18,
             compact ? 12 : kTournamentEventGridPadding,
             24,
           ),
@@ -4462,9 +4523,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                 controller: _scroll,
                 physics: const DesktopScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
-                  compact ? 12 : 20,
-                  16,
-                  compact ? 12 : 20,
+                  compact ? 12 : kTournamentEventGridPadding,
+                  compact ? 16 : 18,
+                  compact ? 12 : kTournamentEventGridPadding,
                   cards != null
                       ? PhoneWebHome.todayBottomPadding
                       : compact
