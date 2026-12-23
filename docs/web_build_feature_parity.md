@@ -225,6 +225,22 @@ slow release in the centre of the next square over still cancels, and
 `tapTwoSquares` boards (mobile) are unaffected. Same code on desktop and
 web; `ChessboardSettings.enableDragMagnet` opts a board out.
 
+Since 23.19.106 the magnet also helps the pick-up, which is where fast drags
+were really lost: the hand is still moving when the button goes down, so the
+press lands just outside the piece. A drag pressed on an empty square within
+0.4 squares of one clearly nearest movable piece picks that piece up, a fast
+flick that ends exactly on a legal square of the neighbour beside the press
+moves the neighbour, and a flick let go slightly short still plays. Clicks,
+slow drags of the wrong piece and a drop on the pressed square never move
+anything, and a slow release snaps from 0.7 squares instead of 0.85.
+`enablePickupMagnet` in `DesktopChessBoard` is the off switch.
+
+Since 23.19.108 the same reach extends past the board's edge, where the pieces
+of the first and last rank and the a- and h-file stand. The board competes for
+such a press in the gesture arena and claims it only once it is a drag, so the
+player rows beside it keep their clicks and the resize grip keeps its drag. It
+does not compete when something covers the board at that edge.
+
 ### Wheel scrolling and browser scroll limits (22.64.21)
 
 The wheel animation in `DesktopScrollController` follows Chromium's own smooth
