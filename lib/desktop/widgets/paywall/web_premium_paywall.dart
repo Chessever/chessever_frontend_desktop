@@ -161,8 +161,8 @@ class WebPremiumPaywall extends StatelessWidget {
                                 24,
                               ),
                               child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                                // A taller offer gives the scene more room.
+                                mainAxisAlignment: MainAxisAlignment.end,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 spacing: 20,
                                 children: [
