@@ -87,7 +87,7 @@ class _GiftCardState extends State<GiftCard> {
           color: written ? GiftCard._ink : GiftCard._faded,
         );
         return Align(
-          alignment: Alignment.topLeft,
+          alignment: small ? Alignment.topCenter : Alignment.topLeft,
           child: Semantics(
             container: true,
             label: 'The card they open',
