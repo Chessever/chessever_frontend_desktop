@@ -12454,30 +12454,7 @@ class _TwicTableRowState extends State<_TwicTableRow>
           const SizedBox(width: _kPreviewColGap),
           SizedBox(
             width: _kPreviewColEco,
-            child:
-                desktopTableDisplayValue(eco).isEmpty
-                    ? const SizedBox.shrink()
-                    : Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.chessColors.hover,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.chessColors.divider),
-                      ),
-                      child: Text(
-                        eco,
-                        style: TextStyle(
-                          color: context.chessColors.foreground,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
+            child: LibraryTableEcoCell(eco: eco),
           ),
           const SizedBox(width: _kPreviewColGap),
         ],
