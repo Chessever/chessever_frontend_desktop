@@ -1312,15 +1312,22 @@ class _RankedResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SectionTitle(title),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final children = rows(constraints.maxWidth >= 600);
-            return _Bleed(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 600;
+        final children = rows(wide);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: _SectionTitle(title)),
+                // Each row says its results in full to a screen reader.
+                if (wide) const ExcludeSemantics(child: _ResultHeadings()),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _Bleed(
               width: constraints.maxWidth,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1337,8 +1344,33 @@ class _RankedResults extends StatelessWidget {
                   ],
                 ],
               ),
-            );
-          },
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Names the columns of [_ResultsRow] once, above the list.
+class _ResultHeadings extends StatelessWidget {
+  const _ResultHeadings();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _captionStyle(
+      context,
+    ).copyWith(color: context.chessColors.hint);
+    return Row(
+      children: [
+        for (final label in const ['Won', 'Drawn', 'Lost'])
+          SizedBox(
+            width: _ResultCounts.column,
+            child: Text(label, textAlign: TextAlign.right, style: style),
+          ),
+        SizedBox(
+          width: 16 + 72 + 48,
+          child: Text('Score', textAlign: TextAlign.right, style: style),
         ),
       ],
     );
@@ -1366,7 +1398,7 @@ class _ResultsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // In a narrower list the counts go under the name, so the name of an
     // opening keeps the width.
-    final counts = _ResultCounts(tally: tally, columns: true);
+    final counts = _ResultCounts(tally: tally, columns: true, headed: wide);
     final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: _Bleed.by, vertical: 10),
       child: Row(
@@ -1429,12 +1461,21 @@ class _ResultsRow extends StatelessWidget {
 }
 
 class _ResultCounts extends StatelessWidget {
-  const _ResultCounts({required this.tally, this.columns = false});
+  const _ResultCounts({
+    required this.tally,
+    this.columns = false,
+    this.headed = false,
+  });
+
+  static const double column = 52;
 
   final PlayerResultTally tally;
 
   /// Right-aligned in fixed columns, so the counts line up down a list.
   final bool columns;
+
+  /// The columns are named above the list, so a row shows bare numbers.
+  final bool headed;
 
   @override
   Widget build(BuildContext context) {
@@ -1452,9 +1493,9 @@ class _ResultCounts extends StatelessWidget {
                 ('L', tally.losses),
               ])
                 SizedBox(
-                  width: 42,
+                  width: headed ? column : 42,
                   child: Text(
-                    '$label ${_formatInt(count)}',
+                    headed ? _formatInt(count) : '$label ${_formatInt(count)}',
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     softWrap: false,
@@ -2272,7 +2313,7 @@ class _LengthPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionTitle('Game length'),
+        const _SectionTitle('Game length in moves'),
         const SizedBox(height: 8),
         for (final bucket in buckets)
           _LengthRow(
@@ -2285,7 +2326,7 @@ class _LengthPanel extends StatelessWidget {
   }
 }
 
-/// `21–30 moves ▇▇▇▇▇▇  781  18%`: read down like the lists above it.
+/// `21–30 ▇▇▇▇▇▇  781  18%`: read down like the lists above it.
 class _LengthRow extends StatelessWidget {
   const _LengthRow({
     required this.bucket,
@@ -2304,8 +2345,8 @@ class _LengthRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 92,
-            child: Text('${bucket.label} moves', style: _captionStyle(context)),
+            width: 56,
+            child: Text(bucket.label, style: _captionStyle(context)),
           ),
           Expanded(
             child: Align(
