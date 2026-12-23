@@ -33,6 +33,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_event_discovery_access.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -1045,12 +1047,7 @@ class _SearchResultsBody extends StatelessWidget {
             0.0,
             constraints.maxWidth - horizontalPadding * 2,
           );
-          final playerCols =
-              compact && width < 480
-                  ? 1
-                  : width >= 1100
-                  ? 4
-                  : (width >= 800 ? 3 : 2);
+          final playerCols = width < 480 ? 1 : (width >= 800 ? 3 : 2);
           final eventCols =
               compact
                   ? (width < 520 ? 1 : 2)
@@ -1114,11 +1111,12 @@ class _SearchResultsBody extends StatelessWidget {
                       SliverGrid.builder(
                         addAutomaticKeepAlives: false,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: playerCols,
+                          // On desktop, in the columns of the events under it.
+                          crossAxisCount: compact ? playerCols : eventCols,
                           mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                          childAspectRatio: 3.4,
-                          mainAxisExtent: compact ? 66 : null,
+                          crossAxisSpacing:
+                              compact ? 12 : kTournamentEventGridSpacing,
+                          mainAxisExtent: compact ? 66 : 60,
                         ),
                         itemCount: players.length.clamp(0, 12),
                         itemBuilder: (context, i) {
@@ -1246,6 +1244,28 @@ class _SectionHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!isCompactWebLayout(context)) {
+      final colors = context.chessColors;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        spacing: 10,
+        children: [
+          Text(
+            label,
+            style: PageTitleRow.sectionStyle.copyWith(color: colors.foreground),
+          ),
+          Text(
+            '$count',
+            style: TextStyle(
+              color: colors.metadata,
+              fontSize: 13,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      );
+    }
     return Row(
       children: [
         Icon(icon, size: 14, color: context.chessColors.secondary),
@@ -1340,99 +1360,163 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
                           : context.chessColors.divider,
                 ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: context.chessColors.background,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: context.chessColors.divider),
-                    ),
-                    child: Text(
-                      p.title ?? p.name.substring(0, 1).toUpperCase(),
-                      style: TextStyle(
-                        color: context.chessColors.accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (p.fed != null && p.fed!.isNotEmpty) ...[
-                              FederationFlag(
-                                federation: p.fed,
-                                width: 16,
-                                height: 11,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            Flexible(
-                              child: Text(
-                                p.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.chessColors.foreground,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          pieces.isEmpty ? 'Player' : pieces.join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.chessColors.metadata,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (p.rating != null && p.rating! > 0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.chessColors.background,
-                        borderRadius: BorderRadius.circular(3),
-                        border: Border.all(color: context.chessColors.divider),
-                      ),
-                      child: Text(
-                        p.rating.toString(),
-                        style: TextStyle(
-                          color: context.chessColors.secondary,
-                          fontSize: 10,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              child:
+                  isCompactWebLayout(context) ? _boxed(p, pieces) : _typed(p),
             ),
           ),
         ),
       ),
     );
   }
+
+  /// Flag, title and name as on a game card, with the rating at the end.
+  Widget _typed(SearchPlayer p) {
+    final colors = context.chessColors;
+    final title = p.title?.trim() ?? '';
+    final id = p.fideId ?? 0;
+    final rating = p.rating ?? 0;
+    return Row(
+      children: [
+        if (p.fed case final fed? when fed.isNotEmpty) ...[
+          FederationFlag(
+            federation: fed,
+            width: 24,
+            height: 16,
+            borderRadius: BorderRadius.circular(3),
+          ),
+          const SizedBox(width: 12),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 2,
+            children: [
+              Row(
+                spacing: 6,
+                children: [
+                  if (title.isNotEmpty) DesktopPlainPlayerTitle(title: title),
+                  Flexible(
+                    child: DesktopCompactPlayerNameText(
+                      name: p.name,
+                      writtenFirst: true,
+                      style: TextStyle(
+                        color: colors.foreground,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (id > 0)
+                Text(
+                  'FIDE $id',
+                  maxLines: 1,
+                  style: TextStyle(color: colors.metadata, fontSize: 11.5),
+                ),
+            ],
+          ),
+        ),
+        if (rating > 0) ...[
+          const SizedBox(width: 10),
+          Text(
+            '$rating',
+            style: TextStyle(
+              color: colors.secondary,
+              fontSize: 13,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _boxed(SearchPlayer p, List<String> pieces) => Row(
+    children: [
+      Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: context.chessColors.background,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: context.chessColors.divider),
+        ),
+        child: Text(
+          p.title ?? p.name.substring(0, 1).toUpperCase(),
+          style: TextStyle(
+            color: context.chessColors.accent,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (p.fed != null && p.fed!.isNotEmpty) ...[
+                  FederationFlag(
+                    federation: p.fed,
+                    width: 16,
+                    height: 11,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              pieces.isEmpty ? 'Player' : pieces.join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (p.rating != null && p.rating! > 0)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: context.chessColors.background,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: context.chessColors.divider),
+          ),
+          child: Text(
+            p.rating.toString(),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 10,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 /// The address of [event]'s picture, or null for an event without one.
