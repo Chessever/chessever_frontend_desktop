@@ -669,7 +669,7 @@ class _TileFootFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surface = context.chessColors.navigationSurface;
-    return DecoratedBox(
+    final foot = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -683,6 +683,17 @@ class _TileFootFade extends StatelessWidget {
           stops: const [0.2, 0.42, 0.74, 0.92],
         ),
       ),
+    );
+    if (!context.chessColors.isLight) return foot;
+    // The light pictures' own ground is a step darker than the tile.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [surface, surface.withAlpha(0x00)],
+          stops: const [0.1, 0.72],
+        ),
+      ),
+      child: foot,
     );
   }
 }

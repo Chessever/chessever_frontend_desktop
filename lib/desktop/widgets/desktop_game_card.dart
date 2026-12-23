@@ -1147,7 +1147,11 @@ class _ListPlayerUnit extends StatelessWidget {
                     height: 14,
                   ),
                 )
-                : DesktopCompactPlayerNameText(name: name, style: nameStyle),
+                : DesktopCompactPlayerNameText(
+                  name: name,
+                  style: nameStyle,
+                  writtenFirst: true,
+                ),
       ),
     );
 
@@ -1435,8 +1439,7 @@ class _CardPlayerLine extends StatelessWidget {
   final bool isWhite;
   final bool locked;
 
-  /// On a board card, which is wide enough for the source's full name and
-  /// keeps the rating beside a running clock.
+  /// On a board card, which keeps the rating beside a running clock.
   final bool board;
 
   @override
@@ -1530,7 +1533,7 @@ class _CardPlayerLine extends StatelessWidget {
                             : DesktopCompactPlayerNameText(
                               name: name,
                               style: nameStyle,
-                              writtenFirst: board,
+                              writtenFirst: true,
                             ),
                   ),
                 ),
