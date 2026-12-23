@@ -14415,11 +14415,11 @@ class _DatabaseSavedGamesTable extends HookWidget {
     final columnOrder = useState(columns);
     final userArranged = useState(false);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 10, 20),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: Container(
         decoration: BoxDecoration(
           color: context.chessColors.panel,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(color: context.chessColors.divider),
         ),
         clipBehavior: Clip.antiAlias,
