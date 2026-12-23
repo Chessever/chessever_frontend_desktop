@@ -44,13 +44,13 @@ void main() {
     });
 
     test('a refused game keeps the still image and nothing else', () {
-      final actions = boardShareActionDescriptors(
-        copyImage: () {},
-        generateGif: null,
-        downloadImage: () {},
-        copyPgn: null,
+      expect(
+        boardShareActions(
+          allowPgnCopy: false,
+          copyLevel: CollectionCopyLevel.none,
+        ),
+        {BoardShareAction.image},
       );
-      expect(actions.map((a) => a.label), ['Copy Image', 'Download PNG']);
     });
   });
 
