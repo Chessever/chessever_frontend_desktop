@@ -14236,31 +14236,38 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.chessColors.panel,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: context.chessColors.divider),
-                      ),
-                      child: Text(
-                        badge,
-                        style: TextStyle(
-                          color: context.chessColors.secondary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                    if (kind == null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.chessColors.panel,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  subtitle,
+                  // A database says what it is in the line below its name.
+                  kind == null || subtitle == badge
+                      ? subtitle
+                      : '$subtitle · $badge',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
