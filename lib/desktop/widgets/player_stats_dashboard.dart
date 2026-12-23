@@ -1379,7 +1379,7 @@ class _ResultHeadings extends StatelessWidget {
       children: [
         for (final label in const ['Won', 'Drawn', 'Lost'])
           SizedBox(
-            width: _ResultCounts.column,
+            width: _grown(context, _ResultCounts.column),
             child: Text(label, textAlign: TextAlign.right, style: style),
           ),
         SizedBox(
@@ -1424,7 +1424,7 @@ class _ResultsRow extends StatelessWidget {
         children: [
           if (code case final code?)
             SizedBox(
-              width: 44,
+              width: _grown(context, 44),
               child: Text(
                 code,
                 maxLines: 1,
@@ -1523,7 +1523,7 @@ class _ResultCounts extends StatelessWidget {
                 ('L', tally.losses),
               ])
                 SizedBox(
-                  width: headed ? column : 42,
+                  width: _grown(context, headed ? column : 42),
                   child: Text(
                     headed ? _formatInt(count) : '$label ${_formatInt(count)}',
                     textAlign: TextAlign.right,
@@ -2367,11 +2367,11 @@ class _LengthRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      height: _grown(context, 36),
       child: Row(
         children: [
           SizedBox(
-            width: 56,
+            width: _grown(context, 56),
             child: Text(bucket.label, style: _captionStyle(context)),
           ),
           Expanded(
@@ -2392,7 +2392,7 @@ class _LengthRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 52,
+            width: _grown(context, 52),
             child: Text(
               _formatInt(bucket.count),
               textAlign: TextAlign.right,
@@ -2400,7 +2400,7 @@ class _LengthRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 44,
+            width: _grown(context, 44),
             child: Text(
               '${(share * 100).round()}%',
               textAlign: TextAlign.right,
@@ -2477,6 +2477,11 @@ class _HistogramBar extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Shared primitives
 // ---------------------------------------------------------------------------
+
+/// A column [width] that grows with the reader's text size, so its figures
+/// stay whole when the browser enlarges text.
+double _grown(BuildContext context, double width) =>
+    width * math.max(1, MediaQuery.textScalerOf(context).scale(12) / 12);
 
 TextStyle _captionStyle(BuildContext context) => TextStyle(
   color: context.chessColors.secondary,
