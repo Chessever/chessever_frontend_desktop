@@ -58,6 +58,12 @@ class EventDirectoryCard extends StatelessWidget {
     }
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final titleSize = compact ? 14.0 : 16.0;
+    final cover =
+        !compact
+            ? 200.0
+            : enlarged || MediaQuery.sizeOf(context).width < 360
+            ? 104.0
+            : 128.0;
     return _surface(
       context,
       Padding(
@@ -65,12 +71,13 @@ class EventDirectoryCard extends StatelessWidget {
         child: Row(
           children: [
             ExcludeSemantics(
-              child: _EventCover(
-                card: card,
-                width:
-                    enlarged || MediaQuery.sizeOf(context).width < 360
-                        ? 90
-                        : 108,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: cover,
+                  height: cover / posterAspect,
+                  child: _posterPicture(context, cover),
+                ),
               ),
             ),
             SizedBox(width: compact ? 10 : 14),
@@ -468,57 +475,4 @@ String? _roundLine(EventCardData card, DateTime now) {
           : label;
   if (round.isNotEmpty) return '$round · $when';
   return card.state == 'current' ? 'Next round · $when' : 'Starts $when';
-}
-
-class _EventCover extends StatelessWidget {
-  const _EventCover({required this.card, required this.width});
-
-  final EventCardData card;
-  final double width;
-
-  /// Series logos wider than the cover, which a crop would cut mid-word.
-  static final _wideLogo = RegExp(
-    r'/(?:chesscom-events/(?:bullet-brawl|thursday)|events/3_0_thursday)\.\w+$',
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final url = eventArtworkUrl(card.image);
-    final height = width * .8;
-    final fallback = EventFallbackArtwork(
-      location: card.location ?? card.venue,
-      width: width,
-      height: height,
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: SizedBox(
-        width: width,
-        height: height,
-        child:
-            url != null
-                ? Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    for (final fit in [
-                      BoxFit.cover,
-                      // The whole logo, over its own background.
-                      if (_wideLogo.hasMatch(card.image!)) BoxFit.contain,
-                    ])
-                      Image(
-                        image: eventBannerImage(
-                          url,
-                          desktopEventBannerDecodeWidth(
-                            width * MediaQuery.devicePixelRatioOf(context),
-                          ),
-                        ),
-                        fit: fit,
-                        errorBuilder: (_, _, _) => fallback,
-                      ),
-                  ],
-                )
-                : fallback,
-      ),
-    );
-  }
 }
