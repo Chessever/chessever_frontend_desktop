@@ -730,6 +730,8 @@ class _StatsBody extends StatelessWidget {
                   ? _LengthPanel(buckets: snapshot.lengthBuckets)
                   : null,
           firstFlex: 2,
+          // The years keep the whole width until all of a long career fits.
+          stackBelow: 1100,
         ),
     ];
     final inset = PageInset.of(context);
@@ -773,11 +775,13 @@ class _SectionPair extends StatelessWidget {
     required this.first,
     required this.second,
     this.firstFlex = 1,
+    this.stackBelow = 900,
   });
 
   final Widget? first;
   final Widget? second;
   final int firstFlex;
+  final double stackBelow;
 
   @override
   Widget build(BuildContext context) {
@@ -785,7 +789,7 @@ class _SectionPair extends StatelessWidget {
     if (second == null) return first!;
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 900) {
+        if (constraints.maxWidth < stackBelow) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1570,7 +1574,7 @@ class _YearsPanelState extends State<_YearsPanel> {
   static const double _kChartHeight = 200;
   static const double _kAxisWidth = 40;
   static const double _kLabelBand = 22;
-  static const double _kMinSlot = 36;
+  static const double _kMinSlot = 24;
 
   final ScrollController _chartScrollController = DesktopScrollController();
   int? _hoveredYear;
