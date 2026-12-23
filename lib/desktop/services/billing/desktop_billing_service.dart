@@ -322,6 +322,7 @@ class DesktopBillingService {
     if (url == null) throw StateError('checkout response missing a Stripe url');
     premiumCheckoutUri(url);
     final granted = body['trial_days'];
+    requirePromisedTrial(trialDays, granted);
     return DesktopCheckoutSession(
       url: url,
       trialDays: granted is num ? granted.toInt() : 0,

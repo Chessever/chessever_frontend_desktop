@@ -194,6 +194,7 @@ class SitePremiumCheckout {
     if (url is! String || !isStripeCheckoutUrl(url)) {
       throw PremiumCheckoutProblem.unavailable;
     }
+    requirePromisedTrial(trialDays, (data as Map)['trial_days']);
     return Uri.parse(url);
   }
 }

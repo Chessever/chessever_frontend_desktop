@@ -91,6 +91,12 @@ class PremiumTrialRefused implements Exception {
           : null;
 }
 
+/// Stops a checkout that would not start the trial the page showed. A server
+/// that predates the trial ignores the request and would bill today.
+void requirePromisedTrial(int shown, Object? granted) {
+  if (shown > 0 && granted != shown) throw const PremiumTrialRefused(null);
+}
+
 /// Why a trial that checkout did open ended at once, in the reader's words.
 String premiumTrialDeclinedMessage(String reason) =>
     '${switch (reason) {

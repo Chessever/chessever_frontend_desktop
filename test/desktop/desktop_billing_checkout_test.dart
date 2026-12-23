@@ -184,6 +184,13 @@ void main() {
         (jsonDecode(requests.single.body) as Map)['expected_trial_days'],
         7,
       );
+      // A server without the trial would bill today: its checkout stays shut.
+      response =
+          (_) async => answer({
+            'url': 'https://checkout.stripe.com/c/pay/test-fixture',
+            'trial_days': 0,
+          });
+      await expectLater(buy(), throwsA(isA<PremiumTrialRefused>()));
       response =
           (_) async => answer({
             'error': 'trial_unavailable',
