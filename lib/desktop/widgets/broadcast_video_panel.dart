@@ -1666,7 +1666,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         showPlayer ? _playerSlot(stream, source, mayLoad: mayLoad) : null;
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
+        // In a page's own header the player ends where the header does.
+        border:
+            widget.toolbarLeadingInset == null
+                ? Border(bottom: BorderSide(color: context.chessColors.divider))
+                : null,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
