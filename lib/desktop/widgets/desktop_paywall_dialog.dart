@@ -888,7 +888,13 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       await _pollSub?.cancel();
       _polling = false;
       if (!mounted) return;
-      _refuseTrial();
+      // That checkout is used up. Another card may still get the trial.
+      PremiumPurchases.instance.forgetCheckout(
+        ref.read(desktopEntitlementProvider).accountId,
+      );
+      if (!const {'card_used', 'card_unreadable'}.contains(reason)) {
+        _refuseTrial();
+      }
       setState(() {
         _phase = _PaywallPhase.idle;
         _error = premiumTrialDeclinedMessage(reason);
@@ -1039,17 +1045,22 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   /// What to know before pressing the plan button again.
   String? _planNotice(String? account) {
     if (_phase != _PaywallPhase.idle) return null;
+    // The browser and Apple's plans open no page beside this one.
+    if (_notice != null ||
+        isMacAppStore ||
+        ref.read(sitePremiumCheckoutProvider) != null) {
+      return _notice;
+    }
     final trial = ref.read(premiumTrialProvider).valueOrNull;
     final tier = ref.read(desktopPricingProvider).valueOrNull?.pricing.tier;
     final other = PremiumPurchases.instance.hasOtherCheckout(
       account,
       '$_interval:${trial?.daysFor(_interval) ?? 0}:$tier',
     );
-    return _notice ??
-        (other
-            ? 'Another plan’s payment page is still open in your browser. '
-                'Close it, so you only pay once.'
-            : null);
+    return other
+        ? 'Another plan’s payment page is still open in your browser. '
+            'Close it, so you only pay once.'
+        : null;
   }
 
   Widget _adOffer(DesktopEntitlementSnapshot entitlement) {

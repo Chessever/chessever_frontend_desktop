@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -129,6 +130,7 @@ void main() {
         'tier': 2,
         'interval': interval,
         'return_to': 'desktop',
+        ...DesktopBillingService.desktopReturnUrls(),
       });
       expect(checkout.url, 'https://checkout.stripe.com/c/pay/test-fixture');
       expect(checkout.authToken, 'test-session');
@@ -290,5 +292,62 @@ void main() {
     );
     expect(refreshes, isEmpty);
     expect(requests, isEmpty);
+  });
+
+  group('a purchase followed to its welcome', () {
+    var now = DateTime(2026, 12, 23, 12);
+    late PremiumPurchases purchases;
+    const session = DesktopCheckoutSession(
+      url: 'https://checkout.stripe.com/c/pay/example',
+      trialDays: 0,
+      authToken: 'example',
+    );
+    setUp(() {
+      now = DateTime(2026, 12, 23, 12);
+      purchases = PremiumPurchases(now: () => now);
+    });
+
+    test('opening checkout again never creates a second one', () {
+      purchases.checkoutOpened('member', 'year', session);
+      expect(purchases.openCheckout('member', 'year'), same(session));
+      // Another plan or account needs its own, and is told about the first.
+      expect(purchases.openCheckout('member', 'month'), isNull);
+      expect(purchases.hasOtherCheckout('member', 'month'), isTrue);
+      expect(purchases.openCheckout('someone-else', 'year'), isNull);
+      // Stripe has closed it by then.
+      now = now.add(const Duration(hours: 21));
+      expect(purchases.openCheckout('member', 'year'), isNull);
+      expect(purchases.hasOtherCheckout('member', 'month'), isFalse);
+    });
+
+    test('is welcomed once, for the account that paid', () {
+      purchases.begin('member');
+      expect(purchases.complete('someone-else'), isNull);
+      expect(purchases.complete('member'), isNotNull);
+      expect(purchases.complete('member'), isNull);
+      expect(purchases.complete(null), isNull);
+    });
+  });
+
+  test('a desktop buyer returns to a page that opens the app', () async {
+    await service().createCheckoutSession(tier: 1, interval: 'year');
+    final body = jsonDecode(requests.single.body) as Map;
+    // A development build has its own link and no page.
+    expect(
+      body['success_url'],
+      'chessever-development://billing/success'
+      '?session_id={CHECKOUT_SESSION_ID}',
+    );
+    final release = DesktopBillingService.desktopReturnUrls(release: true);
+    // Stripe only fills in the braces when they are not encoded.
+    expect(
+      release['success_url'],
+      'https://chessever.com/thank-you'
+      '?session_id={CHECKOUT_SESSION_ID}&return_to=app',
+    );
+    expect(Uri.parse(release['cancel_url']!).queryParameters, {
+      'canceled': '1',
+      'return_to': 'app',
+    });
   });
 }

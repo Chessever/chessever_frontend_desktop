@@ -68,6 +68,25 @@ PremiumTrialRefused? _trialRefusal(http.Response response) {
   }
 }
 
+/// The server's own words when this account is paying, or has paid, through
+/// another checkout. Lifetime's sold-out answer is a 409 as well.
+String? _paidAlready(http.Response response) {
+  if (response.statusCode != 409) return null;
+  try {
+    final data = jsonDecode(response.body);
+    if (data is! Map ||
+        !const {
+          'already_subscribed',
+          'checkout_in_progress',
+        }.contains(data['error'])) {
+      return null;
+    }
+    return data['message'] is String ? data['message'] as String : null;
+  } on FormatException {
+    return null;
+  }
+}
+
 class SitePremiumCheckout {
   const SitePremiumCheckout();
 
@@ -171,6 +190,9 @@ class SitePremiumCheckout {
     }
     if (response.statusCode == 401) throw PremiumCheckoutProblem.signedOut;
     if (_trialRefusal(response) case final refused?) throw refused;
+    if (_paidAlready(response) case final message?) {
+      throw PremiumCheckoutProblem(message);
+    }
     if (interval == 'lifetime') {
       if (response.statusCode == 409) {
         throw const PremiumCheckoutProblem(

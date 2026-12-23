@@ -148,8 +148,9 @@ class PremiumWelcome extends StatelessWidget {
   Widget _wide(BuildContext context, BoxConstraints box) {
     final height = box.maxHeight;
     // The scene is 780 pixels wide; past that it would only get softer.
-    final art = (box.maxWidth * .5).clamp(440.0, 940.0);
-    final page = box.maxWidth.clamp(0.0, 1560.0);
+    final huge = box.maxWidth >= 2000 && height >= 1100;
+    final art = (box.maxWidth * .5).clamp(440.0, huge ? 1180.0 : 940.0);
+    final page = box.maxWidth.clamp(0.0, huge ? 2100.0 : 1560.0);
     final side = (box.maxWidth - page) / 2;
     return Stack(
       children: [
@@ -177,10 +178,15 @@ class PremiumWelcome extends StatelessWidget {
                       48,
                     ),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
+                      constraints: BoxConstraints(maxWidth: huge ? 680 : 560),
                       child: _words(
                         context,
-                        size: height < 720 ? 72 : (page > 1300 ? 104 : 84),
+                        size:
+                            huge
+                                ? 144
+                                : height < 720
+                                ? 72
+                                : (page > 1300 ? 104 : 84),
                         wide: true,
                       ),
                     ),

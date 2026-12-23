@@ -160,7 +160,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   void initState() {
     super.initState();
     final pending = takePendingPremiumPlan();
-    _leftCheckout = takePremiumCheckout() != null;
+    _leftCheckout = takePremiumCheckout() != null || widget.canceled;
     _cameFrom = readPremiumReturn();
     for (final plan in _Plan.values) {
       if (plan.interval == (widget.initialInterval ?? pending)) {

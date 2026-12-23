@@ -159,11 +159,18 @@ void main() {
         (jsonDecode(checkout.requests.last.body) as Map)['expected_trial_days'];
     await buy(t);
     expect(asked(), 7);
+    // The tab is leaving for Stripe: another click must not open a second
+    // checkout. The button returns only if the page is still here later.
+    expect(find.byType(WebPremiumCheckoutButton), findsNothing);
+    await t.tap(find.text('Opening checkout…'));
+    expect(checkout.requests, hasLength(1));
+    await t.pump(const Duration(seconds: 21));
     checkout.reply = granting(3);
     await tap(t, 'Monthly');
     await buy(t);
     expect(asked(), 3);
     expect(checkout.opened, hasLength(2));
+    await t.pump(const Duration(seconds: 21));
 
     // The server knows better: nothing opens, and the plain price returns.
     checkout
@@ -279,7 +286,7 @@ void main() {
           'interval': plan.key,
           'return_to': 'web',
           'currency': 'usd',
-          'cancel_url': 'https://chessever.com/premium',
+          'cancel_url': 'https://chessever.com/premium?checkout=canceled',
           if (plan.key != 'lifetime') 'promo_code': 'holidays27',
         });
         expect(checkout.opened.single.toString(), _Checkout.destination);
