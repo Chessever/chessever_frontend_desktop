@@ -80,7 +80,7 @@ class _GiftSceneState extends State<GiftScene> with WidgetsBindingObserver {
   static const _tick = Duration(milliseconds: 66);
 
   /// The still frame shows two bursts open.
-  final ValueNotifier<int> _step = ValueNotifier(21);
+  final ValueNotifier<int> _step = ValueNotifier(26);
   final List<_Shell> _launched = [];
   ScrollPosition? _scroll;
   Timer? _timer;
@@ -241,7 +241,7 @@ class _Shell {
   );
 
   static const _climb = 10;
-  static const _open = 26;
+  static const _open = 36;
   static const life = _climb + _open;
 
   final int start;
@@ -253,17 +253,21 @@ class _Shell {
   final int arms;
 }
 
-/// The show repeats every [_showLength] steps (about 15 seconds). Shells
-/// open between the roofs, clear of the title on the left.
-const _showLength = 228;
+/// The show repeats every [_showLength] steps (about 15 seconds), and one
+/// shell is always open while the next climbs. They stay between the roofs,
+/// clear of the title on the left.
+const _showLength = 226;
 const _show = [
-  _Shell(0, 330, 24, 24, _gold, _amber, 18),
-  _Shell(6, 246, 40, 15, _red, _gold, 14),
-  _Shell(58, 372, 12, 17, _ice, _snow, 14),
-  _Shell(96, 262, 22, 23, _amber, _gold, 18),
-  _Shell(108, 346, 38, 15, _red, _snow, 14),
-  _Shell(160, 318, 14, 20, _snow, _ice, 16),
-  _Shell(172, 236, 30, 14, _gold, _red, 12),
+  _Shell(0, 330, 12, 31, _gold, _amber, 22),
+  _Shell(7, 250, 32, 18, _red, _gold, 16),
+  _Shell(36, 378, 6, 22, _ice, _snow, 18),
+  _Shell(62, 268, 6, 30, _amber, _snow, 22),
+  _Shell(72, 348, 30, 19, _red, _gold, 16),
+  _Shell(104, 306, 16, 26, _snow, _ice, 20),
+  _Shell(128, 384, 8, 21, _gold, _red, 18),
+  _Shell(138, 244, 20, 23, _ice, _snow, 18),
+  _Shell(166, 338, 8, 30, _red, _gold, 22),
+  _Shell(192, 276, 26, 22, _gold, _amber, 18),
 ];
 
 const _bulbs = [
@@ -413,9 +417,11 @@ class _NightPainter extends CustomPainter {
       return;
     }
     final t = (age - _Shell._climb) / _Shell._open;
-    final spread = shell.radius * (1 - math.pow(1 - t, 3));
-    final fall = shell.radius * .45 * t * t;
-    final fade = t < .55 ? 1.0 : 1 - (t - .55) / .45;
+    // A phone's sky is lower, so its bursts are smaller.
+    final radius = shell.radius * (size.width < 560 ? .72 : 1);
+    final spread = radius * (1 - math.pow(1 - t, 3));
+    final fall = radius * .4 * t * t;
+    final fade = t < .6 ? 1.0 : 1 - (t - .6) / .4;
 
     // The snow catches the first light of a burst.
     if (t < .3) {
@@ -432,7 +438,12 @@ class _NightPainter extends CustomPainter {
       );
     }
 
-    for (final (ring, alpha) in const [(1.0, 1.0), (.84, .6), (.68, .3)]) {
+    for (final (ring, alpha) in const [
+      (1.0, 1.0),
+      (.88, .8),
+      (.76, .5),
+      (.62, .28),
+    ]) {
       _dots(
         canvas,
         [
