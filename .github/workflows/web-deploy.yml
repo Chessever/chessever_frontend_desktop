@@ -44,7 +44,7 @@ permissions:
 
 # A deploy replaces the live Worker version, so never run two at once.
 concurrency:
-  group: web-deploy
+  group: web-build-preview-sound-editor
   cancel-in-progress: false
 
 defaults:
