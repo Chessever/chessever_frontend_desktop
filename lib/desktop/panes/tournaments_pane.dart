@@ -9,6 +9,8 @@ import 'package:chessever/desktop/auth/web_account.dart'
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/event_artwork.dart'
     show desktopEventBannerDecodeWidth;
+import 'package:chessever/desktop/events/event_tint.dart';
+import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/desktop/events/visitor_live_feed.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart'
@@ -63,6 +65,7 @@ import 'package:chessever/desktop/widgets/smart_event/desktop_smart_event_shelf.
 import 'package:chessever/desktop/widgets/desktop_for_you_game_context.dart';
 import 'package:chessever/desktop/widgets/desktop_for_you_strip_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -106,7 +109,6 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/widgets/federation_flag.dart';
-import 'package:chessever/widgets/logo_pattern_fallback.dart';
 import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -1050,11 +1052,9 @@ class _SearchResultsBody extends StatelessWidget {
                   ? 4
                   : (width >= 800 ? 3 : 2);
           final eventCols =
-              compact && width < 520
-                  ? 1
-                  : width >= 1280
-                  ? 4
-                  : (width >= 960 ? 3 : 2);
+              compact
+                  ? (width < 520 ? 1 : 2)
+                  : calculateTournamentEventGridColumns(constraints.maxWidth);
           return CustomScrollView(
             physics: const DesktopScrollPhysics(),
             slivers: [
@@ -1146,25 +1146,29 @@ class _SearchResultsBody extends StatelessWidget {
                         addAutomaticKeepAlives: false,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: eventCols,
-                          mainAxisSpacing: 16,
-                          crossAxisSpacing: 16,
-                          childAspectRatio: 1.35,
+                          mainAxisSpacing: kTournamentEventGridSpacing,
+                          crossAxisSpacing: kTournamentEventGridSpacing,
                           mainAxisExtent:
-                              compact ? _compactEventCardHeight(context) : null,
+                              compact
+                                  ? _compactEventCardHeight(context)
+                                  : tournamentEventGridCardHeight(
+                                    width: constraints.maxWidth,
+                                    columns: eventCols,
+                                    coverAspect: kEventCardCoverAspect,
+                                    bodyHeight: kEventCardBodyHeight,
+                                  ),
                         ),
                         itemCount: tournaments.length,
                         itemBuilder: (context, i) {
                           final r = tournaments[i];
-                          if (compact) {
-                            return _TournamentRowTile(
-                              tournament: r.tournament,
-                              selected: false,
-                              loading: false,
-                              onTap: () => onOpenTournament(r.tournament),
-                            );
-                          }
-                          return _TournamentSearchTile(
+                          return _TournamentRowTile(
                             tournament: r.tournament,
+                            selected: false,
+                            loading: false,
+                            width: tournamentEventGridCardWidth(
+                              width: constraints.maxWidth,
+                              columns: eventCols,
+                            ),
                             onTap: () => onOpenTournament(r.tournament),
                           );
                         },
@@ -1431,303 +1435,228 @@ class _PlayerSearchCardState extends State<_PlayerSearchCard> {
   }
 }
 
-/// Wraps an event card (or any equivalent rectangular tappable) in the
-/// same hover + press motion vocabulary the rest of the desktop tappables
-/// use: a `motor` spring lifts the card a hair on hover, presses it back
-/// in on tap, and the surrounding `AnimatedContainer` blooms a faint
-/// primary-tinted halo + border so cursor presence is unmistakable.
-///
-/// Lives here (rather than inside the shared `widgets/event_card/`) so
-/// the mobile app — which has no cursor — keeps using its existing
-/// `TappableScale`-only treatment unchanged.
-class _DesktopEventCardShell extends StatefulWidget {
-  const _DesktopEventCardShell({required this.child, required this.onTap});
-
-  final Widget child;
-  final VoidCallback onTap;
-
-  // Matches the event card's own corner radius so the hover halo overlays
-  // cleanly without a visible square edge.
-  static const double _borderRadius = 12.0;
-
-  @override
-  State<_DesktopEventCardShell> createState() => _DesktopEventCardShellState();
+/// The address of [event]'s picture, or null for an event without one.
+String? _watchEventImage(
+  BuildContext context,
+  WidgetRef ref,
+  GroupEventCardModel event,
+) {
+  final presentation = SignedOutEventsPresentationScope.maybeOf(context);
+  if (presentation != null)
+    return presentation.data?.artwork[event.id]?.imageUrl;
+  if (event.eventSource == EventSource.communityEvent) return null;
+  return ref.watch(
+    eventArtworkProvider(
+      event.id,
+    ).select((artwork) => artwork.valueOrNull?.imageUrl),
+  );
 }
 
-class _DesktopEventCardShellState extends State<_DesktopEventCardShell> {
+/// Builds with the colour of [event]'s picture, which this page shows [width]
+/// wide. The open event's header wears the same colour.
+class _HomeEventTint extends ConsumerWidget {
+  const _HomeEventTint({
+    required this.event,
+    required this.width,
+    required this.builder,
+  });
+
+  final GroupEventCardModel event;
+  final double width;
+  final Widget Function(BuildContext context, EventTint? tint) builder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => EventTintBuilder(
+    url: _watchEventImage(context, ref, event),
+    width: width,
+    builder: builder,
+  );
+}
+
+/// An event in Home's lists: its whole picture over its name, on the
+/// picture's own colour.
+class _HomeEventCard extends StatefulWidget {
+  const _HomeEventCard({
+    required this.event,
+    required this.width,
+    required this.onOpen,
+    this.selected = false,
+    this.loading = false,
+    this.showCompleted = true,
+  });
+
+  final GroupEventCardModel event;
+  final double width;
+  final VoidCallback onOpen;
+  final bool selected;
+  final bool loading;
+  final bool showCompleted;
+
+  @override
+  State<_HomeEventCard> createState() => _HomeEventCardState();
+}
+
+class _HomeEventCardState extends State<_HomeEventCard> {
   bool _hovered = false;
+
+  void _setHovered(bool hovered) {
+    if (_hovered != hovered) setState(() => _hovered = hovered);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(_DesktopEventCardShell._borderRadius);
+    final event = widget.event;
+    final colors = context.chessColors;
+    final radius = BorderRadius.circular(12);
+    return DesktopEventContextMenu(
+      event: event,
+      onOpen: widget.onOpen,
+      child: ClickCursor(
+        child: MouseRegion(
+          // Cards sliding under a resting cursor stay quiet.
+          onEnter: (_) {
+            if (!scrollHoverSuppressed) _setHovered(true);
+          },
+          onHover: (_) {
+            if (!scrollHoverSuppressed) _setHovered(true);
+          },
+          onExit: (_) => _setHovered(false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onOpen,
+            child: DecoratedBox(
+              // The edge paints over the cover so the ring is never cropped
+              // by the rounded clip below it.
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(
+                  color:
+                      widget.selected
+                          ? colors.accent
+                          : colors.foreground.withValues(
+                            alpha: _hovered ? .2 : .07,
+                          ),
+                  width: widget.selected ? 2 : 1,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: radius,
+                child: _HomeEventTint(
+                  event: event,
+                  width: widget.width,
+                  builder:
+                      (context, tint) => AnimatedContainer(
+                        duration:
+                            MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : _kCardHoverFade,
+                        curve: Curves.easeOutCubic,
+                        color:
+                            _hovered
+                                ? tint?.glow(colors) ?? colors.hover
+                                : tint?.surface(colors) ?? colors.panel,
+                        child: _content(context),
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) {
-          if (!scrollHoverSuppressed) setState(() => _hovered = true);
-        },
-        onHover: (_) {
-          if (!_hovered && !scrollHoverSuppressed) {
-            setState(() => _hovered = true);
-          }
-        },
-        onExit: (_) {
-          if (_hovered) setState(() => _hovered = false);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: MotionCard(
-            borderRadius: _DesktopEventCardShell._borderRadius,
-            child: Stack(
-              fit: StackFit.passthrough,
+  Widget _content(BuildContext context) {
+    final event = widget.event;
+    final colors = context.chessColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AspectRatio(
+          aspectRatio: kEventCardCoverAspect,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _DesktopEventVisual(
+                event: event,
+                borderRadius: BorderRadius.zero,
+              ),
+              Positioned(
+                right: 8,
+                top: 8,
+                child: DesktopEventFavoriteIconButton(
+                  event: event,
+                  compact: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                widget.child,
-                // Hover/selected overlay sits *above* the card so the
-                // halo is visible even on the dark image-as-background
-                // tablet layout. IgnorePointer keeps clicks falling
-                // through to the gesture detector below. Hover/press
-                // shadow is now owned by MotionCard; the border tint
-                // stays here.
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: AnimatedContainer(
-                      duration: _kCardHoverFade,
-                      curve: Curves.easeOutCubic,
-                      decoration: BoxDecoration(
-                        borderRadius: radius,
-                        border: Border.all(
-                          color:
-                              _hovered
-                                  ? context.chessColors.foreground.withValues(
-                                    alpha: 0.12,
-                                  )
-                                  : Colors.transparent,
-                          width: 1.5,
+                Text(
+                  event.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.foreground,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  eventCardMetaLine(event),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.secondary,
+                    fontSize: 12.5,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 5),
+                SizedBox(
+                  height: kEventCardStatusHeight,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _EventCardStatus(
+                          event: event,
+                          showCompleted: widget.showCompleted,
                         ),
                       ),
-                    ),
+                      if (widget.loading)
+                        SizedBox.square(
+                          dimension: 14,
+                          child: DesktopSpinner(
+                            strokeWidth: 1.6,
+                            valueColor: AlwaysStoppedAnimation(colors.accent),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TournamentSearchTile extends StatelessWidget {
-  const _TournamentSearchTile({required this.tournament, required this.onTap});
-
-  final GroupEventCardModel tournament;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return DesktopEventContextMenu(
-      event: tournament,
-      onOpen: onTap,
-      child: _DesktopEventCardShell(
-        onTap: onTap,
-        child: _EventPosterCard(event: tournament),
-      ),
-    );
-  }
-}
-
-class _EventPosterCard extends StatelessWidget {
-  const _EventPosterCard({required this.event});
-
-  final GroupEventCardModel event;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.chessColors.panel,
-          border: Border.all(
-            color: context.chessColors.foreground.withValues(alpha: 0.06),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              flex: 6,
-              child: _EventCardMedia(event: event, padding: 12),
-            ),
-            _EventPosterInfoPanel(event: event),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EventCardMedia extends StatelessWidget {
-  const _EventCardMedia({
-    required this.event,
-    required this.padding,
-    this.imageFit = BoxFit.cover,
-    this.showFavorite = true,
-  });
-
-  final GroupEventCardModel event;
-  final double padding;
-  final BoxFit imageFit;
-  final bool showFavorite;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        _DesktopEventVisual(
-          event: event,
-          borderRadius: BorderRadius.zero,
-          fit: imageFit,
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                kBlackColor.withValues(alpha: 0.56),
-                kBlackColor.withValues(alpha: 0.08),
-                kBlackColor.withValues(alpha: 0.18),
-              ],
-              stops: const [0, 0.58, 1],
-            ),
-          ),
-        ),
-        // Only the favorite icon sits on the photo — an icon reads on any
-        // artwork. The status badge + time control were unreadable overlaid on
-        // the image, so they move to the solid info panel below.
-        if (showFavorite)
-          Positioned(
-            top: padding,
-            right: padding,
-            child: DesktopEventFavoriteIconButton(event: event, compact: true),
-          ),
       ],
     );
   }
 }
 
-class _EventPosterInfoPanel extends StatelessWidget {
-  const _EventPosterInfoPanel({required this.event});
-
-  final GroupEventCardModel event;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _categoryInk(context, event.tourEventCategory);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.chessColors.panel,
-        border: Border(
-          top: BorderSide(
-            color: context.chessColors.foreground.withValues(alpha: 0.08),
-          ),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Status + time control, on the solid panel where they read (were
-            // unreadable overlaid on the poster image).
-            Row(
-              children: [
-                if (_shouldShowStatusBadge(event.tourEventCategory))
-                  _StatusBadge(category: event.tourEventCategory),
-                if (event.timeControl.isNotEmpty) ...[
-                  if (_shouldShowStatusBadge(event.tourEventCategory))
-                    const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      event.timeControl,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.chessColors.secondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 9),
-            Text(
-              event.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: context.chessColors.foreground,
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                height: 1.18,
-                letterSpacing: 0,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _eventMetaLine(event),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 11,
-                      height: 1.2,
-                    ),
-                  ),
-                ),
-                if (event.maxAvgElo > 0) ...[
-                  const SizedBox(width: 10),
-                  Text(
-                    'Avg ${event.maxAvgElo}',
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 10),
-                Icon(Icons.open_in_new_rounded, size: 14, color: color),
-              ],
-            ),
-            DesktopEventCountdownLine(event: event, topGap: 6),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _DesktopEventVisual extends HookConsumerWidget {
-  const _DesktopEventVisual({
-    required this.event,
-    required this.borderRadius,
-    this.fit = BoxFit.cover,
-  });
+  const _DesktopEventVisual({required this.event, required this.borderRadius});
 
   final GroupEventCardModel event;
   final BorderRadius borderRadius;
-  final BoxFit fit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1766,10 +1695,7 @@ class _DesktopEventVisual extends HookConsumerWidget {
                     ? presentation.data?.artwork[event.id]?.fallbackCountryCode
                     : _countryCodeFromLocation(ref, event.location);
             if (event.eventSource == EventSource.communityEvent) {
-              return _EventFallbackVisual(
-                event: event,
-                countryCode: fallbackCountry,
-              );
+              return _EventStandIn(event: event, country: fallbackCountry);
             }
 
             final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -1802,9 +1728,13 @@ class _DesktopEventVisual extends HookConsumerWidget {
               data: (data) {
                 final countryCode = data.fallbackCountryCode ?? fallbackCountry;
                 if (data.hasImage) {
+                  final url = data.imageUrl!;
                   return CachedNetworkImage(
-                    imageUrl: data.imageUrl!,
-                    fit: fit,
+                    imageUrl: url,
+                    imageBuilder:
+                        (_, _) => EventPicture(
+                          image: eventBannerImage(url, cacheWidth),
+                        ),
                     memCacheWidth: cacheWidth,
                     // The browser's default <img> path decodes at the source
                     // size and ignores memCacheWidth; fetching the bytes lets
@@ -1822,23 +1752,16 @@ class _DesktopEventVisual extends HookConsumerWidget {
                             : const Duration(milliseconds: 120),
                     placeholder: (_, __) => const _EventImageSkeleton(),
                     errorWidget:
-                        (_, __, ___) => _EventFallbackVisual(
-                          event: event,
-                          countryCode: countryCode,
-                        ),
+                        (_, __, ___) =>
+                            _EventStandIn(event: event, country: countryCode),
                   );
                 }
-                return _EventFallbackVisual(
-                  event: event,
-                  countryCode: countryCode,
-                );
+                return _EventStandIn(event: event, country: countryCode);
               },
               loading: () => const _EventImageSkeleton(),
               error:
-                  (_, __) => _EventFallbackVisual(
-                    event: event,
-                    countryCode: fallbackCountry,
-                  ),
+                  (_, __) =>
+                      _EventStandIn(event: event, country: fallbackCountry),
             );
           },
         ),
@@ -1858,168 +1781,31 @@ class _EventImageSkeleton extends StatelessWidget {
   }
 }
 
-class _EventFallbackVisual extends StatelessWidget {
-  const _EventFallbackVisual({required this.event, required this.countryCode});
+/// An event without a picture: the host country's flag, else what the open
+/// event's own header shows ([EventFallbackArtwork]).
+class _EventStandIn extends StatelessWidget {
+  const _EventStandIn({required this.event, required this.country});
 
   final GroupEventCardModel event;
-  final String? countryCode;
+  final String? country;
 
   @override
-  Widget build(BuildContext context) {
-    final accent = _eventFallbackAccent(event);
-    final secondary = _eventFallbackSecondary(event);
-    final code = countryCode;
-    if (code != null && code.isNotEmpty) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          LayoutBuilder(
-            builder:
-                (context, constraints) => RasterCountryFlag(
-                  code,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder:
+        (context, constraints) =>
+            country?.isNotEmpty == true
+                ? RasterCountryFlag(
+                  country!,
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                  borderRadius: BorderRadius.zero,
+                )
+                : EventFallbackArtwork(
+                  location: event.location,
                   width: constraints.maxWidth,
                   height: constraints.maxHeight,
                 ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: kBlackColor.withValues(alpha: 0.18),
-            ),
-          ),
-          Positioned(
-            left: 10,
-            bottom: 10,
-            child: _EventFallbackInitialBadge(event: event, accent: accent),
-          ),
-        ],
-      );
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(accent, kBlackColor, 0.58)!,
-            Color.lerp(secondary, kBlackColor, 0.48)!,
-          ],
-        ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const LogoPatternFallback(
-            batchTiles: true,
-            opacity: 0.16,
-            backgroundOpacity: 0.16,
-          ),
-          Positioned(
-            right: -34,
-            top: -36,
-            child: Transform.rotate(
-              angle: -0.18,
-              child: Container(
-                width: 108,
-                height: 210,
-                decoration: BoxDecoration(
-                  color: secondary.withValues(alpha: 0.22),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: 0.06,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: 12,
-            bottom: 12,
-            child: _EventFallbackInitialBadge(event: event, accent: accent),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EventFallbackInitialBadge extends StatelessWidget {
-  const _EventFallbackInitialBadge({required this.event, required this.accent});
-
-  final GroupEventCardModel event;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 42,
-      height: 42,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: kBlackColor.withValues(alpha: 0.62),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: accent.withValues(alpha: 0.72)),
-      ),
-      child: Text(
-        _eventInitials(event.title),
-        style: const TextStyle(
-          color: kWhiteColor,
-          fontSize: 14,
-          height: 1,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0,
-        ),
-      ),
-    );
-  }
-}
-
-const List<Color> _eventFallbackPalette = [
-  Color(0xFF355A46),
-  Color(0xFF40506F),
-  Color(0xFF694A3D),
-  Color(0xFF5D4D74),
-  Color(0xFF35616A),
-  Color(0xFF686139),
-  Color(0xFF6A3F4B),
-  Color(0xFF3E6654),
-];
-
-Color _eventFallbackAccent(GroupEventCardModel event) {
-  final hash = _stableEventHash(event);
-  final base = _eventFallbackPalette[hash % _eventFallbackPalette.length];
-  return Color.lerp(base, _categoryColor(event.tourEventCategory), 0.22)!;
-}
-
-Color _eventFallbackSecondary(GroupEventCardModel event) {
-  final hash = _stableEventHash(event) + 3;
-  return _eventFallbackPalette[hash % _eventFallbackPalette.length];
-}
-
-int _stableEventHash(GroupEventCardModel event) {
-  var hash = 0;
-  final source = '${event.id}:${event.title}';
-  for (final unit in source.codeUnits) {
-    hash = (hash * 31 + unit) & 0x7fffffff;
-  }
-  return hash;
-}
-
-String _eventInitials(String title) {
-  final matches = RegExp(r'[A-Za-z0-9]+').allMatches(title);
-  final parts = [
-    for (final match in matches)
-      if ((match.group(0) ?? '').isNotEmpty) match.group(0)!,
-  ];
-  if (parts.isEmpty) return 'EV';
-  if (parts.length == 1) {
-    return parts.first
-        .substring(0, parts.first.length.clamp(1, 2))
-        .toUpperCase();
-  }
-  return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  );
 }
 
 /// Resolved country codes by raw location string. A miss walks every part of
@@ -2647,15 +2433,10 @@ class _TournamentBrowser extends StatelessWidget {
       return const _EmptyTournamentList();
     }
 
-    final selectedIndex = resolveTournamentEventGridSelectionIndex(
-      ids: [for (final tournament in tournaments) tournament.id],
-      selectedId: selectedId,
-    );
-
     return _TournamentEventGrid(
       tournaments: tournaments,
       storageKey: storageKey,
-      selectedId: tournaments[selectedIndex].id,
+      selectedId: selectedId,
       loadingId: loadingId,
       onSelect: onSelect,
       onActivate: onActivate,
@@ -2820,6 +2601,14 @@ class _TournamentEventGridKeyboardHostState
       selectedId: widget.selectedId,
     );
     final currentTournament = tournaments[base];
+    // Nothing is marked until a key is used: the first one marks a card, and
+    // Enter never opens one that is not marked.
+    if (!tournamentIds.contains(widget.selectedId)) {
+      if (isEnter) return KeyEventResult.ignored;
+      if (!widget.focusNode.hasFocus) widget.focusNode.requestFocus();
+      widget.onSelectedIdChanged(currentTournament.id);
+      return KeyEventResult.handled;
+    }
 
     void scrollEventIntoView(String id) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2872,11 +2661,6 @@ class _TournamentEventGridKeyboardHostState
     if (!widget.focusNode.hasFocus) widget.focusNode.requestFocus();
     // Edge clamp: resolved target is the same card already highlighted.
     if (newId == currentTournament.id) {
-      // Persist the visual default (index 0) so subsequent moves have a
-      // concrete selectedId even if the user never clicked a card.
-      if (widget.selectedId == null) {
-        widget.onSelectedIdChanged(newId);
-      }
       return KeyEventResult.handled;
     }
     widget.onSelectedIdChanged(newId);
@@ -2918,7 +2702,9 @@ class _TournamentEventGrid extends StatelessWidget {
 
   final List<GroupEventCardModel> tournaments;
   final PageStorageKey<String> storageKey;
-  final String selectedId;
+
+  /// The card the arrow keys stand on, or the event last opened.
+  final String? selectedId;
   final String? loadingId;
   final ValueChanged<String> onSelect;
   final ValueChanged<GroupEventCardModel> onActivate;
@@ -2978,6 +2764,10 @@ class _TournamentEventGrid extends StatelessWidget {
               child: _TournamentRowTile(
                 tournament: tournament,
                 selected: !compact && tournament.id == selectedId,
+                width: tournamentEventGridCardWidth(
+                  width: constraints.maxWidth,
+                  columns: columns,
+                ),
                 loading: tournament.id == loadingId,
                 showStatusBadge: showStatusBadge,
                 onTap: () {
@@ -2999,8 +2789,12 @@ class _TournamentRowTile extends StatefulWidget {
     required this.selected,
     required this.loading,
     required this.onTap,
+    this.width = 0,
     this.showStatusBadge = true,
   });
+
+  /// The desktop card's width in its grid.
+  final double width;
 
   final GroupEventCardModel tournament;
   final bool selected;
@@ -3013,7 +2807,6 @@ class _TournamentRowTile extends StatefulWidget {
 }
 
 class _TournamentRowTileState extends State<_TournamentRowTile> {
-  bool _hovered = false;
   bool _pressed = false;
 
   @override
@@ -3042,136 +2835,13 @@ class _TournamentRowTileState extends State<_TournamentRowTile> {
         ),
       );
     }
-    final edge =
-        widget.selected
-            ? context.chessColors.accent.withValues(alpha: 0.96)
-            : _hovered
-            ? context.chessColors.accent.withValues(alpha: 0.45)
-            : context.chessColors.edge;
-    // Home v3 event card: cover, a title, one quiet meta line and one status
-    // line. Nothing else competes for the eye.
-    return DesktopEventContextMenu(
+    return _HomeEventCard(
       event: t,
+      width: widget.width,
+      selected: widget.selected,
+      loading: widget.loading,
+      showCompleted: widget.showStatusBadge,
       onOpen: widget.onTap,
-      child: ClickCursor(
-        child: MouseRegion(
-          onEnter: (_) {
-            if (!scrollHoverSuppressed) setState(() => _hovered = true);
-          },
-          onHover: (_) {
-            if (!_hovered && !scrollHoverSuppressed) {
-              setState(() => _hovered = true);
-            }
-          },
-          onExit: (_) {
-            if (_hovered) setState(() => _hovered = false);
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: DecoratedBox(
-              // The edge paints over the cover so the ring is never cropped
-              // by the rounded clip below it.
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: edge, width: widget.selected ? 2 : 1),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: ColoredBox(
-                  color: context.chessColors.panel,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      AspectRatio(
-                        aspectRatio: kEventCardCoverAspect,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            _DesktopEventVisual(
-                              event: t,
-                              borderRadius: BorderRadius.zero,
-                            ),
-                            Positioned(
-                              right: 8,
-                              top: 8,
-                              child: DesktopEventFavoriteIconButton(
-                                event: t,
-                                compact: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                t.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.chessColors.foreground,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.3,
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                eventCardMetaLine(t),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.chessColors.subduedText(
-                                    darkAlpha: 0.55,
-                                  ),
-                                  fontSize: 12,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              SizedBox(
-                                height: kEventCardStatusHeight,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: _EventCardStatus(
-                                        event: t,
-                                        showCompleted: widget.showStatusBadge,
-                                      ),
-                                    ),
-                                    if (widget.loading)
-                                      SizedBox.square(
-                                        dimension: 14,
-                                        child: DesktopSpinner(
-                                          strokeWidth: 1.6,
-                                          valueColor: AlwaysStoppedAnimation(
-                                            context.chessColors.accent,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -3376,25 +3046,24 @@ Color _categoryInk(BuildContext context, TourEventCategory category) =>
       TourEventCategory.completed => context.chessColors.metadata,
     };
 
-Color _categoryColor(TourEventCategory category) {
-  return switch (category) {
-    TourEventCategory.live => kPrimaryColor,
-    TourEventCategory.ongoing => kWhiteColor70,
-    TourEventCategory.upcoming => kPrimaryColor,
-    TourEventCategory.completed => kWhiteColor70,
-  };
-}
-
-/// Cover proportions and the fixed text block under it (Home v3 event card).
-const double kEventCardCoverAspect = 16 / 10;
+/// Cover proportions and the fixed text block under it.
+/// Broadcast pictures are made twice as wide as high, so none is cropped.
+const double kEventCardCoverAspect = 2;
 const double kEventCardStatusHeight = 16;
-const double kEventCardBodyHeight = 108;
+const double kEventCardBodyHeight = 106;
+
+/// An event's dates with the range set as one: "Dec 18 – 23, 2026". A range
+/// over two years keeps the year once: "Nov 15 – Feb 7, 2027".
+String _eventDates(GroupEventCardModel event) => event.dates
+    .trim()
+    .replaceFirst(RegExp(r', \d{4} - '), ' – ')
+    .replaceFirst(' - ', ' – ');
 
 /// "Dec 1 – 11 · Blitz · Avg 2576": dates (this year's without the year),
 /// the time control unless it is the default Standard, and the average.
 @visibleForTesting
 String eventCardMetaLine(GroupEventCardModel event, {DateTime? now}) {
-  var dates = event.dates.trim();
+  var dates = _eventDates(event);
   final year = (now ?? DateTime.now()).year;
   if (dates.endsWith(', $year')) {
     dates = dates.substring(0, dates.length - ', $year'.length);
@@ -3408,12 +3077,20 @@ String eventCardMetaLine(GroupEventCardModel event, {DateTime? now}) {
 }
 
 String _eventMetaLine(GroupEventCardModel tournament) {
+  final dates = _eventDates(tournament);
   final parts = <String>[
-    if (tournament.dates.trim().isNotEmpty) tournament.dates.trim(),
-    if ((tournament.location ?? '').trim().isNotEmpty)
-      tournament.location!.trim(),
+    if (dates.isNotEmpty) dates,
+    if (eventLocationLabel(tournament.location) case final place
+        when place.isNotEmpty)
+      place,
   ];
   return parts.isEmpty ? 'Dates to be announced' : parts.join(' · ');
+}
+
+/// A broadcast's own word for its time control, as the filters say it.
+String _tempoCaption(String timeControl) {
+  final name = timeControl.trim();
+  return name.isEmpty || name.toLowerCase() == 'standard' ? 'Classical' : name;
 }
 
 String _eventTimeControlAsset(String timeControl) {
@@ -3425,65 +3102,60 @@ String _eventTimeControlAsset(String timeControl) {
   return 'assets/pngs/classical.png';
 }
 
-bool _shouldShowStatusBadge(TourEventCategory category) {
-  return category != TourEventCategory.ongoing;
-}
+class _LoadingState extends ConsumerWidget {
+  const _LoadingState({this.feed = false});
 
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.category});
-
-  final TourEventCategory category;
+  /// The For You feed is loading, not a grid of events.
+  final bool feed;
 
   @override
-  Widget build(BuildContext context) {
-    if (category == TourEventCategory.live) {
-      return const LiveIndicator.chip(fontSize: 10);
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (isCompactWebLayout(context)) {
+      return Center(
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: DesktopSpinner(
+            fixedArc: true,
+            semanticsLabel: 'Loading events',
+            strokeWidth: 2.5,
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
+          ),
+        ),
+      );
     }
-    final status = switch (category) {
-      TourEventCategory.live => null,
-      TourEventCategory.ongoing => null,
-      TourEventCategory.upcoming => ('Upcoming', context.chessColors.accent),
-      TourEventCategory.completed => (
-        'Completed',
-        context.chessColors.secondary,
-      ),
-    };
-    if (status == null) return const SizedBox.shrink();
-    final (label, color) = status;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.24)),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
-class _LoadingState extends StatelessWidget {
-  const _LoadingState();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: 24,
-        height: 24,
-        child: DesktopSpinner(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
-        ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!feed) {
+          return EventCardsPending(
+            columns: calculateTournamentEventGridColumns(constraints.maxWidth),
+            coverAspect: kEventCardCoverAspect,
+            bodyHeight: kEventCardBodyHeight,
+          );
+        }
+        final available = math.max(
+          0.0,
+          constraints.maxWidth -
+              2 * kTournamentEventGridPadding -
+              _ForYouEventSection.besideGames,
+        );
+        return EventFeedPending(
+          eventWidth: _ForYouEventSection.eventCardWidth,
+          gap: _ForYouEventSection.eventToGamesGap,
+          inset: _ForYouEventField.padding,
+          rowGap: _ForYouEventSection.rowGap,
+          gameWidth:
+              DesktopForYouStripLayout.compute(
+                available: available,
+                gameCount: 1,
+              ).cardWidth,
+          gameGap: DesktopForYouStripLayout.gap,
+          gameHeight: DesktopForYouStripLayout.heightFor(
+            DesktopCardLayout.grid,
+            available: available,
+          ),
+        );
+      },
     );
   }
 }
@@ -3690,6 +3362,10 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   /// cards across frames instead of all in one.
   final ValueNotifier<bool> _scrollBusy = ValueNotifier<bool>(false);
   _ForYouCardSelection? _selection;
+
+  /// Whether [_selection] is drawn. It always stands somewhere for the arrow
+  /// keys to start from, but a reader who has not chosen anything sees no ring.
+  bool _selectionShown = false;
   bool _liveCardsPausedForScroll = false;
   bool _keyboardScrollingActive = false;
   int? _middleDragPointer;
@@ -3719,6 +3395,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     );
     final bookmark = ref.read(_forYouNavigationBookmarkProvider(widget.tabId));
     _selection = bookmark.selection;
+    _selectionShown = bookmark.selection != null;
     _lastScrollOffset = bookmark.scrollOffset;
     _restoreSelectionPending = bookmark.selection != null;
     _scroll = DesktopScrollController(
@@ -3787,7 +3464,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   void _persistNavigationBookmark() {
     if (widget.readOnlyPresentation) return;
     _navigationBookmarkController.state = _ForYouNavigationBookmark(
-      selection: _selection,
+      selection: _selectionShown ? _selection : null,
       scrollOffset: _lastScrollOffset,
     );
   }
@@ -3994,6 +3671,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         _scroll.hasClients ? _scroll.position.viewportDimension : 0.0;
     final rowExtent =
         DesktopForYouStripLayout.heightFor(layout, available: _gameAreaWidth) +
+        2 * _ForYouEventField.padding +
         _ForYouEventSection.rowGap;
     return eventGameCardPageStrideForViewport(
       viewportExtent: viewport,
@@ -4006,13 +3684,12 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   /// Width of the games beside an event card. Read at key time. Passing the
   /// pane width in as a widget field rebuilt the whole feed on every resize
   /// frame just for keyboard navigation.
-  double get _gameAreaWidth =>
-      ((context.size?.width ?? 0.0) -
-              40 -
-              _ForYouEventSection.eventCardWidth -
-              _ForYouEventSection.eventToGamesGap)
-          .clamp(0.0, double.infinity)
-          .toDouble();
+  double get _gameAreaWidth => math.max(
+    0,
+    (context.size?.width ?? MediaQuery.sizeOf(context).width) -
+        2 * kTournamentEventGridPadding -
+        _ForYouEventSection.besideGames,
+  );
 
   int _gameColumnCountFor(DesktopCardLayout layout, GroupEventCardModel event) {
     return DesktopForYouStripLayout.compute(
@@ -4161,12 +3838,25 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     if (isActivationKey) {
+      if (!_selectionShown) return KeyEventResult.ignored;
       _activateSelection(events);
       return KeyEventResult.handled;
     }
 
     final visibleEvents = _visibleEvents(events);
     if (visibleEvents.isEmpty) return KeyEventResult.ignored;
+
+    // The first key shows where the reader stands; the next one moves.
+    if (!_selectionShown) {
+      _syncSelectionWithEvents(events);
+      final start = _selection;
+      if (start == null) return KeyEventResult.ignored;
+      setState(() => _selectionShown = true);
+      _persistNavigationBookmark();
+      if (!_focusNode.hasFocus) _focusNode.requestFocus();
+      _ensureSelectionVisible(start, navigationKey: key);
+      return KeyEventResult.handled;
+    }
 
     final selected = _selection;
     final selectedIndex =
@@ -4303,9 +3993,10 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       gameIndex: gameIndex,
       gameId: gameId,
     );
-    if (_selection?.matches(selection) != true) {
+    if (!_selectionShown || _selection?.matches(selection) != true) {
       setState(() {
         _selection = selection;
+        _selectionShown = true;
       });
     }
     _persistNavigationBookmark();
@@ -4426,8 +4117,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
 
     final cards = widget.todayCards;
     Widget? status;
-    if (state.isLoading && state.events.isEmpty) {
-      status = const _LoadingState();
+    final waiting = state.isLoading && state.events.isEmpty;
+    if (waiting) {
+      status = const _LoadingState(feed: true);
     } else if (state.error != null && state.events.isEmpty) {
       status = _ErrorState(
         message: state.error!,
@@ -4452,7 +4144,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
       );
     }
 
-    if (status != null && cards == null && !fallback) return status;
+    if (status != null && cards == null && (waiting || !fallback)) {
+      return status;
+    }
     final events = state.events;
     // Initial sync for first build: ref.listen only fires on subsequent
     // state changes, so we still need to seed the selection on mount.
@@ -4624,7 +4318,10 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
         readOnlyPresentation: widget.readOnlyPresentation,
         presentationData: widget.presentationData,
         isFirst: isFirst,
-        selection: _selection?.eventId == event.id ? _selection : null,
+        selection:
+            _selectionShown && _selection?.eventId == event.id
+                ? _selection
+                : null,
         eventItemKey: _selectionItemKey(event.id),
         gameItemKeyFor: (gameId) => _selectionItemKey(event.id, gameId),
         animatedEventIds: _animatedEventIds,
@@ -4729,11 +4426,15 @@ class _ForYouEventSection extends ConsumerWidget {
     required this.onVisibleGameIdsChanged,
   });
 
-  static const double eventCardWidth = 280;
+  static const double eventCardWidth = 256;
   static const double eventToGamesGap = 18;
 
-  /// Space between one event's row and the next.
-  static const double rowGap = 28;
+  /// Space between one event's field and the next.
+  static const double rowGap = 16;
+
+  /// Everything beside the boards, for a caller that sizes them.
+  static const double besideGames =
+      2 * _ForYouEventField.padding + eventCardWidth + eventToGamesGap;
 
   final GroupEventCardModel event;
   final bool readOnlyPresentation;
@@ -4863,33 +4564,36 @@ class _ForYouEventSection extends ConsumerWidget {
 
     final row = Padding(
       padding: EdgeInsets.only(top: isFirst ? 0 : rowGap),
-      child: LayoutBuilder(
-        builder:
-            (context, constraints) => SizedBox(
-              height: DesktopForYouStripLayout.heightFor(
-                layout,
-                available:
-                    constraints.maxWidth - eventCardWidth - eventToGamesGap,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  KeyedSubtree(
-                    key: eventItemKey,
-                    child: SizedBox(
-                      width: eventCardWidth,
-                      child: _ForYouEventSummaryCard(
-                        event: event,
-                        selected: selection?.isEvent ?? false,
-                        onOpen: onOpen,
+      child: _ForYouEventField(
+        event: event,
+        child: LayoutBuilder(
+          builder:
+              (context, constraints) => SizedBox(
+                height: DesktopForYouStripLayout.heightFor(
+                  layout,
+                  available:
+                      constraints.maxWidth - eventCardWidth - eventToGamesGap,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    KeyedSubtree(
+                      key: eventItemKey,
+                      child: SizedBox(
+                        width: eventCardWidth,
+                        child: _ForYouEventSummary(
+                          event: event,
+                          selected: selection?.isEvent ?? false,
+                          onOpen: onOpen,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: eventToGamesGap),
-                  Expanded(child: games),
-                ],
+                    const SizedBox(width: eventToGamesGap),
+                    Expanded(child: games),
+                  ],
+                ),
               ),
-            ),
+        ),
       ),
     );
 
@@ -4902,8 +4606,45 @@ class _ForYouEventSection extends ConsumerWidget {
   }
 }
 
-class _ForYouEventSummaryCard extends StatefulWidget {
-  const _ForYouEventSummaryCard({
+/// The field one event's row stands on, lit by the colour of its picture: the
+/// feed reads as events, each with its own boards, before a word is read. The
+/// open event's page starts from the same light.
+class _ForYouEventField extends StatelessWidget {
+  const _ForYouEventField({required this.event, required this.child});
+
+  static const double padding = 14;
+
+  final GroupEventCardModel event;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _HomeEventTint(
+    event: event,
+    width: _ForYouEventSection.eventCardWidth,
+    builder: (context, tint) {
+      final colors = context.chessColors;
+      final surface = tint?.surface(colors) ?? colors.panel;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: LinearGradient(
+            colors: [
+              tint?.glow(colors) ?? colors.panel,
+              surface,
+              Color.lerp(surface, colors.background, .5)!,
+            ],
+            stops: const [0, .34, 1],
+          ),
+        ),
+        child: Padding(padding: const EdgeInsets.all(padding), child: child),
+      );
+    },
+  );
+}
+
+/// The event at the head of its row: picture, name and facts.
+class _ForYouEventSummary extends StatefulWidget {
+  const _ForYouEventSummary({
     required this.event,
     required this.selected,
     required this.onOpen,
@@ -4914,233 +4655,166 @@ class _ForYouEventSummaryCard extends StatefulWidget {
   final VoidCallback onOpen;
 
   @override
-  State<_ForYouEventSummaryCard> createState() =>
-      _ForYouEventSummaryCardState();
+  State<_ForYouEventSummary> createState() => _ForYouEventSummaryState();
 }
 
-class _ForYouEventSummaryCardState extends State<_ForYouEventSummaryCard> {
+class _ForYouEventSummaryState extends State<_ForYouEventSummary> {
   bool _hovered = false;
+
+  void _setHovered(bool hovered) {
+    if (_hovered != hovered) setState(() => _hovered = hovered);
+  }
 
   @override
   Widget build(BuildContext context) {
     final event = widget.event;
-    final highlighted = widget.selected || _hovered;
     return DesktopEventContextMenu(
       event: event,
       onOpen: widget.onOpen,
       child: ClickCursor(
         child: MouseRegion(
           onEnter: (_) {
-            if (!scrollHoverSuppressed) setState(() => _hovered = true);
+            if (!scrollHoverSuppressed) _setHovered(true);
           },
           onHover: (_) {
-            if (!_hovered && !scrollHoverSuppressed) {
-              setState(() => _hovered = true);
-            }
+            if (!scrollHoverSuppressed) _setHovered(true);
           },
-          onExit: (_) {
-            if (_hovered) setState(() => _hovered = false);
-          },
+          onExit: (_) => _setHovered(false),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onOpen,
-            child: MotionCard(
-              borderRadius: 10,
-              // Selection border + glow must NOT share a clip with content.
-              // Clip.antiAlias on the same Container crops the ring/shadow
-              // (especially corners). Outer shell paints chrome; inner
-              // ClipRRect keeps media/content rounded — same layering as
-              // desktop_game_card.dart.
-              // Fill, ring and glow ease with MotionCard's shadow. The ring
-              // is a foreground decoration over a constant 1 px inset, so
-              // the 2 px selected ring never shrinks the content box: no
-              // 1 px jump or re-layout of the media/title on selection.
-              child: AnimatedContainer(
-                duration: _kCardHoverFade,
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.all(1),
-                decoration: BoxDecoration(
-                  color:
-                      highlighted
-                          ? context.chessColors.hover
-                          : context.chessColors.panel,
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow:
-                      widget.selected
-                          ? [
-                            BoxShadow(
-                              color: context.chessColors.accent.withValues(
-                                alpha: 0.16,
-                              ),
-                              blurRadius: 8,
-                              spreadRadius: 0.5,
-                            ),
-                          ]
-                          : null,
-                ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color:
-                        widget.selected
-                            ? context.chessColors.accent.withValues(alpha: 0.96)
-                            : _hovered
-                            ? context.chessColors.foreground.withValues(
-                              alpha: 0.12,
-                            )
-                            : context.chessColors.divider,
-                    width: widget.selected ? 2 : 1,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Beside two rows of cards or a list there is no height for
+                // the picture over the text.
+                final tall = constraints.maxHeight >= 250;
+                final title = Text(
+                  event.title,
+                  maxLines: tall ? 2 : 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: tall ? 18 : 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: tall ? -.2 : 0,
+                    height: 1.24,
                   ),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(9),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      // Card view's shorter row (two card rows): the cover
-                      // moves to the side so the title and meta keep their
-                      // room (Home v3).
-                      if (constraints.maxHeight < 190) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: 104,
-                              child: _EventCardMedia(
-                                event: event,
-                                padding: 6,
-                                imageFit: BoxFit.cover,
-                                showFavorite: false,
-                              ),
-                            ),
-                            Expanded(
-                              child: _ForYouEventInfoPanel(event: event),
-                            ),
-                          ],
-                        );
-                      }
-                      final mediaHeight =
-                          (constraints.maxHeight * 0.42)
-                              .clamp(80.0, 150.0)
-                              .toDouble();
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (tall) ...[
+                      _picture(context, constraints.maxWidth),
+                      const SizedBox(height: 14),
+                      title,
+                    ] else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(
-                            height: mediaHeight,
-                            child: _EventCardMedia(
-                              event: event,
-                              padding: 8,
-                              imageFit: BoxFit.cover,
-                              showFavorite: false,
-                            ),
-                          ),
-                          Expanded(child: _ForYouEventInfoPanel(event: event)),
+                          _picture(context, 120),
+                          const SizedBox(width: 12),
+                          Expanded(child: title),
                         ],
-                      );
-                    },
-                  ),
-                ),
-              ),
+                      ),
+                    const Spacer(),
+                    _facts(context),
+                  ],
+                );
+              },
             ),
           ),
         ),
       ),
     );
   }
-}
 
-class _ForYouEventInfoPanel extends StatelessWidget {
-  const _ForYouEventInfoPanel({required this.event});
-
-  final GroupEventCardModel event;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(color: context.chessColors.panel),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    event.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                DesktopEventFavoriteIconButton(event: event, compact: true),
-              ],
+  Widget _picture(BuildContext context, double width) {
+    final colors = context.chessColors;
+    final radius = BorderRadius.circular(10);
+    return AnimatedContainer(
+      duration:
+          MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : _kCardHoverFade,
+      width: width,
+      height: width / kEventCardCoverAspect,
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(
+          color:
+              widget.selected
+                  ? colors.accent
+                  : colors.foreground.withValues(alpha: _hovered ? .34 : .1),
+          width: widget.selected ? 2 : 1,
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _DesktopEventVisual(event: widget.event, borderRadius: radius),
+          if (width >= 200)
+            Positioned(
+              right: 8,
+              top: 8,
+              child: DesktopEventFavoriteIconButton(
+                event: widget.event,
+                compact: true,
+              ),
             ),
-            const SizedBox(height: 5),
-            _EventCardStatus(event: event, showCompleted: true),
-            const Spacer(),
-            Row(
-              children: [
-                Image.asset(
-                  _eventTimeControlAsset(event.timeControl),
-                  color: context.chessColors.tempoAssetTint(
-                    _eventTimeControlAsset(event.timeControl),
-                  ),
-                  excludeFromSemantics: event.timeControl.isEmpty,
-                  semanticLabel:
-                      event.timeControl.isEmpty ? null : event.timeControl,
-                  width: 17,
-                  height: 17,
-                  fit: BoxFit.contain,
-                  cacheWidth:
-                      (17 * MediaQuery.devicePixelRatioOf(context)).round(),
-                  cacheHeight:
-                      (17 * MediaQuery.devicePixelRatioOf(context)).round(),
-                ),
-                if (event.maxAvgElo > 0) ...[
-                  const SizedBox(width: 7),
-                  Text(
-                    'Avg ${event.maxAvgElo}',
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 1,
-                    height: 12,
-                    color: context.chessColors.divider,
-                  ),
-                ],
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _eventMetaLine(event),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 12,
-                      height: 1.2,
-                    ),
-                  ),
-                ),
-              ],
+        ],
+      ),
+    );
+  }
+
+  Widget _facts(BuildContext context) {
+    final event = widget.event;
+    final colors = context.chessColors;
+    final style = TextStyle(
+      color: colors.secondary,
+      fontSize: 13,
+      height: 1.35,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final tempo = _eventTimeControlAsset(event.timeControl);
+    final pixels = (17 * MediaQuery.devicePixelRatioOf(context)).round();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        _EventCardStatus(event: event, showCompleted: true),
+        Text(
+          _eventMetaLine(event),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+        Row(
+          children: [
+            Image.asset(
+              tempo,
+              color: colors.tempoAssetTint(tempo),
+              excludeFromSemantics: true,
+              width: 17,
+              height: 17,
+              cacheWidth: pixels,
+              cacheHeight: pixels,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                [
+                  _tempoCaption(event.timeControl),
+                  if (event.maxAvgElo > 0) 'Avg ${event.maxAvgElo}',
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }

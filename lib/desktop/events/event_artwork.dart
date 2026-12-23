@@ -113,6 +113,27 @@ ResizeImage? _warmBanner(String url) {
   return pending;
 }
 
+/// An event's picture in the wide box of a card: a wide picture fills it, and a
+/// square logo or tall poster is shown whole ([_WholeNarrowPicture]).
+class EventPicture extends StatelessWidget {
+  const EventPicture({super.key, required this.image, this.fit = BoxFit.cover});
+
+  final ImageProvider image;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) => _WholeNarrowPicture(
+    image: image,
+    maxAspect: _WholeNarrowPicture.poster,
+    child: Image(
+      image: image,
+      fit: fit,
+      width: double.infinity,
+      height: double.infinity,
+    ),
+  );
+}
+
 class EventHeroArtwork extends HookWidget {
   const EventHeroArtwork({
     super.key,
@@ -158,6 +179,11 @@ class EventHeroArtwork extends HookWidget {
       width: width,
       height: width / aspect,
     );
+    // The same picture stands on Home, in the Events list and here.
+    final wholeBelow =
+        aspect < 2
+            ? _WholeNarrowPicture.photograph
+            : _WholeNarrowPicture.poster;
     Widget artwork() {
       if (url == null) return missing;
       final source =
@@ -168,14 +194,21 @@ class EventHeroArtwork extends HookWidget {
       // bridge a catalog update. A previous event's picture must never linger.
       final interim = cached != source ? cached ?? preview : preview;
       final fallback =
-          interim == null ? logo : eventBanner(interim, failed: logo);
+          interim == null
+              ? logo
+              : eventBanner(interim, wholeBelow: wholeBelow, failed: logo);
       return eventBanner(
         source,
+        wholeBelow: wholeBelow,
         loading: fallback,
         failed:
             tour == null || tour == url
                 ? missing
-                : eventBanner(eventBannerImage(tour, target), failed: missing),
+                : eventBanner(
+                  eventBannerImage(tour, target),
+                  wholeBelow: wholeBelow,
+                  failed: missing,
+                ),
       );
     }
 
@@ -235,6 +268,10 @@ class _WholeNarrowPicture extends StatefulWidget {
 
   /// Below a 4:3 photograph, which looks better filling the box.
   static const photograph = 1.3;
+
+  /// In a box twice as wide as high, where only a 3:2 flag or photograph and
+  /// anything wider still fills it.
+  static const poster = 1.45;
 
   final ImageProvider image;
   final double maxAspect;

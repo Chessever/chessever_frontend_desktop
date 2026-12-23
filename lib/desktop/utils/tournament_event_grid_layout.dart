@@ -36,18 +36,27 @@ int calculateTournamentEventGridColumns(double width) {
       .clamp(1, 12);
 }
 
-/// Card height for [columns] cards across a pane [width] wide: the 16:10
-/// cover plus a fixed text block, so every card in a row lines up.
+/// Width of each of [columns] cards across a pane [width] wide.
+double tournamentEventGridCardWidth({
+  required double width,
+  required int columns,
+}) =>
+    (width -
+        kTournamentEventGridPadding * 2 -
+        kTournamentEventGridSpacing * (columns - 1)) /
+    columns;
+
+/// Card height for [columns] cards across a pane [width] wide: the cover plus
+/// a fixed text block, so every card in a row lines up.
 double tournamentEventGridCardHeight({
   required double width,
   required int columns,
   required double coverAspect,
   required double bodyHeight,
 }) {
-  final inner = width - kTournamentEventGridPadding * 2;
-  final cardWidth =
-      (inner - kTournamentEventGridSpacing * (columns - 1)) / columns;
-  return cardWidth / coverAspect + bodyHeight;
+  return tournamentEventGridCardWidth(width: width, columns: columns) /
+          coverAspect +
+      bodyHeight;
 }
 
 int resolveTournamentEventGridSelectionIndex({
