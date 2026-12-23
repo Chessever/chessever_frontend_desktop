@@ -2492,6 +2492,8 @@ class _RightPane extends ConsumerWidget {
                               biography: biography,
                               title: playerTitle,
                               birthday: birthday,
+                              peakClassical: publication?.peakClassical,
+                              playerKey: activeKey,
                             )
                             : PlayerEditorialStatus(
                               loading: editorial?.isLoading == true,
