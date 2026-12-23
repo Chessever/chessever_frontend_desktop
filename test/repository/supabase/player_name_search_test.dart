@@ -95,7 +95,7 @@ void main() {
       limit: 25,
     );
     expect(functionCalls, [
-      {'search_query': 'carlsen magnus carlsen', 'max_results': 25},
+      {'search_query': 'carlsen magnus =', 'max_results': 25},
     ]);
     expect(tableCalls, isEmpty);
     expect(names(result), ['Carlsen, Magnus', 'Sanico, Magnus Carlsen']);
@@ -111,39 +111,29 @@ void main() {
     expect(result.complete, isTrue);
   });
 
-  test('short words read strong players only, then the function', () async {
-    table = () => [_row(1, 'Duda, Jan-Krzysztof', 2730)];
-    function =
-        () => [
-          _row(2, 'Janssen, Ruud', 2500),
-          _row(1, 'Duda, Jan-Krzysztof', 2730),
-        ];
+  test('two-letter words also read strong players, by rating', () async {
+    table = () => [_row(1, 'Ding, Liren', 2730)];
+    function = () => [_row(2, 'Li, Chao', 2500), _row(1, 'Ding, Liren', 2730)];
     final repository = ChessPlayerRepository();
     final mixed = await repository.searchPlayersByNameWords(
-      query: 'jan',
+      query: 'li',
       limit: 25,
     );
-    expect(names(mixed), ['Duda, Jan-Krzysztof', 'Janssen, Ruud']);
-    expect(tableCalls.single.queryParametersAll['rating'], [
-      'gte.2300',
-      'lt.3300',
-    ]);
+    expect(names(mixed), ['Ding, Liren', 'Li, Chao']);
     expect(functionCalls, hasLength(1));
-
-    functionCalls.clear();
-    tableCalls.clear();
-    function = () => null;
-    final partial = await repository.searchPlayersByNameWords(query: 'duda');
-    expect(names(partial), ['Duda, Jan-Krzysztof']);
-    expect(partial.complete, isFalse);
-    expect(tableCalls, hasLength(1), reason: 'the strong players are known');
+    final sent = tableCalls.single.queryParametersAll;
+    expect(sent['rating'], ['gte.2300', 'lt.3300']);
+    // With the name filter alone the database reads its whole name index for
+    // two letters and runs into the visitor's time limit.
+    expect(sent['or'], ['(name.ilike."%li%",games.lt.0)']);
+    expect(sent.containsKey('name'), isFalse);
 
     functionCalls.clear();
     final filled = await repository.searchPlayersByNameWords(
-      query: 'jan',
+      query: 'li',
       limit: 1,
     );
-    expect(names(filled), ['Duda, Jan-Krzysztof']);
+    expect(names(filled), ['Ding, Liren']);
     expect(functionCalls, isEmpty, reason: 'strong players fill the list');
   });
 
@@ -155,21 +145,25 @@ void main() {
     await repository.searchPlayersByNameWords(query: 'van for');
     await repository.searchPlayersByNameWords(query: 'jan');
     expect(functionCalls.map((call) => call['search_query']), [
-      'li wei% li',
-      'van% for van%',
-      'jan% jan%',
+      'li wei% =',
+      'van% for =',
+      'jan% =',
     ]);
+    expect(tableCalls, isEmpty, reason: 'the function finds everyone');
   });
 
-  test('several short words search strong players at the same time', () async {
+  test('two two-letter words search strong players at the same time', () async {
     final callsWhenFunctionRan = <int>[];
     function = () {
       callsWhenFunctionRan.add(tableCalls.length);
       return const [];
     };
-    await ChessPlayerRepository().searchPlayersByNameWords(query: 'li wei');
-    expect(callsWhenFunctionRan, [1]);
-    expect(tableCalls, hasLength(1));
+    await ChessPlayerRepository().searchPlayersByNameWords(query: 'li yu');
+    expect(callsWhenFunctionRan, [1, 1]);
+    expect(tableCalls.single.queryParametersAll['or'], [
+      '(name.ilike."%li%",games.lt.0)',
+      '(name.ilike."%yu%",games.lt.0)',
+    ]);
   });
 
   test('two-letter words each get a turn as the start', () async {
@@ -184,8 +178,8 @@ void main() {
     final repository = ChessPlayerRepository();
     final both = await repository.searchPlayersByNameWords(query: 'Li Yu');
     expect(functionCalls.map((call) => call['search_query']), [
-      'li% yu',
-      'yu% li',
+      'li% yu =',
+      'yu% li =',
     ]);
     expect(names(both), ['Yu, Li', 'Li, Yu']);
     expect(both.complete, isTrue);

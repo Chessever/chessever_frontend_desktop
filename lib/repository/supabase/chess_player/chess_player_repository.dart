@@ -136,13 +136,14 @@ class ChessPlayerRepository extends BaseRepository {
           return const <ChessPlayer>[];
         });
 
-    // Up to four letters the function can be slow, so strong players are
-    // looked up too. For one word they often fill the list and are the whole
-    // answer, so they go first; several words rarely do, so both run at once.
-    final short = words.every((word) => word.length <= 4);
+    // With only two-letter words the function finds names that start with one of
+    // them, so strong players with a word anywhere are looked up too. For one
+    // word they often fill the list and are the whole answer, so they go first;
+    // several words rarely do, so both run at once.
+    final startsOnly = words.every((word) => word.length < 3);
     var strong = const <ChessPlayer>[];
     final strongSearch =
-        short ? attempt(_strongPlayersByNameWords(words, limit)) : null;
+        startsOnly ? attempt(_strongPlayersByNameWords(words, limit)) : null;
     if (strongSearch != null && words.length == 1) {
       strong = await strongSearch;
       if (strong.length >= limit) return PlayerNameSearchResult(strong);
@@ -154,7 +155,7 @@ class ChessPlayerRepository extends BaseRepository {
     ]);
     if (strongSearch != null) strong = await strongSearch;
     // One cheap second try, never the full table again.
-    if (failed && !short) {
+    if (failed && !startsOnly) {
       strong = await attempt(_strongPlayersByNameWords(words, limit));
     }
 
@@ -181,6 +182,10 @@ class ChessPlayerRepository extends BaseRepository {
   /// anywhere in the name, by index. Shorter, it only finds names that START
   /// with it: "li wei" would find "Wei, Li" and not "Li, Wei". `%` matches
   /// anything, so it lengthens a word without changing what it finds.
+  ///
+  /// The function lists names that start with the query first and cuts the list
+  /// there, which can drop stronger players. It ignores single characters as
+  /// words and no name holds a "=", so ending with one leaves rating order.
   List<String> _searchFunctionQueries(List<String> words) {
     final unique = words.toSet().toList();
     if (unique.every((word) => word.length < 3)) {
@@ -188,18 +193,15 @@ class ChessPlayerRepository extends BaseRepository {
       // word have to do.
       return [
         for (final word in unique.take(3))
-          ['$word%', ...unique.where((other) => other != word)].join(' '),
+          ['$word%', ...unique.where((other) => other != word), '='].join(' '),
       ];
     }
     if (unique.every((word) => word.length < 4)) {
       final longest = unique.indexWhere((word) => word.length == 3);
       unique[longest] = '${unique[longest]}%';
     }
-    // The function lists names that start with the query first and cuts the
-    // list there, which can drop stronger players. No name starts with a
-    // repeated word, so repeating one leaves rating order.
     return [
-      [...unique, unique.first].join(' '),
+      [...unique, '='].join(' '),
     ];
   }
 
@@ -228,7 +230,11 @@ class ChessPlayerRepository extends BaseRepository {
   }
 
   /// The same search among the few thousand players rated 2300 or more. The
-  /// rating bound keeps it small whatever the words are.
+  /// rating bound keeps it small whatever the words are, as long as it reads by
+  /// rating. After a few calls on a connection PostgreSQL plans without knowing
+  /// the words and picks the name index, which it reads whole for two letters:
+  /// visitors hit their 3 second limit at random. No player has fewer than 0
+  /// games, and no index covers `games`, so asking for that too rules it out.
   Future<List<ChessPlayer>> _strongPlayersByNameWords(
     List<String> words,
     int limit,
@@ -239,7 +245,9 @@ class ChessPlayerRepository extends BaseRepository {
         .gte('rating', 2300)
         .lt('rating', 3300);
     for (final word in words) {
-      builder = builder.ilike('name', '%$word%');
+      builder = builder.or(
+        'name.ilike.${postgrestIlikeContains(word)},games.lt.0',
+      );
     }
     final data = await builder
         .order('rating', ascending: false, nullsFirst: false)
