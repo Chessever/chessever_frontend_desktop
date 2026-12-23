@@ -12048,11 +12048,7 @@ class _TwicGamesTable extends StatelessWidget {
                     ? const EdgeInsets.fromLTRB(6, 4, 6, 8)
                     : const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Container(
-              decoration: BoxDecoration(
-                color: context.chessColors.panel,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.chessColors.divider),
-              ),
+              decoration: const BoxDecoration(),
               clipBehavior: Clip.antiAlias,
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -14477,11 +14473,7 @@ class _DatabaseSavedGamesTable extends HookWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: Container(
-        decoration: BoxDecoration(
-          color: context.chessColors.panel,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: context.chessColors.divider),
-        ),
+        decoration: const BoxDecoration(),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(
           builder: (context, constraints) {
