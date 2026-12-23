@@ -719,41 +719,21 @@ ActiveBoardEvalTarget activeBoardEvalTarget({
   );
 }
 
-/// Captures the rendered board surface that is currently visible to the user.
-///
-/// The [captureKey] belongs to the Board pane's [RepaintBoundary], so this
-/// retains its theme, orientation, annotations, player bars, and whichever
-/// evaluation-gauge state is on screen.
-@visibleForTesting
-/// [trimRight] logical pixels are cut off the image's right edge: the room
-/// the Toby bar holds beside the board, which the export leaves out (its
-/// numbers never travel without Toby's attribution).
+/// The board behind [captureKey] as PNG bytes, exactly as it stands on screen:
+/// theme, orientation, arrows and marks. The player rows, the evaluation bar
+/// and the Toby bar are outside its boundary. A board smaller than its place on
+/// the share picture is drawn finer, so it never comes out blurred.
 Future<Uint8List?> captureDesktopBoardShareImage(
   GlobalKey captureKey, {
   required double pixelRatio,
-  double trimRight = 0,
 }) async {
   final renderObject = captureKey.currentContext?.findRenderObject();
   if (renderObject is! RenderRepaintBoundary) return null;
 
-  var image = await renderObject.toImage(pixelRatio: pixelRatio);
+  final image = await renderObject.toImage(
+    pixelRatio: math.max(pixelRatio, 960 / renderObject.size.width),
+  );
   try {
-    final trim = (trimRight * pixelRatio).round();
-    if (trim > 0 && trim < image.width) {
-      final width = image.width - trim;
-      final height = image.height;
-      final recorder = ui.PictureRecorder();
-      final rect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
-      Canvas(recorder).drawImageRect(image, rect, rect, Paint());
-      final picture = recorder.endRecording();
-      try {
-        final cropped = await picture.toImage(width, height);
-        image.dispose();
-        image = cropped;
-      } finally {
-        picture.dispose();
-      }
-    }
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     return byteData?.buffer.asUint8List();
   } finally {
@@ -5586,14 +5566,6 @@ class _BoardPaneContent extends HookConsumerWidget {
           liveBoardPngBytes = await captureDesktopBoardShareImage(
             boardShareCaptureKey,
             pixelRatio: pixelRatio,
-            trimRight:
-                shouldShowDesktopBoardTobyBar(
-                      shareSettings,
-                      pgnHeaders.value['Variant'],
-                      analysisPrefs,
-                    )
-                    ? _BoardArea.tobyBarReservation
-                    : 0,
           );
         } finally {
           if (capture.mounted) capture.state = false;
@@ -12421,48 +12393,53 @@ class _BoardArea extends ConsumerWidget {
           SizedBox(
             width: boardSize,
             height: boardSize,
-            child: _BoardWithAnnotations(
-              tabId: tabId,
-              boardRenderKey: boardRenderKey,
-              // A floating board uses the flat renderer without a view menu.
-              presentationWorkspace: pictureInPicture ? null : 'board:$tabId',
-              presentationPlayers: presentationPlayers,
-              pictureInPictureControl: pictureInPictureControl,
-              tapToMove: compact,
-              liveClockGameId: isOnScreen && isLiveAtTip ? activeGameId : null,
-              boardSize: boardSize,
-              fen: fen,
-              threatMode: threatActive,
-              flipped: flipped,
-              playerSide: playerSide,
-              sideToMove: sideToMove,
-              validMoves: validMoves,
-              isCheck: isCheck,
-              lastMove: lastMove,
-              onMove: onMove,
-              promotionMove: promotionMove,
-              onPromotionSelection: onPromotionSelection,
-              pgnShapes: pgnShapes,
-              onGraphicCommentaryChanged: onGraphicCommentaryChanged,
-              boardAnnotation: boardAnnotation,
-              boardAnnotationGlyph: boardAnnotationGlyph,
-              boardAnnotationSquare: boardAnnotationSquare,
-              gameEnding: gameEnding,
-              onWheelStep: onWheelStep,
-              onPresentationJump: onPresentationJump,
-              onPreviousBoard: onPreviousGame,
-              onNextBoard: onNextGame,
-              onPresentationFlip: onPresentationFlip,
-              onPresentationPlayPause: onPresentationPlayPause,
-              engineArrowFen: engineArrowFen,
-              moveEvalFen: showEngineAnalysis ? analysisFen : null,
-              tobyArrows: tobyPanel.boardArrows,
-              drawTobyArrows: drawTobyArrows,
+            // The share picture takes the board alone, as the reader left it.
+            child: RepaintBoundary(
+              key: shareCaptureKey,
+              child: _BoardWithAnnotations(
+                tabId: tabId,
+                boardRenderKey: boardRenderKey,
+                // A floating board uses the flat renderer without a view menu.
+                presentationWorkspace: pictureInPicture ? null : 'board:$tabId',
+                presentationPlayers: presentationPlayers,
+                pictureInPictureControl: pictureInPictureControl,
+                tapToMove: compact,
+                liveClockGameId:
+                    isOnScreen && isLiveAtTip ? activeGameId : null,
+                boardSize: boardSize,
+                fen: fen,
+                threatMode: threatActive,
+                flipped: flipped,
+                playerSide: playerSide,
+                sideToMove: sideToMove,
+                validMoves: validMoves,
+                isCheck: isCheck,
+                lastMove: lastMove,
+                onMove: onMove,
+                promotionMove: promotionMove,
+                onPromotionSelection: onPromotionSelection,
+                pgnShapes: pgnShapes,
+                onGraphicCommentaryChanged: onGraphicCommentaryChanged,
+                boardAnnotation: boardAnnotation,
+                boardAnnotationGlyph: boardAnnotationGlyph,
+                boardAnnotationSquare: boardAnnotationSquare,
+                gameEnding: gameEnding,
+                onWheelStep: onWheelStep,
+                onPresentationJump: onPresentationJump,
+                onPreviousBoard: onPreviousGame,
+                onNextBoard: onNextGame,
+                onPresentationFlip: onPresentationFlip,
+                onPresentationPlayPause: onPresentationPlayPause,
+                engineArrowFen: engineArrowFen,
+                moveEvalFen: showEngineAnalysis ? analysisFen : null,
+                tobyArrows: tobyPanel.boardArrows,
+                drawTobyArrows: drawTobyArrows,
+              ),
             ),
           ),
-          // The Toby bar's room. The bar itself is drawn over it from
-          // outside the share export (see the Stack below): a shared image
-          // carries Toby's numbers nowhere without Toby's attribution.
+          // The Toby bar's room. The bar itself is drawn over it (see the
+          // Stack below), and never reaches a share picture: Toby's numbers
+          // go nowhere without Toby's attribution.
           if (showTobyBar) SizedBox(width: _boardTobyReservation),
         ],
       ),
@@ -12522,21 +12499,15 @@ class _BoardArea extends ConsumerWidget {
           Stack(
             clipBehavior: Clip.none,
             children: [
-              RepaintBoundary(
-                key: shareCaptureKey,
-                child: ColoredBox(
-                  color: context.chessColors.background,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      chromeRow(height: topRowHeight, header: topHeader),
-                      SizedBox(height: _playerGap),
-                      boardRow,
-                      SizedBox(height: _playerGap),
-                      chromeRow(height: bottomRowHeight, header: bottomHeader),
-                    ],
-                  ),
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  chromeRow(height: topRowHeight, header: topHeader),
+                  SizedBox(height: _playerGap),
+                  boardRow,
+                  SizedBox(height: _playerGap),
+                  chromeRow(height: bottomRowHeight, header: bottomHeader),
+                ],
               ),
               if (showTobyBar)
                 Positioned(
