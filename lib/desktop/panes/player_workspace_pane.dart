@@ -3973,11 +3973,11 @@ class _BuildTreeTab extends HookConsumerWidget {
                           ),
                       ],
                     )
-                    : DesktopDialogButton(
+                    : DesktopToolbarPillButton(
                       label: 'Go to Accounts',
                       icon: Icons.arrow_forward_rounded,
                       onPress: onGoToAccounts,
-                      tone: DesktopDialogButtonTone.primary,
+                      tone: DesktopToolbarPillTone.primary,
                     ),
           ),
           if (hasAnyGames) ...targets,
@@ -5379,7 +5379,7 @@ class _AddAccountChoiceDialog extends StatelessWidget {
                 style: TextStyle(
                   color: context.chessColors.foreground,
                   fontSize: 18,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 8),
@@ -5600,7 +5600,7 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5655,10 +5655,10 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
                     onPress:
                         _working ? null : () => Navigator.of(context).pop(),
                   ),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label: _working ? 'Importing' : 'Import pasted PGN',
                     icon: Icons.note_add_outlined,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress:
                         !_working && _pgnController.text.trim().isNotEmpty
                             ? () => unawaited(_submitPgn())
@@ -5712,7 +5712,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5795,7 +5795,7 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5920,7 +5920,7 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5953,10 +5953,10 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
                         _working ? null : () => Navigator.of(context).pop(),
                   ),
                   const SizedBox(width: 8),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label: _working ? 'Renaming' : 'Rename',
                     icon: Icons.check_rounded,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress:
                         !_working && _controller.text.trim().isNotEmpty
                             ? () => unawaited(_submit())
@@ -6009,7 +6009,7 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -6136,7 +6136,7 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -6169,13 +6169,13 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                         _working ? null : () => Navigator.of(context).pop(),
                   ),
                   const SizedBox(width: 8),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label:
                         _working
                             ? 'Working'
                             : (widget.submitLabel ?? 'Connect'),
                     icon: widget.submitIcon,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress:
                         !_working && _controller.text.trim().isNotEmpty
                             ? () => unawaited(_submit())
@@ -6420,7 +6420,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                     onPress: _saving ? null : () => Navigator.of(context).pop(),
                   ),
                   const SizedBox(width: 8),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label:
                         _saving
                             ? 'Connecting'
@@ -6430,7 +6430,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                                 : 'Add $okCount usernames')
                             : 'Add usernames',
                     icon: Icons.add_link_outlined,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress: canSubmit ? () => unawaited(_submit()) : null,
                   ),
                 ],
@@ -7245,7 +7245,7 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -7342,13 +7342,11 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                               );
                             }
                             return DesktopScrollHost(
-                              child: ListView.separated(
+                              child: ListView.builder(
                                 itemCount: players.length,
-                                separatorBuilder:
-                                    (_, __) => const SizedBox(height: 8),
                                 itemBuilder: (context, index) {
                                   final player = players[index];
-                                  return _ChessEverPlayerResult(
+                                  return _ChessEverPlayerMatch(
                                     player: player,
                                     onTap:
                                         () => unawaited(_addChessEver(player)),
@@ -7390,10 +7388,10 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                               : null,
                     ),
                     if (widget.offerConnect) ...[
-                      DesktopDialogButton(
+                      DesktopToolbarPillButton(
                         label: 'Add & connect',
                         icon: Icons.add_link_outlined,
-                        tone: DesktopDialogButtonTone.primary,
+                        tone: DesktopToolbarPillTone.primary,
                         tooltip:
                             'Add this player, then connect lichess.org / '
                             'chess.com usernames',
@@ -7418,10 +7416,13 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
 
 /// A ChessEver match in the Players list, on the same grid as a saved player.
 class _ChessEverPlayerMatch extends StatelessWidget {
-  const _ChessEverPlayerMatch({required this.player, required this.action});
+  const _ChessEverPlayerMatch({required this.player, this.action, this.onTap});
 
   final GamebasePlayer player;
-  final Widget action;
+  final Widget? action;
+
+  /// Picks the player when the row has no button of its own.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -7429,7 +7430,7 @@ class _ChessEverPlayerMatch extends StatelessWidget {
     final country = player.fed.trim();
     final fide = player.fideId.trim();
     final rating = player.highestRating;
-    return Container(
+    final row = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
@@ -7476,83 +7477,16 @@ class _ChessEverPlayerMatch extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          action,
+          if (action case final action?) ...[const SizedBox(width: 12), action],
         ],
       ),
     );
-  }
-}
-
-class _ChessEverPlayerResult extends StatelessWidget {
-  const _ChessEverPlayerResult({required this.player, this.onTap, this.action});
-
-  final GamebasePlayer player;
-  final VoidCallback? onTap;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: context.chessColors.hover.withValues(alpha: 0.72),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: context.chessColors.divider),
-        ),
-        child: Row(
-          children: [
-            _FidePhotoAvatar(
-              fideId: int.tryParse(player.fideId.trim()),
-              initials: _initials(player.displayName),
-              size: 34,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    player.titleAndName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${player.fed} · FIDE ${player.fideId}',
-                    style: TextStyle(
-                      color: context.chessColors.muted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (player.highestRating != null)
-              Text(
-                player.highestRating!.toString(),
-                style: TextStyle(
-                  color: context.chessColors.accent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            if (action case final button?) ...[
-              const SizedBox(width: 12),
-              button,
-            ],
-          ],
-        ),
-      ),
+    if (onTap == null) return row;
+    return DesktopTappable(
+      onPress: onTap,
+      semanticsLabel: 'Add ${player.titleAndName}',
+      hoverColor: context.chessColors.hover,
+      child: row,
     );
   }
 }

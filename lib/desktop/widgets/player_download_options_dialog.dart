@@ -188,7 +188,10 @@ class _PlayerDownloadOptionsDialogState
           constraints: const BoxConstraints(maxWidth: 520),
           child: Material(
             color: context.chessColors.panel,
-            borderRadius: BorderRadius.circular(10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: context.chessColors.divider),
+            ),
             child: DesktopScrollHost(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
