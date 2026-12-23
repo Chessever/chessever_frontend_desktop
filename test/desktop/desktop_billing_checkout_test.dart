@@ -237,6 +237,10 @@ void main() {
         ),
         contains('charged A with the code SALE (B without it) on December 26'),
       );
+      // The buyer's first trial is not "already used" because of a card.
+      for (final reason in ['card_used', 'card_unreadable']) {
+        expect(premiumTrialDeclinedMessage(reason), contains('card'));
+      }
       expect(visitor.action('year', plan: 'Annual'), 'Continue with Annual');
       expect(visitor.lead('year'), contains('for new subscribers'));
       expect(
