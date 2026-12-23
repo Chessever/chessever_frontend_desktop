@@ -131,8 +131,7 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
 
 /* The last minute of the old year and the first of the new one, in the
    visitor's own time: the strip's words step aside for a chess clock, and
-   when its flag falls the bulbs all come on and pixel rockets open on both
-   sides. The strip keeps its height and nothing outside it changes. */
+   when its flag falls pixel rockets open on both sides. The strip keeps its height and nothing outside it changes. */
 .site-season__midnight {
  position: absolute;
  inset: 0 44px;
