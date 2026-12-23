@@ -335,7 +335,6 @@ class EventDirectoryCard extends StatelessWidget {
 
   Widget _posterPicture(BuildContext context, double width) {
     final fallback = EventFallbackArtwork(
-      title: card.title,
       location: card.location ?? card.venue,
       width: width,
       height: width / posterAspect,
@@ -465,7 +464,6 @@ class _EventCover extends StatelessWidget {
     final url = eventArtworkUrl(card.image);
     final height = width * .8;
     final fallback = EventFallbackArtwork(
-      title: card.title,
       location: card.location ?? card.venue,
       width: width,
       height: height,
