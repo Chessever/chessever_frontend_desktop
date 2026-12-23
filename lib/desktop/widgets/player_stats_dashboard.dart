@@ -1622,7 +1622,7 @@ class _YearsPanelState extends State<_YearsPanel> {
                   '${_formatInt(totalGames)} total',
                   style: _captionStyle(context),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 20),
                 const _ResultLegend(),
               ],
             ),
@@ -1630,9 +1630,13 @@ class _YearsPanelState extends State<_YearsPanel> {
         ),
         if (widget.timeControls.isNotEmpty) ...[
           const SizedBox(height: 12),
-          _TimeControlChips(
-            timeControls: widget.timeControls,
-            onTap: widget.onTimeControl,
+          // The hover fill's own padding sits outside the title's edge.
+          Transform.translate(
+            offset: const Offset(-8, 0),
+            child: _TimeControlChips(
+              timeControls: widget.timeControls,
+              onTap: widget.onTimeControl,
+            ),
           ),
         ],
         const SizedBox(height: 14),
@@ -1803,11 +1807,11 @@ class _ResultLegend extends StatelessWidget {
     return const Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _LegendDot(color: _kWin, label: 'W'),
-        SizedBox(width: 8),
-        _LegendDot(color: _kDraw, label: 'D'),
-        SizedBox(width: 8),
-        _LegendDot(color: _kLoss, label: 'L'),
+        _LegendDot(color: _kWin, label: 'Won'),
+        SizedBox(width: 12),
+        _LegendDot(color: _kDraw, label: 'Drawn'),
+        SizedBox(width: 12),
+        _LegendDot(color: _kLoss, label: 'Lost'),
       ],
     );
   }
@@ -1825,22 +1829,15 @@ class _LegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 7,
-          height: 7,
+          width: 8,
+          height: 8,
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: context.chessColors.hint,
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        const SizedBox(width: 6),
+        Text(label, style: _captionStyle(context)),
       ],
     );
   }
@@ -2079,7 +2076,13 @@ class _GamesByYearChartPainter extends CustomPainter {
               Paint()
                 ..color = seg.color.withValues(alpha: hovered ? 1 : 0.9)
                 ..style = PaintingStyle.fill;
-          canvas.drawRect(Rect.fromLTWH(left, top, barWidth, h + 0.5), paint);
+          // A sliver of page between results; one too thin for it keeps all
+          // its height.
+          final gap = drawn > 0 && h > 5 ? 1.5 : 0.0;
+          canvas.drawRect(
+            Rect.fromLTWH(left, top, barWidth, h - gap + (gap == 0 ? 0.5 : 0)),
+            paint,
+          );
           drawn += h;
         }
         canvas.restore();
