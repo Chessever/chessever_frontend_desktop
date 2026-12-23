@@ -61,6 +61,12 @@ begin
   insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
     (a,'first@example.invalid',now(),false),(b,'second@example.invalid',now(),false);
   insert into friend_rewards.links(owner) values (a),(b);
+  update friend_rewards.links set legacy_code=repeat('a',32) where owner=a;
+  assert (select length(code)=8 from friend_rewards.links where owner=a);
+  assert public.friend_click(repeat('a',32)) is not null;
+  assert public.friend_click((select code from friend_rewards.links where owner=a)) is not null;
+  assert (select clicks=2 from friend_rewards.links where owner=a);
+  assert public.friend_click('invalid') is null;
   insert into friend_rewards.invites(owner,email,sent,campaign) values
     (a,'friend@example.invalid',now()-interval '2 days',gen_random_uuid()),
     (b,'friend@example.invalid',now()-interval '1 day',gen_random_uuid()),
