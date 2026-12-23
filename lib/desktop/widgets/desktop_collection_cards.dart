@@ -13,6 +13,7 @@ import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
+import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
 
@@ -257,11 +258,14 @@ class DesktopCollectionCards extends StatelessWidget {
                         Expanded(
                           child:
                               i < entries.length
-                                  ? _DiscoveryTile(
-                                    entry: entries[i],
-                                    width: tileWidth,
-                                    height: tileHeight,
-                                    onTap: entries[i].action(actions),
+                                  ? SnowCap(
+                                    seed: i,
+                                    child: _DiscoveryTile(
+                                      entry: entries[i],
+                                      width: tileWidth,
+                                      height: tileHeight,
+                                      onTap: entries[i].action(actions),
+                                    ),
                                   )
                                   : const SizedBox.shrink(),
                         ),
@@ -276,6 +280,67 @@ class DesktopCollectionCards extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Snow lying along the top edge of a tile while the season runs. It is
+/// painted once and never moves, so Home stays as calm as its boards.
+class SnowCap extends StatelessWidget {
+  const SnowCap({super.key, required this.seed, required this.child});
+
+  final int seed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = context.chessColors.isLight;
+    return SeasonBuilder(
+      builder:
+          (context, on) => CustomPaint(
+            foregroundPainter: on ? _SnowCapPainter(seed, light) : null,
+            child: child,
+          ),
+    );
+  }
+}
+
+class _SnowCapPainter extends CustomPainter {
+  const _SnowCapPainter(this.seed, this.light);
+  final int seed;
+  final bool light;
+
+  static const _pixel = 2.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = math.Random(seed * 31 + 7);
+    final snow =
+        Paint()
+          ..color = light ? const Color(0xFFFFFFFF) : const Color(0xFFDCE8EF);
+    final shade =
+        Paint()
+          ..color = light ? const Color(0xFFB4CAD8) : const Color(0xFF8FA6B5);
+    // Clear of the rounded corners, thinning out towards both ends.
+    const edge = 12.0;
+    final columns = ((size.width - 2 * edge) / _pixel).floor();
+    var depth = 1;
+    for (var i = 0; i < columns; i++) {
+      if (random.nextInt(4) == 0) {
+        depth = (depth + random.nextInt(3) - 1).clamp(1, 4);
+      }
+      final room = math.min(i, columns - 1 - i) ~/ 3 + 1;
+      final rows = math.min(depth, room);
+      final x = edge + i * _pixel;
+      canvas.drawRect(
+        Rect.fromLTWH(x, -_pixel, _pixel, (rows + 1) * _pixel),
+        snow,
+      );
+      canvas.drawRect(Rect.fromLTWH(x, rows * _pixel, _pixel, _pixel), shade);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SnowCapPainter old) =>
+      old.seed != seed || old.light != light;
 }
 
 /// The phone places personal destinations in My Space and public catalogs

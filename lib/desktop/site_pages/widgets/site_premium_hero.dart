@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/site_pages/widgets/gift_scene.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
     show kSiteSectionBodyKey;
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
@@ -107,6 +108,12 @@ class SitePremiumWinterHero extends StatelessWidget {
               top: top,
               // Below the art the page's own surface continues.
               height: height + (wide ? 0 : 56),
+              words: Rect.fromLTWH(
+                wide ? PageGrid.marketingInset(width) - 8 : 0,
+                0,
+                wide ? 560 : width,
+                wide ? 250 : 170,
+              ),
             ),
           ),
         ),
@@ -182,6 +189,7 @@ class _WinterSquare extends StatelessWidget {
     required this.left,
     required this.top,
     required this.height,
+    required this.words,
   });
 
   final Color sky;
@@ -190,6 +198,9 @@ class _WinterSquare extends StatelessWidget {
   final double left;
   final double top;
   final double height;
+
+  /// The headline's place, kept clear of falling snow.
+  final Rect words;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -233,6 +244,18 @@ class _WinterSquare extends StatelessWidget {
                         fit: BoxFit.fill,
                       ),
                     ),
+                    if (seasonLookOn(DateTime.now()))
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: SquareNight(
+                            scale: scale,
+                            left: left,
+                            top: top,
+                            fireworks: newYearLookOn(DateTime.now()),
+                            words: words,
+                          ),
+                        ),
+                      ),
                     Positioned(
                       left: 0,
                       right: 0,

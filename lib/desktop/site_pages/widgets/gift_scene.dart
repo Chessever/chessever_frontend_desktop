@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 /// pixels, 15 times a second, so the page never waits for a video and the
 /// scene stays sharp at any size. It holds still while the page scrolls,
 /// off screen, in a hidden tab and under reduced motion.
-class GiftScene extends StatefulWidget {
+class GiftScene extends StatelessWidget {
   const GiftScene({
     super.key,
     required this.skyHeight,
@@ -38,7 +38,57 @@ class GiftScene extends StatefulWidget {
   static const _artHeight = 216;
 
   @override
-  State<GiftScene> createState() => _GiftSceneState();
+  Widget build(BuildContext context) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final frame = _Frame.of(box.maxWidth, skyHeight, ratio);
+        return SizedBox(
+          height: frame.height,
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _StarsPainter(frame, words),
+                    foregroundPainter: _EdgePainter(frame, page),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: frame.left,
+                          top: frame.top,
+                          width: _artWidth * frame.scale,
+                          height: _artHeight * frame.scale,
+                          child: Image.asset(
+                            'assets/site_pages/gift-square.png',
+                            filterQuality: FilterQuality.none,
+                            fit: BoxFit.fill,
+                            gaplessPlayback: true,
+                            semanticLabel:
+                                'New Year’s night in a snowy chess square. '
+                                'Under a street lamp, one friend hands '
+                                'another a present.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SquareNight(
+                  scale: frame.scale,
+                  left: frame.left,
+                  top: frame.top,
+                  fireworks: fireworks,
+                  words: words,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Where the art lands: whole device pixels, always wide enough for the
@@ -76,7 +126,32 @@ class _Frame {
   int get hashCode => Object.hash(scale, left, top);
 }
 
-class _GiftSceneState extends State<GiftScene> with WidgetsBindingObserver {
+/// What moves on the square: snow, the lights, the tree and, at New Year,
+/// fireworks. It lies over a picture of the square whose first art pixel is
+/// at [left], [top], each [scale] wide, and is the first thing on its page.
+class SquareNight extends StatefulWidget {
+  const SquareNight({
+    super.key,
+    required this.scale,
+    required this.left,
+    required this.top,
+    required this.fireworks,
+    required this.words,
+  });
+
+  final double scale;
+  final double left;
+  final double top;
+  final bool fireworks;
+
+  /// Where the title is written, kept clear of flakes.
+  final Rect words;
+
+  @override
+  State<SquareNight> createState() => _SquareNightState();
+}
+
+class _SquareNightState extends State<SquareNight> with WidgetsBindingObserver {
   static const _tick = Duration(milliseconds: 66);
 
   /// The still frame shows two bursts open.
@@ -161,63 +236,27 @@ class _GiftSceneState extends State<GiftScene> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final frame = _Frame.of(box.maxWidth, widget.skyHeight, ratio);
-        return GestureDetector(
-          excludeFromSemantics: true,
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (details) => _launch(details.localPosition, frame),
-          child: SizedBox(
-            height: frame.height,
-            child: ClipRect(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _StarsPainter(frame, widget.words),
-                      foregroundPainter: _EdgePainter(frame, widget.page),
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: frame.left,
-                            top: frame.top,
-                            width: GiftScene._artWidth * frame.scale,
-                            height: GiftScene._artHeight * frame.scale,
-                            child: Image.asset(
-                              'assets/site_pages/gift-square.png',
-                              filterQuality: FilterQuality.none,
-                              fit: BoxFit.fill,
-                              gaplessPlayback: true,
-                              semanticLabel:
-                                  'New Year’s night in a snowy chess square. '
-                                  'Under a street lamp, one friend hands '
-                                  'another a present.',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: _NightPainter(
-                        frame,
-                        _step,
-                        _launched,
-                        fireworks: widget.fireworks,
-                        words: widget.words,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    final frame = _Frame(
+      widget.scale,
+      widget.left,
+      widget.top,
+      widget.top + GiftScene._artHeight * widget.scale,
+    );
+    return GestureDetector(
+      excludeFromSemantics: true,
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (details) => _launch(details.localPosition, frame),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _NightPainter(
+            frame,
+            _step,
+            _launched,
+            fireworks: widget.fireworks,
+            words: widget.words,
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

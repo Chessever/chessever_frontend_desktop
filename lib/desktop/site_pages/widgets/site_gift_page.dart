@@ -39,7 +39,7 @@ class SiteGiftPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final composer = useMemoized(GlobalKey.new);
-    final phase = HolidayPhase.at(ref.watch(sitePremiumClockProvider)());
+    final season = seasonLookOn(ref.watch(sitePremiumClockProvider)());
     final page = context.chessColors.background;
     return ColoredBox(
       color: page,
@@ -55,9 +55,7 @@ class SiteGiftPage extends HookConsumerWidget {
                   GiftScene(
                     skyHeight: wide ? 156 : (isMacAppStore ? 190 : 292),
                     page: page,
-                    fireworks:
-                        phase == HolidayPhase.sale ||
-                        phase == HolidayPhase.gift,
+                    fireworks: season,
                     words: Rect.fromLTWH(
                       inset - 8,
                       0,
