@@ -14655,7 +14655,10 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
     final round = desktopTableDisplayValue(s('Round'));
     final eco = s('ECO');
     final result = s('Result');
-    final saved = _formatSavedDate(a.updatedAt);
+    // The same day.month.year as the Date column beside it.
+    final saved = _displayGameDate(
+      _formatSavedDate(a.updatedAt).replaceAll('-', '.'),
+    );
     final eventLine =
         round.isNotEmpty && round != '?'
             ? (event.isEmpty ? 'Round $round' : '$event · R$round')
