@@ -24,6 +24,7 @@ class BackfilledFederationFlag extends ConsumerWidget {
     this.width,
     this.height,
     this.borderRadius,
+    this.gapAfter = 0,
   });
 
   final String? federation;
@@ -32,6 +33,9 @@ class BackfilledFederationFlag extends ConsumerWidget {
   final double? width;
   final double? height;
   final BorderRadius? borderRadius;
+
+  /// Space after the flag, left out when no flag is known.
+  final double gapAfter;
 
   bool _isFideMarker(String value) {
     final upper = value.toUpperCase();
@@ -73,11 +77,13 @@ class BackfilledFederationFlag extends ConsumerWidget {
       }
     }
 
-    return FederationFlag(
+    final flag = FederationFlag(
       federation: resolved,
       width: width,
       height: height,
       borderRadius: borderRadius,
     );
+    if (gapAfter == 0) return flag;
+    return Padding(padding: EdgeInsets.only(right: gapAfter), child: flag);
   }
 }

@@ -476,7 +476,7 @@ class _PhonePrepAbout extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          _ScoreBar(tally: tally, height: 4),
+          PlayerScoreBar(tally: tally, height: 4),
         ],
       ),
     ),
