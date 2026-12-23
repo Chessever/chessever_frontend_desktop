@@ -29,7 +29,6 @@ import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_hero_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_country_picker.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
@@ -160,17 +159,11 @@ class CountrymenPane extends HookConsumerWidget {
               search: search,
               countryName: effectiveCountry?.name ?? state.countryName,
               countryCode: effectiveCountry?.countryCode ?? state.countryCode,
-              totalCount: totalCount,
-              liveCount: liveCount,
-              liveOnly: state.liveOnly,
-              onSelectLive:
-                  () => ref
-                      .read(countrymenCombinedGamesProvider.notifier)
-                      .setLiveOnly(true),
-              onSelectTotal:
-                  () => ref
-                      .read(countrymenCombinedGamesProvider.notifier)
-                      .setLiveOnly(false),
+              summary: _todaySummary(
+                total: totalCount,
+                live: liveCount,
+                loading: state.isLoading && state.games.isEmpty,
+              ),
               hasTemporaryCountry: temporaryCountry != null,
               onChangeCountry: () async {
                 final picked = await showDesktopCountryPicker(
@@ -193,29 +186,17 @@ class CountrymenPane extends HookConsumerWidget {
             ),
             if (phone) ...[
               Padding(
-                padding: PageGrid.sides(context, top: 12),
-                // The games controls ride the tabs row, so the list starts one
-                // row higher. A narrow pane wraps them under the tabs instead
-                // of overflowing.
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Cue.onMount(
-                      motion: const CueMotion.smooth(),
-                      acts: [const Act.fadeIn(), const Act.slideY(from: 0.25)],
-                      child: _CountrymenModeTabs(
-                        selected: selectedMode,
-                        onChanged: selectMode,
-                      ),
-                    ),
-                    if (selectedMode == CountrymenScreenMode.games)
-                      const _CountrymenGamesControls(),
-                  ],
+                padding: PageGrid.sides(context),
+                child: _CountrymenModeTabs(
+                  selected: selectedMode,
+                  onChanged: selectMode,
+                  expand: true,
                 ),
               ),
+              if (selectedMode == CountrymenScreenMode.games) ...[
+                const SizedBox(height: 12),
+                const _CountrymenGamesControls(),
+              ],
               const SizedBox(height: 12),
               search,
               const SizedBox(height: 12),
@@ -264,16 +245,24 @@ String _countrymenSearchHint(CountrymenScreenMode mode) => switch (mode) {
 /// The Events / Games / Players switch, used by the header and (as a second
 /// instance) by the folded bar.
 class _CountrymenModeTabs extends StatelessWidget {
-  const _CountrymenModeTabs({required this.selected, required this.onChanged});
+  const _CountrymenModeTabs({
+    required this.selected,
+    required this.onChanged,
+    this.expand = false,
+  });
 
   final CountrymenScreenMode selected;
   final ValueChanged<CountrymenScreenMode> onChanged;
+
+  /// Fills a phone's width.
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
     return DesktopSegmentedTabs<CountrymenScreenMode>(
       selected: selected,
       onChanged: onChanged,
+      expand: expand,
       tabs: const [
         DesktopSegmentedTab(
           value: CountrymenScreenMode.events,
@@ -393,7 +382,8 @@ class _CountrymenGamesBarControls extends ConsumerWidget {
   }
 }
 
-/// Live first, Classical, Filters and the card layout for the Games tab,
+/// All or only live games, Live first, Classical, Filters and the card layout
+/// for the Games tab,
 /// carried on the tabs row.
 class _CountrymenGamesControls extends ConsumerWidget {
   const _CountrymenGamesControls();
@@ -409,6 +399,16 @@ class _CountrymenGamesControls extends ConsumerWidget {
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        DesktopSegmentedTabs<bool>(
+          selected: state.liveOnly,
+          onChanged:
+              ref.read(countrymenCombinedGamesProvider.notifier).setLiveOnly,
+          tabs: const [
+            DesktopSegmentedTab(value: false, label: 'All'),
+            DesktopSegmentedTab(value: true, label: 'Live'),
+          ],
+        ),
+        const SizedBox(width: 12),
         DesktopLiveFirstButton(
           key: const ValueKey<String>('countrymen-live-first'),
           pressed: liveFirst,
@@ -455,9 +455,14 @@ class _CountrymenGamesControls extends ConsumerWidget {
         const GameViewModeToggle(),
       ],
     );
-    // Wider than a phone: there the line scrolls instead of running off it.
+    // Wider than a phone: there the line scrolls, from edge to edge so the
+    // next button shows that there is more.
     return isCompactWebLayout(context)
-        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: row)
+        ? SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: PageGrid.sides(context),
+          child: row,
+        )
         : row;
   }
 }
@@ -1373,11 +1378,7 @@ class _CountrymenHero extends StatelessWidget {
   const _CountrymenHero({
     required this.countryName,
     required this.countryCode,
-    required this.totalCount,
-    required this.liveCount,
-    required this.liveOnly,
-    required this.onSelectLive,
-    required this.onSelectTotal,
+    required this.summary,
     required this.hasTemporaryCountry,
     required this.onChangeCountry,
     required this.onPinCountry,
@@ -1392,87 +1393,28 @@ class _CountrymenHero extends StatelessWidget {
 
   final String? countryName;
   final String? countryCode;
-  final int totalCount;
-  final int liveCount;
-  final bool liveOnly;
-  final VoidCallback onSelectLive;
-  final VoidCallback onSelectTotal;
+
+  /// Today's games in words, under or beside the country.
+  final String summary;
   final bool hasTemporaryCountry;
   final VoidCallback onChangeCountry;
   final VoidCallback? onPinCountry;
 
   @override
   Widget build(BuildContext context) {
-    final hasCountry = countryName != null && countryName!.isNotEmpty;
-    final code = countryCode == null ? '' : countryCode!.toUpperCase();
-    final flag = Cue.onMount(
-      motion: const CueMotion.bouncy(),
-      acts: [const Act.fadeIn(), const Act.slideY(from: 0.18)],
-      child: _FlagBadge(countryCode: code, hasCountry: hasCountry),
-    );
-    final title = Cue.onMount(
-      motion: const CueMotion.spatial(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Actor(
-            delay: const Duration(milliseconds: 80),
-            acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
-            child: Text(
-              hasCountry ? countryName! : 'Set country in Settings',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: context.chessColors.foreground,
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
-                height: 1.15,
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Actor(
-            delay: const Duration(milliseconds: 140),
-            acts: [const Act.fadeIn(), const Act.slideX(from: -0.12)],
-            child: Row(
-              children: [
-                Icon(
-                  Icons.public_outlined,
-                  color: context.chessColors.muted,
-                  size: 13,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    hasCountry
-                        ? code.isEmpty
-                            ? 'Live games from your countrymen'
-                            : 'Live games from your countrymen · $code'
-                        : 'Pick a country in Settings → Account.',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.muted,
-                      fontSize: 12,
-                      letterSpacing: 0.1,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final phone = isCompactWebLayout(context);
+    final name = countryName?.trim() ?? '';
+    final title = name.isEmpty ? 'Set country in Settings' : name;
+    final subtitle =
+        name.isEmpty ? 'Pick a country in Settings → Account.' : summary;
+    final flag = _FlagBadge(
+      countryCode: name.isEmpty ? '' : countryCode?.trim().toUpperCase() ?? '',
     );
     final changeCountry = DesktopHeroActionButton(
-      label: 'Change country',
+      label: phone ? 'Change' : 'Change country',
       icon: Icons.public_rounded,
       onPress: onChangeCountry,
       tooltip: 'Choose a country for this pane',
-      tone: DesktopHeroActionTone.primary,
     );
     final makeDefault = DesktopHeroActionButton(
       label: 'Make default',
@@ -1480,344 +1422,104 @@ class _CountrymenHero extends StatelessWidget {
       onPress: onPinCountry,
       tooltip: 'Pin this country as your default',
     );
-    // Stats: live + total. Both pills toggle the games-list filter; the
-    // active one shows a selected ring.
-    final liveChip = _StatChip(
-      label: 'Live',
-      value: liveCount,
-      tone: liveCount > 0 ? _StatTone.live : _StatTone.muted,
-      delay: const Duration(milliseconds: 160),
-      selected: liveOnly,
-      onTap: onSelectLive,
-      tooltip: 'Hide finished games',
-    );
-    final todayChip = _StatChip(
-      // The count is today's games (see the build above); "Total" over
-      // a list of 186 earlier games read as a bug.
-      label: 'Today',
-      value: totalCount,
-      tone: _StatTone.neutral,
-      delay: const Duration(milliseconds: 220),
-      selected: !liveOnly,
-      onTap: onSelectTotal,
-      tooltip: 'Show all games (live + finished)',
-    );
-    if (isCompactWebLayout(context)) {
-      // A phone has no room for one row: the flag and the name keep the
-      // first line, and the actions and stats wrap onto their own line
-      // below, so neither the subtitle nor a pill is cut at the edge.
-      return Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: context.chessColors.divider),
-          ),
-        ),
+    if (phone) {
+      final colors = context.chessColors;
+      return Padding(
+        padding: PageGrid.sides(context, top: 16, bottom: 16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
                 flag,
                 const SizedBox(width: 12),
-                Expanded(child: title),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PageTitleRow.sectionStyle.copyWith(
+                          color: colors.foreground,
+                          fontSize: 19,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PageTitleRow.subtitleStyle.copyWith(
+                          color: colors.metadata,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
                 changeCountry,
-                if (hasTemporaryCountry) makeDefault,
-                liveChip,
-                todayChip,
               ],
             ),
+            if (hasTemporaryCountry) ...[
+              const SizedBox(height: 12),
+              makeDefault,
+            ],
           ],
         ),
       );
     }
     return PageHeader(
       inset: PageGrid.gutter,
-      title: hasCountry ? countryName! : 'Set country in Settings',
-      subtitle:
-          hasCountry
-              ? 'Live games from your countrymen'
-              : 'Pick a country in Settings → Account.',
+      title: title,
+      subtitle: subtitle,
       leading: flag,
-      actions: [
-        changeCountry,
-        if (hasTemporaryCountry) makeDefault,
-        Center(widthFactor: 1, child: liveChip),
-        Center(widthFactor: 1, child: todayChip),
-      ],
+      actions: [if (hasTemporaryCountry) makeDefault, changeCountry],
       controls: controls,
       search: search,
     );
   }
 }
 
-/// Country flag plate sitting at the lead of the hero. On hover the plate
-/// lifts a few pixels via a motor spring (`DesktopMotion.hover`). When no
-/// country is set, renders a quiet outline with the world icon.
-class _FlagBadge extends StatefulWidget {
-  const _FlagBadge({required this.countryCode, required this.hasCountry});
+String _todaySummary({
+  required int total,
+  required int live,
+  required bool loading,
+}) {
+  if (loading) return 'Games from your countrymen';
+  if (total == 0) return 'No games yet today';
+  final games = total == 1 ? '1 game today' : '$total games today';
+  return live == 0 ? games : '$games, $live live now';
+}
+
+/// The country's flag at the head of the page, or a globe while no country is
+/// set.
+class _FlagBadge extends StatelessWidget {
+  const _FlagBadge({required this.countryCode});
+
   final String countryCode;
-  final bool hasCountry;
-
-  @override
-  State<_FlagBadge> createState() => _FlagBadgeState();
-}
-
-class _FlagBadgeState extends State<_FlagBadge> {
-  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    // Sized with the 17px country name, so the hero band stays a slim
-    // header and the games list starts higher.
-    // On a wide page it is as tall as the title's line.
-    final phone = isCompactWebLayout(context);
-    final w = phone ? 66.0 : 54.0;
-    final h = phone ? 44.0 : PageGrid.controlHeight;
-    // Lift, edge and shadow ride ONE hover spring, so the plate rises and
-    // lights up together instead of a 160 ms ease finishing before the lift.
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: SingleMotionBuilder(
-        value: _hovered ? 1.0 : 0.0,
-        motion: DesktopMotion.hover,
-        builder: (context, hover, child) {
-          final t = hover.clamp(0.0, 1.0);
-          return MotionTranslate(
-            offset: Offset(0, -2.0 * t),
-            child: Container(
-              width: w,
-              height: h,
-              decoration: BoxDecoration(
-                color: context.chessColors.panel,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color:
-                      Color.lerp(
-                        context.chessColors.divider,
-                        context.chessColors.accent.withValues(alpha: 0.5),
-                        t,
-                      )!,
-                ),
-                boxShadow:
-                    t > 0
-                        ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.35 * t),
-                            blurRadius: 18 * t,
-                            offset: Offset(0, 6 * t),
-                          ),
-                        ]
-                        : const [],
-              ),
-              alignment: Alignment.center,
-              child: child,
-            ),
-          );
-        },
-        child:
-            widget.hasCountry && widget.countryCode.isNotEmpty
-                ? ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    width: w - 14,
-                    height: h - 14,
-                    child: FederationFlag(
-                      federation: widget.countryCode,
-                      width: w - 14,
-                      height: h - 14,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
-                )
-                : Icon(
-                  Icons.public_outlined,
-                  color: context.chessColors.metadata,
-                  size: 22,
-                ),
-      ),
-    );
-  }
-}
-
-enum _StatTone { live, neutral, muted }
-
-/// Small pill that displays a label + count. The "Live" tone wakes the
-/// border up with a primary-colour wash and pulses the count when it
-/// changes (cue's `Cue.onChange` rebuilds the value text with a soft
-/// scale + colour tint). When [onTap] is provided, the pill becomes
-/// clickable and renders a hover lift + a thicker, brighter border in
-/// the [selected] state.
-class _StatChip extends StatefulWidget {
-  const _StatChip({
-    required this.label,
-    required this.value,
-    required this.tone,
-    required this.delay,
-    this.selected = false,
-    this.onTap,
-    this.tooltip,
-  });
-
-  final String label;
-  final int value;
-  final _StatTone tone;
-  final Duration delay;
-  final bool selected;
-  final VoidCallback? onTap;
-  final String? tooltip;
-
-  @override
-  State<_StatChip> createState() => _StatChipState();
-}
-
-class _StatChipState extends State<_StatChip> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final (baseBorder, fg, dot) = switch (widget.tone) {
-      _StatTone.live => (
-        context.chessColors.accent.withValues(alpha: 0.5),
-        context.chessColors.accent,
-        context.chessColors.accent,
-      ),
-      _StatTone.neutral => (
-        context.chessColors.divider,
-        context.chessColors.foreground,
-        context.chessColors.accent,
-      ),
-      _StatTone.muted => (
-        context.chessColors.divider,
-        context.chessColors.metadata,
-        context.chessColors.metadata,
-      ),
-    };
-    final accent = switch (widget.tone) {
-      _StatTone.live => context.chessColors.accent,
-      _StatTone.neutral => context.chessColors.accent,
-      _StatTone.muted => context.chessColors.metadata,
-    };
-    final clickable = widget.onTap != null;
-    final selected = widget.selected;
-    final borderColor =
-        selected
-            ? accent
-            : _hovered && clickable
-            ? accent.withValues(alpha: 0.7)
-            : baseBorder;
-    final borderWidth = selected ? 1.6 : 1.0;
-    final bg =
-        selected
-            ? accent.withValues(alpha: 0.14)
-            : _hovered && clickable
-            ? context.chessColors.panel.withValues(alpha: 0.85)
-            : context.chessColors.panel;
-
-    final pill = AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOut,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      // The layout border is a constant transparent 1 px; the visible edge
-      // (1 px, or 1.6 px selected) paints over it from foregroundDecoration.
-      // Animating the layout border's width grew the pill and re-inset its
-      // label by fractions of a pixel every frame, shoving its neighbours.
-      foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: borderColor, width: borderWidth),
-      ),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: Colors.transparent),
-        boxShadow:
-            selected
-                ? [
-                  BoxShadow(
-                    color: accent.withValues(alpha: 0.25),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-                : const [],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            widget.label,
-            style: TextStyle(
-              color: fg,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Cue.onChange(
-            value: widget.value,
-            motion: const CueMotion.bouncy(),
-            acts: [const Act.fadeIn(from: 0.4)],
-            child: Text(
-              '${widget.value}',
-              key: ValueKey('chip-${widget.label}-${widget.value}'),
-              style: TextStyle(
-                color: context.chessColors.foreground,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    Widget content = pill;
-    if (clickable) {
-      content = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Semantics(
-            button: true,
-            selected: selected,
-            label: widget.tooltip ?? widget.label,
-            child: pill,
-          ),
-        ),
-      );
-      if (widget.tooltip != null) {
-        content = DesktopTooltip(message: widget.tooltip!, child: content);
-      }
+    final colors = context.chessColors;
+    if (countryCode.isEmpty) {
+      return Icon(Icons.public_outlined, color: colors.metadata, size: 28);
     }
-
-    return Cue.onMount(
-      motion: const CueMotion.spatial(),
-      acts: [const Act.fadeIn(), const Act.slideY(from: 0.3)],
-      child: Actor(
-        delay: widget.delay,
-        acts: const [Act.fadeIn(), Act.slideY(from: 0.3)],
-        child: content,
+    final radius = BorderRadius.circular(5);
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: colors.foreground.withValues(alpha: 0.12)),
+      ),
+      child: FederationFlag(
+        federation: countryCode,
+        width: 48,
+        height: 32,
+        borderRadius: radius,
       ),
     );
   }

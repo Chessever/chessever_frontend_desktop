@@ -113,46 +113,56 @@ class FavoritesPane extends HookConsumerWidget {
         ),
       },
     );
-    Widget phoneHeader() => Padding(
-      padding: PageGrid.sides(context, top: 24),
-      child: Column(
+    Widget phoneHeader() {
+      Widget inset(Widget child) =>
+          Padding(padding: PageGrid.sides(context), child: child);
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.favorite_rounded,
-                size: 20,
-                color: context.chessColors.error,
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Favorites',
-                style: PageTitleRow.titleStyle.copyWith(
-                  color: context.chessColors.foreground,
+          const SizedBox(height: 24),
+          inset(
+            Row(
+              children: [
+                Icon(
+                  Icons.favorite_rounded,
+                  size: 20,
+                  color: context.chessColors.error,
                 ),
-              ),
-              if (selectedMode == FavoritesScreenMode.games) ...[
-                const Spacer(),
-                const GameViewModeToggle(),
+                const SizedBox(width: 10),
+                Text(
+                  'Favorites',
+                  style: PageTitleRow.titleStyle.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
+                ),
+                if (selectedMode == FavoritesScreenMode.games) ...[
+                  const Spacer(),
+                  const GameViewModeToggle(),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 14),
-          _FavoritesModeTabs(selected: selectedMode, onChanged: selectMode),
+          inset(
+            _FavoritesModeTabs(
+              selected: selectedMode,
+              onChanged: selectMode,
+              expand: true,
+            ),
+          ),
           if (selectedMode == FavoritesScreenMode.games) ...[
             const SizedBox(height: 10),
             const _FavoritesGamesControls(),
           ],
           const SizedBox(height: 10),
-          search,
+          inset(search),
           if (selectedMode == FavoritesScreenMode.games)
             const _FavoritesPlayerStrip(wide: false),
           const SizedBox(height: 12),
         ],
-      ),
-    );
+      );
+    }
 
     // The title row, the tab's search and the player filter strip fold away
     // while the list scrolls (Home's collapse); the bar keeps the title, the
@@ -230,16 +240,24 @@ String _favoritesSearchHint(FavoritesScreenMode mode) => switch (mode) {
 /// The Favorites / Games / Players switch, used by the header and (as a
 /// second instance) by the folded bar.
 class _FavoritesModeTabs extends StatelessWidget {
-  const _FavoritesModeTabs({required this.selected, required this.onChanged});
+  const _FavoritesModeTabs({
+    required this.selected,
+    required this.onChanged,
+    this.expand = false,
+  });
 
   final FavoritesScreenMode selected;
   final ValueChanged<FavoritesScreenMode> onChanged;
+
+  /// Fills a phone's width.
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
     return DesktopSegmentedTabs<FavoritesScreenMode>(
       selected: selected,
       onChanged: onChanged,
+      expand: expand,
       tabs: const [
         DesktopSegmentedTab(
           value: FavoritesScreenMode.favorites,
@@ -530,9 +548,14 @@ class _FavoritesGamesControls extends ConsumerWidget {
         ],
       ],
     );
-    // Wider than a phone: there the line scrolls instead of running off it.
+    // Wider than a phone: there the line scrolls, from edge to edge so the
+    // next button shows that there is more.
     return isCompactWebLayout(context)
-        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: row)
+        ? SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: PageGrid.sides(context),
+          child: row,
+        )
         : row;
   }
 }
@@ -618,7 +641,7 @@ class _FavoritesPlayerStrip extends ConsumerWidget {
     return Padding(
       padding:
           wide
-              ? PageGrid.sides(context, bottom: PageGrid.space4)
+              ? const EdgeInsets.only(bottom: PageGrid.space4)
               : const EdgeInsets.only(top: 10),
       child: _FavoritePlayerFilterStrip(
         players: players,
@@ -937,6 +960,7 @@ class _FavoritePlayerFilterStrip extends StatelessWidget {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           physics: const DesktopScrollPhysics(),
+          padding: PageGrid.sides(context),
           itemCount: filterable.length + (selectedFideIds.isNotEmpty ? 1 : 0),
           separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (context, index) {
