@@ -291,7 +291,7 @@ BoxDecoration librarySelectedRowDecoration(
   required bool selected,
   required bool hovered,
   bool bottomDivider = true,
-  double selectedTint = 0.13,
+  double selectedTint = 0.20,
 }) {
   return BoxDecoration(
     color:
