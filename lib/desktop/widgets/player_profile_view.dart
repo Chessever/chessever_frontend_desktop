@@ -1959,8 +1959,7 @@ class _InteractiveRatingHistoryChartState
             size: Size(constraints.maxWidth, constraints.maxHeight),
             painter: _RatingHistoryChartPainter(
               palette: context.chessColors,
-              fontFamily:
-                  phone ? DefaultTextStyle.of(context).style.fontFamily : null,
+              fontFamily: DefaultTextStyle.of(context).style.fontFamily,
               points: widget.points,
               color: widget.color,
               hoveredIndex: _hoveredIndex,
@@ -1988,6 +1987,19 @@ int closestRatingPointIndex(
   if (pointCount <= 1 || plotRight <= plotLeft) return 0;
   final ratio = ((x - plotLeft) / (plotRight - plotLeft)).clamp(0.0, 1.0);
   return (ratio * (pointCount - 1)).round();
+}
+
+/// Round ratings for the chart's grid lines between [low] and [high], at most
+/// [most] intervals apart.
+@visibleForTesting
+List<int> ratingChartTicks(double low, double high, int most) {
+  final step = const [
+    5, 10, 20, 25, 50, 100, 200, 250, 500, //
+  ].firstWhere((step) => (high - low) / step <= most, orElse: () => 1000);
+  return [
+    for (var value = (low / step).ceil() * step; value <= high; value += step)
+      value,
+  ];
 }
 
 class _RatingHistoryChartPainter extends CustomPainter {
@@ -2022,16 +2034,20 @@ class _RatingHistoryChartPainter extends CustomPainter {
         Paint()
           ..color = palette.divider.withValues(alpha: 0.72)
           ..strokeWidth = 0.8;
+    canvas.drawLine(plot.bottomLeft, plot.bottomRight, gridPaint);
 
-    for (var index = 0; index < 4; index++) {
-      final ratio = index / 3;
-      final y = plot.bottom - plot.height * ratio;
+    for (final value in ratingChartTicks(
+      domainMin,
+      domainMax,
+      (plot.height / 40).round().clamp(3, 6),
+    )) {
+      final y = plot.bottom - plot.height * (value - domainMin) / domainSpread;
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), gridPaint);
-      final value = (domainMin + domainSpread * ratio).round();
       _paintChartLabel(
         canvas,
         '$value',
         Offset(plot.left - 8, y),
+        color: palette.metadata,
         fontFamily: fontFamily,
         alignRight: true,
         centerVertically: true,
@@ -2076,27 +2092,49 @@ class _RatingHistoryChartPainter extends CustomPainter {
         ..style = PaintingStyle.stroke,
     );
 
-    final labelIndexes =
-        <int>{
-            0,
-            ((points.length - 1) / 3).round(),
-            ((points.length - 1) * 2 / 3).round(),
-            points.length - 1,
-          }.toList()
-          ..sort();
     final spansSeveralYears =
         points.last.month.year - points.first.month.year >= 3;
-    for (var label = 0; label < labelIndexes.length; label++) {
-      final pointIndex = labelIndexes[label];
-      final x = plot.left + plot.width * pointIndex / (points.length - 1);
-      _paintChartLabel(
-        canvas,
-        _ratingMonthLabel(points[pointIndex].month, spansSeveralYears),
-        Offset(x, plot.bottom + 8),
-        fontFamily: fontFamily,
-        centerHorizontally: label > 0 && label < labelIndexes.length - 1,
-        alignRight: label == labelIndexes.length - 1,
-      );
+    if (spansSeveralYears) {
+      // A year stands under its January, not under the nearest third.
+      final januaries = [
+        for (final (index, point) in points.indexed)
+          if (point.month.month == 1) index,
+      ];
+      final every = (januaries.length * 44 / plot.width).ceil();
+      for (var i = 0; i < januaries.length; i += every < 1 ? 1 : every) {
+        final x = plot.left + plot.width * januaries[i] / (points.length - 1);
+        _paintChartLabel(
+          canvas,
+          '${points[januaries[i]].month.year}',
+          Offset(x, plot.bottom + 8),
+          color: palette.metadata,
+          fontFamily: fontFamily,
+          centerHorizontally: x < plot.right - 14,
+          alignRight: x >= plot.right - 14,
+        );
+      }
+    } else {
+      final labelIndexes =
+          <int>{
+              0,
+              ((points.length - 1) / 3).round(),
+              ((points.length - 1) * 2 / 3).round(),
+              points.length - 1,
+            }.toList()
+            ..sort();
+      for (var label = 0; label < labelIndexes.length; label++) {
+        final pointIndex = labelIndexes[label];
+        final x = plot.left + plot.width * pointIndex / (points.length - 1);
+        _paintChartLabel(
+          canvas,
+          _ratingMonthLabel(points[pointIndex].month),
+          Offset(x, plot.bottom + 8),
+          color: palette.metadata,
+          fontFamily: fontFamily,
+          centerHorizontally: label > 0 && label < labelIndexes.length - 1,
+          alignRight: label == labelIndexes.length - 1,
+        );
+      }
     }
 
     final last = Offset(
@@ -2167,7 +2205,7 @@ void _paintRatingTooltip(
       style: TextStyle(fontFamily: fontFamily),
       children: [
         TextSpan(
-          text: _ratingMonthLabel(rating.month, false),
+          text: _ratingMonthLabel(rating.month),
           style: TextStyle(
             color: palette.secondary,
             fontSize: 10,
@@ -2213,6 +2251,7 @@ void _paintChartLabel(
   Canvas canvas,
   String text,
   Offset anchor, {
+  required Color color,
   String? fontFamily,
   bool alignRight = false,
   bool centerHorizontally = false,
@@ -2223,9 +2262,10 @@ void _paintChartLabel(
       text: text,
       style: TextStyle(
         fontFamily: fontFamily,
-        color: kLightGreyColor,
-        fontSize: 9,
-        fontWeight: FontWeight.w600,
+        color: color,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     ),
     textDirection: TextDirection.ltr,
@@ -2238,8 +2278,7 @@ void _paintChartLabel(
   painter.paint(canvas, Offset(dx, dy));
 }
 
-String _ratingMonthLabel(DateTime month, bool yearOnly) {
-  if (yearOnly) return '${month.year}';
+String _ratingMonthLabel(DateTime month) {
   const labels = [
     'Jan',
     'Feb',
