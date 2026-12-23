@@ -80,7 +80,6 @@ class LibraryTablePlayerCell extends StatelessWidget {
     required this.title,
     this.rating = '',
     this.abbreviate = true,
-    this.lost = false,
   });
 
   final String name;
@@ -95,12 +94,8 @@ class LibraryTablePlayerCell extends StatelessWidget {
   /// never be shortened at all.
   final bool abbreviate;
 
-  /// This player lost: the name steps back so the winner stands out.
-  final bool lost;
-
-  TextStyle _kNameStyle(BuildContext context) => TextStyle(
-    color:
-        lost ? context.chessColors.secondary : context.chessColors.foreground,
+  static TextStyle _kNameStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 12.5,
     fontWeight: FontWeight.w500,
   );

@@ -12411,7 +12411,6 @@ class _TwicTableRowState extends State<_TwicTableRow>
           width: widget.playerWidth,
           child: _PlayerCell(
             name: game.whitePlayer.displayName,
-            lost: result == '0-1',
             federation: game.whitePlayer.federation,
             title: game.whitePlayer.title,
             rating:
@@ -12428,7 +12427,6 @@ class _TwicTableRowState extends State<_TwicTableRow>
           width: widget.playerWidth,
           child: _PlayerCell(
             name: game.blackPlayer.displayName,
-            lost: result == '1-0',
             federation: game.blackPlayer.federation,
             title: game.blackPlayer.title,
             rating:
