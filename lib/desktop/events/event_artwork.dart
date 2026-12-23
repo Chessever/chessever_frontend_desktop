@@ -46,18 +46,16 @@ String eventLocationLabel(String? raw) {
 }
 
 /// Stands in for an event without a picture, or with one that fails to load:
-/// the host country's flag, else the title's initials, else the logo. The
-/// Events list and the open event share it.
+/// the host country's flag, else the app's own Events drawing. The Events list
+/// and the open event share it.
 class EventFallbackArtwork extends StatelessWidget {
   const EventFallbackArtwork({
     super.key,
-    required this.title,
     required this.location,
     required this.width,
     required this.height,
   });
 
-  final String title;
   final String? location;
   final double width;
   final double height;
@@ -68,39 +66,16 @@ class EventFallbackArtwork extends StatelessWidget {
     if (country != null && FlagCode.fromCountryCode(country) != null) {
       return RasterCountryFlag(country, width: width, height: height);
     }
-    final initials =
-        RegExp(r'\p{L}+', unicode: true)
-            .allMatches(title.split('|').first)
-            .take(2)
-            .map((word) => word[0]!.characters.first.toUpperCase())
-            .join();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.chessColors.popup,
-        border: Border.all(
-          color: context.chessColors.foreground.withValues(alpha: .06),
-        ),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Center(
-        child:
-            initials.isEmpty
-                ? Image.asset(
-                  'assets/pngs/chessever-logo-mark.png',
-                  width: height * .28,
-                  cacheWidth: 96,
-                )
-                : Text(
-                  initials,
-                  textScaler: TextScaler.noScaling,
-                  style: TextStyle(
-                    fontSize: height * .21,
-                    fontWeight: FontWeight.w600,
-                    color: context.chessColors.secondary,
-                    letterSpacing: .6,
-                  ),
-                ),
-      ),
+    return Image.asset(
+      'assets/pngs/hub_events_simple.webp',
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      // The clock stands high on the right of the drawing.
+      alignment: const Alignment(1, -.7),
+      // Drawn for dark pages; Home turns its own tiles light the same way.
+      color: context.chessColors.isLight ? const Color(0xFFE0FAFF) : null,
+      colorBlendMode: BlendMode.difference,
     );
   }
 }
@@ -143,12 +118,10 @@ class EventHeroArtwork extends HookWidget {
     super.key,
     required this.image,
     required this.width,
-    required this.title,
     required this.location,
     this.tourImage,
   });
 
-  final String title;
   final String? location;
   final String? image;
   final String? tourImage;
@@ -176,7 +149,6 @@ class EventHeroArtwork extends HookWidget {
       ),
     );
     final missing = EventFallbackArtwork(
-      title: title,
       location: location,
       width: width,
       height: width * 9 / 16,
@@ -190,14 +162,15 @@ class EventHeroArtwork extends HookWidget {
       // Only a smaller decode of the same picture or the matching tour can
       // bridge a catalog update. A previous event's picture must never linger.
       final interim = cached != source ? cached ?? preview : preview;
-      final fallback = interim == null ? logo : _banner(interim, failed: logo);
-      return _banner(
+      final fallback =
+          interim == null ? logo : eventBanner(interim, failed: logo);
+      return eventBanner(
         source,
         loading: fallback,
         failed:
             tour == null || tour == url
                 ? missing
-                : _banner(eventBannerImage(tour, target), failed: missing),
+                : eventBanner(eventBannerImage(tour, target), failed: missing),
       );
     }
 
@@ -209,18 +182,36 @@ class EventHeroArtwork extends HookWidget {
   }
 }
 
-Widget _banner(
+/// [image] filling its box, or whole when it is narrower than [wholeBelow]
+/// (width over height) and a crop would cut its name. With [fadeIn], a picture
+/// that was not in memory yet eases in instead of popping onto the page.
+Widget eventBanner(
   ImageProvider image, {
   Widget? loading,
   required Widget failed,
+  double wholeBelow = _WholeNarrowPicture.photograph,
+  bool fadeIn = false,
 }) => Image(
   image: image,
   fit: BoxFit.cover,
-  frameBuilder:
-      (_, child, frame, _) =>
-          frame == null
-              ? loading ?? child
-              : _WholeNarrowPicture(image: image, child: child),
+  frameBuilder: (context, child, frame, inMemory) {
+    if (frame == null) return loading ?? child;
+    final picture = _WholeNarrowPicture(
+      image: image,
+      maxAspect: wholeBelow,
+      child: child,
+    );
+    if (!fadeIn || inMemory || MediaQuery.disableAnimationsOf(context)) {
+      return picture;
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+      child: picture,
+    );
+  },
   errorBuilder: (_, _, _) => failed,
 );
 
@@ -231,12 +222,17 @@ Widget _banner(
 ///
 /// Built once [image] has decoded, so its size is known in the first frame.
 class _WholeNarrowPicture extends StatefulWidget {
-  const _WholeNarrowPicture({required this.image, required this.child});
+  const _WholeNarrowPicture({
+    required this.image,
+    required this.maxAspect,
+    required this.child,
+  });
 
   /// Below a 4:3 photograph, which looks better filling the box.
-  static const maxAspect = 1.3;
+  static const photograph = 1.3;
 
   final ImageProvider image;
+  final double maxAspect;
   final Widget child;
 
   @override
@@ -283,8 +279,7 @@ class _WholeNarrowPictureState extends State<_WholeNarrowPicture> {
   @override
   Widget build(BuildContext context) {
     final image = _info?.image;
-    if (image == null ||
-        image.width >= image.height * _WholeNarrowPicture.maxAspect) {
+    if (image == null || image.width >= image.height * widget.maxAspect) {
       return widget.child;
     }
     return CustomPaint(

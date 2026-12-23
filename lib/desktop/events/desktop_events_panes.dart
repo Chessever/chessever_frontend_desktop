@@ -1730,7 +1730,6 @@ class _EventHero extends ConsumerWidget {
       gameSelectorCount: gameSelectorCount,
       artwork:
           (width) => EventHeroArtwork(
-            title: card.title,
             location: card.location,
             image: card.image,
             tourImage: tourImage,
@@ -3458,7 +3457,6 @@ class _EventCollapsedBar extends StatelessWidget {
     leading: ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: EventHeroArtwork(
-        title: card.title,
         location: card.location,
         image: card.image,
         tourImage: tourImage,

@@ -238,7 +238,12 @@ export async function cachedEventApi(request, site, ctx, cache = globalThis.cach
   }
 
   try {
-    const result = await untilAborted(refresh(site, entry, cache), request.signal);
+    // Keep the shared read alive when this caller gives up first. Without it
+    // the runtime drops the read unsettled, `inflight` keeps it, and every
+    // later visitor of this isolate waits on a read that never finishes.
+    const read = refresh(site, entry, cache);
+    ctx?.waitUntil?.(read.catch(() => null));
+    const result = await untilAborted(read, request.signal);
     if (result.status < 500 || !stored) {
       await stored?.body?.cancel();
       return fromResult(result, 'miss');
