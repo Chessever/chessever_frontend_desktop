@@ -933,8 +933,14 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     Positioned(
                       // On the grid's end edge, where a title row's
                       // controls sit. Entries pad their text by 10, so
-                      // the text ends on that edge.
-                      right: left - 10,
+                      // the text ends on that edge. A wide page keeps them
+                      // near the text instead of across the pane.
+                      right:
+                          math.max(
+                            left,
+                            width - left - PageGrid.marketingWidth,
+                          ) -
+                          10,
                       width: _tocWidth,
                       top: PageGrid.headerTop,
                       bottom: 0,
@@ -1004,7 +1010,7 @@ class _SitePageHeader extends StatelessWidget {
     );
     return Padding(
       padding: EdgeInsets.only(
-        top: compact ? PageGrid.space4 : PageGrid.headerTop,
+        top: compact ? PageGrid.space4 : PageGrid.headerTop + 1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

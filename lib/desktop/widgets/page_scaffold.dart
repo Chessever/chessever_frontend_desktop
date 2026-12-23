@@ -8,12 +8,14 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-/// The page grid every pane lines up on: one side gutter, one maximum
-/// content width, one spacing scale. The title row, its tabs and the
-/// content below all start and end on the same two edges at every width.
+/// The page grid every pane lines up on: one side gutter and one spacing
+/// scale. The title row, its tabs and the content below all start and end on
+/// the same two edges at every width, on every page: Home's. Pages fill the
+/// pane however wide it is; what must stay short (a text column, a form)
+/// limits its own block and still starts on the grid's start edge.
 abstract final class PageGrid {
   /// Side gutter on desktop and tablet widths.
-  static const double gutter = 24;
+  static const double gutter = 20;
 
   /// Side gutter on phone widths.
   static const double compactGutter = 16;
@@ -21,8 +23,14 @@ abstract final class PageGrid {
   /// Below this pane width the compact gutter applies.
   static const double compactBelow = 600;
 
-  /// Widest the content grows; wider panes centre it.
-  static const double maxContentWidth = 1320;
+  /// The measure of a marketing page (Premium, Download, Gift), which stays
+  /// centred on a wide pane ([marketingInset]). App pages never use it.
+  static const double marketingWidth = 1320;
+
+  /// From this content width on, card grids add columns and tables hand
+  /// their spare room to the number columns ([columnGrowth]) instead of
+  /// stretching what is there.
+  static const double wideContent = 1180;
 
   /// Spacing scale. Use these, not ad hoc numbers, between page blocks.
   static const double space1 = 4;
@@ -33,8 +41,12 @@ abstract final class PageGrid {
   static const double space6 = 24;
   static const double space8 = 32;
 
-  /// Gap above the title row.
+  /// Gap above a page's first line of plain text.
   static const double headerTop = space6;
+
+  /// Gap above a [PageTitleRow]. The row is [controlHeight] tall whether or
+  /// not it holds controls, so every page's title sits at one height.
+  static const double titleRowTop = space5;
 
   /// Gap between the title row (or its tabs) and the content.
   static const double headerBottom = space5;
@@ -59,15 +71,51 @@ abstract final class PageGrid {
   static double gutterFor(double paneWidth) =>
       paneWidth < compactBelow ? compactGutter : gutter;
 
-  /// The horizontal inset that keeps content inside [maxContentWidth] and
-  /// centres it on wide panes. Scroll views take it as padding, so they
-  /// span the whole pane (the wheel works anywhere) while their content
-  /// stays on the grid.
-  static double inset(double paneWidth, {double max = maxContentWidth}) {
-    final gutter = gutterFor(paneWidth);
-    final spare = paneWidth - 2 * gutter - max;
-    return gutter + math.max(0, spare / 2);
+  /// The horizontal inset of a page's content. Scroll views take it as
+  /// padding, so they span the whole pane (the wheel works anywhere) while
+  /// their content stays on the grid.
+  static double inset(double paneWidth) => gutterFor(paneWidth);
+
+  /// Padding on the grid for a pane that lays out its own rows. [phone] is
+  /// the side padding such a pane has always had on phones.
+  static EdgeInsets sides(
+    BuildContext context, {
+    double top = 0,
+    double bottom = 0,
+    double phone = 24,
+  }) {
+    final side = isCompactWebLayout(context) ? phone : gutter;
+    return EdgeInsets.fromLTRB(side, top, side, bottom);
   }
+
+  /// The inset of a marketing page: its content is at most [marketingWidth]
+  /// wide and centred.
+  static double marketingInset(double paneWidth) {
+    final gutter = gutterFor(paneWidth);
+    return gutter + math.max(0, (paneWidth - 2 * gutter - marketingWidth) / 2);
+  }
+
+  /// How much wider the number columns of a table get in a [tableWidth] wide
+  /// one. They keep their width up to [wideContent]; a wider table narrows
+  /// its name column to about a third (560 at most) and spreads the numbers
+  /// over the rest, so no gap opens between a name and its numbers.
+  ///
+  /// [columnsWidth] is what the number columns add up to at 1, [fixedWidth]
+  /// everything else in the row besides the name (rank, gaps, padding).
+  static double columnGrowth(
+    double tableWidth,
+    double columnsWidth, {
+    double fixedWidth = 0,
+  }) {
+    final t = ((tableWidth - wideContent) / 240).clamp(0.0, 1.0);
+    final spread = tableWidth - fixedWidth - math.min(tableWidth * .36, 560.0);
+    return 1 + t * math.max(0, spread / columnsWidth - 1);
+  }
+
+  /// Columns of a card grid that has [columns] at [wideContent]: more of them
+  /// on a wider page, each about as wide as there, never fewer.
+  static int columnsFor(double contentWidth, int columns) =>
+      math.max(columns, (contentWidth * columns / (wideContent + 200)).round());
 }
 
 /// The inset of the nearest [PageScaffold], for content that pads itself
@@ -107,7 +155,6 @@ class PageScaffold extends StatelessWidget {
     this.collapsible = false,
     this.foldEnabled = true,
     this.resetKey,
-    this.maxContentWidth = PageGrid.maxContentWidth,
     this.toolbar,
     this.collapsedTrailing = const [],
     this.collapsedTrailingMinWidth = 0,
@@ -150,7 +197,6 @@ class PageScaffold extends StatelessWidget {
   /// this one off).
   final bool foldEnabled;
   final Object? resetKey;
-  final double maxContentWidth;
 
   /// A second header row under the title row. It folds away with the
   /// title row. With [controls], it holds no controls (a breadcrumb trail)
@@ -202,51 +248,20 @@ class PageScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final inset = PageGrid.inset(
-          constraints.maxWidth,
-          max: maxContentWidth,
-        );
+        final inset = PageGrid.inset(constraints.maxWidth);
         final compact = isCompactWebLayout(context);
         final titled = !compact || showTitleWhenCompact;
-        final side = EdgeInsets.symmetric(horizontal: inset);
-        // The toolbar spans the pane and insets itself, so a phone's
-        // scrolling line runs (and takes taps) from screen edge to edge.
-        final header = Padding(
-          padding: EdgeInsets.only(
-            top: compact ? PageGrid.space4 : PageGrid.headerTop,
-            bottom: compact ? PageGrid.space4 : PageGrid.headerBottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: side,
-                child: PageTitleRow(
-                  title: titled ? title : null,
-                  subtitle: subtitle,
-                  leading: titled ? leading : null,
-                  tabs: tabs?.call(context),
-                  actions: actions,
-                  stackBelow: stackTabsBelow,
-                ),
-              ),
-              if (toolbar case final toolbar?) ...[
-                const SizedBox(height: PageGrid.space3),
-                Padding(padding: side, child: toolbar(context)),
-              ],
-              if (controls.isNotEmpty || search != null) ...[
-                if (titled || subtitle != null)
-                  const SizedBox(height: PageGrid.space4),
-                PageToolbar(
-                  controls: controls,
-                  search: search,
-                  scroll: compact,
-                  inset: inset,
-                ),
-              ],
-            ],
-          ),
+        final header = PageHeader(
+          inset: inset,
+          title: titled ? title : null,
+          subtitle: subtitle,
+          leading: titled ? leading : null,
+          tabs: tabs?.call(context),
+          actions: actions,
+          toolbar: toolbar?.call(context),
+          controls: controls,
+          search: search,
+          stackTabsBelow: stackTabsBelow,
         );
         final content = PageInset(
           value: inset,
@@ -294,13 +309,116 @@ class PageScaffold extends StatelessWidget {
   }
 }
 
+/// The header of a page: its title row, then its toolbar row, each at the same
+/// height on every page. [PageScaffold] builds it; a page that lays out its
+/// own body uses it directly, so its header matches the others.
+class PageHeader extends StatelessWidget {
+  const PageHeader({
+    super.key,
+    required this.inset,
+    this.title,
+    this.titleTrailing,
+    this.subtitle,
+    this.leading,
+    this.tabs,
+    this.actions = const [],
+    this.toolbar,
+    this.controls = const [],
+    this.search,
+    this.stackTabsBelow = PageGrid.stackTabsBelow,
+  });
+
+  /// The page's side inset ([PageGrid.inset]).
+  final double inset;
+  final String? title;
+
+  /// A small count or mark right after the title.
+  final Widget? titleTrailing;
+  final String? subtitle;
+  final Widget? leading;
+  final Widget? tabs;
+  final List<Widget> actions;
+
+  /// A row without controls (breadcrumbs) between the title and [controls].
+  final Widget? toolbar;
+  final List<Widget> controls;
+  final Widget? search;
+  final double stackTabsBelow;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final compact = isCompactWebLayout(context);
+      final side = EdgeInsets.symmetric(horizontal: inset);
+      final toolbar = this.toolbar;
+      // The title row's box ends below its text, so the next row starts
+      // closer to it than to a subtitle stacked under the title.
+      final boxed =
+          !compact &&
+          title != null &&
+          (subtitle == null ||
+              PageTitleRow.subtitleInline(constraints.maxWidth - 2 * inset));
+      return Padding(
+        padding: EdgeInsets.only(
+          top: compact ? PageGrid.space4 : PageGrid.titleRowTop,
+          bottom: compact ? PageGrid.space4 : PageGrid.headerBottom,
+        ),
+        // The toolbar spans the pane and insets itself, so a phone's
+        // scrolling line runs (and takes taps) from screen edge to edge.
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: side,
+              child: PageTitleRow(
+                title: title,
+                titleTrailing: titleTrailing,
+                subtitle: subtitle,
+                leading: leading,
+                tabs: tabs,
+                actions: actions,
+                stackBelow: stackTabsBelow,
+              ),
+            ),
+            if (toolbar != null) ...[
+              SizedBox(height: boxed ? PageGrid.space1 : PageGrid.space3),
+              Padding(padding: side, child: toolbar),
+            ],
+            if (controls.isNotEmpty || search != null) ...[
+              if (title != null || subtitle != null)
+                SizedBox(
+                  height:
+                      boxed && toolbar == null
+                          ? PageGrid.space3
+                          : PageGrid.space4,
+                ),
+              PageToolbar(
+                controls: controls,
+                search: search,
+                scroll: compact,
+                inset: inset,
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
 /// The title row of a [PageScaffold]: title and subtitle on the start edge,
 /// tabs and actions on the end edge, centred on one line. Narrow pages put
 /// the tabs on their own row under the title.
+///
+/// The title's line is [PageGrid.controlHeight] tall with or without controls
+/// on it, and a wide row sets the subtitle beside the title, so whatever a
+/// page puts here its title and its next row stay where every page has them.
 class PageTitleRow extends StatelessWidget {
   const PageTitleRow({
     super.key,
     this.title,
+    this.titleTrailing,
     this.subtitle,
     this.leading,
     this.tabs,
@@ -309,6 +427,12 @@ class PageTitleRow extends StatelessWidget {
   });
 
   final double stackBelow;
+
+  /// A small count or mark right after the title.
+  final Widget? titleTrailing;
+
+  /// Whether a row this wide has room for the subtitle beside the title.
+  static bool subtitleInline(double width) => width >= PageGrid.stackTabsBelow;
 
   /// Null on phone pages whose shell bar already names the page.
   final String? title;
@@ -342,49 +466,93 @@ class PageTitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
     // Beside the tabs the subtitle keeps one line, so the row keeps one
     // height whatever it says and the tabs never move between pages. With
     // the tabs under it (narrow pages) it may run to three lines.
-    Widget identityFor(int subtitleLines) => Row(
-      children: [
-        if (leading case final leading?) ...[
-          leading,
-          const SizedBox(width: PageGrid.space3),
-        ],
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (title case final title?)
-                // Announced as the page's heading.
-                Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: titleStyle.copyWith(
-                      color: context.chessColors.foreground,
-                    ),
-                  ),
-                ),
-              if (subtitle case final subtitle?) ...[
-                if (title != null) const SizedBox(height: 6),
-                Text(
-                  subtitle,
-                  maxLines: subtitleLines,
-                  overflow: TextOverflow.ellipsis,
-                  style: subtitleStyle.copyWith(
-                    color: context.chessColors.secondary,
-                  ),
-                ),
-              ],
-            ],
+    Widget identityFor(int subtitleLines, {double? inlineWidth}) {
+      final inline = inlineWidth != null;
+      final heading = switch (title) {
+        null => null,
+        // Announced as the page's heading.
+        final title => Semantics(
+          header: true,
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle.copyWith(color: context.chessColors.foreground),
           ),
         ),
-      ],
-    );
+      };
+      final caption = switch (subtitle) {
+        null => null,
+        final subtitle => Text(
+          subtitle,
+          maxLines: inline ? 1 : subtitleLines,
+          overflow: TextOverflow.ellipsis,
+          style: subtitleStyle.copyWith(color: context.chessColors.secondary),
+        ),
+      };
+      Widget? line = heading;
+      if (heading != null && (titleTrailing != null || inline)) {
+        line = Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            // Beside a subtitle the title takes its width first, up to a
+            // half of the row.
+            if (inlineWidth != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: inlineWidth / 2),
+                child: heading,
+              )
+            else
+              Flexible(child: heading),
+            if (titleTrailing case final trailing?) ...[
+              const SizedBox(width: 10),
+              trailing,
+            ],
+            if (inline && caption != null) ...[
+              const SizedBox(width: PageGrid.space4),
+              Expanded(child: caption),
+            ],
+          ],
+        );
+      }
+      if (line != null && !compact) {
+        line = ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: PageGrid.controlHeight),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            heightFactor: 1,
+            child: line,
+          ),
+        );
+      }
+      return Row(
+        children: [
+          if (leading case final leading?) ...[
+            leading,
+            const SizedBox(width: PageGrid.space3),
+          ],
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (line != null) line,
+                if (caption != null && !inline) ...[
+                  if (line != null) SizedBox(height: compact ? 6 : 2),
+                  caption,
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     final end = <Widget>[
       if (tabs case final tabs?) tabs,
       for (final action in actions) ...[
@@ -393,14 +561,21 @@ class PageTitleRow extends StatelessWidget {
         SizedBox(height: PageGrid.controlHeight, child: action),
       ],
     ];
-    if (end.isEmpty) return identityFor(3);
     return LayoutBuilder(
       builder: (context, constraints) {
+        final inlineWidth =
+            !compact &&
+                    title != null &&
+                    subtitle != null &&
+                    subtitleInline(constraints.maxWidth)
+                ? constraints.maxWidth
+                : null;
+        if (end.isEmpty) return identityFor(3, inlineWidth: inlineWidth);
         if (constraints.maxWidth < stackBelow) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              identityFor(3),
+              identityFor(3, inlineWidth: inlineWidth),
               const SizedBox(height: PageGrid.space4),
               // Wraps rather than squeezing: each control keeps its size.
               Wrap(
@@ -417,7 +592,7 @@ class PageTitleRow extends StatelessWidget {
         }
         return Row(
           children: [
-            Expanded(child: identityFor(1)),
+            Expanded(child: identityFor(1, inlineWidth: inlineWidth)),
             const SizedBox(width: PageGrid.space6),
             ...end,
           ],

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
@@ -692,7 +693,7 @@ class TournamentStandingsView extends HookConsumerWidget {
           ),
         if (!phoneList && showFilter)
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+            padding: PageGrid.sides(context, top: 12, bottom: 4),
             child: Align(
               alignment: Alignment.centerLeft,
               child: standingsFilterField(ref, tabId, searchController),
@@ -840,7 +841,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                     'tournament-detail-standings:$tabId',
                   ),
                   physics: const DesktopScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  padding: PageGrid.sides(context, top: 8, bottom: 24),
                   itemCount: filtered.length + 1,
                   separatorBuilder:
                       (_, i) => Divider(

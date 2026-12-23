@@ -2164,7 +2164,7 @@ class _WorkspaceSearchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
     child: Row(
       children: [
         Expanded(
@@ -2244,7 +2244,7 @@ class _GamesScopeBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 18, 10),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
       child: Row(
         children: [
           if (sectionLabel != null)

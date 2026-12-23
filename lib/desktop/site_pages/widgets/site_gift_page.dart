@@ -34,7 +34,7 @@ class SiteGiftPage extends StatelessWidget {
     color: context.chessColors.background,
     child: LayoutBuilder(
       builder: (context, page) {
-        final inset = PageGrid.inset(page.maxWidth);
+        final inset = PageGrid.marketingInset(page.maxWidth);
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, PageGrid.headerTop, inset, 64),
           child: DefaultTextStyle.merge(

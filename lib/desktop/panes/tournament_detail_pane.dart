@@ -7,6 +7,7 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
@@ -924,7 +925,7 @@ class _DetailHeader extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
+      padding: PageGrid.sides(context, top: 18, bottom: 14),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),

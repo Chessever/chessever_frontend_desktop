@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/board_share_service.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -126,7 +127,7 @@ class TeamScoreCardPane extends ConsumerWidget {
           Divider(color: context.chessColors.divider, height: 1),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              padding: PageGrid.sides(context, top: 16),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -345,7 +346,7 @@ class _Header extends StatelessWidget {
             ? (teamCount > 0 ? '#${team.rank} of $teamCount' : '#${team.rank}')
             : (loading ? 'Loading standings' : 'Not ranked yet');
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 18),
+      padding: PageGrid.sides(context, top: 20, bottom: 18),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [

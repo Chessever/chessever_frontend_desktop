@@ -151,9 +151,12 @@ class SiteWatchDirectory extends HookConsumerWidget {
       revealLabel: 'Show Watch filters',
       body: LayoutBuilder(
         builder: (context, bounds) {
-          final twoColumns = bounds.maxWidth >= 760;
+          final columns =
+              bounds.maxWidth >= 760
+                  ? PageGrid.columnsFor(bounds.maxWidth, 2)
+                  : 1;
           final cardWidth =
-              twoColumns ? (bounds.maxWidth - _cardGap) / 2 : bounds.maxWidth;
+              (bounds.maxWidth - _cardGap * (columns - 1)) / columns;
           Widget grid(List<Widget> children) =>
               Wrap(spacing: _cardGap, runSpacing: _cardGap, children: children);
           return Column(

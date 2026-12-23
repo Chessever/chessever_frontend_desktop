@@ -1,12 +1,12 @@
 import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/panes/settings/settings_account_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_board_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
@@ -21,7 +21,6 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
-import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 export 'package:chessever/desktop/panes/settings/settings_system_sections.dart'
@@ -246,7 +245,8 @@ class SettingsPane extends HookConsumerWidget {
           final width = constraints.maxWidth;
           final wide = width >= kSettingsIndexBreakpoint;
           final compact = width < kSettingsCompactBreakpoint;
-          final gutter = compact ? 16.0 : 32.0;
+          // The page grid's edge; a form keeps a short measure from there.
+          final gutter = compact ? 16.0 : PageGrid.gutter;
           final docked = phone && !wide;
           topBand.value = wide || docked ? 0 : 48;
 
@@ -281,23 +281,15 @@ class SettingsPane extends HookConsumerWidget {
             ],
           );
 
-          // The index and the page are centered together, so a very wide
-          // pane does not push the index into a corner far from the content.
-          final pairWidth =
-              wide ? _kIndexWidth + 40 + _kContentMaxWidth : _kContentMaxWidth;
-          final side = ((width - pairWidth - gutter * 2) / 2).clamp(
-            0.0,
-            double.infinity,
-          );
           final scroll = DesktopScrollHost(
             child: SingleChildScrollView(
               key: viewportKey,
               controller: controller,
               physics: const DesktopScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
-                wide ? 40 : gutter + side,
-                wide ? 28 : (compact ? 20 : 28),
-                gutter + side,
+                wide ? 40 : gutter,
+                wide ? 0 : (compact ? 20 : 28),
+                gutter,
                 32,
               ),
               child: Align(
@@ -313,19 +305,27 @@ class SettingsPane extends HookConsumerWidget {
           );
 
           if (wide) {
-            return Row(
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(width: gutter + side),
-                SizedBox(
-                  width: _kIndexWidth,
-                  child: _SettingsIndex(
-                    sections: shown,
-                    current: current.value,
-                    onSelect: (id) => unawaited(jumpTo(id)),
+                PageHeader(inset: gutter, title: 'Settings'),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(width: gutter),
+                      SizedBox(
+                        width: _kIndexWidth,
+                        child: _SettingsIndex(
+                          sections: shown,
+                          current: current.value,
+                          onSelect: (id) => unawaited(jumpTo(id)),
+                        ),
+                      ),
+                      Expanded(child: scroll),
+                    ],
                   ),
                 ),
-                Expanded(child: scroll),
               ],
             );
           }
@@ -358,7 +358,7 @@ class SettingsPane extends HookConsumerWidget {
               Positioned(
                 top: 10,
                 left: compact ? 0 : null,
-                right: compact ? 0 : gutter + side,
+                right: compact ? 0 : gutter,
                 child: Align(
                   alignment: compact ? Alignment.topCenter : Alignment.topRight,
                   child: _JumpPill(
@@ -396,28 +396,10 @@ class _SettingsIndex extends ConsumerWidget {
     final version = ref.watch(appVersionProvider).valueOrNull;
     return FocusTraversalGroup(
       child: Padding(
-        padding: const EdgeInsets.only(top: 28, bottom: 20),
+        padding: const EdgeInsets.only(bottom: 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: EdgeInsets.only(left: 10, bottom: 14),
-              child: SizedBox(
-                height: math.max(32, webTextLineHeight(context, 20, 1.5)),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Settings',
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ),
-              ),
-            ),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(

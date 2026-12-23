@@ -115,7 +115,7 @@ class SitePremiumWinterHero extends StatelessWidget {
             constraints: BoxConstraints(minHeight: height),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: PageGrid.inset(width),
+                horizontal: PageGrid.marketingInset(width),
                 vertical: 40,
               ),
               child: Row(
@@ -358,11 +358,11 @@ class _SitePremiumHeroState extends State<SitePremiumHero> {
           widget.wide
               ? Padding(
                 padding: EdgeInsets.fromLTRB(
-                  PageGrid.inset(widget.width),
+                  PageGrid.marketingInset(widget.width),
                   48,
                   // The window runs off the page until the page has margins.
-                  widget.width > PageGrid.maxContentWidth
-                      ? PageGrid.inset(widget.width)
+                  widget.width > PageGrid.marketingWidth
+                      ? PageGrid.marketingInset(widget.width)
                       : 0,
                   56,
                 ),
@@ -436,7 +436,7 @@ class _SitePremiumHeroState extends State<SitePremiumHero> {
         decoration: BoxDecoration(
           color: const Color(0xFF17191D),
           borderRadius:
-              widget.width > PageGrid.maxContentWidth
+              widget.width > PageGrid.marketingWidth
                   ? BorderRadius.circular(20)
                   : const BorderRadius.horizontal(left: Radius.circular(20)),
           border: Border.all(
@@ -647,7 +647,7 @@ class SitePremiumUnlocks extends StatelessWidget {
         light
             ? tone
             : tone.copyWith(tile: const Color(0xFF1B2733), accent: tone.accent);
-    final inset = PageGrid.inset(width);
+    final inset = PageGrid.marketingInset(width);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         inset,

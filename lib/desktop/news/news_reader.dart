@@ -195,7 +195,8 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           constraints.maxWidth - margin.horizontal,
         );
         final column = math.min(kNewsReadingWidth, available);
-        final start = margin.left + (available - column) / 2;
+        // The text keeps its measure and starts where the page does.
+        final start = margin.left;
         final end = math.max(0.0, constraints.maxWidth - start - column);
         final items = _items(news, document, column);
         return Column(

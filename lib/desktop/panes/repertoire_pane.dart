@@ -369,10 +369,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: PageTitleRow(title: 'Repertoire'),
-            ),
+            const PageHeader(inset: PageGrid.gutter, title: 'Repertoire'),
             Expanded(child: _EmptyRepertoire(onAdd: _add)),
           ],
         ),
@@ -453,7 +450,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
             revealLabel: 'Show repertoire details',
           ),
           header: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+            padding: PageGrid.sides(context, top: 16, bottom: 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -925,7 +922,7 @@ class _EmptyRepertoire extends StatelessWidget {
     final end = repertoireLineBoard(moves: _example);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+        padding: PageGrid.sides(context, bottom: 48),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Column(

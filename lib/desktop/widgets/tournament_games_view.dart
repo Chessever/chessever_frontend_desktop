@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
@@ -880,7 +881,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   @override
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
-    final gutter = compact ? 12.0 : 24.0;
+    final gutter = compact ? 12.0 : PageGrid.gutter;
     final combinedSelected = ref.watch(combinedTournamentSelectedProvider);
     final sourceExpansion = ref.watch(combinedGroupExpansionProvider);
     if (_lastCombinedSelection != combinedSelected) {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/combined/combined_source_policy.dart';
 import 'package:chessever/desktop/events/event_schedule.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -255,11 +256,12 @@ class EventBeforeStartView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gutter = isCompactWebLayout(context) ? 12.0 : 24.0;
+    final gutter = isCompactWebLayout(context) ? 12.0 : PageGrid.gutter;
     return SingleChildScrollView(
       primary: false,
       padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 40),
-      child: Center(
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: Column(

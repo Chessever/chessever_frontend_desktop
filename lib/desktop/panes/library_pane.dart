@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
@@ -2467,7 +2468,9 @@ class _MyDatabasesHeader extends StatelessWidget {
         builder: (context, narrow) {
           final gap = SizedBox(width: narrow ? 6 : 10);
           return Padding(
-            padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 24),
+            padding: EdgeInsets.symmetric(
+              horizontal: narrow ? 12 : PageGrid.gutter,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -14353,7 +14356,7 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
     final field = _field();
     final maxWidth = searchMaxWidth;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
       child: Row(
         children: [
           if (maxWidth == null)

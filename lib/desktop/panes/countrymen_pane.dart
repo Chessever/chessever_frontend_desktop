@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 
@@ -105,6 +106,35 @@ class CountrymenPane extends HookConsumerWidget {
       ref.read(selectedCountrymenModeProvider.notifier).update((_) => mode);
     }
 
+    final phone = isCompactWebLayout(context);
+    // Each tab keeps its own search (and focus node), switched with the same
+    // fade as the list below it.
+    final search = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder:
+          (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            fit: StackFit.passthrough,
+            children: [...previous, if (current != null) current],
+          ),
+      child: switch (selectedMode) {
+        CountrymenScreenMode.events => _CountrymenEventsSearch(
+          key: const ValueKey('events-search'),
+          focusNode: searchFocus[CountrymenScreenMode.events]!,
+        ),
+        CountrymenScreenMode.games => _CountrymenGamesSearch(
+          key: const ValueKey('games-search'),
+          focusNode: searchFocus[CountrymenScreenMode.games]!,
+        ),
+        CountrymenScreenMode.players => _CountrymenPlayersSearch(
+          key: const ValueKey('players-search'),
+          focusNode: searchFocus[CountrymenScreenMode.players]!,
+        ),
+      },
+    );
+
     // The hero, the tabs row and the tab's search fold away while the list
     // scrolls (Home's collapse); the bar keeps the country, the tabs, the
     // games toggles and a search button that brings the field back.
@@ -125,6 +155,15 @@ class CountrymenPane extends HookConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _CountrymenHero(
+              controls: [
+                _CountrymenModeTabs(
+                  selected: selectedMode,
+                  onChanged: selectMode,
+                ),
+                if (selectedMode == CountrymenScreenMode.games)
+                  const _CountrymenGamesControls(),
+              ],
+              search: search,
               countryName: effectiveCountry?.name ?? state.countryName,
               countryCode: effectiveCountry?.countryCode ?? state.countryCode,
               totalCount: totalCount,
@@ -158,59 +197,35 @@ class CountrymenPane extends HookConsumerWidget {
                             null;
                       },
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-              // The games controls ride the tabs row, so the list starts one
-              // row higher. A narrow pane wraps them under the tabs instead
-              // of overflowing.
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  Cue.onMount(
-                    motion: const CueMotion.smooth(),
-                    acts: [const Act.fadeIn(), const Act.slideY(from: 0.25)],
-                    child: _CountrymenModeTabs(
-                      selected: selectedMode,
-                      onChanged: selectMode,
+            if (phone) ...[
+              Padding(
+                padding: PageGrid.sides(context, top: 12),
+                // The games controls ride the tabs row, so the list starts one
+                // row higher. A narrow pane wraps them under the tabs instead
+                // of overflowing.
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    Cue.onMount(
+                      motion: const CueMotion.smooth(),
+                      acts: [const Act.fadeIn(), const Act.slideY(from: 0.25)],
+                      child: _CountrymenModeTabs(
+                        selected: selectedMode,
+                        onChanged: selectMode,
+                      ),
                     ),
-                  ),
-                  if (selectedMode == CountrymenScreenMode.games)
-                    const _CountrymenGamesControls(),
-                ],
+                    if (selectedMode == CountrymenScreenMode.games)
+                      const _CountrymenGamesControls(),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            // Each tab keeps its own search (and focus node), switched with
-            // the same fade as the list below it.
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              layoutBuilder:
-                  (current, previous) => Stack(
-                    alignment: Alignment.topCenter,
-                    fit: StackFit.passthrough,
-                    children: [...previous, if (current != null) current],
-                  ),
-              child: switch (selectedMode) {
-                CountrymenScreenMode.events => _CountrymenEventsSearch(
-                  key: const ValueKey('events-search'),
-                  focusNode: searchFocus[CountrymenScreenMode.events]!,
-                ),
-                CountrymenScreenMode.games => _CountrymenGamesSearch(
-                  key: const ValueKey('games-search'),
-                  focusNode: searchFocus[CountrymenScreenMode.games]!,
-                ),
-                CountrymenScreenMode.players => _CountrymenPlayersSearch(
-                  key: const ValueKey('players-search'),
-                  focusNode: searchFocus[CountrymenScreenMode.players]!,
-                ),
-              },
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+              search,
+              const SizedBox(height: 12),
+            ],
           ],
         ),
         body: AnimatedSwitcher(
@@ -241,6 +256,10 @@ Map<CountrymenScreenMode, FocusNode> _useModeFocusNodes() => {
   CountrymenScreenMode.games: useFocusNode(debugLabel: 'countrymen-games'),
   CountrymenScreenMode.players: useFocusNode(debugLabel: 'countrymen-players'),
 };
+
+/// A phone's search has a row of its own; a wide page's sits on the toolbar.
+EdgeInsets _searchPadding(BuildContext context) =>
+    isCompactWebLayout(context) ? PageGrid.sides(context) : EdgeInsets.zero;
 
 String _countrymenSearchHint(CountrymenScreenMode mode) => switch (mode) {
   CountrymenScreenMode.events => 'Search events in this country',
@@ -464,7 +483,7 @@ class _CountrymenGamesSearch extends HookConsumerWidget {
     }, const []);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: _searchPadding(context),
       child: Row(
         children: [
           Expanded(
@@ -611,7 +630,7 @@ class _CountrymenEventsSearch extends HookConsumerWidget {
     }, const []);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: _searchPadding(context),
       child: DesktopSearchField(
         controller: searchController,
         focusNode: focusNode,
@@ -727,7 +746,7 @@ class _CountrymenEventsListState extends ConsumerState<_CountrymenEventsList> {
       child: ListView.builder(
         controller: _scrollController,
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: PageGrid.sides(context, bottom: 24),
         itemCount: events.length + (widget.state.isLoading ? 1 : 0),
         itemBuilder: (context, i) {
           if (i >= events.length) return const _InlineLoader();
@@ -944,7 +963,7 @@ class _CountrymenPlayersSearch extends HookConsumerWidget {
     }, const []);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: _searchPadding(context),
       child: DesktopSearchField(
         controller: searchController,
         focusNode: focusNode,
@@ -1082,7 +1101,7 @@ class _CountrymenPlayersListState
       child: ListView.builder(
         controller: _scrollController,
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: PageGrid.sides(context, bottom: 24),
         itemCount: players.length + (widget.state.isLoading ? 1 : 0),
         itemBuilder: (context, i) {
           if (i >= players.length) return const _InlineLoader();
@@ -1625,7 +1644,14 @@ class _CountrymenHero extends StatelessWidget {
     required this.hasTemporaryCountry,
     required this.onChangeCountry,
     required this.onPinCountry,
+    required this.controls,
+    required this.search,
   });
+
+  /// The page's toolbar row under the country (wide pages only; a phone
+  /// stacks its own rows below the hero).
+  final List<Widget> controls;
+  final Widget search;
 
   final String? countryName;
   final String? countryCode;
@@ -1777,38 +1803,22 @@ class _CountrymenHero extends StatelessWidget {
         ),
       );
     }
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Big flag — entrance pop with cue, hover-tilt with cue + motor
-          // spring tucked into the FlagBadge widget.
-          flag,
-          const SizedBox(width: 16),
-          // Title + subtitle slide in from the leading edge a beat later
-          // so the flag lands first and the text follows it in.
-          Expanded(child: title),
-          const SizedBox(width: 16),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              changeCountry,
-              if (hasTemporaryCountry) ...[
-                const SizedBox(width: 8),
-                makeDefault,
-              ],
-            ],
-          ),
-          const SizedBox(width: 16),
-          liveChip,
-          const SizedBox(width: 8),
-          todayChip,
-        ],
-      ),
+    return PageHeader(
+      inset: PageGrid.gutter,
+      title: hasCountry ? countryName! : 'Set country in Settings',
+      subtitle:
+          hasCountry
+              ? 'Live games from your countrymen'
+              : 'Pick a country in Settings → Account.',
+      leading: flag,
+      actions: [
+        changeCountry,
+        if (hasTemporaryCountry) makeDefault,
+        Center(widthFactor: 1, child: liveChip),
+        Center(widthFactor: 1, child: todayChip),
+      ],
+      controls: controls,
+      search: search,
     );
   }
 }
@@ -1832,8 +1842,10 @@ class _FlagBadgeState extends State<_FlagBadge> {
   Widget build(BuildContext context) {
     // Sized with the 17px country name, so the hero band stays a slim
     // header and the games list starts higher.
-    const w = 66.0;
-    const h = 44.0;
+    // On a wide page it is as tall as the title's line.
+    final phone = isCompactWebLayout(context);
+    final w = phone ? 66.0 : 54.0;
+    final h = phone ? 44.0 : PageGrid.controlHeight;
     // Lift, edge and shadow ride ONE hover spring, so the plate rises and
     // lights up together instead of a 160 ms ease finishing before the lift.
     return MouseRegion(
@@ -2165,11 +2177,10 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
           slivers: [
             for (final (groupIndex, group) in groups.indexed) ...[
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  groupIndex == 0 ? 4 : 16,
-                  24,
-                  8,
+                padding: PageGrid.sides(
+                  context,
+                  top: groupIndex == 0 ? 4 : 16,
+                  bottom: 8,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: DesktopGameSectionHeading(
@@ -2180,7 +2191,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                 ),
               ),
               DesktopGameCardsSliverFlow(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: PageGrid.sides(context),
                 layout: layout,
                 onColumnsResolved: (c) => _keyboardColumns = c,
                 itemCount: group.games.length,
@@ -2211,8 +2222,8 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
               ),
             ],
             if (widget.isLoading)
-              const SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
+              SliverPadding(
+                padding: PageGrid.sides(context),
                 sliver: SliverToBoxAdapter(child: _InlineLoader()),
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
