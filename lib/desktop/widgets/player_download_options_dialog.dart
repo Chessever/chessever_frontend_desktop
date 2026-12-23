@@ -4,12 +4,15 @@ import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/models/player_download_preferences.dart';
+import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart'
     show desktopSegmentButtonStyle;
+import 'package:chessever/desktop/widgets/player_source_selector.dart'
+    show PlayerSourceBrandMark;
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -215,19 +218,32 @@ class _PlayerDownloadOptionsDialogState
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        '${widget.account.source.label} · ${widget.account.username}',
-                        style: TextStyle(
-                          color: context.chessColors.secondary,
-                          fontSize: 13,
-                        ),
+                      Row(
+                        children: [
+                          PlayerSourceBrandMark(
+                            kind: widget.account.source,
+                            box: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              widget.account.sourceDescription,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 22),
                       Text(
                         'Time controls',
                         style: TextStyle(
                           color: context.chessColors.foreground,
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
