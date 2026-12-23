@@ -150,10 +150,16 @@ void main() {
     const trial = PremiumTrial(monthlyDays: 3, annualDays: 7, confirmed: true);
     final checkout = _Checkout();
     await show(t, const Size(390, 760), checkout: checkout, trial: trial);
+    Map<String, Object?> granting(int days) => {
+      'url': _Checkout.destination,
+      'trial_days': days,
+    };
+    checkout.reply = granting(7);
     Object? asked() =>
         (jsonDecode(checkout.requests.last.body) as Map)['expected_trial_days'];
     await buy(t);
     expect(asked(), 7);
+    checkout.reply = granting(3);
     await tap(t, 'Monthly');
     await buy(t);
     expect(asked(), 3);
