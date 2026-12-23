@@ -1655,11 +1655,15 @@ class _RatingHistoryPanel extends StatefulWidget {
     required this.history,
     required this.loading,
     required this.initialTimeControl,
+    this.fill = false,
   });
 
   final FideRatingHistory? history;
   final bool loading;
   final GameTimeControlFilter initialTimeControl;
+
+  /// Take the height of the panel beside it instead of a fixed one.
+  final bool fill;
 
   @override
   State<_RatingHistoryPanel> createState() => _RatingHistoryPanelState();
@@ -1695,7 +1699,9 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
 
     return Container(
       height:
-          !phone
+          widget.fill
+              ? null
+              : !phone
               ? 292
               : landscape
               ? 174
@@ -3097,6 +3103,7 @@ class _OverviewDashboard extends StatelessWidget {
           history: ratingHistory,
           loading: ratingHistoryLoading,
           initialTimeControl: currentTimeControl,
+          fill: wide && !isCompactWebLayout(context),
         );
         final openings = _OpeningTable(
           stats: analytics.openingStats,
@@ -3156,43 +3163,50 @@ class _OverviewDashboard extends StatelessWidget {
             ],
           ),
         );
+        // Both rows share one split, so their panels line up.
+        const left = 62, right = 38;
+        const gap = SizedBox(width: 12);
+        Widget stacked(Widget first, Widget second) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [first, const SizedBox(height: 12), second],
+        );
+        // The chart has no height of its own: it takes the performance
+        // panel's, which leaves no hole between the rows.
         final top =
             wide
-                ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                ? Stack(
                   children: [
-                    Expanded(flex: 62, child: chart),
-                    const SizedBox(width: 12),
-                    Expanded(flex: 38, child: performanceColumn),
+                    Row(
+                      children: [
+                        const Spacer(flex: left),
+                        gap,
+                        Expanded(flex: right, child: performanceColumn),
+                      ],
+                    ),
+                    Positioned.fill(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: left, child: chart),
+                          gap,
+                          const Spacer(flex: right),
+                        ],
+                      ),
+                    ),
                   ],
                 )
-                : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    chart,
-                    const SizedBox(height: 12),
-                    performanceColumn,
-                  ],
-                );
-
+                : stacked(chart, performanceColumn);
         final lower =
             wide
                 ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 6, child: openings),
-                    const SizedBox(width: 12),
-                    Expanded(flex: 4, child: recentEventsPanel),
+                    Expanded(flex: left, child: openings),
+                    gap,
+                    Expanded(flex: right, child: recentEventsPanel),
                   ],
                 )
-                : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    openings,
-                    const SizedBox(height: 12),
-                    recentEventsPanel,
-                  ],
-                );
+                : stacked(openings, recentEventsPanel);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
