@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -9,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -119,7 +121,8 @@ class PhoneEventHeader extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 48,
+          // Two lines of the competition's name, its padding and border.
+          height: math.max(48, 2 * webTextLineHeight(context, 13.5, 1.2) + 12),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: narrow ? 0 : 8),
             child: Row(
