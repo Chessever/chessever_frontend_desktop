@@ -147,16 +147,16 @@ class WebPremiumPaywall extends StatelessWidget {
                             Positioned.fill(
                               child: PremiumSceneBackdrop(
                                 scene,
-                                lift: tall ? .26 : .32,
+                                lift: tall ? .3 : .34,
                                 fadeFrom: tall ? 90 : 10,
-                                fadeTo: tall ? 270 : 150,
+                                fadeTo: tall ? 244 : 144,
                                 veil: .88,
                               ),
                             ),
                             Padding(
                               padding: EdgeInsets.fromLTRB(
                                 inset,
-                                tall ? 226 : 112,
+                                tall ? 196 : 104,
                                 inset,
                                 24,
                               ),
@@ -172,7 +172,6 @@ class WebPremiumPaywall extends StatelessWidget {
                                     tone: onScene,
                                     columns: 2,
                                   ),
-                                  PremiumChecks(checks.toList(), tone: onScene),
                                 ],
                               ),
                             ),
@@ -186,11 +185,27 @@ class WebPremiumPaywall extends StatelessWidget {
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(inset, 28, inset, 16),
                             child: Column(
-                              // Beside a taller scene the offer sits in the
-                              // middle, not above an empty half.
-                              mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [...children, ...footer],
+                              children: [
+                                const Spacer(),
+                                ...children,
+                                const Spacer(),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 7,
+                                    children: [
+                                      for (final check in checks)
+                                        PremiumChecks([check], tone: tone),
+                                    ],
+                                  ),
+                                ),
+                                ...footer,
+                              ],
                             ),
                           ),
                         ),
