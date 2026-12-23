@@ -124,3 +124,11 @@ test('phone store redirects leave nested app links and non-navigation requests a
   const url = new URL('https://chessever.com/app');
   assert.equal(publicRedirect(new Request(url, { headers, method: 'POST' }), url, { apex: true }), null);
 });
+
+test('friend links forward only the original code to the click endpoint', async () => {
+  const code = 'abcd'.repeat(8);
+  const env = apexEnv(request => Response.json({ url: request.url }));
+  const response = await worker.fetch(
+    new Request(`https://chessever.com/r/${code}?code=spoofed`), env, ctx);
+  assert.equal((await response.json()).url, `https://chessever.com/api/friends/click?code=${code}`);
+});

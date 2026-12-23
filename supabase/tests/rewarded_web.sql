@@ -40,3 +40,53 @@ begin
 end;
 $test$;
 rollback;
+
+-- Exercise referral awards too when the scratch DB has both migrations.
+begin;
+do $friends$
+declare
+  a uuid := gen_random_uuid();
+  b uuid := gen_random_uuid();
+  guest uuid := gen_random_uuid();
+  other uuid := gen_random_uuid();
+  expired uuid := gen_random_uuid();
+  first_click uuid;
+  last_click uuid;
+  expired_click uuid;
+begin
+  if to_regprocedure('friend_rewards.settle()') is null then return; end if;
+  assert not has_function_privilege('anon','public.friend_dashboard(text,integer)','execute');
+  assert not has_function_privilege('authenticated','public.friend_click(text)','execute');
+  update friend_rewards.switches set awarding=true;
+  insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
+    (a,'first@example.invalid',now(),false),(b,'second@example.invalid',now(),false);
+  insert into friend_rewards.links(owner) values (a),(b);
+  insert into friend_rewards.invites(owner,email,sent,campaign) values
+    (a,'friend@example.invalid',now()-interval '2 days',gen_random_uuid()),
+    (b,'friend@example.invalid',now()-interval '1 day',gen_random_uuid()),
+    (a,'forwarded@example.invalid',now()-interval '1 day',gen_random_uuid());
+  insert into friend_rewards.clicks(owner,clicked) values(a,now()-interval '1 day') returning id into first_click;
+  insert into friend_rewards.clicks(owner,clicked) values(b,now()-interval '1 hour') returning id into last_click;
+  insert into friend_rewards.clicks(owner,clicked) values(a,now()-interval '30 days') returning id into expired_click;
+  insert into auth.users(id,is_anonymous) values(guest,true);
+  update auth.users set email='different@example.invalid',email_confirmed_at=now(),is_anonymous=false where id=guest;
+  perform set_config('request.jwt.claim.sub',guest::text,true);
+  perform public.friend_attach(last_click);
+  perform public.friend_attach(first_click);
+  insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
+    (other,'friend@example.invalid',now(),false),(expired,'late@example.invalid',now(),false);
+  perform set_config('request.jwt.claim.sub',expired::text,true);
+  perform public.friend_attach(expired_click);
+  update friend_rewards.signups set verified=now()-interval '6 minutes';
+  perform friend_rewards.settle();
+  perform friend_rewards.settle();
+  assert (select owner=b from friend_rewards.wins where account=guest);
+  assert (select owner=a from friend_rewards.wins where account=other);
+  assert not exists(select from friend_rewards.wins where account=expired);
+  assert (select count(*)=2 from friend_rewards.invites where owner in (a,b) and not joined);
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  assert public.friend_dashboard()->>'balance'='100';
+  assert jsonb_array_length(public.friend_dashboard('points')->'rows')=1;
+end;
+$friends$;
+rollback;

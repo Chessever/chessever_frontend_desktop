@@ -153,6 +153,14 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     });
   }
   if (page == 'board') return local('analysis');
+  if (prefixed && (page == 'points' || page == 'referrals')) {
+    return local('app/$page');
+  }
+  if (root == 'r' &&
+      path.length == 2 &&
+      RegExp(r'^[a-f0-9]{32}$').hasMatch(path.last)) {
+    return local(page);
+  }
   if (page == 'profile') return local('app/profile');
   if (page == 'prep' || page == 'my-prep') {
     return query.isEmpty || query['tab'] == 'profiles'

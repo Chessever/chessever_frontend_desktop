@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -28,6 +29,7 @@ export 'package:chessever/desktop/panes/settings/settings_system_sections.dart'
 
 /// The sections of the Settings page, in page order.
 enum SettingsSectionId {
+  referral('Referral', Icons.person_add_alt_1_outlined),
   appearance('Appearance', Icons.brightness_6_outlined),
   board('Board', Icons.grid_view_rounded),
   sound('Sound', Icons.volume_up_outlined),
@@ -213,6 +215,7 @@ class SettingsPane extends HookConsumerWidget {
     }, const []);
 
     Widget sectionBody(SettingsSectionId id) => switch (id) {
+      SettingsSectionId.referral => const RewardSummary(),
       SettingsSectionId.appearance => const _AppearanceSection(),
       SettingsSectionId.board => const SettingsBoardSection(),
       SettingsSectionId.sound => const SettingsSoundSection(),

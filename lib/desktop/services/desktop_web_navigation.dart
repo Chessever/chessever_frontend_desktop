@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/services/friend_attribution.dart';
 
 import 'dart:async';
 
@@ -262,6 +263,10 @@ Future<bool> _openWorkspaceLocation(
   ProviderContainer container, {
   required bool browserNavigation,
 }) async {
+  if (!browserNavigation && FriendAttribution.capture(current)) {
+    container.read(desktopTabsProvider.notifier).open(TabKind.userProfile);
+    return true;
+  }
   final segments = current.pathSegments;
   if (parseRankingsLocation(current) case final rankings?) {
     openRankingsLocation(container, rankings);

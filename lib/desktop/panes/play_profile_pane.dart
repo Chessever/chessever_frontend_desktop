@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'dart:async';
 
 import 'package:dartchess/dartchess.dart' show Side;
@@ -284,6 +285,10 @@ class _PlayProfilePaneState extends ConsumerState<PlayProfilePane> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
+                      child: const RewardSummary(profile: true),
+                    ),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: gutter),
                       child: sections,

@@ -115,6 +115,11 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
+  const friend = /^\/r\/([a-f0-9]{32})\/?$/.exec(path);
+  if (friend && ['GET', 'HEAD'].includes(request.method)) {
+    return env.RANKINGS_SITE.fetch(new Request(
+      url.origin + '/api/friends/click?code=' + friend[1], request));
+  }
   const moved = APEX_REDIRECTS.get(path.replace(/\/$/, ''));
   if (moved && (request.method === 'GET' || request.method === 'HEAD')) {
     return new Response(null, { status: 301, headers: { Location: moved + url.search } });

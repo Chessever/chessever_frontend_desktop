@@ -1,3 +1,4 @@
+import 'friend_attribution.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
@@ -608,6 +609,10 @@ class DesktopDeepLinkRouter {
     // Keep the native duplicate-delivery guard for app links and OS events.
     if (browserNavigation) {
       _lastHandledUri = null;
+    }
+    if (!browserNavigation && FriendAttribution.capture(uri)) {
+      container.read(desktopTabsProvider.notifier).open(TabKind.userProfile);
+      return true;
     }
     final link = parseDesktopIncomingLink(uri);
     if (link == null) {

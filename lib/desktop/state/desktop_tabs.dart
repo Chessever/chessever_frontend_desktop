@@ -60,6 +60,8 @@ enum TabKind {
 
   /// Signed-in user's desktop player profile: avatar, rating curve,
   /// achievements, and game history.
+  referrals,
+  points,
   userProfile,
 
   /// Mobile's `ChessBoardSettingsPage` — board theme, piece set, sound,
@@ -164,6 +166,10 @@ extension TabKindLabel on TabKind {
         return 'Score Card';
       case TabKind.playerProfile:
         return 'Player';
+      case TabKind.referrals:
+        return 'Referral';
+      case TabKind.points:
+        return 'Gamification points';
       case TabKind.userProfile:
         return 'My profile';
       case TabKind.boardSettings:

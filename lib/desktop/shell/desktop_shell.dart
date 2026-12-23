@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
@@ -1753,6 +1754,13 @@ Widget resolveDesktopTabContent(
       return PlayerScoreCardPane(tabId: tab.id);
     case TabKind.playerProfile:
       return PlayerProfilePane(tabId: tab.id);
+    case TabKind.referrals:
+    case TabKind.points:
+      return WebAccountSignInPane(
+        action: 'view your referrals and points',
+        gate: VisitorGateAction.openProfile,
+        child: RewardDetails(points: tab.kind == TabKind.points),
+      );
     case TabKind.userProfile:
       return WebAccountSignInPane(
         action: 'open your profile',
