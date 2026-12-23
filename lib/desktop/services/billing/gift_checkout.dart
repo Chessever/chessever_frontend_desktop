@@ -49,10 +49,65 @@ DateTime giftDateInZone(DateTime instant, String zone) {
   return DateTime.utc(local.year, local.month, local.day);
 }
 
-DateTime defaultGiftDate(DateTime instant, String zone) {
+/// The buyer's own zone, the best first guess for the receiver's: the one
+/// the browser reports, or a listed one that keeps this computer's time.
+String giftHomeZone(DateTime now, {String? reported}) {
+  if (reported != null && _giftTimeZones.containsKey(reported)) return reported;
+  for (final name in giftTimeZones) {
+    if (TZDateTime.from(now, _giftTimeZones[name] ?? UTC).timeZoneOffset ==
+        now.timeZoneOffset) {
+      return name;
+    }
+  }
+  return 'UTC';
+}
+
+/// When a gift can arrive. The two holiday mornings are offered from the
+/// first of December until they have passed where the receiver lives.
+enum GiftMoment { now, christmas, newYear, otherDay }
+
+const giftMorning = '08:00';
+
+/// The moments still ahead in [zone], each with its day there.
+Map<GiftMoment, DateTime> giftMoments(DateTime instant, String zone) {
   final today = giftDateInZone(instant, zone);
-  final holiday = DateTime.utc(today.year, 12, 25);
-  return today.isBefore(holiday) ? holiday : today.add(const Duration(days: 1));
+  bool ahead(DateTime day) => TZDateTime(
+    _giftTimeZones[zone] ?? UTC,
+    day.year,
+    day.month,
+    day.day,
+    8,
+  ).isAfter(instant);
+  final christmas = DateTime.utc(today.year, 12, 25);
+  final newYear = DateTime.utc(today.year + (today.month == 12 ? 1 : 0));
+  return {
+    GiftMoment.now: today,
+    if (today.month == 12 && ahead(christmas)) GiftMoment.christmas: christmas,
+    if ((today.month == 12 || today == newYear) && ahead(newYear))
+      GiftMoment.newYear: newYear,
+    GiftMoment.otherDay: today.add(const Duration(days: 1)),
+  };
+}
+
+/// The next holiday morning, or right away when none is near.
+GiftMoment defaultGiftMoment(Iterable<GiftMoment> moments) => [
+  GiftMoment.christmas,
+  GiftMoment.newYear,
+].firstWhere(moments.contains, orElse: () => GiftMoment.now);
+
+/// The front of the card. It follows the day the gift arrives, so nobody has
+/// to pick one and the website can show the same front without being told:
+/// keep the dates in step with giftCardFront in the website's src/lib/gift.ts.
+enum GiftCardFront {
+  christmas,
+  newYear,
+  king;
+
+  static GiftCardFront on(DateTime day) => switch ((day.month, day.day)) {
+    (12, >= 20 && <= 28) => christmas,
+    (12, >= 29) || (1, <= 7) => newYear,
+    _ => king,
+  };
 }
 
 class GiftDraft {
@@ -125,6 +180,48 @@ class GiftDraft {
     }
     if (at.isAfter(now.add(giftScheduleLimit))) {
       return 'Gifts can be scheduled up to a year ahead.';
+    }
+    return null;
+  }
+
+  /// What the page keeps while Stripe has the tab.
+  String encode() => jsonEncode({
+    'recipient': recipientName,
+    'email': recipientEmail,
+    'buyer': buyerName,
+    'message': message,
+    'now': sendNow,
+    'day': day?.toIso8601String(),
+    'time': time,
+    'zone': zone,
+  });
+
+  static GiftDraft? decode(String? saved) {
+    if (saved == null) return null;
+    try {
+      if (jsonDecode(saved) case {
+        'recipient': final String recipient,
+        'email': final String email,
+        'buyer': final String buyer,
+        'message': final String message,
+        'now': final bool now,
+        'day': final String? day,
+        'time': final String time,
+        'zone': final String zone,
+      } when _giftTimeZones.containsKey(zone)) {
+        return GiftDraft(
+          recipientName: recipient,
+          recipientEmail: email,
+          buyerName: buyer,
+          message: message,
+          sendNow: now,
+          day: day == null ? null : DateTime.tryParse(day),
+          time: time,
+          zone: zone,
+        );
+      }
+    } on FormatException {
+      // An unreadable draft is an empty form.
     }
     return null;
   }
