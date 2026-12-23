@@ -166,6 +166,17 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// Reset on pointer down, cleared on up/cancel.
   final List<DragPointerSample> _pointerSamples = [];
 
+  /// Piece an empty-square press was close to. It is picked up only when the
+  /// pointer goes on to drag; see [ChessboardSettings.enablePickupMagnet].
+  Square? _nearbyPiece;
+
+  /// Empty square a drag of a nearby piece was pressed on. Letting go there
+  /// again cancels the drag.
+  Square? _nearbyPressSquare;
+
+  /// Whether the pointer has been outside the dragged piece's square.
+  bool _leftOrigin = false;
+
   /// Current render box during drag.
   // ignore: use_late_for_private_fields_and_variables
   RenderBox? _renderBox;
@@ -599,6 +610,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
   void _onControllerChange() {
     if (!_controller.interactive) {
+      _forgetNearbyPiece();
       _currentPointerDownEvent = null;
       _dragAvatar?.cancel();
       _dragAvatar = null;
@@ -783,24 +795,82 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   }) {
     final pointerSquare = widget.offsetSquare(localPosition);
     if (!widget.settings.enableDragMagnet) return pointerSquare;
-    final intentOffset =
+    // A drag picked up from beside its piece ends without a move when it is
+    // released where it was pressed.
+    if (pointerSquare != null && pointerSquare == _nearbyPressSquare) {
+      return selected;
+    }
+    final intent =
         useVelocityPullback
             ? dragIntentFor(
               releaseOffset: localPosition,
               timeStamp: timeStamp,
               samples: _pointerSamples,
               squareSize: widget.squareSize,
-            ).offset
-            : localPosition;
-    return resolveDragDropSquare(
+            )
+            : DragIntent(localPosition, isFast: false);
+    final destinations = _selectedDragDestinations();
+    final resolved = resolveDragDropSquare(
       pointerSquare: pointerSquare,
       origin: selected,
-      intentOffset: intentOffset,
+      intentOffset: intent.offset,
       releaseOffset: localPosition,
-      validDestinations: _selectedDragDestinations(),
+      validDestinations: destinations,
       squareCenter: _squareCenter,
       squareSize: widget.squareSize,
+      snapRadiusSquares:
+          intent.isFast
+              ? kDragMagnetSnapRadiusSquares
+              : kDragMagnetSlowSnapRadiusSquares,
     );
+    // Bringing a piece back home stays a cancel, however fast.
+    if (!intent.isFast ||
+        destinations.contains(resolved) ||
+        (resolved == selected && _leftOrigin)) {
+      return resolved;
+    }
+    return resolveShortFlick(
+          releaseOffset: localPosition,
+          velocity: intent.velocity,
+          validDestinations: destinations,
+          squareCenter: _squareCenter,
+          squareSize: widget.squareSize,
+        ) ??
+        resolved;
+  }
+
+  /// Picks up the piece a drag pressed on an empty square was aimed at, once
+  /// the pointer has travelled far enough to be a drag.
+  void _pickUpNearbyPiece(PointerEvent details, {double? minTravelSquares}) {
+    final square = _nearbyPiece;
+    final origin = _currentPointerDownEvent;
+    if (square == null || origin == null) return;
+    final travel =
+        (details.position - origin.position).distance / widget.squareSize;
+    if (travel < (minTravelSquares ?? kPickupMagnetDragSquares)) return;
+    _nearbyPiece = null;
+    final piece = pieces[square];
+    if (selected != null || !(_isMovable(piece) || _isPremovable(piece))) {
+      return;
+    }
+    _nearbyPressSquare = widget.offsetSquare(origin.localPosition);
+    _setSelection(
+      square,
+      newPremoveDests:
+          _isMovable(piece)
+              ? null
+              : premovesOf(
+                square,
+                pieces,
+                canCastle: widget.settings.enablePremoveCastling,
+              ),
+    );
+  }
+
+  void _forgetNearbyPiece() {
+    _nearbyPiece = null;
+    _nearbyPressSquare = null;
+    _leftOrigin = false;
   }
 
   void _resetPointerSamples(PointerEvent details) {
@@ -970,6 +1040,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     // pointer events
     _currentPointerDownEvent = details;
     _resetPointerSamples(details);
+    _forgetNearbyPiece();
+    var moved = false;
 
     // a piece was selected and the user taps on a different square:
     // - try to move the piece to the target square
@@ -981,7 +1053,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       if (widget.settings.moveOnRelease) {
         _beginReleaseMove(details);
       } else {
-        _moveSelectedOrSelect(square);
+        moved = _moveSelectedOrSelect(square);
       }
     }
     // the selected piece is touched again:
@@ -1014,6 +1086,23 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     else if (_controller.premove != null) {
       _controller.premove = null;
       _setSelection(null);
+    }
+
+    if (widget.settings.enablePickupMagnet &&
+        widget.settings.pieceShiftMethod != PieceShiftMethod.tapTwoSquares &&
+        piece == null &&
+        selected == null &&
+        !moved &&
+        _releaseMoveTarget == null) {
+      _nearbyPiece = resolvePickupSquare(
+        offset: details.localPosition,
+        grabbable: [
+          for (final MapEntry(:key, :value) in pieces.entries)
+            if (_isMovable(value) || _isPremovable(value)) key,
+        ],
+        squareCenter: _squareCenter,
+        squareSize: widget.squareSize,
+      );
     }
 
     // there is a premove set from the touched square:
@@ -1091,6 +1180,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     final distance =
         (details.position - _currentPointerDownEvent!.position).distance;
     final movedSquare = widget.offsetSquare(details.localPosition);
+    _pickUpNearbyPiece(details);
+    if (selected != null && movedSquare != selected) _leftOrigin = true;
     if (_dragAvatar == null &&
         (distance > _kDragDistanceThreshold ||
             (movedSquare != null && movedSquare != selected))) {
@@ -1177,6 +1268,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     // (frame-rate delivery on the web), so no drag avatar was created:
     // down-to-up travel past the drag threshold proves the drag intent
     // even when _dragAvatar is still null.
+    // A press beside a piece that never reported a move is a flick only when
+    // it was let go well away from there; otherwise it was a click.
+    if (square != widget.offsetSquare(_currentPointerDownEvent!.localPosition)) {
+      _pickUpNearbyPiece(details, minTravelSquares: 0.5);
+    }
     final bool syntheticDrag = _dragAvatar == null && _isFastFlickDrag(details);
     if (_dragAvatar != null || syntheticDrag) {
       bool shouldDeselect = true;
@@ -1228,6 +1324,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _shouldCancelPremoveOnTapUp = false;
     _currentPointerDownEvent = null;
     _clearPointerSamples();
+    _forgetNearbyPiece();
   }
 
   void _onPointerCancel(PointerCancelEvent details) {
@@ -1258,11 +1355,16 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _shouldCancelPremoveOnTapUp = false;
     _shouldDeselectOnTapUp = false;
     _clearPointerSamples();
+    _forgetNearbyPiece();
   }
 
   void _onDragStart(PointerEvent origin, {Offset? currentPosition}) {
     final bool isMousePointer = origin.kind == PointerDeviceKind.mouse;
-    final square = widget.offsetSquare(origin.localPosition);
+    // The pressed square, or the nearby piece the press was meant for.
+    final square =
+        _nearbyPressSquare != null
+            ? selected
+            : widget.offsetSquare(origin.localPosition);
     final piece = square != null ? pieces[square] : null;
     final feedbackSize =
         widget.squareSize *
@@ -1321,13 +1423,16 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// Tries to move the selected piece to [square]; if that is not possible but a
   /// movable piece sits on [square], selects it instead; otherwise clears the
   /// selection.
-  void _moveSelectedOrSelect(Square square) {
+  ///
+  /// Returns whether a move or premove was made.
+  bool _moveSelectedOrSelect(Square square) {
     final couldMove = _tryMoveOrPremoveTo(square);
     if (!couldMove && _isMovable(pieces[square])) {
       _setSelection(square);
     } else {
       _setSelection(null);
     }
+    return couldMove;
   }
 
   /// Starts following the pointer with a square target so the user can choose a
@@ -1365,6 +1470,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// Cancels the current gesture and stops current selection/drag.
   void _cancelGesture() {
     _clearTap();
+    _forgetNearbyPiece();
     _clearPointerSamples();
     _dragAvatar?.end();
     _dragAvatar = null;

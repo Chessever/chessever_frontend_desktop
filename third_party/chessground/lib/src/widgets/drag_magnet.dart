@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
 
@@ -26,6 +28,10 @@ class DragPointerSample {
 /// back towards the destination and can still be inside the radius.
 const double kDragMagnetSnapRadiusSquares = 0.85;
 
+/// The same distance for a release that was not a flick. A slow drop is a
+/// deliberate one, so it must be closer to the destination to snap onto it.
+const double kDragMagnetSlowSnapRadiusSquares = 0.7;
+
 /// How long before release the pointer trajectory is sampled to estimate
 /// flick velocity / the intent point.
 const Duration kDragIntentWindow = Duration(milliseconds: 140);
@@ -51,13 +57,20 @@ const double kDragIntentMaxPullbackSquares = 1.25;
 /// board-local "where did the user mean to drop this" point.
 @immutable
 class DragIntent {
-  const DragIntent(this.offset, {required this.isFast});
+  const DragIntent(
+    this.offset, {
+    required this.isFast,
+    this.velocity = Offset.zero,
+  });
 
   /// Board-local intent point. Equal to the release point for slow drags.
   final Offset offset;
 
   /// Whether the drag was fast enough for trajectory pullback to apply.
   final bool isFast;
+
+  /// Release velocity in logical pixels per second; zero for slow drags.
+  final Offset velocity;
 }
 
 /// Minimum sample age used to compute recent flick velocity, avoiding noisy
@@ -119,7 +132,11 @@ DragIntent dragIntentFor({
   if (pullback.distance > maxPullback) {
     pullback = pullback / pullback.distance * maxPullback;
   }
-  return DragIntent(releaseOffset - pullback, isFast: true);
+  return DragIntent(
+    releaseOffset - pullback,
+    isFast: true,
+    velocity: velocity,
+  );
 }
 
 /// Resolves the square a drag should land on.
@@ -229,4 +246,90 @@ Square? resolveDragDropSquare({
     }
   }
   return bestOvershoot ?? pointerSquare;
+}
+
+/// How far (in squares) outside a piece's square a press may land and still
+/// pick that piece up once the pointer drags.
+const double kPickupMagnetReachSquares = 0.4;
+
+/// How much closer (in squares, centre to centre) the picked-up piece must be
+/// than the next one. Below this the press is ambiguous and picks up nothing.
+const double kPickupMagnetClearSquares = 0.12;
+
+/// Travel (in squares) that turns a press beside a piece into a drag of it.
+const double kPickupMagnetDragSquares = 0.15;
+
+/// The grabbable piece a press at board-local [offset] on an empty square
+/// meant, or null when none is near enough or two are about as near.
+Square? resolvePickupSquare({
+  required Offset offset,
+  required Iterable<Square> grabbable,
+  required Offset Function(Square square) squareCenter,
+  required double squareSize,
+}) {
+  if (squareSize <= 0) return null;
+  Square? nearest;
+  var nearestDistance = double.infinity;
+  var secondDistance = double.infinity;
+  for (final square in grabbable) {
+    final delta = squareCenter(square) - offset;
+    final outside = Offset(
+      math.max(0, delta.dx.abs() / squareSize - 0.5),
+      math.max(0, delta.dy.abs() / squareSize - 0.5),
+    );
+    if (outside.distance > kPickupMagnetReachSquares) continue;
+    final distance = delta.distance / squareSize;
+    if (distance < nearestDistance) {
+      secondDistance = nearestDistance;
+      nearestDistance = distance;
+      nearest = square;
+    } else if (distance < secondDistance) {
+      secondDistance = distance;
+    }
+  }
+  final clear = secondDistance - nearestDistance >= kPickupMagnetClearSquares;
+  return clear ? nearest : null;
+}
+
+/// Speed (squares per second) a release needs to count as a flick that was
+/// let go a little short of its target.
+const double kShortFlickSpeedSquaresPerSecond = 6;
+
+/// How far (in squares) beyond the release a short flick may reach.
+const double kShortFlickReachSquares = 0.75;
+
+/// The valid destination a fast flick released short of was heading for, or
+/// null when the release was not fast or the target is not clear.
+///
+/// [velocity] is in logical pixels per second.
+Square? resolveShortFlick({
+  required Offset releaseOffset,
+  required Offset velocity,
+  required Set<Square> validDestinations,
+  required Offset Function(Square square) squareCenter,
+  required double squareSize,
+}) {
+  if (squareSize <= 0) return null;
+  final speed = velocity.distance / squareSize;
+  if (speed < kShortFlickSpeedSquaresPerSecond) return null;
+  final reach =
+      math.min(speed * kDragIntentLookback.inMicroseconds / 1e6,
+          kShortFlickReachSquares) *
+      squareSize;
+  final aim = releaseOffset + velocity / velocity.distance * reach;
+  Square? nearest;
+  var nearestDistance = double.infinity;
+  var secondDistance = double.infinity;
+  for (final destination in validDestinations) {
+    final distance = (squareCenter(destination) - aim).distance / squareSize;
+    if (distance < nearestDistance) {
+      secondDistance = nearestDistance;
+      nearestDistance = distance;
+      nearest = destination;
+    } else if (distance < secondDistance) {
+      secondDistance = distance;
+    }
+  }
+  final clear = secondDistance - nearestDistance >= kPickupMagnetClearSquares;
+  return clear && nearestDistance <= 0.6 ? nearest : null;
 }

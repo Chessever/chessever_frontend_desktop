@@ -110,6 +110,7 @@ class ChessboardSettings {
     this.pieceShiftMethod = PieceShiftMethod.either,
     this.moveOnRelease = false,
     this.enableDragMagnet = true,
+    this.enablePickupMagnet = false,
     this.canPromoteToKing = false,
   });
 
@@ -208,6 +209,15 @@ class ChessboardSettings {
   /// disabled, a release on any invalid square cancels the drag, as before.
   final bool enableDragMagnet;
 
+  /// Whether a drag that starts on an empty square just beside a movable piece
+  /// picks up that piece.
+  ///
+  /// A pointer that is still travelling when it is pressed often lands a hair
+  /// outside the square it aimed for. Only drags are affected: a click on the
+  /// empty square keeps its usual meaning. Nothing is picked up when two
+  /// pieces are about equally close.
+  final bool enablePickupMagnet;
+
   /// Whether the pawn can be promoted to a king (for example in Antichess).
   final bool canPromoteToKing;
 
@@ -250,6 +260,7 @@ class ChessboardSettings {
         other.pieceShiftMethod == pieceShiftMethod &&
         other.moveOnRelease == moveOnRelease &&
         other.enableDragMagnet == enableDragMagnet &&
+        other.enablePickupMagnet == enablePickupMagnet &&
         other.canPromoteToKing == canPromoteToKing &&
         other.drawShape == drawShape;
   }
@@ -280,6 +291,7 @@ class ChessboardSettings {
     pieceShiftMethod,
     moveOnRelease,
     enableDragMagnet,
+    enablePickupMagnet,
     canPromoteToKing,
     drawShape,
   ]);
@@ -309,6 +321,7 @@ class ChessboardSettings {
     PieceShiftMethod? pieceShiftMethod,
     bool? moveOnRelease,
     bool? enableDragMagnet,
+    bool? enablePickupMagnet,
     bool? canPromoteToKing,
     DrawShapeOptions? drawShape,
   }) {
@@ -340,6 +353,7 @@ class ChessboardSettings {
       pieceShiftMethod: pieceShiftMethod ?? this.pieceShiftMethod,
       moveOnRelease: moveOnRelease ?? this.moveOnRelease,
       enableDragMagnet: enableDragMagnet ?? this.enableDragMagnet,
+      enablePickupMagnet: enablePickupMagnet ?? this.enablePickupMagnet,
       canPromoteToKing: canPromoteToKing ?? this.canPromoteToKing,
       drawShape: drawShape ?? this.drawShape,
     );

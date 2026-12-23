@@ -637,6 +637,135 @@ void main() {
       }
     });
 
+    group('pickup magnet', () {
+      const magnet = ChessboardSettings(enablePickupMagnet: true);
+
+      /// Presses [from], moves in [steps] and releases at [to], both given in
+      /// squares from the top left corner of the board.
+      Future<void> drag(
+        WidgetTester tester,
+        Offset from,
+        Offset to, {
+        int steps = 4,
+        ChessboardSettings settings = magnet,
+        String fen = kInitialFEN,
+        int stepMs = 60,
+      }) async {
+        await tester.pumpWidget(
+          _TestApp(
+            key: UniqueKey(),
+            initialPlayerSide: PlayerSide.both,
+            fen: fen,
+            settings: settings,
+          ),
+        );
+        final board = tester.getTopLeft(find.byType(Chessboard));
+        final gesture = await tester.startGesture(
+          board + from * squareSize,
+          pointer: 7,
+          kind: PointerDeviceKind.mouse,
+        );
+        for (var i = 1; i <= steps; i++) {
+          await gesture.moveTo(
+            board + Offset.lerp(from, to, i / steps)! * squareSize,
+            timeStamp: Duration(milliseconds: i * stepMs),
+          );
+          await tester.pump();
+        }
+        if (steps == 0) {
+          // The browser delivered nothing between the press and the release.
+          await tester.sendEventToBinding(
+            PointerUpEvent(
+              pointer: 7,
+              kind: PointerDeviceKind.mouse,
+              position: board + to * squareSize,
+              timeStamp: const Duration(milliseconds: 20),
+            ),
+          );
+        } else {
+          await gesture.up(
+            timeStamp: Duration(milliseconds: steps * stepMs + 1),
+          );
+        }
+        await tester.pumpAndSettle();
+      }
+
+      Set<Square> pieces(WidgetTester tester) =>
+          _piecesPainter(tester).pieces.keys.toSet();
+
+      // The top edge of the e2 pawn's square is at y = 6.
+      testWidgets('a drag pressed just outside a piece moves it', (
+        tester,
+      ) async {
+        for (final steps in [4, 0]) {
+          await drag(
+            tester,
+            const Offset(4.5, 5.8),
+            const Offset(4.5, 4.5),
+            steps: steps,
+          );
+          expect(pieces(tester), contains(Square.e4), reason: '$steps moves');
+          expect(pieces(tester), isNot(contains(Square.e2)));
+        }
+      });
+
+      testWidgets('nothing moves without the magnet or out of reach', (
+        tester,
+      ) async {
+        await drag(
+          tester,
+          const Offset(4.5, 5.8),
+          const Offset(4.5, 4.5),
+          settings: const ChessboardSettings(),
+        );
+        expect(pieces(tester), contains(Square.e2));
+        await drag(tester, const Offset(4.5, 5.5), const Offset(4.5, 4.5));
+        expect(pieces(tester), contains(Square.e2));
+      });
+
+      testWidgets('a press between two pieces picks up neither', (
+        tester,
+      ) async {
+        await drag(tester, const Offset(5, 5.9), const Offset(4.5, 4.5));
+        expect(pieces(tester), containsAll([Square.e2, Square.f2]));
+      });
+
+      testWidgets('a click or a drop on the pressed square moves nothing', (
+        tester,
+      ) async {
+        for (final to in [const Offset(4.5, 5.8), const Offset(4.6, 5.3)]) {
+          await drag(tester, const Offset(4.5, 5.8), to);
+          expect(pieces(tester), contains(Square.e2), reason: '$to');
+          expect(pieces(tester), isNot(contains(Square.e3)), reason: '$to');
+        }
+      });
+
+      testWidgets('a press on the opponent piece picks up nothing', (
+        tester,
+      ) async {
+        // Kd1 stands right behind the black pawn and could take it.
+        await drag(
+          tester,
+          const Offset(3.5, 6.8),
+          const Offset(4.5, 6.5),
+          fen: '4k3/8/8/8/8/8/3p4/3K4 w - - 0 1',
+        );
+        expect(pieces(tester), containsAll([Square.d1, Square.d2]));
+      });
+
+      testWidgets('a fast flick let go inside its own square still plays', (
+        tester,
+      ) async {
+        const from = Offset(4.5, 6.5);
+        const to = Offset(4.5, 6.05);
+        await drag(tester, from, to, stepMs: 8);
+        expect(pieces(tester), contains(Square.e3));
+        // The same distance moved slowly is not a move.
+        await drag(tester, from, to, stepMs: 200);
+        expect(pieces(tester), contains(Square.e2));
+      });
+    });
+
     testWidgets('e2-e4 drag move', (WidgetTester tester) async {
       for (final settings in [
         const ChessboardSettings(),
@@ -674,7 +803,20 @@ void main() {
         // destination but within the magnet radius.
         final release =
             squareOffset(tester, Square.e4) + const Offset(0, -squareSize * 0.75);
-        await tester.dragFrom(e2, release - e2);
+        // The same release after a slow drag is a deliberate miss.
+        await tester.timedDragFrom(
+          e2,
+          release - e2,
+          const Duration(seconds: 3),
+        );
+        await tester.pumpAndSettle();
+        expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+
+        await tester.timedDragFrom(
+          e2,
+          release - e2,
+          const Duration(milliseconds: 60),
+        );
         await tester.pumpAndSettle();
 
         expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
