@@ -912,7 +912,7 @@ class _FolderRail extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            height: _kLibraryTopBarHeight,
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: context.chessColors.divider),
@@ -2380,6 +2380,10 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   }
 }
 
+/// Library Home's top bar and the sidebar's, side by side: one height, so
+/// the line under them runs straight across.
+const double _kLibraryTopBarHeight = 64.0;
+
 class _MyDatabasesHeader extends StatelessWidget {
   const _MyDatabasesHeader({
     required this.folders,
@@ -2453,7 +2457,7 @@ class _MyDatabasesHeader extends StatelessWidget {
     final canPublish = target != null && libraryFolderCanPublish(target);
     const importHint = 'Import PGN, compressed PGN, or ChessBase files';
     return Container(
-      height: 64,
+      height: _kLibraryTopBarHeight,
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
