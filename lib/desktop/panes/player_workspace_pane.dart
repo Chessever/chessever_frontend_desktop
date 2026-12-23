@@ -3528,21 +3528,98 @@ class _DownloadGamesView extends ConsumerWidget {
               onPress: onGoToAccounts,
             ),
           ),
-          for (final account in accounts)
-            _AccountRow(
-              key: ValueKey(account.identityKey),
-              source: account.source,
-              account: account,
-              operation: _operationForAccount(operations, account),
-              onDownload:
-                  onDownloadAccount == null
-                      ? null
-                      : () => onDownloadAccount!(account),
-              onCancel:
-                  () => unawaited(
-                    _runCancelAccountOperation(context, ref, account),
-                  ),
-            ),
+          if (!active && accounts.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: PageGrid.space5),
+              child: IntrinsicHeight(
+                child: Row(
+                  spacing: PageGrid.space4,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final account in accounts)
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(PageGrid.space5),
+                          decoration: BoxDecoration(
+                            color: context.chessColors.panel,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: context.chessColors.divider,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  _SourceIcon(source: account.source),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          account.source.label,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            color:
+                                                context.chessColors.foreground,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Text(
+                                          account.sourceIdentityLine,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color:
+                                                context.chessColors.secondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: PageGrid.space5),
+                              _SourcePreviewLines(account: account),
+                              const Spacer(),
+                              const SizedBox(height: PageGrid.space5),
+                              DesktopToolbarPillButton(
+                                label: 'Download games',
+                                icon: Icons.download_rounded,
+                                tone: DesktopToolbarPillTone.primary,
+                                onPress:
+                                    onDownloadAccount == null
+                                        ? null
+                                        : () => onDownloadAccount!(account),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else
+            for (final account in accounts)
+              _AccountRow(
+                key: ValueKey(account.identityKey),
+                source: account.source,
+                account: account,
+                operation: _operationForAccount(operations, account),
+                onDownload:
+                    onDownloadAccount == null
+                        ? null
+                        : () => onDownloadAccount!(account),
+                onCancel:
+                    () => unawaited(
+                      _runCancelAccountOperation(context, ref, account),
+                    ),
+              ),
         ],
       ),
     );
