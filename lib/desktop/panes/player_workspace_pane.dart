@@ -5333,6 +5333,17 @@ Future<void> _showManualPgnDialog(BuildContext context, WidgetRef ref) {
   );
 }
 
+/// forui paints a dialog in the page's own colour, darker than the dimmed page
+/// behind it. The panel colour and a hairline give it an edge.
+FDialogStyle _prepDialogStyle(BuildContext context, FDialogStyle style) =>
+    style.copyWith(
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: context.chessColors.divider),
+      ),
+    );
+
 class _AddAccountChoiceDialog extends StatelessWidget {
   const _AddAccountChoiceDialog({
     required this.animation,
@@ -5354,6 +5365,7 @@ class _AddAccountChoiceDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (context, _) {
@@ -5565,6 +5577,7 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
       builder: (context, _) {
@@ -5680,6 +5693,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
             ? 'Remove ${source.label}'
             : 'Remove ${currentAccount.sourceIdentityLine}';
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 430),
       builder: (context, _) {
@@ -5762,6 +5776,7 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
             ? account.displayName!.trim()
             : account.username.trim();
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 450),
       builder: (context, _) {
@@ -5882,6 +5897,7 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 480),
       builder: (context, _) {
@@ -5968,6 +5984,7 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 450),
       builder: (context, _) {
@@ -6100,6 +6117,7 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 480),
       builder: (context, _) {
@@ -6338,6 +6356,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
     final okCount = _okCount;
     final canSubmit = okCount > 0 && !_anyValidating && !_saving;
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (context, _) {
@@ -7203,6 +7222,7 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
     );
     final lockedFideId = _lockedFideId;
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 620, maxHeight: 640),
       builder: (context, _) {
