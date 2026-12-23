@@ -1898,7 +1898,7 @@ class _ProfileHeader extends ConsumerWidget {
       if (country.isNotEmpty) country.toUpperCase(),
       if (fide.isNotEmpty) 'FIDE $fide',
       for (final m in metrics) m.text,
-    ].join('   ·   ');
+    ].join('  ·  ');
     final identity = Row(
       children: [
         if (onBack != null) ...[
@@ -1909,8 +1909,8 @@ class _ProfileHeader extends ConsumerWidget {
           ),
           const SizedBox(width: 14),
         ],
-        _PlayerAvatar(player: player, size: 44),
-        const SizedBox(width: 12),
+        _PlayerAvatar(player: player, size: 52),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1929,15 +1929,16 @@ class _ProfileHeader extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.chessColors.foreground,
-                        fontSize: 20,
+                        fontSize: 24,
+                        height: 1.2,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.45,
+                        letterSpacing: -0.5,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               Row(
                 children: [
                   if (country.isNotEmpty) ...[
