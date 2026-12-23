@@ -70,21 +70,24 @@ class PremiumTone {
           emphasis: colors.accent,
           deal: colors.highlight,
         )
-        : const PremiumTone(
-          accent: Color(0xFF2CC4F2),
-          onAccent: Color(0xFF06202B),
-          ink: Colors.white,
-          quiet: Color(0xFFB9C6CF),
-          tile: Color(0x12FFFFFF),
-          edge: Color(0x00FFFFFF),
-          plot: Color(0x47000000),
-          track: Color(0x1AFFFFFF),
-          selected: Colors.white,
-          onSelected: Color(0xFF0B1A24),
-          emphasis: Color(0xFFBFEFFC),
-          deal: Color(0xFFF6C37A),
-        );
+        : scene;
   }
+
+  /// On a [PremiumScene], which is dark in both themes.
+  static const scene = PremiumTone(
+    accent: Color(0xFF2CC4F2),
+    onAccent: Color(0xFF06202B),
+    ink: Colors.white,
+    quiet: Color(0xFFB9C6CF),
+    tile: Color(0x12FFFFFF),
+    edge: Color(0x00FFFFFF),
+    plot: Color(0x47000000),
+    track: Color(0x1AFFFFFF),
+    selected: Colors.white,
+    onSelected: Color(0xFF0B1A24),
+    emphasis: Color(0xFFBFEFFC),
+    deal: Color(0xFFF6C37A),
+  );
 
   /// The sale's colours, matching the site's holiday strip.
   factory PremiumTone.holiday(BuildContext context) =>
@@ -417,12 +420,26 @@ class _BenefitPreview extends StatelessWidget {
         ),
       ],
     ),
-    PremiumBenefit.openings => PremiumMoveBars(
-      tone: tone,
-      bars: [
-        const PremiumMoveBar('e4', 52, 37),
-        const PremiumMoveBar('d4', 31, 55),
-        if (large) const PremiumMoveBar('Nf3', 43, 46),
+    PremiumBenefit.openings => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        // One player's results, which are nothing like everyone's.
+        Text(
+          'In Javokhir Sindarov’s games',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: _small,
+        ),
+        PremiumMoveBars(
+          tone: tone,
+          gap: large ? 6 : 4,
+          bars: [
+            const PremiumMoveBar('e4', 52, 37),
+            const PremiumMoveBar('d4', 31, 55),
+            if (large) const PremiumMoveBar('Nf3', 43, 46),
+          ],
+        ),
       ],
     ),
     PremiumBenefit.preparation => Column(

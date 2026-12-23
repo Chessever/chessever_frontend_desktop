@@ -4,6 +4,7 @@ import 'package:forui/forui.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_scene.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -75,7 +76,9 @@ class WebPremiumPaywall extends StatelessWidget {
   Widget build(BuildContext context) {
     final tone = PremiumTone.of(context);
     final light = context.chessColors.isLight;
-    final showcase = light ? const Color(0xFFEDF5FB) : const Color(0xFF16263F);
+    final scene = PremiumScene.forReason(reason);
+    // On the scene the cards need a little more body to stay readable.
+    final onScene = PremiumTone.scene.copyWith(tile: const Color(0x21FFFFFF));
     final offer = light ? Colors.white : const Color(0xFF0F1A2C);
     final line = light ? tone.edge : const Color(0xFF2C3B57);
     final benefits = _benefits;
@@ -108,23 +111,29 @@ class WebPremiumPaywall extends StatelessWidget {
                 emphasis == null ? headline : '$headline,',
                 second: emphasis,
                 size: wide ? 42 : (narrow ? 32 : 36),
-                color: tone.ink,
-                emphasis: tone.emphasis,
+                color: onScene.ink,
+                emphasis: onScene.emphasis,
               ),
             ),
             if (capacity != null) ...[
               const SizedBox(height: 14),
-              _Capacity(capacity!, light: light),
+              _Capacity(capacity!),
             ],
             if (detail != null) ...[
               const SizedBox(height: 10),
               Text(
                 detail!,
-                style: TextStyle(color: tone.quiet, fontSize: 14, height: 1.45),
+                style: TextStyle(
+                  color: onScene.quiet,
+                  fontSize: 14,
+                  height: 1.45,
+                ),
               ),
             ],
           ],
         );
+        // The pieces stand above the headline, unless the window is short.
+        final tall = MediaQuery.sizeOf(context).height >= 760;
         final body =
             wide
                 ? IntrinsicHeight(
@@ -133,25 +142,41 @@ class WebPremiumPaywall extends StatelessWidget {
                     children: [
                       Expanded(
                         flex: 584,
-                        child: ColoredBox(
-                          color: showcase,
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(inset, 26, inset, 24),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 20,
-                              children: [
-                                heading,
-                                PremiumBenefitGrid(
-                                  benefits: benefits,
-                                  tone: tone,
-                                  columns: 2,
-                                ),
-                                PremiumChecks(checks.toList(), tone: tone),
-                              ],
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: PremiumSceneBackdrop(
+                                scene,
+                                lift: tall ? .26 : .32,
+                                fadeFrom: tall ? 90 : 10,
+                                fadeTo: tall ? 270 : 150,
+                                veil: .88,
+                              ),
                             ),
-                          ),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                inset,
+                                tall ? 226 : 112,
+                                inset,
+                                24,
+                              ),
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 20,
+                                children: [
+                                  heading,
+                                  PremiumBenefitGrid(
+                                    benefits: benefits,
+                                    tone: onScene,
+                                    columns: 2,
+                                  ),
+                                  PremiumChecks(checks.toList(), tone: onScene),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       Expanded(
@@ -161,6 +186,9 @@ class WebPremiumPaywall extends StatelessWidget {
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(inset, 28, inset, 16),
                             child: Column(
+                              // Beside a taller scene the offer sits in the
+                              // middle, not above an empty half.
+                              mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [...children, ...footer],
                             ),
@@ -172,37 +200,63 @@ class WebPremiumPaywall extends StatelessWidget {
                 )
                 : ColoredBox(
                   color: offer,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(inset, 18, inset, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        heading,
-                        const SizedBox(height: 16),
-                        // A phone browser shows about 550 to 750 px. The price
-                        // and its button come first so neither is cut off.
-                        ...children,
-                        const SizedBox(height: 14),
-                        PremiumBenefitGrid(
-                          benefits: benefits,
-                          // Cards on the offer's own surface need their fill.
-                          tone: light ? tone.copyWith(tile: showcase) : tone,
-                          columns:
-                              MediaQuery.textScalerOf(context).scale(14) > 20
-                                  ? 1
-                                  : 2,
-                          brief: true,
-                          gap: 8,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Stack(
+                        children: [
+                          Positioned.fill(
+                            child: PremiumSceneBackdrop(
+                              scene,
+                              lift: .31,
+                              fadeFrom: 8,
+                              fadeTo: 118,
+                              veil: .86,
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(inset, 84, inset, 16),
+                            child: heading,
+                          ),
+                        ],
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(inset, 14, inset, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // A phone browser shows about 550 to 750 px. The price
+                            // and its button come first so neither is cut off.
+                            ...children,
+                            const SizedBox(height: 14),
+                            PremiumBenefitGrid(
+                              benefits: benefits,
+                              // Cards on the offer's own surface need their fill.
+                              tone:
+                                  light
+                                      ? tone.copyWith(
+                                        tile: const Color(0xFFEDF5FB),
+                                      )
+                                      : tone,
+                              columns:
+                                  MediaQuery.textScalerOf(context).scale(14) >
+                                          20
+                                      ? 1
+                                      : 2,
+                              brief: true,
+                              gap: 8,
+                            ),
+                            const SizedBox(height: 12),
+                            PremiumChecks(
+                              checks.take(2).toList(),
+                              tone: tone,
+                              alignment: WrapAlignment.center,
+                            ),
+                            ...footer,
+                          ],
                         ),
-                        const SizedBox(height: 12),
-                        PremiumChecks(
-                          checks.take(2).toList(),
-                          tone: tone,
-                          alignment: WrapAlignment.center,
-                        ),
-                        ...footer,
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 );
         return DecoratedBox(
@@ -240,16 +294,15 @@ class WebPremiumPaywall extends StatelessWidget {
 
 /// The used-up free allowance, in the paywall's own words.
 class _Capacity extends StatelessWidget {
-  const _Capacity(this.text, {required this.light});
+  const _Capacity(this.text);
 
   final String text;
-  final bool light;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
     decoration: BoxDecoration(
-      color: light ? Colors.white : const Color(0xFFF4F8FA),
+      color: const Color(0xFFF4F8FA),
       borderRadius: BorderRadius.circular(14),
       border: Border.all(color: const Color(0xFFD9E3EA)),
     ),
@@ -419,15 +472,26 @@ class WebPremiumAdOffer extends StatelessWidget {
   final String? message;
 
   @override
-  Widget build(BuildContext context) => FTheme(
+  Widget build(BuildContext context) => _row(context, PremiumTone.of(context));
+
+  Widget _row(BuildContext context, PremiumTone tone) => FTheme(
     data: context.chessColors.forui,
     child: Padding(
       padding: const EdgeInsets.only(top: 8),
       child: FButton.raw(
-        style: desktopDialogButtonStyle(
-          context,
-          tone: DesktopDialogButtonTone.secondary,
-          radius: 11,
+        style: FButtonStyle.ghost(
+          (style) => style.copyWith(
+            decoration: FWidgetStateMap({
+              WidgetState.hovered | WidgetState.focused: BoxDecoration(
+                color: tone.track,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              WidgetState.any: BoxDecoration(
+                color: tone.plot,
+                borderRadius: BorderRadius.circular(16),
+              ),
+            }),
+          ),
         ),
         onPress: onPress,
         child: Padding(

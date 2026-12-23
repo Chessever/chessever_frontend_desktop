@@ -22,6 +22,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
+import 'package:chessever/web/premium_return_memory.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
@@ -53,10 +54,14 @@ class SitePremiumPlans extends StatelessWidget {
   const SitePremiumPlans({
     super.key,
     this.initialInterval,
+    this.canceled = false,
     required this.document,
     required this.onLink,
   });
   final String? initialInterval;
+
+  /// Stripe itself sent the reader back from an unpaid checkout.
+  final bool canceled;
   final SitePageDocument document;
   final SiteHrefHandler onLink;
 
@@ -66,6 +71,7 @@ class SitePremiumPlans extends StatelessWidget {
           ? const _StorePremiumPlans()
           : _WebsitePremiumPlans(
             initialInterval: initialInterval,
+            canceled: canceled,
             document: document,
             onLink: onLink,
           );
@@ -114,10 +120,12 @@ class _StorePremiumPlans extends StatelessWidget {
 class _WebsitePremiumPlans extends ConsumerStatefulWidget {
   const _WebsitePremiumPlans({
     this.initialInterval,
+    required this.canceled,
     required this.document,
     required this.onLink,
   });
   final String? initialInterval;
+  final bool canceled;
   final SitePageDocument document;
   final SiteHrefHandler onLink;
 
@@ -134,6 +142,12 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   bool _busy = false;
   bool _signingIn = false;
   String? _problem;
+
+  /// The reader is back from Stripe without having paid as far as this page
+  /// knows.
+  bool _leftCheckout = false;
+  ({String path, String? title})? _cameFrom;
+  Timer? _leaving;
   PremiumAttribution _attribution = readPremiumAttribution();
   Timer? _cutoff;
   Timer? _priceRetry;
@@ -146,6 +160,8 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   void initState() {
     super.initState();
     final pending = takePendingPremiumPlan();
+    _leftCheckout = takePremiumCheckout() != null;
+    _cameFrom = readPremiumReturn();
     for (final plan in _Plan.values) {
       if (plan.interval == (widget.initialInterval ?? pending)) {
         _plan = plan;
@@ -159,6 +175,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
         _retryPrices();
       },
       onShow: () {
+        _stopLeaving();
         _retryPrices();
         _retrySeats();
       },
@@ -326,6 +343,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       _problem = null;
     });
     WebEvent.planSelect.track(WebPlacement.premium);
+    var leaving = false;
     try {
       if (_signingIn) {
         rememberPendingPremiumPlan(interval);
@@ -364,6 +382,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       )) {
         return;
       }
+      leaving = true;
     } on PremiumTrialRefused catch (refused) {
       clearPendingPremiumPlan();
       if (mounted) {
@@ -386,13 +405,25 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
                 : PremiumCheckoutProblem.unavailable.message;
       }
     } finally {
-      if (mounted) {
+      if (mounted && leaving) {
+        // This tab is loading Stripe: a live button would start another
+        // checkout. It comes back if the page does not leave after all.
+        _leaving?.cancel();
+        _leaving = Timer(const Duration(seconds: 20), _stopLeaving);
+      } else if (mounted) {
         setState(() {
           _busy = false;
           _signingIn = false;
         });
       }
     }
+  }
+
+  void _stopLeaving() {
+    if (_leaving == null) return;
+    _leaving?.cancel();
+    _leaving = null;
+    if (mounted) setState(() => _busy = false);
   }
 
   /// Checkout never waits for the quote. The checkout service prices the
@@ -406,6 +437,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   @override
   void dispose() {
     _cutoff?.cancel();
+    _leaving?.cancel();
     _priceRetry?.cancel();
     _seatsRetry?.cancel();
     _lifecycle.dispose();
@@ -531,6 +563,16 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_leftCheckout && buying) ...[
+          _LeftCheckout(
+            canceled: widget.canceled,
+            plan: _plan.title,
+            cameFrom: _cameFrom,
+            tone: tone,
+            onBack: (path) => widget.onLink(path),
+          ),
+          const SizedBox(height: 18),
+        ],
         if (notice case (final text, final left)) ...[
           Row(
             children: [
@@ -827,6 +869,73 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       ],
     );
   }
+}
+
+/// Back from Stripe without a purchase: what happened, and the way back.
+class _LeftCheckout extends StatelessWidget {
+  const _LeftCheckout({
+    required this.canceled,
+    required this.plan,
+    required this.cameFrom,
+    required this.tone,
+    required this.onBack,
+  });
+
+  final bool canceled;
+  final String plan;
+  final ({String path, String? title})? cameFrom;
+  final PremiumTone tone;
+  final ValueChanged<String> onBack;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+      decoration: BoxDecoration(
+        color: tone.plot,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            canceled
+                ? 'You left checkout. You were not charged.'
+                : 'Your checkout is not finished.',
+            style: TextStyle(
+              color: tone.ink,
+              fontSize: 15,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Text(
+            '$plan is still selected.',
+            style: TextStyle(color: tone.quiet, fontSize: 14, height: 1.45),
+          ),
+          if (cameFrom case final from?)
+            DesktopKeyboardAction(
+              label: from.title == null ? 'Go back' : 'Back to ${from.title}',
+              focusRingRadius: 4,
+              onPress: () => onBack(from.path),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(
+                  from.title == null ? 'Go back' : 'Back to ${from.title}',
+                  style: TextStyle(
+                    color: context.chessColors.accent,
+                    fontSize: 14,
+                    height: 1.4,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// A quiet action beside the one that buys a plan.

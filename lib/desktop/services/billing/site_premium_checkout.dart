@@ -10,6 +10,7 @@ import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
+import 'package:chessever/web/premium_return_memory.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -153,7 +154,7 @@ class SitePremiumCheckout {
             'interval': interval,
             'return_to': 'web',
             'currency': 'usd',
-            'cancel_url': 'https://chessever.com/premium',
+            'cancel_url': 'https://chessever.com/premium?checkout=canceled',
             if (saleCode != null && interval != 'lifetime' && !applied.hasPromo)
               'promo_code': saleCode.toLowerCase(),
             ...applied.checkoutFields,
@@ -246,6 +247,7 @@ Future<bool> openSitePremiumCheckout({
   }
   // Cancel and browser Back can restore the selected plan, never an action.
   rememberPendingPremiumPlan(interval);
+  rememberPremiumCheckout(interval);
   WebEvent.beginCheckout.track(WebPlacement.premium);
   if (!await checkout.open(url)) throw PremiumCheckoutProblem.unavailable;
   return true;

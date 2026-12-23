@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
 import 'package:chessever/desktop/services/billing/premium_trial.dart';
@@ -277,6 +278,26 @@ class DesktopBillingService {
     return session;
   }
 
+  /// Where Stripe sends a desktop buyer: a page of ours that opens the app.
+  /// A bare app link would leave them on Stripe's page if the browser asks
+  /// first or blocks it. A development build has no such page, so it keeps
+  /// its own link.
+  static Map<String, String> desktopReturnUrls({bool? release}) {
+    const identity = DesktopBuildIdentity.current;
+    const session = 'session_id={CHECKOUT_SESSION_ID}';
+    if (!(release ?? identity.isRelease)) {
+      return {
+        'success_url': '${identity.urlScheme}://billing/success?$session',
+        'cancel_url': '${identity.urlScheme}://billing/cancel',
+      };
+    }
+    const page = 'https://chessever.com/thank-you';
+    return {
+      'success_url': '$page?$session&return_to=app',
+      'cancel_url': '$page?canceled=1&return_to=app',
+    };
+  }
+
   Future<DesktopCheckoutSession> _createCheckoutSession({
     required String authToken,
     required int tier,
@@ -297,6 +318,7 @@ class DesktopBillingService {
         if (!_web) 'tier': tier,
         'interval': interval,
         'return_to': _web ? 'web' : 'desktop',
+        if (!_web) ...desktopReturnUrls(),
         if (trialDays > 0) 'expected_trial_days': trialDays,
       }),
     );

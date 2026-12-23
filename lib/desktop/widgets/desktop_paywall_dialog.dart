@@ -22,12 +22,17 @@ import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_checkout_waiting.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_welcome.dart';
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
+import 'package:chessever/web/premium_return_memory.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
@@ -187,15 +192,9 @@ Future<bool> _presentPaywall(
   );
   await showDesktopModal<void>(
     context,
-    maxWidth: kIsWeb || !isMacAppStore ? WebPremiumPaywall.maxWidth : 480,
-    maxHeight:
-        (kIsWeb || !isMacAppStore)
-            ? WebPremiumPaywall.maxHeight(MediaQuery.sizeOf(context).height)
-            : null,
-    shape:
-        (kIsWeb || !isMacAppStore)
-            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))
-            : null,
+    maxWidth: WebPremiumPaywall.maxWidth,
+    maxHeight: WebPremiumPaywall.maxHeight(MediaQuery.sizeOf(context).height),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     builder:
         (_) => DesktopPaywallView(
           decision: decision,
@@ -210,7 +209,23 @@ Future<bool> _presentPaywall(
     account: session.account,
     reason: decision.reason,
   );
-  if (!verified) return false;
+  final purchases = PremiumPurchases.instance;
+  if (!verified) {
+    // The payment may still arrive with this paywall closed. The window's
+    // host then welcomes the reader and takes them on from here.
+    purchases.of(session.account)?.resume ??= resume;
+    return false;
+  }
+  if (container.read(subscriptionProvider).isSubscribed &&
+      purchases.complete(session.account) != null &&
+      context.mounted) {
+    unawaited(purchases.bringToFront?.call());
+    final goOn = await showPremiumWelcome(
+      context,
+      resumes: resume != null || accessContext != null,
+    );
+    if (!goOn) return false;
+  }
   if (resume != null && (resume.stillMatches?.call() ?? true)) {
     DesktopAccessAnalytics.continuationResumed(
       decision,
@@ -314,6 +329,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   bool _closing = false;
   String? _error;
 
+  /// What the browser is asking the reader to pay for, while it does.
+  ({DesktopCheckoutSession session, String plan})? _checkout;
+  bool _checkingPayment = false;
+  bool _slowPayment = false;
+  bool _polling = false;
+  String? _notice;
+  StreamSubscription<PremiumCheckoutReturn>? _returns;
+  Timer? _leaving;
+  late final AppLifecycleListener _lifecycle;
+
   Timer? _declineTimer;
   StreamSubscription<EntitlementSnapshot>? _pollSub;
 
@@ -322,11 +347,17 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     super.initState();
     WebEvent.paywallView.track(WebPlacement.premium);
     _needsSignIn = widget.decision.outcome == DesktopAccess.accountRequired;
+    _returns = PremiumCheckoutReturns.instance.stream.listen(_onReturn);
+    // The browser's Back button can restore this page as it was left.
+    _lifecycle = AppLifecycleListener(onShow: _stopLeaving);
   }
 
   @override
   void dispose() {
     _declineTimer?.cancel();
+    _leaving?.cancel();
+    _lifecycle.dispose();
+    unawaited(_returns?.cancel());
     unawaited(_pollSub?.cancel());
     super.dispose();
   }
@@ -547,8 +578,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       surface: widget.surface,
       interval: _interval,
     );
+    rememberPremiumReturn();
+    var leaving = false;
     try {
-      await openSitePremiumCheckout(
+      leaving = await openSitePremiumCheckout(
         checkout: checkout,
         account: account,
         interval: _interval,
@@ -580,11 +613,26 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 : PremiumCheckoutProblem.unavailable.message;
       }
     } finally {
-      if (mounted) setState(() => _phase = _PaywallPhase.idle);
+      if (mounted && leaving) {
+        // This tab is loading Stripe. A live button would start another
+        // checkout; it only comes back if the page does not leave.
+        _leaving?.cancel();
+        _leaving = Timer(const Duration(seconds: 20), _stopLeaving);
+      } else if (mounted) {
+        setState(() => _phase = _PaywallPhase.idle);
+      }
     }
   }
 
+  void _stopLeaving() {
+    if (_leaving == null) return;
+    _leaving?.cancel();
+    _leaving = null;
+    if (mounted) setState(() => _phase = _PaywallPhase.idle);
+  }
+
   void _openPlansInApp() {
+    rememberPremiumReturn();
     WebEvent.premiumClick.track(WebPlacement.premium);
     DesktopAccessAnalytics.upgradeStarted(
       widget.decision,
@@ -630,13 +678,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     );
     final trialDays =
         ref.read(premiumTrialProvider).valueOrNull?.daysFor(_interval) ?? 0;
+    final account = ref.read(desktopEntitlementProvider).accountId;
+    final plan = '$_interval:$trialDays:${pricing.pricing.tier}';
     final DesktopCheckoutSession created;
     try {
-      created = await DesktopBillingService.instance.createCheckoutSession(
-        tier: pricing.pricing.tier,
-        interval: _interval,
-        trialDays: trialDays,
-      );
+      final open =
+          account == null
+              ? null
+              : PremiumPurchases.instance.openCheckout(account, plan);
+      created =
+          open ??
+          await DesktopBillingService.instance.createCheckoutSession(
+            tier: pricing.pricing.tier,
+            interval: _interval,
+            trialDays: trialDays,
+          );
     } on PremiumTrialRefused catch (refused) {
       if (mounted) {
         _refuseTrial();
@@ -662,6 +718,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       return;
     }
     if (!mounted) return;
+    if (account != null) {
+      PremiumPurchases.instance.checkoutOpened(account, plan, created);
+    }
+    final amount =
+        _interval == 'year'
+            ? pricing.pricing.annualAmount
+            : pricing.pricing.monthlyAmount;
+    final name = _interval == 'year' ? 'Annual' : 'Monthly';
+    _checkout = (
+      session: created,
+      plan:
+          trialDays > 0
+              ? '$name, $trialDays days free'
+              : '$name, ${DesktopPricing.formatAmount(amount, pricing.currencyCode)}',
+    );
     await _openSessionAndPoll(created);
   }
 
@@ -687,16 +758,26 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if (!mounted) return;
     setState(() {
       _phase = _PaywallPhase.awaitingCheckout;
+      _slowPayment = false;
+      _notice = null;
     });
     if (created.trialDays > 0) _watchForDecline();
-    await _pollSub?.cancel();
+    // Opening the page again joins the check that is already running.
+    if (_polling) return;
+    _polling = true;
     _pollSub = DesktopBillingService.instance
         .pollAfterCheckout(created.authToken)
         .listen(
           (entry) {
             // The poll is a hint, not proof. Re-read the notifier; the live
             // decision closes the dialog once IT says Premium is active.
-            if (entry.isActive) unawaited(_refresh());
+            if (entry.isActive) unawaited(_readMembership());
+          },
+          onDone: () {
+            _polling = false;
+            if (mounted && _phase == _PaywallPhase.awaitingCheckout) {
+              setState(() => _slowPayment = true);
+            }
           },
           onError: (Object _) {
             DesktopAccessAnalytics.operationalError(
@@ -707,6 +788,62 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
             );
           },
         );
+  }
+
+  Future<bool> _readMembership() async {
+    try {
+      final entry = await DesktopSubscriptionNotifier.current
+          ?.refreshFromBackend(forceSessionRefresh: true);
+      return entry?.isActive == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _checkPayment() async {
+    if (_checkingPayment) return;
+    setState(() {
+      _checkingPayment = true;
+      _notice = null;
+    });
+    final active = await _readMembership();
+    if (!mounted) return;
+    setState(() {
+      _checkingPayment = false;
+      if (!active) {
+        _notice =
+            'No payment has reached us yet. It can take a minute after you pay.';
+      }
+    });
+  }
+
+  /// The same checkout again, never a second one beside it.
+  Future<void> _reopenCheckout() async {
+    final open = _checkout;
+    if (open == null) return _backToPlans();
+    await _openSessionAndPoll(open.session);
+  }
+
+  void _backToPlans({String? notice}) {
+    // The check goes on: the page in the browser can still be paid.
+    _declineTimer?.cancel();
+    setState(() {
+      _phase = _PaywallPhase.idle;
+      _slowPayment = false;
+      _notice = notice;
+      _error = null;
+    });
+  }
+
+  void _onReturn(PremiumCheckoutReturn value) {
+    if (!mounted || _phase != _PaywallPhase.awaitingCheckout) return;
+    switch (value) {
+      case PremiumCheckoutReturn.paid:
+        unawaited(_checkPayment());
+      case PremiumCheckoutReturn.canceled:
+        // Stripe's own way back from a page that was not paid.
+        _backToPlans(notice: 'You left checkout. You were not charged.');
+    }
   }
 
   /// A trial can end right after checkout, when its card has had one before.
@@ -723,6 +860,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       if (reason == null || !mounted || !timer.isActive) return;
       timer.cancel();
       await _pollSub?.cancel();
+      _polling = false;
       if (!mounted) return;
       _refuseTrial();
       setState(() {
@@ -764,9 +902,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       context: widget.accessContext,
     );
 
-    if ((kIsWeb || !isMacAppStore) &&
-        (shown.outcome == DesktopAccess.premiumRequired ||
-            shown.outcome == DesktopAccess.quotaExceeded)) {
+    if (shown.outcome == DesktopAccess.premiumRequired ||
+        shown.outcome == DesktopAccess.quotaExceeded) {
       final general =
           copy.planTitle == null && copy.title == 'Choose your plan';
       return WebPremiumPaywall(
@@ -779,6 +916,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         footer: _pricingFooter(),
         children: [
           ..._pricingBody(),
+          if (_planNotice(entitlement.accountId) case final notice?) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                notice,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 13.5,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ],
           // Beside the button that failed, not below everything else.
           if (_error != null) ...[
             const SizedBox(height: 10),
@@ -858,6 +1010,22 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     );
   }
 
+  /// What to know before pressing the plan button again.
+  String? _planNotice(String? account) {
+    if (_phase != _PaywallPhase.idle) return null;
+    final trial = ref.read(premiumTrialProvider).valueOrNull;
+    final tier = ref.read(desktopPricingProvider).valueOrNull?.pricing.tier;
+    final other = PremiumPurchases.instance.hasOtherCheckout(
+      account,
+      '$_interval:${trial?.daysFor(_interval) ?? 0}:$tier',
+    );
+    return _notice ??
+        (other
+            ? 'Another plan’s payment page is still open in your browser. '
+                'Close it, so you only pay once.'
+            : null);
+  }
+
   Widget _adOffer(DesktopEntitlementSnapshot entitlement) {
     if (!entitlement.hasPermanentAccount) {
       return WebPremiumAdOffer(
@@ -914,24 +1082,26 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
 
   List<Widget> _pricingBody() {
     if (!kIsWeb && isMacAppStore) {
-      return [MacAppStorePlans(onAccountBound: widget.onAccountBound)];
+      return [
+        MacAppStorePlans(
+          onAccountBound: widget.onAccountBound,
+          // The paywall lists them beside the plans.
+          benefits: false,
+        ),
+      ];
     }
     final pricingState = ref.watch(desktopPricingProvider);
     final pricing = pricingState.valueOrNull;
     if (_phase == _PaywallPhase.awaitingCheckout) {
       return [
-        const _Progress(
-          label: 'Finish checkout in your browser. This updates on its own.',
-        ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: DesktopDialogButton(
-            label: 'I have paid, refresh',
-            tone: DesktopDialogButtonTone.primary,
-            icon: Icons.refresh_rounded,
-            onPress: _phase == _PaywallPhase.refreshing ? null : _refresh,
-          ),
+        PremiumCheckoutWaiting(
+          plan: _checkout?.plan ?? 'Premium',
+          checking: _checkingPayment,
+          slow: _slowPayment,
+          message: _notice,
+          onReopen: () => unawaited(_reopenCheckout()),
+          onCheck: () => unawaited(_checkPayment()),
+          onBack: _backToPlans,
         ),
       ];
     }
@@ -1285,6 +1455,70 @@ class DesktopPaywallHost extends ConsumerStatefulWidget {
 class _DesktopPaywallHostState extends ConsumerState<DesktopPaywallHost> {
   VoidCallback? _unregister;
   ProviderContainer? _container;
+  StreamSubscription<PremiumCheckoutReturn>? _returns;
+  bool _awaitingPayment = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _returns = PremiumCheckoutReturns.instance.stream.listen(_onReturn);
+  }
+
+  bool get _paywallOpen => _pendingDesktopPaywalls.containsKey(_container);
+
+  /// A return from Stripe that no open paywall is waiting for.
+  void _onReturn(PremiumCheckoutReturn value) {
+    final container = _container;
+    if (!mounted || container == null || _paywallOpen) return;
+    final account = container.read(desktopEntitlementProvider).accountId;
+    if (PremiumPurchases.instance.of(account) == null) return;
+    switch (value) {
+      case PremiumCheckoutReturn.canceled:
+        final shown = widget.navigatorKey.currentContext;
+        if (shown != null && shown.mounted) {
+          showDesktopToast(shown, 'You left checkout. You were not charged.');
+        }
+      case PremiumCheckoutReturn.paid:
+        unawaited(_awaitPayment(account));
+    }
+  }
+
+  /// Stripe's page returns a moment before the membership is written.
+  Future<void> _awaitPayment(String? account) async {
+    if (_awaitingPayment) return;
+    _awaitingPayment = true;
+    try {
+      for (var tries = 0; tries < 30 && mounted; tries++) {
+        if (PremiumPurchases.instance.of(account) == null) return;
+        await DesktopSubscriptionNotifier.current?.refreshFromBackend(
+          forceSessionRefresh: tries == 0,
+        );
+        await Future<void>.delayed(const Duration(seconds: 4));
+      }
+    } finally {
+      _awaitingPayment = false;
+    }
+  }
+
+  /// Premium arrived with the paywall closed: welcome the reader and take
+  /// them to what they wanted, if it is still on screen.
+  Future<void> _welcome() async {
+    final container = _container;
+    final shown = widget.navigatorKey.currentContext;
+    if (container == null || _paywallOpen || shown == null || !shown.mounted) {
+      return;
+    }
+    final purchases = PremiumPurchases.instance;
+    final bought = purchases.complete(
+      container.read(desktopEntitlementProvider).accountId,
+    );
+    if (bought == null) return;
+    final resume = bought.resume;
+    bool matches() => resume != null && (resume.stillMatches?.call() ?? true);
+    unawaited(purchases.bringToFront?.call());
+    final goOn = await showPremiumWelcome(shown, resumes: matches());
+    if (goOn && matches()) await resume!.run();
+  }
 
   @override
   void didChangeDependencies() {
@@ -1316,11 +1550,18 @@ class _DesktopPaywallHostState extends ConsumerState<DesktopPaywallHost> {
   @override
   void dispose() {
     _unregister?.call();
+    unawaited(_returns?.cancel());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(desktopWindowRoleProvider) == DesktopWindowRole.main) {
+      ref.listen<SubscriptionState>(subscriptionProvider, (_, next) {
+        // After this change has reached the providers built on it.
+        if (next.isSubscribed) Future<void>.microtask(_welcome);
+      });
+    }
     if (widget.isWebApp) {
       // The dialog can close before verification finishes. Listen at the
       // window root so only an activated pass triggers feedback.
