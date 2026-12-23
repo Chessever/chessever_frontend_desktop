@@ -825,138 +825,151 @@ class _Header extends StatelessWidget {
     final countryCode =
         federation == null ? '' : CountryUtils.toIso2Code(federation!);
     final flag = _federationMark(context, federation);
+    final identity = <Widget>[
+      _ProfileAvatar(
+        fideId: fideId,
+        name: name,
+        memorialSourceIdentity: memorialSourceIdentity,
+        size: 76,
+      ),
+      const SizedBox(width: 16),
+      Expanded(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if ((title ?? '').isNotEmpty) ...[
+                  Text(
+                    title!,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.35,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: Text(
+                    _formatDisplayName(name),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            LayoutBuilder(
+              builder:
+                  (context, constraints) => Wrap(
+                    spacing: 16,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (flag != null)
+                        _HeaderMeta(
+                          label: federation?.toUpperCase() ?? countryCode,
+                          child: flag,
+                        ),
+                      if (fideId != null && fideId! > 0)
+                        _HeaderMeta(label: 'FIDE $fideId'),
+                      if (lifespan case final years?)
+                        _HeaderMeta(label: years)
+                      else if ((birthday ?? '').trim().isNotEmpty)
+                        _HeaderMeta(label: 'Born ${birthday!.trim()}'),
+                      // The Games tab right below has the count too.
+                      if (constraints.maxWidth >= 440)
+                        if ((totalGames ?? 0) > 0)
+                          _HeaderMeta(
+                            label: '${formatCompactCount(totalGames!)} games',
+                          )
+                        else if (isSummaryLoading)
+                          SizedBox.square(
+                            dimension: 11,
+                            child: DesktopSpinner(
+                              strokeWidth: 1.4,
+                              valueColor: AlwaysStoppedAnimation(
+                                context.chessColors.accent,
+                              ),
+                            ),
+                          ),
+                      if (accounts.isNotEmpty)
+                        PlayerLinksButton(
+                          name: _formatDisplayName(name),
+                          accounts: accounts,
+                        ),
+                    ],
+                  ),
+            ),
+          ],
+        ),
+      ),
+    ];
+    final actions = <Widget>[
+      DesktopFavoriteButton(selected: isFavorite, onPress: onToggleFavorite),
+      BotvinnikLaunchButton(
+        screenContext: botvinnikContext,
+        leadingGap: 8,
+        tooltip: 'Ask Botvinnik about this player',
+      ),
+      if (hasFideId) ...[
+        const SizedBox(width: 8),
+        DesktopHeaderActionButton(
+          label: 'Prepare',
+          icon: Icons.person_search_outlined,
+          onPress: isBuildingTree ? null : onOpenPlayerWorkspace,
+          tooltip:
+              hasPlayerWorkspace
+                  ? 'Open this player in Prepare'
+                  : 'Create this FIDE player in Prepare',
+          accented: hasPlayerWorkspace,
+          loading: isBuildingProfile,
+        ),
+      ],
+      if (hasBuildTree) ...[
+        const SizedBox(width: 8),
+        DesktopHeaderActionButton(
+          label: 'Build Tree',
+          icon: Icons.account_tree_outlined,
+          onPress: isBuildingProfile ? null : onBuildTree,
+          tooltip: 'Open this player’s opening tree in Explorer',
+          loading: isBuildingTree,
+        ),
+      ],
+    ];
     return Container(
-      constraints: const BoxConstraints(minHeight: 98),
       padding: const EdgeInsets.symmetric(
         horizontal: _profileEdge,
         vertical: 14,
       ),
       decoration: BoxDecoration(color: context.chessColors.background),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _ProfileAvatar(
-            fideId: fideId,
-            name: name,
-            memorialSourceIdentity: memorialSourceIdentity,
-            size: 76,
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if ((title ?? '').isNotEmpty) ...[
-                      Text(
-                        title!,
-                        style: TextStyle(
-                          color: context.chessColors.accent,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.35,
+      child: BucketedLayoutBuilder<bool>(
+        // Beside four actions a narrow pane has no room left for the name.
+        bucket: (constraints) => constraints.maxWidth >= 840,
+        builder:
+            (context, wide) =>
+                wide
+                    ? Row(children: [...identity, ...actions])
+                    : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: identity),
+                        const SizedBox(height: 12),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(children: actions),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Flexible(
-                      child: Text(
-                        _formatDisplayName(name),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.chessColors.foreground,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.35,
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                LayoutBuilder(
-                  builder:
-                      (context, constraints) => Wrap(
-                        spacing: 16,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (flag != null)
-                            _HeaderMeta(
-                              label: federation?.toUpperCase() ?? countryCode,
-                              child: flag,
-                            ),
-                          if (fideId != null && fideId! > 0)
-                            _HeaderMeta(label: 'FIDE $fideId'),
-                          if (lifespan case final years?)
-                            _HeaderMeta(label: years)
-                          else if ((birthday ?? '').trim().isNotEmpty)
-                            _HeaderMeta(label: 'Born ${birthday!.trim()}'),
-                          // The Games tab right below has the count too.
-                          if (constraints.maxWidth >= 440)
-                            if ((totalGames ?? 0) > 0)
-                              _HeaderMeta(
-                                label:
-                                    '${formatCompactCount(totalGames!)} games',
-                              )
-                            else if (isSummaryLoading)
-                              SizedBox.square(
-                                dimension: 11,
-                                child: DesktopSpinner(
-                                  strokeWidth: 1.4,
-                                  valueColor: AlwaysStoppedAnimation(
-                                    context.chessColors.accent,
-                                  ),
-                                ),
-                              ),
-                          if (accounts.isNotEmpty)
-                            PlayerLinksButton(
-                              name: _formatDisplayName(name),
-                              accounts: accounts,
-                            ),
-                        ],
-                      ),
-                ),
-              ],
-            ),
-          ),
-          DesktopFavoriteButton(
-            selected: isFavorite,
-            onPress: onToggleFavorite,
-          ),
-          BotvinnikLaunchButton(
-            screenContext: botvinnikContext,
-            leadingGap: 8,
-            tooltip: 'Ask Botvinnik about this player',
-          ),
-          if (hasFideId) ...[
-            const SizedBox(width: 8),
-            DesktopHeaderActionButton(
-              label: 'Prepare',
-              icon: Icons.person_search_outlined,
-              onPress: isBuildingTree ? null : onOpenPlayerWorkspace,
-              tooltip:
-                  hasPlayerWorkspace
-                      ? 'Open this player in Prepare'
-                      : 'Create this FIDE player in Prepare',
-              accented: hasPlayerWorkspace,
-              loading: isBuildingProfile,
-            ),
-          ],
-          if (hasBuildTree) ...[
-            const SizedBox(width: 8),
-            DesktopHeaderActionButton(
-              label: 'Build Tree',
-              icon: Icons.account_tree_outlined,
-              onPress: isBuildingProfile ? null : onBuildTree,
-              tooltip: 'Open this player’s opening tree in Explorer',
-              loading: isBuildingTree,
-            ),
-          ],
-        ],
       ),
     );
   }
@@ -1436,9 +1449,9 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                                     'History unavailable',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: context.chessColors.muted,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
+                                      color: context.chessColors.metadata,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 )
@@ -1480,8 +1493,8 @@ class _RatingCardFootnote extends StatelessWidget {
           ? 'Loading history…'
           : games == null
           ? 'Current FIDE rating'
-          : 'Past year · ${formatCompactCount(games)} '
-              '${games == 1 ? 'game' : 'games'}',
+          : '${formatCompactCount(games)} '
+              '${games == 1 ? 'game' : 'games'} · past year',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
@@ -1806,8 +1819,9 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                     'Rating history',
                     style: TextStyle(
                       color: context.chessColors.foreground,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
                     ),
                   ),
                   if (!phone && current != null) ...[
@@ -1817,7 +1831,7 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                       style: TextStyle(
                         color: accent,
                         fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -1827,10 +1841,10 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
               if (!phone) ...[
                 const SizedBox(height: 2),
                 Text(
-                  'Official monthly FIDE ratings',
+                  'Monthly FIDE ratings',
                   style: TextStyle(
-                    color: context.chessColors.muted,
-                    fontSize: 9.5,
+                    color: context.chessColors.metadata,
+                    fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1915,9 +1929,9 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                           child: Text(
                             'Rating history is unavailable for this format.',
                             style: TextStyle(
-                              color: context.chessColors.muted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                              color: context.chessColors.metadata,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         )
@@ -3543,7 +3557,10 @@ class _CompactLoadingRow extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             label,
-            style: TextStyle(color: context.chessColors.muted, fontSize: 10.5),
+            style: TextStyle(
+              color: context.chessColors.metadata,
+              fontSize: 12.5,
+            ),
           ),
         ],
       ),
@@ -3562,7 +3579,7 @@ class _CompactEmptyRow extends StatelessWidget {
       child: Text(
         label,
         textAlign: TextAlign.center,
-        style: TextStyle(color: context.chessColors.muted, fontSize: 10.5),
+        style: TextStyle(color: context.chessColors.metadata, fontSize: 12.5),
       ),
     );
   }
@@ -4139,7 +4156,7 @@ class _OpeningTable extends StatelessWidget {
         ),
         child: Text(
           'No opening data yet.',
-          style: TextStyle(color: context.chessColors.muted, fontSize: 12),
+          style: TextStyle(color: context.chessColors.metadata, fontSize: 12.5),
         ),
       );
     }
