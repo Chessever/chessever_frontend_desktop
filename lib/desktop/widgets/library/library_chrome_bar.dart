@@ -53,9 +53,9 @@ class LibraryChromeBar extends StatelessWidget {
       ),
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          14,
+          20,
           bottom == null ? 8 : 7,
-          12,
+          20,
           bottom == null ? 8 : 7,
         ),
         child: Column(

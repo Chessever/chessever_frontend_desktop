@@ -8126,7 +8126,7 @@ class _ContentToolbar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Row(
           children: [
             Expanded(

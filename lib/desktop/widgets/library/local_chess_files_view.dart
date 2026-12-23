@@ -899,81 +899,63 @@ class LocalChessFilesView extends ConsumerWidget {
                   : null,
         ),
       if (!isBrowsingFolder)
-        DecoratedBox(
-          // On a page of its own the table's heading row closes this one.
-          decoration:
+        // The table's own edge closes this row.
+        Padding(
+          padding:
               compactTablePadding
-                  ? const BoxDecoration()
-                  : BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: context.chessColors.divider.withValues(
-                          alpha: 0.75,
-                        ),
-                      ),
-                    ),
-                  ),
-          child: Padding(
-            padding:
-                compactTablePadding
-                    ? EdgeInsets.symmetric(
-                      horizontal: PageInset.of(context),
-                      vertical: 12,
-                    )
-                    : const EdgeInsets.fromLTRB(14, 8, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DesktopSearchField(
-                    controller: searchController,
-                    focusNode: searchFocusNode,
-                    hintText: 'Players, events, openings, ECO',
-                    onChanged: (value) => query.value = value,
-                    onClear: () => query.value = '',
-                  ),
+                  ? EdgeInsets.symmetric(
+                    horizontal: PageInset.of(context),
+                    vertical: 12,
+                  )
+                  : const EdgeInsets.fromLTRB(20, 10, 20, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: DesktopSearchField(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  hintText: 'Players, events, openings, ECO',
+                  onChanged: (value) => query.value = value,
+                  onClear: () => query.value = '',
                 ),
-                const SizedBox(width: 8),
-                DesktopGameFilterButton(
+              ),
+              const SizedBox(width: 8),
+              DesktopGameFilterButton(
+                key: const ValueKey<String>('local-chess-files-filter-button'),
+                filter: gameFilter.value.base,
+                // Include player-outcome (Overview W/D/L handoff)
+                // so the badge reflects filters not stored on base.
+                activeCountOverride: gameFilter.value.activeFilterCount,
+                onPress: () => unawaited(openFilterDialog()),
+              ),
+              if (gameFilter.value.hasActiveFilters) ...[
+                const SizedBox(width: 6),
+                ClearDesktopGameFiltersButton(
                   key: const ValueKey<String>(
-                    'local-chess-files-filter-button',
+                    'local-chess-files-clear-filters',
                   ),
-                  filter: gameFilter.value.base,
-                  // Include player-outcome (Overview W/D/L handoff)
-                  // so the badge reflects filters not stored on base.
-                  activeCountOverride: gameFilter.value.activeFilterCount,
-                  onPress: () => unawaited(openFilterDialog()),
+                  onPress: () {
+                    final cleared = LocalChessGameFilter();
+                    gameFilter.value = cleared;
+                    onFilterChanged?.call(cleared);
+                  },
                 ),
-                if (gameFilter.value.hasActiveFilters) ...[
-                  const SizedBox(width: 6),
-                  ClearDesktopGameFiltersButton(
-                    key: const ValueKey<String>(
-                      'local-chess-files-clear-filters',
-                    ),
-                    onPress: () {
-                      final cleared = LocalChessGameFilter();
-                      gameFilter.value = cleared;
-                      onFilterChanged?.call(cleared);
-                    },
-                  ),
-                ],
-                const SizedBox(width: 8),
-                const _LocalColumnsButton(),
-                if (query.value.trim().isNotEmpty ||
-                    gameFilter.value.hasActiveFilters) ...[
-                  const SizedBox(width: 8),
-                  DesktopToolbarCountPill(
-                    key: const ValueKey<String>(
-                      'local-chess-files-loaded-count',
-                    ),
-                    label: _localDatabaseCountLabel(
-                      totalFilteredCount: totalFilteredCount,
-                      databaseEntryCount: databaseEntryCount,
-                      isFiltered: true,
-                    ),
-                  ),
-                ],
               ],
-            ),
+              const SizedBox(width: 8),
+              const _LocalColumnsButton(),
+              if (query.value.trim().isNotEmpty ||
+                  gameFilter.value.hasActiveFilters) ...[
+                const SizedBox(width: 8),
+                DesktopToolbarCountPill(
+                  key: const ValueKey<String>('local-chess-files-loaded-count'),
+                  label: _localDatabaseCountLabel(
+                    totalFilteredCount: totalFilteredCount,
+                    databaseEntryCount: databaseEntryCount,
+                    isFiltered: true,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
     ];
