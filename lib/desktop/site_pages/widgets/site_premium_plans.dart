@@ -513,6 +513,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
               trial:
                   buying ? ref.watch(premiumTrialProvider).valueOrNull : null,
               now: now,
+              codeToEnter: enterCode ? HolidayPhase.saleCode : null,
             );
     final savings = prices.valueOrNull?.pricing.annualSavingsPercent ?? 0;
     final notice =

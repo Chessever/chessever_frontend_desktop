@@ -958,6 +958,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       money: (value) => DesktopPricing.formatAmount(value, currency),
       trial: ref.watch(premiumTrialProvider).valueOrNull,
       now: ref.watch(sitePremiumClockProvider)(),
+      codeToEnter: enterCode ? HolidayPhase.saleCode : null,
     );
     final quotes =
         tier == null

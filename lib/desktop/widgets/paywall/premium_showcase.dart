@@ -896,6 +896,7 @@ class PremiumQuote {
     bool sale = false,
     this.trial,
     this.now,
+    this.codeToEnter,
   }) : discounted = sale && interval != 'lifetime';
 
   final String interval;
@@ -906,6 +907,10 @@ class PremiumQuote {
   /// The free trial this reader may be shown, counted from [now].
   final PremiumTrial? trial;
   final DateTime? now;
+
+  /// The code the reader has to type at checkout to pay [price], if checkout
+  /// does not apply it. Without it the first payment is [regular].
+  final String? codeToEnter;
 
   int get trialDays => now == null ? 0 : trial?.daysFor(interval) ?? 0;
 
@@ -940,6 +945,7 @@ class PremiumQuote {
             first: price,
             regular: money(regular),
             now: now!,
+            codeToEnter: discounted ? codeToEnter : null,
           )
           : interval == 'lifetime'
           ? 'One payment. Final sale.'
