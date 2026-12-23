@@ -2569,91 +2569,112 @@ class _AccountRow extends StatelessWidget {
         ],
       ],
     );
+    Widget progress({required double topGap}) => _SourceImportProgress(
+      account: current,
+      topGap: topGap,
+      fallback:
+          operation == null
+              ? null
+              : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _OperationProgress(operation: operation!),
+                  if (showNotice) ...[
+                    const SizedBox(height: 7),
+                    Text(
+                      playerWorkspaceLichessDownloadNotice(current, operation!),
+                      style: detail,
+                    ),
+                  ],
+                  if (onCancel != null)
+                    DesktopDialogButton(
+                      label: 'Stop',
+                      icon: Icons.stop_rounded,
+                      tone: DesktopDialogButtonTone.ghost,
+                      onPress: onCancel,
+                    ),
+                ],
+              ),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 20),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 660) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    identity,
-                    if (connected)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: info,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 660;
+          // A first download has nothing else to show, so its progress takes
+          // the place of the numbers it replaces.
+          final beside = !narrow && working && !downloaded;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Builder(
+                builder: (context) {
+                  if (beside) {
+                    final share = (constraints.maxWidth - 316) / 9;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(width: share * 4, child: identity),
+                        const SizedBox(width: 16),
+                        Expanded(child: progress(topGap: 0)),
+                      ],
+                    );
+                  }
+                  if (narrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        identity,
+                        if (connected)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: info,
+                          ),
+                        if (!working)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: controls,
+                          ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(flex: 4, child: identity),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 5, child: info),
+                      const SizedBox(width: 16),
+                      SizedBox(
+                        width: 284,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: controls,
+                        ),
                       ),
-                    if (!working)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: controls,
-                      ),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(flex: 4, child: identity),
-                  const SizedBox(width: 16),
-                  Expanded(flex: 5, child: info),
-                  const SizedBox(width: 16),
-                  SizedBox(
-                    width: 284,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: controls,
-                    ),
+                    ],
+                  );
+                },
+              ),
+              if (!beside)
+                Padding(
+                  // Under the account's name, not under its mark.
+                  padding: const EdgeInsets.only(left: 42),
+                  child: progress(topGap: 12),
+                ),
+              if (!working && current?.error != null)
+                Text(
+                  current!.error!,
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 13,
                   ),
-                ],
-              );
-            },
-          ),
-          Padding(
-            // Under the account's name, not under its mark.
-            padding: const EdgeInsets.only(left: 42),
-            child: _SourceImportProgress(
-              account: current,
-              topGap: 12,
-              fallback:
-                  operation == null
-                      ? null
-                      : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _OperationProgress(operation: operation!),
-                          if (showNotice) ...[
-                            const SizedBox(height: 7),
-                            Text(
-                              playerWorkspaceLichessDownloadNotice(
-                                current,
-                                operation!,
-                              ),
-                              style: detail,
-                            ),
-                          ],
-                          if (onCancel != null)
-                            DesktopDialogButton(
-                              label: 'Stop',
-                              icon: Icons.stop_rounded,
-                              tone: DesktopDialogButtonTone.ghost,
-                              onPress: onCancel,
-                            ),
-                        ],
-                      ),
-            ),
-          ),
-          if (!working && current?.error != null)
-            Text(
-              current!.error!,
-              style: TextStyle(color: context.chessColors.error, fontSize: 13),
-            ),
-        ],
+                ),
+            ],
+          );
+        },
       ),
     );
   }
