@@ -162,12 +162,12 @@ const bool discoveryIncludesMiniatures = !kIsWeb;
 const List<_DiscoveryEntry> _kGridEntries = [
   _DiscoveryEntry.favorites,
   _DiscoveryEntry.countrymen,
-  _DiscoveryEntry.likes,
-  _DiscoveryEntry.reports,
   _DiscoveryEntry.myGames,
   _DiscoveryEntry.repertoire,
   _DiscoveryEntry.collections,
+  _DiscoveryEntry.likes,
   _DiscoveryEntry.news,
+  _DiscoveryEntry.reports,
 ];
 
 /// The folded dock's chips: the grid's, then Miniatures where the build has
