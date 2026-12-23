@@ -136,12 +136,15 @@ class ChessPlayerRepository extends BaseRepository {
           return const <ChessPlayer>[];
         });
 
-    // Up to four letters the function can be slow, so strong players come
-    // first, and are the whole answer when they fill the list.
+    // Up to four letters the function can be slow, so strong players are
+    // looked up too. For one word they often fill the list and are the whole
+    // answer, so they go first; several words rarely do, so both run at once.
     final short = words.every((word) => word.length <= 4);
     var strong = const <ChessPlayer>[];
-    if (short) {
-      strong = await attempt(_strongPlayersByNameWords(words, limit));
+    final strongSearch =
+        short ? attempt(_strongPlayersByNameWords(words, limit)) : null;
+    if (strongSearch != null && words.length == 1) {
+      strong = await strongSearch;
       if (strong.length >= limit) return PlayerNameSearchResult(strong);
     }
 
@@ -149,6 +152,7 @@ class ChessPlayerRepository extends BaseRepository {
       for (final query in _searchFunctionQueries(words))
         attempt(_playersFromSearchFunction(query, words, limit)),
     ]);
+    if (strongSearch != null) strong = await strongSearch;
     // One cheap second try, never the full table again.
     if (failed && !short) {
       strong = await attempt(_strongPlayersByNameWords(words, limit));
@@ -172,27 +176,30 @@ class ChessPlayerRepository extends BaseRepository {
 
   /// What to ask `search_chess_players` so that it finds every name holding
   /// [words], highest rated first.
+  ///
+  /// With a longest word of four letters or more it looks for that word
+  /// anywhere in the name, by index. Shorter, it only finds names that START
+  /// with it: "li wei" would find "Wei, Li" and not "Li, Wei". `%` matches
+  /// anything, so it lengthens a word without changing what it finds.
   List<String> _searchFunctionQueries(List<String> words) {
+    final unique = words.toSet().toList();
+    if (unique.every((word) => word.length < 3)) {
+      // Two letters are too few for the index, so names that start with either
+      // word have to do.
+      return [
+        for (final word in unique.take(3))
+          ['$word%', ...unique.where((other) => other != word)].join(' '),
+      ];
+    }
+    if (unique.every((word) => word.length < 4)) {
+      final longest = unique.indexWhere((word) => word.length == 3);
+      unique[longest] = '${unique[longest]}%';
+    }
     // The function lists names that start with the query first and cuts the
     // list there, which can drop stronger players. No name starts with a
     // repeated word, so repeating one leaves rating order.
-    if (words.any((word) => word.length > 3)) {
-      return [
-        [...words, words.first].join(' '),
-      ];
-    }
-    // Without a word over three letters it only finds names that START with
-    // the longest one: "li wei" would find "Wei, Li" and not "Li, Wei". So each
-    // word takes a turn as the longest, the others cut to two letters. `%`
-    // matches anything, so it pads a word without changing what it finds.
-    final unique = words.toSet();
     return [
-      for (final word in unique.take(3))
-        [
-          word.padRight(3, '%'),
-          for (final other in unique)
-            if (other != word) other.substring(0, 2),
-        ].join(' '),
+      [...unique, unique.first].join(' '),
     ];
   }
 

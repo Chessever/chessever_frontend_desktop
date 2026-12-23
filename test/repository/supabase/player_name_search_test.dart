@@ -143,30 +143,55 @@ void main() {
     expect(functionCalls, isEmpty, reason: 'strong players fill the list');
   });
 
-  test('each short word gets a turn as the start of the name', () async {
+  test('a three-letter word is looked for anywhere in the name', () async {
+    function = () => [_row(1, 'Li, Wei', 1900), _row(2, 'Wei, Li', 1800)];
+    final repository = ChessPlayerRepository();
+    final both = await repository.searchPlayersByNameWords(query: 'Li Wei');
+    expect(names(both), ['Li, Wei', 'Wei, Li']);
+    await repository.searchPlayersByNameWords(query: 'van for');
+    await repository.searchPlayersByNameWords(query: 'jan');
+    expect(functionCalls.map((call) => call['search_query']), [
+      'li wei% li',
+      'van% for van%',
+      'jan% jan%',
+    ]);
+  });
+
+  test('several short words search strong players at the same time', () async {
+    final callsWhenFunctionRan = <int>[];
+    function = () {
+      callsWhenFunctionRan.add(tableCalls.length);
+      return const [];
+    };
+    await ChessPlayerRepository().searchPlayersByNameWords(query: 'li wei');
+    expect(callsWhenFunctionRan, [1]);
+    expect(tableCalls, hasLength(1));
+  });
+
+  test('two-letter words each get a turn as the start', () async {
     function =
         () => [
           if (functionCalls.length == 1) ...[
-            _row(1, 'Li, Wei', 1900),
-            _row(2, 'Li, Wenliang', 2429),
+            _row(1, 'Li, Yu', 1900),
+            _row(2, 'Li, Na', 2429),
           ] else
-            _row(3, 'Wei, Li', 2100),
+            _row(3, 'Yu, Li', 2100),
         ];
     final repository = ChessPlayerRepository();
-    final both = await repository.searchPlayersByNameWords(query: 'Li Wei');
+    final both = await repository.searchPlayersByNameWords(query: 'Li Yu');
     expect(functionCalls.map((call) => call['search_query']), [
-      'li% we',
-      'wei li',
+      'li% yu',
+      'yu% li',
     ]);
-    expect(names(both), ['Wei, Li', 'Li, Wei']);
+    expect(names(both), ['Yu, Li', 'Li, Yu']);
     expect(both.complete, isTrue);
 
     // One of the two fails: the other's players stay, marked incomplete.
     functionCalls.clear();
     function =
-        () => functionCalls.length == 1 ? null : [_row(3, 'Wei, Li', 2100)];
-    final partial = await repository.searchPlayersByNameWords(query: 'li wei');
-    expect(names(partial), ['Wei, Li']);
+        () => functionCalls.length == 1 ? null : [_row(3, 'Yu, Li', 2100)];
+    final partial = await repository.searchPlayersByNameWords(query: 'li yu');
+    expect(names(partial), ['Yu, Li']);
     expect(partial.complete, isFalse);
   });
 
