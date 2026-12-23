@@ -102,12 +102,13 @@ const double _kGridCardPadding = 12;
 
 /// The eval rail beside a board card's board, and the line that holds a player
 /// above and below it.
-const double _kBoardCardRailWidth = 14;
-const double _kBoardCardLineHeight = 36;
+const double desktopBoardCardRailWidth = 14;
+const double desktopBoardCardLineHeight = 36;
 
 /// The height at which a board card [width] wide runs its board to both edges.
 double desktopBoardCardHeight(double width) =>
-    math.max(0.0, width - _kBoardCardRailWidth) + 2 * _kBoardCardLineHeight;
+    math.max(0.0, width - desktopBoardCardRailWidth) +
+    2 * desktopBoardCardLineHeight;
 
 /// View modes for the desktop game card. Each renders inside the multi-
 /// column [DesktopGameCardsFlow]; the desktop look is its own thing and
@@ -1662,7 +1663,7 @@ class _GridLayout extends StatelessWidget {
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           if (!width.isFinite || width <= 0) return const SizedBox.shrink();
-          final rail = showEvaluationBar ? _kBoardCardRailWidth : 0.0;
+          final rail = showEvaluationBar ? desktopBoardCardRailWidth : 0.0;
           // A slot shorter than [desktopBoardCardHeight] gives up board
           // width, never the players' lines.
           final height =
@@ -2229,8 +2230,8 @@ class DesktopGameCardsFlow extends StatelessWidget {
           // At the narrowest; a wider cell is taller ([cellHeightFor]).
           tileHeight:
               _kGridTileTargetWidth -
-              _kBoardCardRailWidth +
-              2 * _kBoardCardLineHeight,
+              desktopBoardCardRailWidth +
+              2 * desktopBoardCardLineHeight,
           spacing: _kBoardCardSpacing,
         );
     }

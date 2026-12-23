@@ -65,6 +65,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -1453,7 +1454,12 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             )
           else if ((watchedGrouped.isLoading || isRestoringSearch) &&
               _lastStableGrouped == null)
-            const Expanded(child: _LoadingState())
+            Expanded(
+              child:
+                  compact
+                      ? const _LoadingState()
+                      : GameCardsPending(layout: layout),
+            )
           else ...[
             if (buildHeader == null && !widget.preview) ...[
               Padding(

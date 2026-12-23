@@ -56,7 +56,9 @@ import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -81,6 +83,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -478,7 +481,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         card: preview!.card,
         loadingTabs: true,
         showGamesTab: true,
-        content: const _EventsLoading(),
+        content: const _EventsLoading(games: true),
       );
     }
     final visibleTour = location?.tour;
@@ -2926,7 +2929,8 @@ class _EventGames extends HookConsumerWidget {
       );
     }
     final content = broadcast.when(
-      loading: () => const _EventsLoading(),
+      loading:
+          () => _EventsLoading(games: segment == TournamentDetailSegment.games),
       error:
           (_, _) => _EventsMessage(
             'Game coverage could not be loaded.',
@@ -2935,7 +2939,11 @@ class _EventGames extends HookConsumerWidget {
                   fallback ? eventBroadcastProvider(tour) : lookup,
                 ),
           ),
-      data: (_) => _EventCoveragePending(tour: tour),
+      data:
+          (_) => _EventCoveragePending(
+            tour: tour,
+            games: segment == TournamentDetailSegment.games,
+          ),
     );
     return CollapsingHeaderLayout.wrap(
       header: buildHeader(null, null, null),
@@ -3033,8 +3041,9 @@ class _EventVideoRowState extends ConsumerState<EventVideoRow> {
 }
 
 class _EventCoveragePending extends ConsumerWidget {
-  const _EventCoveragePending({required this.tour});
+  const _EventCoveragePending({required this.tour, required this.games});
   final String tour;
+  final bool games;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -3051,7 +3060,7 @@ class _EventCoveragePending extends ConsumerWidget {
                     .refreshTourDetails(),
       );
     }
-    return const _EventsLoading();
+    return _EventsLoading(games: games);
   }
 }
 
@@ -3973,20 +3982,29 @@ class _EventRefreshNotice extends StatelessWidget {
   );
 }
 
-class _EventsLoading extends StatelessWidget {
-  const _EventsLoading();
+class _EventsLoading extends ConsumerWidget {
+  const _EventsLoading({this.games = false});
+
+  /// Boards are what is loading, so the page shows where they will stand.
+  final bool games;
+
   @override
-  Widget build(BuildContext context) => Center(
-    child: SizedBox.square(
-      dimension: 22,
-      child: DesktopSpinner(
-        fixedArc: true,
-        semanticsLabel: 'Loading events',
-        color: context.chessColors.accent,
-        strokeWidth: 2.5,
-      ),
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) =>
+      games && !isCompactWebLayout(context)
+          ? GameCardsPending(
+            layout: ref.watch(gamesListViewModeProvider).desktopLayout,
+          )
+          : Center(
+            child: SizedBox.square(
+              dimension: 22,
+              child: DesktopSpinner(
+                fixedArc: true,
+                semanticsLabel: 'Loading events',
+                color: context.chessColors.accent,
+                strokeWidth: 2.5,
+              ),
+            ),
+          );
 }
 
 class _EventsMessage extends StatelessWidget {
