@@ -408,6 +408,9 @@ if marked:
     path.write_text(json.dumps({**json.loads(path.read_text()), 'important': marked[0]}))
 PY
 
+# Turn on the shader preparation if its list was recorded with this engine.
+node scripts/shader_prep.mjs "$web_output"
+
 # Offer Brotli for the immutable startup files through the asset Worker.
 node scripts/precompress_web.mjs "$web_output"
 
