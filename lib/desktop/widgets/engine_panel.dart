@@ -3108,7 +3108,8 @@ class _PvLineState extends State<_PvLine> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             SizedBox(
-              width: widget.phoneLayout ? 43 : 56,
+              // Grows with enlarged text, so the score stays on one line.
+              width: (widget.phoneLayout ? 43 : 56) * webTextGrowth(context),
               child: Text(
                 score,
                 style: TextStyle(
@@ -3470,7 +3471,10 @@ class _PvTokensLine extends StatelessWidget {
     );
 
     if (expanded) return line;
-    return SizedBox(height: 18, child: ClipRect(child: line));
+    return SizedBox(
+      height: math.max(18, webTextLineHeight(context, 12, 1.35)),
+      child: ClipRect(child: line),
+    );
   }
 }
 

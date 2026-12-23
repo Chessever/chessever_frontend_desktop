@@ -665,7 +665,11 @@ class _StatsBody extends StatelessWidget {
                           for (final opening in snapshot.openings)
                             _ResultsRow(
                               wide: wide,
-                              title: _openingTitle(opening),
+                              code: opening.eco.trim(),
+                              title:
+                                  opening.name?.trim().isNotEmpty == true
+                                      ? opening.name!.trim()
+                                      : 'Unknown opening',
                               tally: opening.tally,
                               tooltip: 'Show games with ${opening.eco}',
                               onTap:
@@ -704,17 +708,31 @@ class _StatsBody extends StatelessWidget {
                         ],
                   ),
         ),
-      if (snapshot.years.length >= 2)
-        _YearsPanel(
-          years: snapshot.years,
-          timeControls: snapshot.timeControls,
-          onYear: (y) => _emitGames(PlayerOverviewFilterFacet.year, year: y),
-          onTimeControl:
-              (cat) =>
-                  _emitGames(PlayerOverviewFilterFacet.timeControl, tc: cat),
+      if (snapshot.years.length >= 2 || _hasLengths(snapshot.lengthBuckets))
+        _SectionPair(
+          first:
+              snapshot.years.length < 2
+                  ? null
+                  : _YearsPanel(
+                    years: snapshot.years,
+                    timeControls: snapshot.timeControls,
+                    onYear:
+                        (y) =>
+                            _emitGames(PlayerOverviewFilterFacet.year, year: y),
+                    onTimeControl:
+                        (cat) => _emitGames(
+                          PlayerOverviewFilterFacet.timeControl,
+                          tc: cat,
+                        ),
+                  ),
+          second:
+              _hasLengths(snapshot.lengthBuckets)
+                  ? _LengthPanel(buckets: snapshot.lengthBuckets)
+                  : null,
+          firstFlex: 2,
+          // The years keep the whole width until all of a long career fits.
+          stackBelow: 1100,
         ),
-      if (_hasLengths(snapshot.lengthBuckets))
-        _LengthPanel(buckets: snapshot.lengthBuckets),
     ];
     final inset = PageInset.of(context);
     return DesktopScrollHost(
@@ -757,11 +775,13 @@ class _SectionPair extends StatelessWidget {
     required this.first,
     required this.second,
     this.firstFlex = 1,
+    this.stackBelow = 900,
   });
 
   final Widget? first;
   final Widget? second;
   final int firstFlex;
+  final double stackBelow;
 
   @override
   Widget build(BuildContext context) {
@@ -769,7 +789,7 @@ class _SectionPair extends StatelessWidget {
     if (second == null) return first!;
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 900) {
+        if (constraints.maxWidth < stackBelow) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -842,10 +862,12 @@ class _ScoreSummary extends StatelessWidget {
         value: snapshot.averageOpponentRating?.toString() ?? '—',
       ),
     ];
+    // Every label sits on one line across the strip, with its value under it.
     final record = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _Metric(label: 'Score', value: _percent(tally), prominent: true),
-        const SizedBox(width: 20),
+        const SizedBox(width: 28),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -862,8 +884,8 @@ class _ScoreSummary extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 9),
-              _ScoreBar(tally: tally, height: 8),
+              const SizedBox(height: 10),
+              PlayerScoreBar(tally: tally, height: 8),
               const SizedBox(height: 4),
               // The hover fill's own padding sits outside the bar's edge, so
               // the dots line up with where the bar starts.
@@ -897,15 +919,17 @@ class _ScoreSummary extends StatelessWidget {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 980;
         final ratingRow = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [for (final rating in ratings) Expanded(child: rating)],
         );
         if (wide) {
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: record),
               const SizedBox(width: 28),
               SizedBox(
-                height: 52,
+                height: 60,
                 child: VerticalDivider(
                   width: 1,
                   color: context.chessColors.divider,
@@ -961,8 +985,9 @@ class _Metric extends StatelessWidget {
           value,
           style: TextStyle(
             color: context.chessColors.foreground,
-            fontSize: prominent ? 32 : 23,
-            height: 1.1,
+            fontSize: prominent ? 34 : 26,
+            height: 1.15,
+            letterSpacing: -0.4,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -1030,8 +1055,8 @@ class _ResultFilter extends StatelessWidget {
 }
 
 /// Rounded stacked W/D/L bar.
-class _ScoreBar extends StatelessWidget {
-  const _ScoreBar({required this.tally, this.height = 10});
+class PlayerScoreBar extends StatelessWidget {
+  const PlayerScoreBar({super.key, required this.tally, this.height = 10});
 
   final PlayerResultTally tally;
   final double height;
@@ -1049,6 +1074,7 @@ class _ScoreBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Row(
+          spacing: 1.5,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tally.wins > 0)
@@ -1260,7 +1286,7 @@ class _ColorResult extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        _ScoreBar(tally: tally, height: 6),
+                        PlayerScoreBar(tally: tally, height: 6),
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 12,
@@ -1300,15 +1326,22 @@ class _RankedResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _SectionTitle(title),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final children = rows(constraints.maxWidth >= 600);
-            return _Bleed(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 600;
+        final children = rows(wide);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: _SectionTitle(title)),
+                // Each row says its results in full to a screen reader.
+                if (wide) const ExcludeSemantics(child: _ResultHeadings()),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _Bleed(
               width: constraints.maxWidth,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1325,8 +1358,33 @@ class _RankedResults extends StatelessWidget {
                   ],
                 ],
               ),
-            );
-          },
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Names the columns of [_ResultsRow] once, above the list.
+class _ResultHeadings extends StatelessWidget {
+  const _ResultHeadings();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _captionStyle(
+      context,
+    ).copyWith(color: context.chessColors.hint);
+    return Row(
+      children: [
+        for (final label in const ['Won', 'Drawn', 'Lost'])
+          SizedBox(
+            width: _grown(context, _ResultCounts.column),
+            child: Text(label, textAlign: TextAlign.right, style: style),
+          ),
+        SizedBox(
+          width: 16 + 72 + 48,
+          child: Text('Score', textAlign: TextAlign.right, style: style),
         ),
       ],
     );
@@ -1336,6 +1394,7 @@ class _RankedResults extends StatelessWidget {
 class _ResultsRow extends StatelessWidget {
   const _ResultsRow({
     required this.wide,
+    this.code,
     required this.title,
     required this.tally,
     required this.tooltip,
@@ -1344,6 +1403,9 @@ class _ResultsRow extends StatelessWidget {
   });
 
   final bool wide;
+
+  /// An opening's ECO code, in a column of its own.
+  final String? code;
   final String title;
   final PlayerResultTally tally;
   final String tooltip;
@@ -1354,11 +1416,23 @@ class _ResultsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // In a narrower list the counts go under the name, so the name of an
     // opening keeps the width.
-    final counts = _ResultCounts(tally: tally, columns: true);
+    final counts = _ResultCounts(tally: tally, columns: true, headed: wide);
     final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: _Bleed.by, vertical: 10),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (code case final code?)
+            SizedBox(
+              width: _grown(context, 44),
+              child: Text(
+                code,
+                maxLines: 1,
+                style: _numberStyle(
+                  context,
+                ).copyWith(color: context.chessColors.secondary),
+              ),
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1391,7 +1465,7 @@ class _ResultsRow extends StatelessWidget {
           ),
           if (wide) ...[const SizedBox(width: 12), counts],
           const SizedBox(width: 16),
-          SizedBox(width: 72, child: _ScoreBar(tally: tally, height: 6)),
+          SizedBox(width: 72, child: PlayerScoreBar(tally: tally, height: 6)),
           SizedBox(
             width: 48,
             child: Text(
@@ -1417,12 +1491,21 @@ class _ResultsRow extends StatelessWidget {
 }
 
 class _ResultCounts extends StatelessWidget {
-  const _ResultCounts({required this.tally, this.columns = false});
+  const _ResultCounts({
+    required this.tally,
+    this.columns = false,
+    this.headed = false,
+  });
+
+  static const double column = 52;
 
   final PlayerResultTally tally;
 
   /// Right-aligned in fixed columns, so the counts line up down a list.
   final bool columns;
+
+  /// The columns are named above the list, so a row shows bare numbers.
+  final bool headed;
 
   @override
   Widget build(BuildContext context) {
@@ -1440,9 +1523,9 @@ class _ResultCounts extends StatelessWidget {
                 ('L', tally.losses),
               ])
                 SizedBox(
-                  width: 42,
+                  width: _grown(context, headed ? column : 42),
                   child: Text(
-                    '$label ${_formatInt(count)}',
+                    headed ? _formatInt(count) : '$label ${_formatInt(count)}',
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     softWrap: false,
@@ -1455,19 +1538,12 @@ class _ResultCounts extends StatelessWidget {
       );
     }
     return Text(
-      'W ${_formatInt(tally.wins)}   D ${_formatInt(tally.draws)}   L ${_formatInt(tally.losses)}',
+      '${_formatInt(tally.wins)} won   ${_formatInt(tally.draws)} drawn   ${_formatInt(tally.losses)} lost',
       semanticsLabel:
           '${tally.wins} wins, ${tally.draws} draws, ${tally.losses} losses',
       style: _captionStyle(context),
     );
   }
-}
-
-String _openingTitle(PlayerOpeningStat opening) {
-  final name = opening.name?.trim();
-  final eco = opening.eco.trim();
-  if (name != null && name.isNotEmpty) return '$eco  $name';
-  return '$eco  Unknown opening';
 }
 
 // ---------------------------------------------------------------------------
@@ -1498,7 +1574,7 @@ class _YearsPanelState extends State<_YearsPanel> {
   static const double _kChartHeight = 200;
   static const double _kAxisWidth = 40;
   static const double _kLabelBand = 22;
-  static const double _kMinSlot = 36;
+  static const double _kMinSlot = 24;
 
   final ScrollController _chartScrollController = DesktopScrollController();
   int? _hoveredYear;
@@ -1551,7 +1627,7 @@ class _YearsPanelState extends State<_YearsPanel> {
                   '${_formatInt(totalGames)} total',
                   style: _captionStyle(context),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 20),
                 const _ResultLegend(),
               ],
             ),
@@ -1559,9 +1635,13 @@ class _YearsPanelState extends State<_YearsPanel> {
         ),
         if (widget.timeControls.isNotEmpty) ...[
           const SizedBox(height: 12),
-          _TimeControlChips(
-            timeControls: widget.timeControls,
-            onTap: widget.onTimeControl,
+          // The hover fill's own padding sits outside the title's edge.
+          Transform.translate(
+            offset: const Offset(-8, 0),
+            child: _TimeControlChips(
+              timeControls: widget.timeControls,
+              onTap: widget.onTimeControl,
+            ),
           ),
         ],
         const SizedBox(height: 14),
@@ -1664,6 +1744,10 @@ class _YearsPanelState extends State<_YearsPanel> {
                                     child: CustomPaint(
                                       painter: _GamesByYearChartPainter(
                                         palette: context.chessColors,
+                                        fontFamily:
+                                            DefaultTextStyle.of(
+                                              context,
+                                            ).style.fontFamily,
                                         series: series,
                                         axisMax: axisMax,
                                         ticks: ticks,
@@ -1728,11 +1812,11 @@ class _ResultLegend extends StatelessWidget {
     return const Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _LegendDot(color: _kWin, label: 'W'),
-        SizedBox(width: 8),
-        _LegendDot(color: _kDraw, label: 'D'),
-        SizedBox(width: 8),
-        _LegendDot(color: _kLoss, label: 'L'),
+        _LegendDot(color: _kWin, label: 'Won'),
+        SizedBox(width: 12),
+        _LegendDot(color: _kDraw, label: 'Drawn'),
+        SizedBox(width: 12),
+        _LegendDot(color: _kLoss, label: 'Lost'),
       ],
     );
   }
@@ -1750,22 +1834,15 @@ class _LegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 7,
-          height: 7,
+          width: 8,
+          height: 8,
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: context.chessColors.hint,
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        const SizedBox(width: 6),
+        Text(label, style: _captionStyle(context)),
       ],
     );
   }
@@ -1896,6 +1973,7 @@ class _GamesByYearChartPainter extends CustomPainter {
   final ChessColors palette;
   _GamesByYearChartPainter({
     required this.palette,
+    required this.fontFamily,
     required this.series,
     required this.axisMax,
     required this.ticks,
@@ -1910,6 +1988,8 @@ class _GamesByYearChartPainter extends CustomPainter {
     required this.hoverLabelColor,
   });
 
+  /// A [TextPainter] has no inherited font of its own.
+  final String? fontFamily;
   final List<PlayerYearChartPoint> series;
   final int axisMax;
   final List<int> ticks;
@@ -2001,7 +2081,13 @@ class _GamesByYearChartPainter extends CustomPainter {
               Paint()
                 ..color = seg.color.withValues(alpha: hovered ? 1 : 0.9)
                 ..style = PaintingStyle.fill;
-          canvas.drawRect(Rect.fromLTWH(left, top, barWidth, h + 0.5), paint);
+          // A sliver of page between results; one too thin for it keeps all
+          // its height.
+          final gap = drawn > 0 && h > 5 ? 1.5 : 0.0;
+          canvas.drawRect(
+            Rect.fromLTWH(left, top, barWidth, h - gap + (gap == 0 ? 0.5 : 0)),
+            paint,
+          );
           drawn += h;
         }
         canvas.restore();
@@ -2025,6 +2111,7 @@ class _GamesByYearChartPainter extends CustomPainter {
         text: TextSpan(
           text: label,
           style: TextStyle(
+            fontFamily: fontFamily,
             color:
                 hovered ? hoverLabelColor : labelColor.withValues(alpha: 0.92),
             fontSize: dense ? 9 : 10,
@@ -2046,7 +2133,10 @@ class _GamesByYearChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GamesByYearChartPainter oldDelegate) {
-    if (oldDelegate.palette != palette) return true;
+    if (oldDelegate.palette != palette ||
+        oldDelegate.fontFamily != fontFamily) {
+      return true;
+    }
     return oldDelegate.axisMax != axisMax ||
         oldDelegate.hoveredYear != hoveredYear ||
         oldDelegate.labelBand != labelBand ||
@@ -2245,28 +2335,85 @@ class _LengthPanel extends StatelessWidget {
     final maxCount = buckets
         .map((b) => b.count)
         .fold<int>(1, (a, b) => a > b ? a : b);
+    final total = buckets.fold<int>(0, (sum, bucket) => sum + bucket.count);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionTitle('Game length (moves)'),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 116,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final bucket in buckets)
-                Expanded(
-                  child: _HistogramBar(bucket: bucket, maxCount: maxCount),
-                ),
-            ],
+        const _SectionTitle('Game length in moves'),
+        const SizedBox(height: 8),
+        for (final bucket in buckets)
+          _LengthRow(
+            bucket: bucket,
+            share: bucket.count / math.max(total, 1),
+            fill: bucket.count / maxCount,
           ),
-        ),
       ],
     );
   }
 }
 
+/// `21–30 ▇▇▇▇▇▇  781  18%`: read down like the lists above it.
+class _LengthRow extends StatelessWidget {
+  const _LengthRow({
+    required this.bucket,
+    required this.share,
+    required this.fill,
+  });
+
+  final PlayerLengthBucket bucket;
+  final double share;
+  final double fill;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: _grown(context, 36),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _grown(context, 56),
+            child: Text(bucket.label, style: _captionStyle(context)),
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: bucket.count == 0 ? 0 : fill.clamp(0.01, 1.0),
+                child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: context.chessColors.accent,
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _grown(context, 52),
+            child: Text(
+              _formatInt(bucket.count),
+              textAlign: TextAlign.right,
+              style: _numberStyle(context),
+            ),
+          ),
+          SizedBox(
+            width: _grown(context, 44),
+            child: Text(
+              '${(share * 100).round()}%',
+              textAlign: TextAlign.right,
+              style: _captionStyle(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The phone page's column in its own game-length chart.
 class _HistogramBar extends StatelessWidget {
   const _HistogramBar({required this.bucket, required this.maxCount});
 
@@ -2330,6 +2477,11 @@ class _HistogramBar extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Shared primitives
 // ---------------------------------------------------------------------------
+
+/// A column [width] that grows with the reader's text size, so its figures
+/// stay whole when the browser enlarges text.
+double _grown(BuildContext context, double width) =>
+    width * math.max(1, MediaQuery.textScalerOf(context).scale(12) / 12);
 
 TextStyle _captionStyle(BuildContext context) => TextStyle(
   color: context.chessColors.secondary,

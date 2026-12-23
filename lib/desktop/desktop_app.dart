@@ -12,6 +12,7 @@ import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
 import 'package:chessever/desktop/shell/desktop_scroll_behavior.dart';
 import 'package:chessever/desktop/state/desktop_page_title.dart';
+import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_native_update_menu_bridge.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
@@ -117,7 +118,7 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
         // The init (and its MediaQuery dependency) lives in a small leaf
         // widget so a window resize re-runs only that leaf, not this builder
         // and every chrome wrapper below it.
-        return _ResponsiveHelperInit(
+        final app = _ResponsiveHelperInit(
           // The browser page reaches under a phone's notch and home
           // indicator (viewport-fit=cover in web/index.html). Everything
           // the app draws, dialogs, sheets and toasts above the shell
@@ -139,6 +140,13 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
               ),
             ),
           ),
+        );
+        if (!kIsWeb) return app;
+        // The browser's font size setting scales all text. It is honoured up
+        // to [kWebMaxTextScale]; browser zoom enlarges the whole page beyond.
+        return MediaQuery.withClampedTextScaling(
+          maxScaleFactor: kWebMaxTextScale,
+          child: app,
         );
       },
       home: const DesktopAuthGate(),

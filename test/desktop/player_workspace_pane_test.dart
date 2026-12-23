@@ -290,7 +290,7 @@ void main() {
     await tester.enterText(find.byType(TextField).last, 'Magnus');
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('GM Magnus Carlsen').last);
+    await tester.tap(find.text('Magnus Carlsen').last);
     await tester.pumpAndSettle();
 
     expect(repository.snapshot.players, hasLength(1));
