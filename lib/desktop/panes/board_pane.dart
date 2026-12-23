@@ -6951,10 +6951,6 @@ class _BoardPaneContent extends HookConsumerWidget {
     }) {
       return NotationLadderView(
         footer: footer,
-        // A game opened from its event's own page or by link carries only the
-        // broadcast section, whose cover is the event's.
-        eventId:
-            boardArgs?.eventBroadcastId ?? boardArgs?.eventGamesKey?.tourId,
         // The pending move belongs to the broadcast, even while the board
         // and its player clocks are showing an earlier position.
         liveGameId: isOnScreen && isLiveGame ? activeGameId : null,
