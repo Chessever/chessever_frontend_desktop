@@ -233,8 +233,12 @@ flick that ends exactly on a legal square of the neighbour beside the press
 moves the neighbour, and a flick let go slightly short still plays. Clicks,
 slow drags of the wrong piece and a drop on the pressed square never move
 anything, and a slow release snaps from 0.7 squares instead of 0.85.
-`enablePickupMagnet` in `DesktopChessBoard` is the off switch. Presses outside
-the board's edge are still missed.
+`enablePickupMagnet` in `DesktopChessBoard` is the off switch.
+
+Since 23.19.107 the same reach extends past the board's edge, where the pieces
+of the first and last rank and the a- and h-file stand. The board takes such a
+press only if it is itself visible at that edge and no other widget under the
+pointer listens for presses, so buttons, links and the resize grip keep theirs.
 
 ### Wheel scrolling and browser scroll limits (22.64.21)
 

@@ -746,6 +746,72 @@ void main() {
         expect(pieces(tester), contains(Square.e2));
       });
 
+      testWidgets('a drag pressed just outside the board moves its edge piece', (
+        tester,
+      ) async {
+        var beside = 0;
+        // The board sits inside a larger area with a button on its left.
+        Widget page({Widget? cover}) => MaterialApp(
+          home: Stack(
+            children: [
+              Center(
+                child: SizedBox.square(
+                  dimension: boardSize + 60,
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (_) => beside++,
+                        child: const SizedBox(width: 30, height: boardSize),
+                      ),
+                      const _TestApp(
+                        initialPlayerSide: PlayerSide.both,
+                        settings: magnet,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (cover != null) Positioned.fill(child: cover),
+            ],
+          ),
+        );
+
+        Future<void> drag(Offset from, Offset to, {Widget? cover}) async {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(page(cover: cover));
+          await tester.pumpAndSettle();
+          await tester.dragFrom(
+            tester.getTopLeft(find.byType(Chessboard)) + from * squareSize,
+            (to - from) * squareSize,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Below g1, and back to where it was pressed.
+        await drag(const Offset(6.5, 8.25), const Offset(5.5, 5.5));
+        expect(pieces(tester), contains(Square.f3));
+        await drag(const Offset(6.5, 8.25), const Offset(6.3, 8.2));
+        expect(pieces(tester), contains(Square.g1));
+        // Too far below the board.
+        await drag(const Offset(6.5, 8.6), const Offset(5.5, 5.5));
+        expect(pieces(tester), contains(Square.g1));
+        // Right of h2, where nothing listens; left of a2, the button does.
+        await drag(const Offset(8.2, 6.5), const Offset(7.5, 4.5));
+        expect(pieces(tester), contains(Square.h4));
+        await drag(const Offset(-0.2, 6.5), const Offset(0.5, 4.5));
+        expect(pieces(tester), contains(Square.a2));
+        expect(beside, 1);
+        // Something covers the board.
+        await drag(
+          const Offset(6.5, 8.25),
+          const Offset(5.5, 5.5),
+          cover: const ColoredBox(color: Color(0xFF000000)),
+        );
+        expect(pieces(tester), contains(Square.g1));
+      });
+
       testWidgets('a click or a drop on the pressed square moves nothing', (
         tester,
       ) async {
