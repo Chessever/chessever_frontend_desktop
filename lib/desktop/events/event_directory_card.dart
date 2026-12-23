@@ -45,7 +45,7 @@ class EventDirectoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final location = eventLocationLabel(card.location);
     final meta = [
-      if (_dateRange(card) case final dates?) dates,
+      if (_dateRange(card, now) case final dates?) dates,
       if (location.isNotEmpty) location,
     ].join(' · ');
     final isLive = live ?? card.state == 'live';
@@ -172,6 +172,7 @@ class EventDirectoryCard extends StatelessWidget {
   ) {
     final colors = context.chessColors;
     final location = eventLocationLabel(card.location);
+    final level = _datesAndLevel(card, now);
     final quiet = TextStyle(color: colors.secondary, fontSize: 12, height: 1.4);
     return Padding(
       // Inside the card's own edge, which the poster must not cover.
@@ -211,15 +212,14 @@ class EventDirectoryCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 5),
-                  Text(
-                    [
-                      if (_dateRange(card) case final dates?) dates,
-                      if (location.isNotEmpty) location,
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: quiet,
-                  ),
+                  if (level.isNotEmpty) Text(level, style: quiet),
+                  if (location.isNotEmpty)
+                    Text(
+                      location,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: quiet,
+                    ),
                   if (isLive) ...[
                     const SizedBox(height: 4),
                     LiveIndicator.label(detail: card.round, ellipsize: true),
@@ -255,6 +255,7 @@ class EventDirectoryCard extends StatelessWidget {
   ) {
     final colors = context.chessColors;
     final location = eventLocationLabel(card.location);
+    final level = _datesAndLevel(card, now);
     final quiet = TextStyle(color: colors.secondary, fontSize: 13, height: 1.4);
     return Padding(
       padding: const EdgeInsets.all(1),
@@ -305,9 +306,9 @@ class EventDirectoryCard extends StatelessWidget {
                       height: 1.25,
                     ),
                   ),
-                  if (_dateRange(card) case final dates?) ...[
+                  if (level.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Text(dates, style: quiet),
+                    Text(level, style: quiet),
                   ],
                   if (location.isNotEmpty)
                     Text(
@@ -412,20 +413,31 @@ class _WinnerLine extends StatelessWidget {
   }
 }
 
+/// "Dec 19–24 · Avg 2442", as Home's event cards put it.
+String _datesAndLevel(EventCardData card, DateTime now) => [
+  if (_dateRange(card, now) case final dates?) dates,
+  if (card.maxAvgElo > 0) 'Avg ${card.maxAvgElo}',
+].join(' · ');
+
 // The directory supplies calendar days. Converting midnight UTC to local
-// time would show the previous date for much of the Americas.
-String? _dateRange(EventCardData card) {
+// time would show the previous date for much of the Americas. Days of this
+// year go without the year, as on Home.
+String? _dateRange(EventCardData card, DateTime now) {
   DateTime? calendarDay(String? raw) =>
       raw == null ? null : DateTime.tryParse(raw.split('T').first);
   final first = calendarDay(card.start);
   final last = calendarDay(card.end);
   final day = first ?? last;
   if (day == null) return null;
-  final full = DateFormat.yMMMd('en_US');
+  final thisYear =
+      day.year == now.year && (last == null || last.year == now.year);
+  final full = thisYear ? DateFormat.MMMd('en_US') : DateFormat.yMMMd('en_US');
   if (last == null || day == last) return full.format(day);
   if (day.year != last.year) return '${full.format(day)}–${full.format(last)}';
   final left = DateFormat.MMMd('en_US').format(day);
-  if (day.month == last.month) return '$left–${last.day}, ${last.year}';
+  if (day.month == last.month) {
+    return thisYear ? '$left–${last.day}' : '$left–${last.day}, ${last.year}';
+  }
   return '$left–${full.format(last)}';
 }
 
