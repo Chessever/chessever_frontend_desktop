@@ -1070,6 +1070,7 @@ class PlayerScoreBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Row(
+          spacing: 1.5,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tally.wins > 0)
