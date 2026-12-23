@@ -1046,6 +1046,45 @@ class _DirectoryResults extends HookConsumerWidget {
               compact ? 1 : math.max(1, (width + gap) ~/ (264 + gap));
           final posterWidth =
               columns == 1 ? null : (width - gap * (columns - 1)) / columns;
+          Widget rows(
+            List<EventCardData> cards,
+            int across, {
+            bool spread = false,
+          }) => SliverList.builder(
+            addAutomaticKeepAlives: false,
+            itemCount: (cards.length / across).ceil(),
+            itemBuilder:
+                (context, index) => Padding(
+                  padding: EdgeInsets.only(bottom: gap),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: gap,
+                      children: [
+                        for (
+                          int i = index * across;
+                          i < (index + 1) * across;
+                          i++
+                        )
+                          Expanded(
+                            child:
+                                i >= cards.length
+                                    ? const SizedBox.shrink()
+                                    : EventDirectoryCard(
+                                      card: cards[i],
+                                      live: cards[i].isLiveAmong(liveIds),
+                                      compact: compact,
+                                      posterWidth: posterWidth,
+                                      spread: spread,
+                                      now: now,
+                                      onOpen: () => select(cards[i]),
+                                    ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+          );
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
@@ -1164,44 +1203,12 @@ class _DirectoryResults extends HookConsumerWidget {
                             ),
                           ),
                         ),
-                      SliverList.builder(
-                        addAutomaticKeepAlives: false,
-                        itemCount: (value.length / columns).ceil(),
-                        itemBuilder:
-                            (context, index) => Padding(
-                              padding: EdgeInsets.only(bottom: gap),
-                              child: IntrinsicHeight(
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  spacing: gap,
-                                  children: [
-                                    for (
-                                      int i = index * columns;
-                                      i < (index + 1) * columns;
-                                      i++
-                                    )
-                                      Expanded(
-                                        child:
-                                            i >= value.length
-                                                ? const SizedBox.shrink()
-                                                : EventDirectoryCard(
-                                                  card: value[i],
-                                                  live: value[i].isLiveAmong(
-                                                    liveIds,
-                                                  ),
-                                                  compact: compact,
-                                                  posterWidth: posterWidth,
-                                                  now: now,
-                                                  onOpen:
-                                                      () => select(value[i]),
-                                                ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                      ),
+                      if (columns >= 2 && value.length * 2 <= columns)
+                        // Too few for a row: each takes two columns, so the
+                        // page never opens on a half-empty line.
+                        rows(value, columns ~/ 2, spread: true)
+                      else
+                        rows(value, columns),
                     ],
                     if (latestResults)
                       SliverToBoxAdapter(

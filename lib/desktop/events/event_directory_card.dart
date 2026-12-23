@@ -20,6 +20,7 @@ class EventDirectoryCard extends StatelessWidget {
     required this.now,
     this.live,
     this.posterWidth,
+    this.spread = false,
   });
 
   /// The shape broadcast posters are made in, so they show whole.
@@ -27,6 +28,9 @@ class EventDirectoryCard extends StatelessWidget {
 
   /// The width of a grid card. Null draws the row with a small cover.
   final double? posterWidth;
+
+  /// Across two columns of the grid, with the name beside the poster.
+  final bool spread;
 
   final EventCardData card;
 
@@ -47,7 +51,10 @@ class EventDirectoryCard extends StatelessWidget {
     final isLive = live ?? card.state == 'live';
     final status = isLive ? null : _roundLine(card, now);
     if (posterWidth case final width?) {
-      return _surface(context, _poster(context, width, isLive, status));
+      return _surface(
+        context,
+        (spread ? _spread : _poster)(context, width, isLive, status),
+      );
     }
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final titleSize = compact ? 14.0 : 16.0;
@@ -223,6 +230,92 @@ class EventDirectoryCard extends StatelessWidget {
                     _WinnerLine(winner, fontSize: 12),
                   ] else if (status != null) ...[
                     const SizedBox(height: 3),
+                    Text(
+                      status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: quiet.copyWith(
+                        color: colors.active,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _spread(
+    BuildContext context,
+    double width,
+    bool isLive,
+    String? status,
+  ) {
+    final colors = context.chessColors;
+    final location = eventLocationLabel(card.location);
+    final quiet = TextStyle(color: colors.secondary, fontSize: 13, height: 1.4);
+    return Padding(
+      padding: const EdgeInsets.all(1),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ExcludeSemantics(
+            child: ClipRRect(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(11),
+              ),
+              child: ColoredBox(
+                color: colors.hover,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints.tightFor(
+                    width: width - 1,
+                  ).copyWith(minHeight: (width - 2) / posterAspect),
+                  child: _posterPicture(context, width),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    card.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.foreground,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
+                    ),
+                  ),
+                  if (_dateRange(card) case final dates?) ...[
+                    const SizedBox(height: 6),
+                    Text(dates, style: quiet),
+                  ],
+                  if (location.isNotEmpty)
+                    Text(
+                      location,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: quiet,
+                    ),
+                  if (isLive) ...[
+                    const SizedBox(height: 8),
+                    LiveIndicator.chip(detail: card.round),
+                  ] else if (card.winner case final winner?) ...[
+                    const SizedBox(height: 6),
+                    _WinnerLine(winner, fontSize: 13),
+                  ] else if (status != null) ...[
+                    const SizedBox(height: 6),
                     Text(
                       status,
                       maxLines: 1,
