@@ -101,6 +101,7 @@ void requirePromisedTrial(int shown, Object? granted) {
 String premiumTrialDeclinedMessage(String reason) =>
     '${switch (reason) {
       'card_used' => 'This card was already used for a free trial, so the trial did not start.',
+      'card_unreadable' => 'We could not check this card for the free trial, so the trial did not start. Another card may work.',
       'already_premium' => 'This account already has Premium, so the trial did not start.',
       _ => 'The free trial was already used, so it did not start.',
     }} You were not charged.';
