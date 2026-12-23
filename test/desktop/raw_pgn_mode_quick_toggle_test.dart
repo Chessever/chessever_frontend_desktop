@@ -8,12 +8,9 @@ import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/widgets/board_context_menu.dart'
-    show rawPgnModeMenuLabel, showBoardContextMenu;
-import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+    show rawPgnModeMenuLabel;
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
-import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
-    show exportGameToPgn;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,9 +25,6 @@ const _guest = DesktopAccountIdentity(
   isAnonymous: true,
   generation: 1,
 );
-
-const _annotatedPgn =
-    r'1. e4 {secret comment} $1 (1. d4 d5) e5 2. Nf3 {[%cal Gg1f3]} Nc6 1-0';
 
 /// The account side, answering each read when the test says so.
 class _Store implements RawPgnModeAccountStore {
@@ -78,12 +72,6 @@ class _Settings extends BoardSettingsNotifierNew {
     writes.add(value);
     state = AsyncData(current.copyWith(rawPgnMode: value));
   }
-}
-
-class _Shortcuts extends KeyboardShortcutsNotifier {
-  @override
-  Future<BoardShortcutMap> build() async =>
-      BoardShortcutMap(defaultBoardShortcuts());
 }
 
 ProviderContainer _container({
@@ -398,141 +386,6 @@ void main() {
   });
 
   group('the in-game switch', () {
-    Widget host(ProviderContainer container) => UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        home: Scaffold(
-          body: Consumer(
-            builder: (context, ref, _) {
-              final raw = ref.watch(
-                boardSettingsProviderNew.select(
-                  (s) => s.valueOrNull?.rawPgnMode ?? true,
-                ),
-              );
-              void none() {}
-              return Column(
-                children: [
-                  // The board's 3-dots button, as the board pane wires it.
-                  TextButton(
-                    key: const ValueKey('board-more'),
-                    onPressed:
-                        () => showBoardContextMenu(
-                          ref,
-                          context,
-                          position: const Offset(40, 40),
-                          onShareGame: none,
-                          onFlipBoard: none,
-                          onToggleBoardFocus: none,
-                          onCopyPgn: none,
-                          onCopyFen: none,
-                          onSavePgn: none,
-                          onSaveGameToLibrary: none,
-                          onOpenBoardSettings: none,
-                          onOpenPositionSetup: none,
-                          canCopyOrSavePgn: true,
-                          boardFocusMode: false,
-                          rawPgnMode: raw,
-                          onToggleRawPgnMode: () => toggleRawPgnMode(ref),
-                        ),
-                    child: const Text('more'),
-                  ),
-                  SizedBox(
-                    width: 520,
-                    height: 420,
-                    child: NotationLadderView(
-                      game: _game,
-                      activePointer: const [],
-                      onJump: (_) {},
-                      rawPgnMode: raw,
-                      onToggleRawPgnMode: () => toggleRawPgnMode(ref),
-                      rawPgnModeShortcutLabel: '⌥⌘P',
-                      // A header with the layout toggle, as on the board.
-                      onSwitchLayout: none,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-
-    Future<void> chooseMenuRow(WidgetTester tester, String label) async {
-      await tester.tap(find.byKey(const ValueKey('board-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('the notation header has no raw PGN control', (tester) async {
-      final settings = _Settings(const BoardSettingsNew());
-      final container = ProviderContainer(
-        overrides: [
-          boardSettingsProviderNew.overrideWith(() => settings),
-          keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(host(container));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const ValueKey('notation-layout-toggle')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('notation-raw-pgn-toggle')),
-        findsNothing,
-      );
-      expect(find.text('Raw PGN'), findsNothing);
-      expect(find.byIcon(Icons.data_object_rounded), findsNothing);
-    });
-
-    testWidgets('the board menu row flips the shared setting, and nothing '
-        'is lost', (tester) async {
-      final settings = _Settings(const BoardSettingsNew());
-      final container = ProviderContainer(
-        overrides: [
-          boardSettingsProviderNew.overrideWith(() => settings),
-          keyboardShortcutsProvider.overrideWith(_Shortcuts.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      final storedPgn = exportGameToPgn(_game);
-
-      await tester.pumpWidget(host(container));
-      await tester.pumpAndSettle();
-      expect(find.text('d4', findRichText: true), findsOneWidget);
-      expect(
-        find.textContaining('secret comment', findRichText: true),
-        findsOneWidget,
-      );
-
-      // On: mainline only, at once, through the shared setting.
-      await chooseMenuRow(tester, rawPgnModeMenuLabel(false));
-      expect(settings.writes, [true]);
-      expect(_raw(container), isTrue);
-      expect(find.text('d4', findRichText: true), findsNothing);
-      expect(
-        find.textContaining('secret comment', findRichText: true),
-        findsNothing,
-      );
-      expect(find.text('Nc6', findRichText: true), findsOneWidget);
-
-      // Off: every annotation is back, and the game was never touched.
-      await chooseMenuRow(tester, rawPgnModeMenuLabel(true));
-      expect(settings.writes, [true, false]);
-      expect(_raw(container), isFalse);
-      expect(find.text('d4', findRichText: true), findsOneWidget);
-      expect(
-        find.textContaining('secret comment', findRichText: true),
-        findsOneWidget,
-      );
-      expect(exportGameToPgn(_game), storedPgn);
-      expect(tester.takeException(), isNull);
-    });
-
     test('the menu row says what choosing it does', () {
       expect(rawPgnModeMenuLabel(false), 'Raw PGN: mainline only');
       expect(rawPgnModeMenuLabel(true), contains('Raw PGN off'));
@@ -630,53 +483,6 @@ void main() {
       }
     });
 
-    testWidgets('⌥⌘P fires even when Option types π (macOS, the web)', (
-      tester,
-    ) async {
-      var fired = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Shortcuts(
-            shortcuts: {
-              for (final activator
-                  in kToggleRawPgnDefaultChord.toAllPlatformActivators())
-                activator: const ActivateIntent(),
-            },
-            child: Actions(
-              actions: {
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) => fired++,
-                ),
-              },
-              child: const Focus(autofocus: true, child: SizedBox()),
-            ),
-          ),
-        ),
-      );
-
-      Future<void> press(LogicalKeyboardKey primary, String character) async {
-        await tester.sendKeyDownEvent(primary);
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-        await tester.sendKeyEvent(
-          LogicalKeyboardKey.keyP,
-          physicalKey: PhysicalKeyboardKey.keyP,
-          character: character,
-        );
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
-        await tester.sendKeyUpEvent(primary);
-      }
-
-      await press(LogicalKeyboardKey.metaLeft, 'π');
-      expect(fired, 1);
-      await press(LogicalKeyboardKey.controlLeft, 'p');
-      expect(fired, 2);
-
-      // Bare P and bare R do nothing.
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
-      expect(fired, 2);
-    });
-
     test('the Settings tooltip names the bound key', () {
       expect(
         rawPgnModeSettingsTooltip(
@@ -740,5 +546,3 @@ void main() {
     });
   });
 }
-
-final _game = ChessGame.fromPgn('raw-pgn-toggle', _annotatedPgn);

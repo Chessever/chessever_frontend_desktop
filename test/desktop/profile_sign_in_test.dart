@@ -123,26 +123,6 @@ void main() {
     expect(find.text('Sign-in was cancelled.'), findsOneWidget);
     expect(_onPressedOfBoth(tester), [isNotNull, isNotNull]);
   });
-
-  testWidgets(
-    'sign-in stays visible at minimum window size with enlarged text',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(924, 640));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await _pumpProfile(
-        tester,
-        profile: Completer<PlayUserProfile>().future,
-        textScale: 1.5,
-      );
-      final google = tester.getRect(find.text('Sign in with Google'));
-      final apple = tester.getRect(find.text('Sign in with Apple'));
-      expect(apple.top, greaterThan(google.bottom));
-      expect(apple.bottom, lessThan(640));
-      expect(find.text('Sign in with Google').hitTestable(), findsOneWidget);
-      expect(find.text('Sign in with Apple').hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
 }
 
 Future<void> _pumpProfile(

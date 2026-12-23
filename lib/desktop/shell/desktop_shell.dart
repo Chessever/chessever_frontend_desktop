@@ -126,8 +126,10 @@ import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -469,6 +471,10 @@ class DesktopShell extends HookConsumerWidget {
             if (!m.containsKey(t.id)) return m;
             return <String, String>{...m}..remove(t.id);
           });
+          ref.read(prepareViewByTabIdProvider.notifier).update((m) {
+            if (!m.containsKey(t.id)) return m;
+            return <String, PrepareView>{...m}..remove(t.id);
+          });
           ref.read(boardTabGameArgsByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;
             final next = <String, dynamic>{...m}..remove(t.id);
@@ -674,7 +680,7 @@ class DesktopShell extends HookConsumerWidget {
             onOpenTab: (id) {
               closeCompactChat();
               WebEvent.tabSelect.track(WebPlacement.tabs);
-              tabsNotifier.activate(id);
+              tabsNotifier.pick(id);
             },
             onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
             onProfile: () {
@@ -1194,7 +1200,7 @@ class DesktopShell extends HookConsumerWidget {
                                             feedbackScreenshotKey,
                                         compact: compactWeb,
                                         boardFocus: boardFocusActive,
-                                        onActivate: tabsNotifier.activate,
+                                        onActivate: tabsNotifier.pick,
                                       ),
                                     ),
                                   ),
@@ -1438,7 +1444,7 @@ String _localProgressTitle(String? phase) {
 }
 
 /// Home is a retained sibling of real tabs, never an item in their strip.
-class DesktopWorkspaceStack extends StatelessWidget {
+class DesktopWorkspaceStack extends StatefulWidget {
   const DesktopWorkspaceStack({
     super.key,
     required this.tabs,
@@ -1465,14 +1471,51 @@ class DesktopWorkspaceStack extends StatelessWidget {
   final ValueChanged<String>? onActivateCell;
 
   @override
+  State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
+}
+
+class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
+  /// The page widget of every open tab, made from the tab's id and kind
+  /// alone. Handing back the same instance when the shell rebuilds makes
+  /// Flutter skip the page. With new instances, one tab switch rebuilt every
+  /// open tab, hidden ones included, in the frame that shows the new one.
+  final _pages = <String, ({TabKind kind, GlobalKey key, Widget page})>{};
+
+  @override
+  void didUpdateWidget(DesktopWorkspaceStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The tab being shown gets a new page widget, so it still rebuilds once:
+    // the score cards claim the shared selected player and event in build.
+    if (oldWidget.activeId != widget.activeId) {
+      _pages.remove(widget.activeId ?? desktopHomeTabId);
+    }
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    // Hot reload: edited pages rebuild with their new code.
+    _pages.clear();
+  }
+
+  Widget _page(DesktopTab tab) {
+    final builder = widget.contentBuilder;
+    if (builder != null) return builder(tab);
+    final key = widget.feedbackScreenshotKey;
+    final kept = _pages[tab.id];
+    if (kept != null && kept.kind == tab.kind && kept.key == key) {
+      return kept.page;
+    }
+    final page = resolveDesktopTabContent(tab, feedbackScreenshotKey: key);
+    _pages[tab.id] = (kind: tab.kind, key: key, page: page);
+    return page;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tabs = widget.tabs;
+    final activeId = widget.activeId;
     final activeIndex = tabs.indexWhere((tab) => tab.id == activeId);
-    Widget content(DesktopTab tab) =>
-        contentBuilder?.call(tab) ??
-        resolveDesktopTabContent(
-          tab,
-          feedbackScreenshotKey: feedbackScreenshotKey,
-        );
     const home = DesktopTab(
       id: desktopHomeTabId,
       kind: TabKind.tournaments,
@@ -1481,7 +1524,10 @@ class DesktopWorkspaceStack extends StatelessWidget {
     );
     final pages = [home, ...tabs];
     final openIds = {for (final tab in tabs) tab.id};
-    final candidate = split;
+    _pages.removeWhere(
+      (id, _) => id != desktopHomeTabId && !openIds.contains(id),
+    );
+    final candidate = widget.split;
     final visibleSplit =
         candidate != null &&
                 candidate.isSplit &&
@@ -1491,27 +1537,30 @@ class DesktopWorkspaceStack extends StatelessWidget {
             : null;
     return DesktopWorkspaceSlots(
       activeIndex:
-          arrivalPending
+          widget.arrivalPending
               ? -1
               : activeIndex < 0
               ? 0
               : activeIndex + 1,
       split: visibleSplit,
-      onActivateCell: onActivateCell,
+      onActivateCell: widget.onActivateCell,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(
             slotId: 'desktop-tab:${tab.id}:${tab.kind.name}',
             tabId: tab.id,
             lazy: identical(tab, home),
-            child: PaneKeyboardScroll(
-              // In a split several panes run tickers at once; only the
-              // focused one keeps the keyboard scroll fallback.
-              active:
-                  visibleSplit != null && visibleSplit.contains(tab.id)
-                      ? tab.id == activeId
-                      : null,
-              child: content(tab),
+            child: DesktopTabScope(
+              tabId: tab.id,
+              child: PaneKeyboardScroll(
+                // In a split several panes run tickers at once; only the
+                // focused one keeps the keyboard scroll fallback.
+                active:
+                    visibleSplit != null && visibleSplit.contains(tab.id)
+                        ? tab.id == activeId
+                        : null,
+                child: _page(tab),
+              ),
             ),
           ),
       ],

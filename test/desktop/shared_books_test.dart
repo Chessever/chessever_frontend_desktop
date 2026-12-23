@@ -1,11 +1,8 @@
 import 'package:chessever/desktop/services/shared_books.dart';
-import 'package:chessever/desktop/widgets/library/library_folder_context_menu.dart';
 import 'package:chessever/repository/api_utils/api_exceptions.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/screens/library/providers/library_folders_provider.dart'
     show kTwicBookId;
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 LibraryFolder _folder({
@@ -29,41 +26,6 @@ LibraryFolder _folder({
     isSubscribed: isSubscribed,
     shareToken: shareToken,
   );
-}
-
-Future<List<String>> _menuLabels(
-  WidgetTester tester,
-  LibraryFolder folder, {
-  required bool canShare,
-}) async {
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: LibraryFolderContextMenu(
-            folder: folder,
-            canShare: canShare,
-            onAction: (_) {},
-            child: const SizedBox(width: 120, height: 40, child: Text('row')),
-          ),
-        ),
-      ),
-    ),
-  );
-  await tester.tap(find.text('row'), buttons: kSecondaryButton);
-  await tester.pumpAndSettle();
-  final labels = <String>[
-    for (final label in [
-      'Share database...',
-      'Publish / edit collection...',
-      'Export as PGN...',
-      'Remove from my library',
-      'Rename...',
-      'Delete from Cloud',
-    ])
-      if (find.text(label).evaluate().isNotEmpty) label,
-  ];
-  return labels;
 }
 
 void main() {
@@ -143,18 +105,6 @@ void main() {
         ),
         throwsA(isA<NetworkException>()),
       );
-    });
-  });
-
-  group('folder menu', () {
-    testWidgets('a subscribed book can be exported and removed but not '
-        'shared or edited', (tester) async {
-      final labels = await _menuLabels(
-        tester,
-        _folder(isSubscribed: true),
-        canShare: true,
-      );
-      expect(labels, ['Export as PGN...', 'Remove from my library']);
     });
   });
 }

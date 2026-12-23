@@ -105,9 +105,12 @@ class _PhoneRepertoireFeedState extends ConsumerState<_PhoneRepertoireFeed> {
     final live = state.live.where(_inPlay).toList();
     final showLive = _liveFirst || live.isNotEmpty;
     final groups = _groups(_liveFirst ? live : const []);
+    final counts = [for (final group in groups) group.games.length];
+    final shown = feed.open ? counts : repertoirePreviewCounts(counts);
+    final locked = !feed.open && (state.hasMore || !listEquals(shown, counts));
     final route = [
-      for (final group in groups)
-        if (!_folded.contains(group.day)) ...group.games,
+      for (final (index, group) in groups.indexed)
+        if (!_folded.contains(group.day)) ...group.games.take(shown[index]),
     ];
     final layout = ref.watch(gamesListViewModeProvider).phoneLayout;
     final history = entry?.historyFen;
@@ -138,46 +141,56 @@ class _PhoneRepertoireFeedState extends ConsumerState<_PhoneRepertoireFeed> {
                       : 'No recent games here yet.',
             ),
           ),
-        for (final group in groups) ...[
-          if (group.title case final title?)
-            SliverToBoxAdapter(
-              child: _PhoneDayHeader(
-                title: title,
-                count: group.games.length,
-                folded: _folded.contains(group.day),
-                onToggle:
-                    group.day == null
-                        ? null
-                        : () => setState(() {
-                          if (!_folded.remove(group.day)) {
-                            _folded.add(group.day!);
-                          }
-                        }),
+        for (final (at, group) in groups.indexed)
+          if (shown[at] > 0) ...[
+            if (group.title case final title?)
+              SliverToBoxAdapter(
+                child: _PhoneDayHeader(
+                  title: title,
+                  count: group.games.length,
+                  folded: _folded.contains(group.day),
+                  onToggle:
+                      group.day == null
+                          ? null
+                          : () => setState(() {
+                            if (!_folded.remove(group.day)) {
+                              _folded.add(group.day!);
+                            }
+                          }),
+                ),
               ),
+            if (!_folded.contains(group.day))
+              PhoneGameSliver(
+                itemCount: shown[at],
+                itemBuilder: (context, index) {
+                  final game = group.games[index];
+                  return LiveDesktopGameCard(
+                    // A card keeps its callbacks until its game changes, so unlocking
+                    // needs a new one, with every game behind it.
+                    key: ValueKey(('repertoire', game.gameId, feed.open)),
+                    game: game,
+                    tournamentTitle:
+                        game.tourName ?? game.eventName ?? 'Repertoire',
+                    routeTitle: entry?.title ?? 'Repertoire',
+                    routeGames: route,
+                    layout: layout,
+                    streamingEnabled:
+                        widget.active && !game.gameStatus.isFinished,
+                    readOnlyPresentation: !widget.active,
+                    allowStockfishFallback: false,
+                    accessContext: kRepertoireAccessContext,
+                    onTap: () => widget.onOpen(game, route),
+                  );
+                },
+              ),
+          ],
+        if (locked && state.loaded)
+          SliverToBoxAdapter(
+            child: _UnlockGames(
+              onPress: () => askRepertoireGamesPremium(context, ref),
             ),
-          if (!_folded.contains(group.day))
-            PhoneGameSliver(
-              itemCount: group.games.length,
-              itemBuilder: (context, index) {
-                final game = group.games[index];
-                return LiveDesktopGameCard(
-                  key: ValueKey('repertoire:${game.gameId}'),
-                  game: game,
-                  tournamentTitle:
-                      game.tourName ?? game.eventName ?? 'Repertoire',
-                  routeTitle: entry?.title ?? 'Repertoire',
-                  routeGames: route,
-                  layout: layout,
-                  streamingEnabled:
-                      widget.active && !game.gameStatus.isFinished,
-                  readOnlyPresentation: !widget.active,
-                  allowStockfishFallback: false,
-                  onTap: () => widget.onOpen(game, route),
-                );
-              },
-            ),
-        ],
-        if (state.loadingOlder)
+          )
+        else if (state.loadingOlder)
           const SliverToBoxAdapter(child: _FeedSpinner())
         else if (state.error case final error?)
           SliverToBoxAdapter(

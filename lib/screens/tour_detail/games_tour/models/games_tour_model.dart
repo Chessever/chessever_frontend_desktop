@@ -366,8 +366,10 @@ class GamesTourModel {
       int? blackClockSecondsToUse;
 
       if (gameHasStarted) {
-        // Game has started - prefer last_clock values, then player clock, then PGN clocks
-        final pgnClocks = _extractClockSecondsFromPgn(game.pgn);
+        // Game has started - prefer last_clock values, then player clock, then
+        // PGN clocks. Read on first use: most rows carry their own clocks, and
+        // reading every PGN took 17-19 ms of opening Home.
+        late final pgnClocks = _extractClockSecondsFromPgn(game.pgn);
 
         whiteClockSecondsToUse =
             normalizeClockSeconds(
@@ -520,23 +522,18 @@ class GamesTourModel {
       return (whiteSeconds: null, blackSeconds: null);
     }
 
-    int? lastWhite;
-    int? lastBlack;
-    var index = 0;
-
-    for (final timeString in extractPgnClockStringsFromText(pgn)) {
-      final seconds = parsePgnClockToSeconds(timeString);
-      if (seconds != null) {
-        if (index.isEven) {
-          lastWhite = seconds;
-        } else {
-          lastBlack = seconds;
-        }
+    // White's clocks are the even ones. Only each side's last one counts.
+    final clocks = extractPgnClockStringsFromText(pgn);
+    int? last(int side) {
+      for (var i = clocks.length - 1; i >= 0; i--) {
+        if (i % 2 != side) continue;
+        final seconds = parsePgnClockToSeconds(clocks[i]);
+        if (seconds != null) return seconds;
       }
-      index++;
+      return null;
     }
 
-    return (whiteSeconds: lastWhite, blackSeconds: lastBlack);
+    return (whiteSeconds: last(0), blackSeconds: last(1));
   }
 
   static ({String? eco, String? opening}) _extractOpeningFromPgn(String? pgn) {

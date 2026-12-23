@@ -35,7 +35,6 @@ SitePageDocument sitePageDocument(SitePage page) => switch (page) {
   SitePage.watchAbout => kWatchAboutPage,
   SitePage.creators => kCreatorsPage,
   SitePage.learn => kLearnPage,
-  SitePage.chesscomEvents => kChesscomEventsPage,
   SitePage.premium => kPremiumPage,
   SitePage.gift => kGiftPage,
 };

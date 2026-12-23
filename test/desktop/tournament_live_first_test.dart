@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/providers/group_event_category.dart';
@@ -9,15 +8,6 @@ import 'package:chessever/screens/group_event/providers/live_event_feed.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('desktop chrome tooltips never install a long-press recognizer', () {
-    // An ancestor long-press GestureDetector wins the gesture arena over the
-    // button's own tap recognizer past kLongPressTimeout, swallowing slow
-    // clicks on every tooltipped desktop control.
-    final source =
-        File('lib/desktop/widgets/desktop_tooltip.dart').readAsStringSync();
-    expect(source, contains('longPress: false'));
-  });
-
   test('shows Live first on For You and Current but not Past', () {
     expect(shouldShowTournamentLiveFirst(GroupEventCategory.forYou), isTrue);
     expect(shouldShowTournamentLiveFirst(GroupEventCategory.current), isTrue);

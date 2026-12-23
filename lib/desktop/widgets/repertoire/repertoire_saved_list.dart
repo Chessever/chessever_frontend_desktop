@@ -31,7 +31,6 @@ class RepertoireSavedList extends StatefulWidget {
     this.search = '',
     required this.selectedId,
     required this.subscribed,
-    required this.unionOpen,
     required this.onSelect,
     required this.onRemove,
     required this.onRemoveMany,
@@ -43,7 +42,6 @@ class RepertoireSavedList extends StatefulWidget {
   /// The entry on show; null is the whole repertoire.
   final String? selectedId;
   final bool subscribed;
-  final bool unionOpen;
   final ValueChanged<String?> onSelect;
   final ValueChanged<RepertoireEntry> onRemove;
 
@@ -295,7 +293,6 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
               ? _checked.contains(entry.id)
               : entry.id == widget.selectedId,
       checked: _selecting ? _checked.contains(entry.id) : null,
-      locked: !widget.unionOpen,
       menuAlwaysShown: _menusAlwaysShown,
       focusNode: _node(entry.id),
       onFocusChange: (focused) {
@@ -362,7 +359,6 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
                   _WholeRow(
                     entries: entries,
                     selected: !_selecting && widget.selectedId == null,
-                    locked: !widget.unionOpen,
                     // While rows are being checked the whole repertoire is
                     // not one of them.
                     onSelect: _selecting ? null : () => widget.onSelect(null),
@@ -637,13 +633,11 @@ class _WholeRow extends StatelessWidget {
   const _WholeRow({
     required this.entries,
     required this.selected,
-    required this.locked,
     required this.onSelect,
   });
 
   final List<RepertoireEntry> entries;
   final bool selected;
-  final bool locked;
 
   /// Null while rows are being checked.
   final VoidCallback? onSelect;
@@ -697,7 +691,6 @@ class _WholeRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (locked) const _LockMark(),
                 // The entry rows' menu slot, so every lock sits in one
                 // column.
                 const SizedBox(width: _kMenuSlot),
@@ -717,7 +710,6 @@ class _EntryRow extends StatelessWidget {
     required this.entry,
     required this.selected,
     required this.checked,
-    required this.locked,
     required this.menuAlwaysShown,
     required this.focusNode,
     required this.onFocusChange,
@@ -732,7 +724,6 @@ class _EntryRow extends StatelessWidget {
 
   /// Null outside selecting.
   final bool? checked;
-  final bool locked;
   final bool menuAlwaysShown;
   final FocusNode focusNode;
   final ValueChanged<bool> onFocusChange;
@@ -821,7 +812,6 @@ class _EntryRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (locked) const _LockMark(),
               if (isChecked != null)
                 // The row is the control; the box only shows its state.
                 ExcludeFocus(
@@ -891,26 +881,6 @@ class _EntryRow extends StatelessWidget {
                 ),
             ],
           ),
-    );
-  }
-}
-
-/// A Premium entry the reader cannot open yet.
-class _LockMark extends StatelessWidget {
-  const _LockMark();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 6),
-      child: DesktopTooltip(
-        message: 'Repertoire games are Premium',
-        child: Icon(
-          Icons.lock_outline_rounded,
-          size: 15,
-          color: context.chessColors.secondary,
-        ),
-      ),
     );
   }
 }

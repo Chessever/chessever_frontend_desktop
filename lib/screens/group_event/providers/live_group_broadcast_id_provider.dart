@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -17,12 +18,20 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const liveIndicatorStaleAfter = Duration(hours: 2);
 const _liveIndicatorRefreshInterval = Duration(minutes: 1);
 
+/// Shortest time between two server checks caused by the live rounds
+/// changing. In a Swiss event rounds and boards come and go every few
+/// seconds, and each change cost every open tab an RPC (14 a minute measured
+/// during a Titled Tuesday).
+final liveLedgerResolveGapProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 15),
+);
+
 final configuredLiveGroupBroadcastIdsProvider =
     AutoDisposeStreamProvider<List<String>>(
-      (ref) =>
-          ref
-              .read(settingsRepositoryProvider)
-              .subscribeToLiveGroupBroadcastIds(),
+      (ref) => keepLiveStream(
+        ref,
+        ref.read(settingsRepositoryProvider).subscribeToLiveGroupBroadcastIds,
+      ).distinct((a, b) => setEquals(a.toSet(), b.toSet())),
     );
 
 final _strictLiveGroupBroadcastResolverProvider =
@@ -51,8 +60,12 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
   final gameRepository = ref.read(gameRepositoryProvider);
   final boards = ref.read(liveBoardActivityProvider);
   final settingsRepository = ref.read(settingsRepositoryProvider);
+  final resolveGap = ref.read(liveLedgerResolveGapProvider);
   final controller = StreamController<List<String>>();
-  final settingsStream = settingsRepository.subscribeToSettings();
+  final settingsStream = keepLiveStream(
+    ref,
+    settingsRepository.subscribeToSettings,
+  );
   var configuredLiveEntries = const <String>[];
   var liveRoundIds = const <String>[];
   var hasSettingsSnapshot = false;
@@ -61,6 +74,9 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
   var settingsSnapshotVersion = 0;
   List<String>? lastResolvedIds;
   var lastLedger = const <String>[];
+  final ledgerGate = LiveRetryGate();
+  DateTime? resolvedAt;
+  Timer? pendingResolve;
   var appVisible = true;
 
   void emit(List<String> nextIds) {
@@ -69,7 +85,8 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     }
 
     final stableIds = List<String>.unmodifiable(nextIds);
-    if (lastResolvedIds != null && listEquals(lastResolvedIds, stableIds)) {
+    if (lastResolvedIds != null &&
+        setEquals(lastResolvedIds!.toSet(), stableIds.toSet())) {
       return;
     }
 
@@ -81,16 +98,25 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     required List<String> configuredLiveEntries,
     required List<String> liveRoundIds,
   }) async {
+    // While the server keeps failing, the last answer stands and it is not
+    // asked again on every change.
+    if (lastLedger.isNotEmpty && !ledgerGate.isOpen(DateTime.now())) {
+      return lastLedger;
+    }
     try {
-      return await resolver.resolveLedger(
+      final ids = await resolver.resolveLedger(
         configuredLiveEntries: configuredLiveEntries,
         liveRoundIds: liveRoundIds,
+        sweepOnFailure: lastLedger.isEmpty,
       );
+      ledgerGate.reset();
+      return ids;
     } catch (error, stackTrace) {
+      ledgerGate.failed(DateTime.now());
       debugPrint(
         '[StrictLiveEvents] Failed to resolve live event IDs: $error\n$stackTrace',
       );
-      return const <String>[];
+      return lastLedger;
     }
   }
 
@@ -99,6 +125,9 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
       return;
     }
 
+    pendingResolve?.cancel();
+    pendingResolve = null;
+    resolvedAt = DateTime.now();
     final currentRequestId = ++resolveRequestId;
     bool superseded() =>
         controller.isClosed || currentRequestId != resolveRequestId;
@@ -153,15 +182,34 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
     final nextRoundIds = List<String>.unmodifiable(
       settings?.liveRoundIds ?? const <String>[],
     );
+    // The server rewrites the same ids in another order every few seconds;
+    // only their contents count.
+    final sameEvents = setEquals(
+      nextConfigured.toSet(),
+      configuredLiveEntries.toSet(),
+    );
     final unchanged =
         hasSettingsSnapshot &&
-        listEquals(nextConfigured, configuredLiveEntries) &&
-        listEquals(nextRoundIds, liveRoundIds);
+        sameEvents &&
+        setEquals(nextRoundIds.toSet(), liveRoundIds.toSet());
     configuredLiveEntries = nextConfigured;
     liveRoundIds = nextRoundIds;
     hasSettingsSnapshot = true;
     refreshedAfterRealtimeInterruption = false;
     if (unchanged && !force) return;
+    // Only rounds changed inside events that were already live: one check
+    // for all the changes of the next few seconds.
+    final last = resolvedAt;
+    if (!force && sameEvents && last != null) {
+      final wait = resolveGap - DateTime.now().difference(last);
+      if (wait > Duration.zero && wait <= resolveGap) {
+        pendingResolve ??= Timer(wait, () {
+          pendingResolve = null;
+          if (!controller.isClosed) unawaited(emitResolvedIds());
+        });
+        return;
+      }
+    }
     unawaited(emitResolvedIds());
   }
 
@@ -233,6 +281,7 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
 
   ref.onDispose(() {
     refreshTimer.cancel();
+    pendingResolve?.cancel();
     unawaited(settingsSubscription.cancel());
     unawaited(controller.close());
   });
@@ -268,6 +317,7 @@ class _StrictLiveGroupBroadcastResolver {
   Future<List<String>> resolveLedger({
     required List<String> configuredLiveEntries,
     required List<String> liveRoundIds,
+    bool sweepOnFailure = true,
   }) async {
     if (liveRoundIds.isEmpty) {
       // Still ask the RPC: its between-games branch does not read the
@@ -297,6 +347,9 @@ class _StrictLiveGroupBroadcastResolver {
       );
       return List<String>.unmodifiable(rpcIds);
     } catch (error, stackTrace) {
+      // The sweep is five more reads on a server that is already failing, so
+      // it is only for a page that knows no live event yet.
+      if (!sweepOnFailure) rethrow;
       debugPrint(
         '[StrictLiveEvents] live-id RPC failed; using client sweep: $error\n$stackTrace',
       );

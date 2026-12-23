@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from bundle_tests import BINDING, write_bundles
-from run_tests import PLATFORMS, ROOT, TEST_ON, load_known, parse_flutter, worker_tests
+from run_tests import PLATFORMS, ROOT, TEST_ON, over_budget, parse_flutter, worker_tests
 
 LOGS = ROOT / '.dart_tool/quick_tests'
 CORE = ROOT / 'test/ci/core_tests.txt'
@@ -129,8 +129,6 @@ def select(changed, version_only):
         raise SystemExit(f'{CORE.relative_to(ROOT)} lists files that do not exist: {", ".join(gone)}')
     core = [file for file in core if runs_here(texts[file])]
     affected = [file for file in distance if file.startswith('test/') and file.endswith('_test.dart') and file in texts]
-    hangs = {file for kind, file, _ in load_known() if kind == 'hang'}
-    affected = [file for file in affected if file not in hangs]
     browser = [file for file in affected if not runs_here(texts[file])]
     if browser:
         notes.append(f'{len(browser)} affected tests need a browser or another system; GitHub runs those')
@@ -151,7 +149,7 @@ def run_worker_tests():
 
 
 def flutter_test(paths):
-    """Run these paths. Return (failures, known failures, all tests, finished, seconds)."""
+    """Run these paths. Return (failures, all tests, finished, seconds)."""
     LOGS.mkdir(parents=True, exist_ok=True)
     events = LOGS / 'events.jsonl'
     events.unlink(missing_ok=True)
@@ -162,12 +160,10 @@ def flutter_test(paths):
                               cwd=ROOT, stdout=output, stderr=subprocess.STDOUT).returncode
     lines = events.read_text(errors='replace').splitlines() if events.exists() else []
     tests, done, success = parse_flutter(lines)
-    known = {(file, name) for _, file, name in load_known()}
     bad = [test for test in tests if test['result'] in ('fail', 'unfinished')]
-    old = [test for test in bad if test['result'] == 'fail' and (test['file'], test['name']) in known]
     seconds = max((json.loads(line).get('time', 0) for line in lines if line.endswith('}')), default=0) / 1000
     finished = done and bool(tests) and (bool(bad) or (code == 0 and success))
-    return [test for test in bad if test not in old], old, tests, finished, seconds
+    return bad, tests, finished, seconds
 
 
 def main():
@@ -193,24 +189,24 @@ def main():
         print('\n'.join(files), *(['', 'Left out:', *left] if left else []), sep='\n')
         return 0
 
-    failed = False
+    problems = over_budget()
+    print(*problems, sep='\n', end='\n' if problems else '')
+    failed = bool(problems)
     if any(name.startswith(('web_worker/', 'web/')) or name.endswith('.mjs') for name in changed):
-        failed = run_worker_tests() != 0
+        failed = run_worker_tests() != 0 or failed
 
-    bad, old, tests, finished, ran = flutter_test(write_bundles(files, BUNDLES))
+    bad, tests, finished, ran = flutter_test(write_bundles(files, BUNDLES))
     total = time.monotonic() - begun
     broken = sorted({test['file'] for test in bad if test['file'].startswith('test/')})
     if finished and 0 < len(broken) <= 10:
         # Bundled files share a process. Each one's own run decides.
         print(f"Running {len(broken)} files with failures again, alone", flush=True)
         shared = bad
-        bad, *_, finished, _ = flutter_test(broken)
+        bad, _, finished, _ = flutter_test(broken)
         passed = sorted({test['file'] for test in shared} - {test['file'] for test in bad})
         if passed and finished:
             print('Failed together with other files but pass alone:', *passed, sep='\n  ')
     failed = failed or bool(bad) or not finished
-    if old:
-        print(f'{len(old)} tests failed that already fail on main')
     if bad:
         print(f'\nFAILED ({len(bad)}):')
         for test in bad:
@@ -220,7 +216,7 @@ def main():
     if not finished:
         lines = (LOGS / 'output.txt').read_text(errors='replace').splitlines()
         print('The run did not finish. Its last lines:', *lines[-30:], sep='\n  ')
-    print(f"\n{'FAIL' if failed else 'PASS'}: {len(tests) - len(bad) - len(old)} of {len(tests)} tests passed "
+    print(f"\n{'FAIL' if failed else 'PASS'}: {len(tests) - len(bad)} of {len(tests)} tests passed "
           f'in {len(files)} files, {time.monotonic() - begun:.0f} s'
           + (f', {total - ran:.0f} s of it waiting for the test queue' if total - ran > 20 else '')
           + (' (full output: .dart_tool/quick_tests/output.txt)' if failed else ''))

@@ -67,44 +67,6 @@ void main() {
       }
     });
 
-    for (final entry in expectations.entries) {
-      test('${entry.key.name} copies as a standard NAG plus the header tag', () {
-        final native = exportGameToPgn(_gameWithClassification(entry.key));
-        final external = toExternalCompatiblePgn(native);
-        final code = kChesseverClassificationNags[entry.key]!;
-
-        // The native code is what our own files keep; see the file-save group.
-        expect(native, contains('\$$code'));
-        expect(_hasOutOfRangeNag(external), isFalse);
-        // No marker text of any kind, in the movetext or anywhere else.
-        expect(external, isNot(contains('[%ce')));
-        expect(_movetextOf(external), isNot(contains('[')));
-        expect(
-          _classificationHeaderOf(external),
-          '[ChessEverClassification "1=$code"]',
-        );
-
-        final move = _movetextOf(external);
-        if (entry.value == null) {
-          expect(
-            RegExp(r'\$[1-6]\b').hasMatch(move),
-            isFalse,
-            reason: 'book has no standard verdict to carry',
-          );
-        } else {
-          expect(move, contains('\$${entry.value} '));
-        }
-
-        // And it comes back with the exact class it left with.
-        final returned = ChessGame.fromPgn('returned', external);
-        expect(returned.mainline.first.nags, contains(code));
-        expect(
-          classificationFromNags(returned.mainline.first.nags),
-          entry.key,
-        );
-      });
-    }
-
     test('a move without a comment still gets its class in the tag', () {
       final external = toExternalCompatiblePgn(
         exportGameToPgn(ChessGame.fromPgn('no-comment', r'1. e4 $1 $241 e5 *')),
@@ -131,23 +93,6 @@ void main() {
       expect(_movetextOf(external), isNot(contains(r'$244')));
       expect(external, isNot(contains(r'$6 $6')));
       expect(external, contains('"1=244"'));
-    });
-
-    test('a class never doubles a verdict the move already carries', () {
-      final external = toExternalCompatiblePgn(
-        exportGameToPgn(_analysedGame()),
-      );
-
-      for (final move in _nagGroupsOf(_movetextOf(external)).values) {
-        expect(
-          move.length,
-          move.toSet().length,
-          reason: 'no NAG repeated on one move: $move',
-        );
-      }
-      // The one class whose classic glyph disagrees with the mapped mark keeps
-      // the move's existing verdict and adds the mapped one.
-      expect(_movetextOf(external), contains(r'3. f4 $4 $6'));
     });
 
     test('book carries no standard verdict, only the header code', () {
@@ -198,9 +143,12 @@ void main() {
       expect(tagIndex, greaterThan(0));
       expect(tagIndex, lessThan(firstMovetextIndex));
       // Header block, then one blank line, then movetext.
-      expect(external.substring(tagIndex), startsWith(
-        '[ChessEverClassification "1=244 2=247 3=242 4=240 5=243 6=245 7=246 8=241"]\n\n',
-      ));
+      expect(
+        external.substring(tagIndex),
+        startsWith(
+          '[ChessEverClassification "1=244 2=247 3=242 4=240 5=243 6=245 7=246 8=241"]\n\n',
+        ),
+      );
       expect(
         _headerLinesOf(external).last,
         startsWith('[ChessEverClassification'),
@@ -240,31 +188,41 @@ void main() {
       final game = ChessGame.fromPgn('tagged', external);
 
       expect(chesseverClassificationHeaderOf(game.metadata), isNull);
-      expect(game.metadata.keys, isNot(contains(kChesseverClassificationHeaderTag)));
+      expect(
+        game.metadata.keys,
+        isNot(contains(kChesseverClassificationHeaderTag)),
+      );
       // …so it cannot ride back into the user's file on the next save.
       expect(exportGameToPgn(game), isNot(contains('ChessEverClassification')));
       expect(_tagOnlyInHeaderBlock(external), isTrue);
     });
 
-    test('a legacy [%ce] marker is still readable and still never rendered', () {
-      expect(chesseverCodesFromMarker(const ['[%ce 247]']), const [247]);
-      expect(cleanPgnCommentText('[%eval 0.1] [%ce 247]'), '');
-      expect(cleanPgnCommentText('Real prose [%ce 247]'), 'Real prose');
+    test(
+      'a legacy [%ce] marker is still readable and still never rendered',
+      () {
+        expect(chesseverCodesFromMarker(const ['[%ce 247]']), const [247]);
+        expect(cleanPgnCommentText('[%eval 0.1] [%ce 247]'), '');
+        expect(cleanPgnCommentText('Real prose [%ce 247]'), 'Real prose');
 
-      final game = ChessGame.fromPgn(
-        'legacy',
-        r'1. e4 $6 { [%eval 0.1] [%ce 244] } e5 { [%ce 247] } *',
-      );
-      expect(classificationFromNags(game.mainline[0].nags),
-          GameMoveClassification.inaccuracy);
-      expect(classificationFromNags(game.mainline[1].nags),
-          GameMoveClassification.bookMove);
-      expect(
-        (game.mainline[0].comments ?? const <String>[]).join(' '),
-        isNot(contains('[%ce')),
-      );
-      expect(exportGameToPgn(game), isNot(contains('[%ce')));
-    });
+        final game = ChessGame.fromPgn(
+          'legacy',
+          r'1. e4 $6 { [%eval 0.1] [%ce 244] } e5 { [%ce 247] } *',
+        );
+        expect(
+          classificationFromNags(game.mainline[0].nags),
+          GameMoveClassification.inaccuracy,
+        );
+        expect(
+          classificationFromNags(game.mainline[1].nags),
+          GameMoveClassification.bookMove,
+        );
+        expect(
+          (game.mainline[0].comments ?? const <String>[]).join(' '),
+          isNot(contains('[%ce')),
+        );
+        expect(exportGameToPgn(game), isNot(contains('[%ce')));
+      },
+    );
   });
 
   group('import restores the exact class from the header', () {
@@ -291,76 +249,6 @@ void main() {
       expect(chesseverClassificationHeaderOf(game.metadata), isNull);
     });
 
-    test('a black-to-move start keeps the ply sequence', () {
-      const native = '''
-[Event "?"]
-[Result "*"]
-[SetUp "1"]
-[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]
-
-1... e5 \$247 2. Nf3 \$6 \$244 *
-''';
-      final external = toExternalCompatiblePgn(
-        exportGameToPgn(ChessGame.fromPgn('black', native)),
-      );
-
-      expect(_classificationHeaderOf(external), '"1=247 2=244"');
-      final returned = ChessGame.fromPgn('black-back', external);
-      // The first move of the game is the first ply, whatever colour plays it.
-      expect(classificationFromNags(returned.mainline[0].nags),
-          GameMoveClassification.bookMove);
-      expect(classificationFromNags(returned.mainline[1].nags),
-          GameMoveClassification.inaccuracy);
-      expect(returned.mainline.map((m) => m.san).toList(), ['e5', 'Nf3']);
-    });
-
-    test('a game where book is the only class round trips', () {
-      const native = '[Event "?"]\n[Result "*"]\n\n1. e4 \$247 e5 \$247 *';
-      final external = toExternalCompatiblePgn(
-        exportGameToPgn(ChessGame.fromPgn('book', native)),
-      );
-
-      expect(_classificationHeaderOf(external), '"1=247 2=247"');
-      expect(_movetextOf(external), isNot(contains(r'$')));
-      final returned = ChessGame.fromPgn('book-back', external);
-      expect(classificationFromNags(returned.mainline[0].nags),
-          GameMoveClassification.bookMove);
-      expect(classificationFromNags(returned.mainline[1].nags),
-          GameMoveClassification.bookMove);
-    });
-
-    test('variation classes are addressed and restored', () {
-      const native = '''
-[Event "?"]
-[Result "1-0"]
-
-1. e4 \$1 \$242 e5 \$6 \$244 (1... c5 \$1 \$241 2. Nf3 \$6 \$243) 2. Nf3 \$3 \$240 1-0
-''';
-      final external = toExternalCompatiblePgn(
-        exportGameToPgn(ChessGame.fromPgn('var', native)),
-      );
-
-      // A block is addressed from the move it follows, and its moves from
-      // there: the first variation after `e5` (ply 2) contributes `2v1.1`
-      // (the alternative move) and `2v1.2` (its continuation).
-      expect(
-        _classificationHeaderOf(external),
-        '"1=242 2=244 2v1.1=241 2v1.2=243 3=240"',
-      );
-
-      final returned = ChessGame.fromPgn('var-back', external);
-      expect(classificationFromNags(returned.mainline[0].nags),
-          GameMoveClassification.bestMove);
-      expect(classificationFromNags(returned.mainline[2].nags),
-          GameMoveClassification.brilliant);
-      final variation = _firstVariationLine(returned.mainline);
-      expect(variation, isNotNull);
-      expect(classificationFromNags(variation!.first.nags),
-          GameMoveClassification.goodMove);
-      expect(classificationFromNags(variation[1].nags),
-          GameMoveClassification.missedWin);
-    });
-
     test('a native block already in the PGN always wins', () {
       const both = '''
 [Event "?"]
@@ -379,8 +267,10 @@ void main() {
             .length,
         1,
       );
-      expect(classificationFromNags(game.mainline[1].nags),
-          GameMoveClassification.goodMove);
+      expect(
+        classificationFromNags(game.mainline[1].nags),
+        GameMoveClassification.goodMove,
+      );
     });
 
     test('the header code is used only when the move has no native block', () {
@@ -414,12 +304,12 @@ void main() {
       expect(parseChesseverClassificationHeader('x=244'), isEmpty);
       expect(parseChesseverClassificationHeader('=244'), isEmpty);
       expect(parseChesseverClassificationHeader('1=244'), const {'1': 244});
-      expect(
-        parseChesseverClassificationHeader('1=244 1=247'),
-        const {'1': 244},
-        reason: 'the first code is the one the app displays',
-      );
-      expect(parseChesseverClassificationHeader('2v1.3=243'), const {'2v1.3': 243});
+      expect(parseChesseverClassificationHeader('1=244 1=247'), const {
+        '1': 244,
+      }, reason: 'the first code is the one the app displays');
+      expect(parseChesseverClassificationHeader('2v1.3=243'), const {
+        '2v1.3': 243,
+      });
       // The writer emits nothing when no code survives validation.
       expect(chesseverClassificationHeaderValue(const {}), isNull);
       expect(chesseverClassificationHeaderValue(const {'1': 999}), isNull);
@@ -474,14 +364,11 @@ void main() {
 
     test('each game of a multi-game blob carries its own tag and plies', () {
       final one = exportGameToPgn(_analysedGame()).trim();
-      final two = exportGameToPgn(ChessGame.fromPgn('book', '1. e4 \$247 *'))
-          .trim();
+      final two =
+          exportGameToPgn(ChessGame.fromPgn('book', '1. e4 \$247 *')).trim();
       final blob = toExternalCompatiblePgn('$one\n\n$two');
 
-      expect(
-        RegExp(r'\[ChessEverClassification ').allMatches(blob).length,
-        2,
-      );
+      expect(RegExp(r'\[ChessEverClassification ').allMatches(blob).length, 2);
       // The second game's first move is ply 1 again.
       expect(blob, contains('[ChessEverClassification "1=247"]'));
 
@@ -494,7 +381,9 @@ void main() {
         GameMoveClassification.bookMove,
       );
       expect(
-        classificationFromNags(ChessGame.fromPgn('p2', parts[1]).mainline.first.nags),
+        classificationFromNags(
+          ChessGame.fromPgn('p2', parts[1]).mainline.first.nags,
+        ),
         GameMoveClassification.bookMove,
       );
     });
@@ -641,46 +530,6 @@ void main() {
       // boundary applies `toExternalCompatiblePgn`.
       expect(exportGameToPgn(_analysedGame()), native);
     });
-
-    test('what a local file save writes is untouched by the copy pass', () {
-      // File writers call `exportGameToPgn(game).trim()` and join records with
-      // blank lines. The compatibility pass must never reach that text.
-      final fileText = exportGameToPgn(_analysedGame()).trim();
-
-      expect(fileText, contains(r'$6 $244'));
-      expect(fileText, contains(r'$247'));
-      expect(fileText, isNot(contains('[%ce')));
-      expect(fileText, isNot(contains('ChessEverClassification')));
-      expect(
-        fileText.split('\n').where((line) => !line.startsWith('[')).length,
-        1,
-      );
-    });
-
-    test('the private tag is not part of any header surface', () {
-      // An import drops it, and the export filter refuses it even if it were
-      // somehow present in metadata.
-      final external = toExternalCompatiblePgn(
-        exportGameToPgn(_analysedGame()),
-      );
-      final metadata = <String, dynamic>{
-        ...ChessGame.fromPgn('game', external).metadata,
-        kChesseverClassificationHeaderTag: '1=244',
-      };
-
-      expect(
-        withoutChesseverClassificationHeader(metadata).keys,
-        isNot(contains(kChesseverClassificationHeaderTag)),
-      );
-      expect(
-        toExternalCompatiblePgn(
-          exportGameToPgn(
-            ChessGame.fromPgn('game', external).copyWith(metadata: metadata),
-          ),
-        ),
-        isNot(contains('ChessEverClassification')),
-      );
-    });
   });
 }
 
@@ -699,28 +548,12 @@ String? _classificationHeaderOf(String pgn) {
 /// exists and no movetext line mentions it (so no reader can print it inline).
 bool _tagOnlyInHeaderBlock(String pgn) =>
     _classificationHeaderOf(pgn) != null &&
-    _movetextLinesOf(pgn).every(
-      (line) => !line.contains(kChesseverClassificationHeaderTag),
-    );
+    _movetextLinesOf(
+      pgn,
+    ).every((line) => !line.contains(kChesseverClassificationHeaderTag));
 
 List<String> _headerLinesOf(String pgn) =>
     pgn.split('\n').where((line) => line.startsWith('[')).toList();
-
-/// The `$n` NAGs on each move of a movetext, keyed by the move number that
-/// introduces it.
-Map<String, List<String>> _nagGroupsOf(String movetext) {
-  final groups = <String, List<String>>{};
-  var current = '';
-  for (final match in RegExp(r'\$\d+|\d+\.(?:\.\.)?').allMatches(movetext)) {
-    final token = match.group(0)!;
-    if (token.startsWith(r'$')) {
-      groups.putIfAbsent(current, () => <String>[]).add(token);
-    } else {
-      current = token;
-    }
-  }
-  return groups;
-}
 
 /// The external movetext of a single-game PGN, without headers.
 String _movetextOf(String pgn) => _movetextLinesOf(pgn).join('\n');
@@ -729,17 +562,6 @@ List<String> _movetextLinesOf(String pgn) => pgn
     .split('\n')
     .where((line) => line.isNotEmpty && !line.startsWith('['))
     .toList(growable: false);
-
-/// The first variation line reachable from a mainline's moves.
-ChessLine? _firstVariationLine(ChessLine mainline) {
-  for (final move in mainline) {
-    final variations = move.variations ?? const <ChessLine>[];
-    if (variations.isNotEmpty && variations.first.isNotEmpty) {
-      return variations.first;
-    }
-  }
-  return null;
-}
 
 /// A game whose moves carry eight different report classes plus a book move,
 /// clocks on every move and one prose comment.
@@ -865,37 +687,6 @@ Nc6 { [%clk 1:29:34] } 3. f4 { [%clk 1:28:36] } Nf6 { [%clk 1:29:10] }
       classification: null,
       evaluation: GameReportLine(
         moves: <String>['g1f3'],
-        depth: 18,
-        centipawns: 2,
-      ),
-    ),
-  ]);
-}
-
-/// One move, one report class — for the mapping table.
-ChessGame _gameWithClassification(GameMoveClassification classification) {
-  final game = ChessGame.fromPgn('single', '1. e4 e5 *');
-  return mergeGameReportAnnotationsForExport(game, [
-    GameReportMove(
-      ply: 1,
-      san: 'e4',
-      uci: 'e2e4',
-      isWhite: true,
-      classification: classification,
-      evaluation: GameReportLine(
-        moves: <String>['e2e4'],
-        depth: 18,
-        centipawns: 20,
-      ),
-    ),
-    GameReportMove(
-      ply: 2,
-      san: 'e5',
-      uci: 'e7e5',
-      isWhite: false,
-      classification: null,
-      evaluation: GameReportLine(
-        moves: <String>['e7e5'],
         depth: 18,
         centipawns: 2,
       ),

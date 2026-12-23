@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// and must keep the Windows shape that Explorer actually honors.
 void main() {
   group('windowsRevealRequest', () {
-
     // The literal-quotes shape is not cosmetic. Measured on Windows 11:
     //   "/select,\"<path>\""  (Dart argv escaping of quot;ed path) -> Documents
     //   "/select,<path>"      (argv list, whole argument quoted)     -> Documents
@@ -18,7 +17,10 @@ void main() {
       const path = r'C:\Users\Vasif\My Databases\Club Games.pgn';
       final parameters = windowsRevealRequest(path).parameters;
 
-      expect(parameters, r'/select,"C:\Users\Vasif\My Databases\Club Games.pgn"');
+      expect(
+        parameters,
+        r'/select,"C:\Users\Vasif\My Databases\Club Games.pgn"',
+      );
       expect(parameters.startsWith('/select,"'), isTrue);
       expect(parameters.endsWith('"'), isTrue);
       expect(parameters, isNot(contains(r'\"')));
@@ -36,18 +38,18 @@ void main() {
       expect(windowsRevealPath('databases/local.pgn'), 'databases/local.pgn');
       expect(windowsRevealPath('  D:/chess/x.pgn  '), r'D:\chess\x.pgn');
     });
-
   });
 
   group('localPathRevealCommands (macOS / Linux)', () {
     test('macOS reveals with open -R and one raw argv element', () {
       const path = '/Users/vasif/My Databases/Şah Mat.pgn';
-      final command = localPathRevealCommands(
-        path: path,
-        isWindows: false,
-        isMacOS: true,
-        isLinux: false,
-      ).single;
+      final command =
+          localPathRevealCommands(
+            path: path,
+            isWindows: false,
+            isMacOS: true,
+            isLinux: false,
+          ).single;
 
       expect(command.executable, 'open');
       // The path stays exactly one argument: no shell word splitting on the
@@ -57,12 +59,13 @@ void main() {
 
     test('Linux opens the containing directory as a best effort', () {
       const path = '/home/vasif/My Databases/Şah Mat.pgn';
-      final command = localPathRevealCommands(
-        path: path,
-        isWindows: false,
-        isMacOS: false,
-        isLinux: true,
-      ).single;
+      final command =
+          localPathRevealCommands(
+            path: path,
+            isWindows: false,
+            isMacOS: false,
+            isLinux: true,
+          ).single;
 
       expect(command.executable, 'xdg-open');
       expect(command.arguments, <String>['/home/vasif/My Databases']);
@@ -88,60 +91,59 @@ void main() {
         isEmpty,
       );
     });
-
-    test('Linux parent directory handles root, trailing and bare names', () {
-      expect(posixParentDirectory('/games.pgn'), '/');
-      expect(posixParentDirectory('/home/vasif/'), '/home/vasif');
-      expect(posixParentDirectory('games.pgn'), '.');
-      expect(posixParentDirectory('/home/vasif/  '), '/home/vasif');
-    });
   });
 
   group('revealLocalPathInFileManager', () {
-    test('Windows hands the literal-quoted select fragment to the shell', () async {
-      final requests = <WindowsRevealRequest>[];
-      final result = await revealLocalPathInFileManager(
-        r'C:\Users\Vasif\My Databases\Club Games.pgn',
-        isWindows: true,
-        isMacOS: false,
-        isLinux: false,
-        pathExists: (_) async => true,
-        runCommand: (_) async => fail('Windows must not use a POSIX command'),
-        runWindowsReveal: (request) {
-          requests.add(request);
-          return true;
-        },
-      );
+    test(
+      'Windows hands the literal-quoted select fragment to the shell',
+      () async {
+        final requests = <WindowsRevealRequest>[];
+        final result = await revealLocalPathInFileManager(
+          r'C:\Users\Vasif\My Databases\Club Games.pgn',
+          isWindows: true,
+          isMacOS: false,
+          isLinux: false,
+          pathExists: (_) async => true,
+          runCommand: (_) async => fail('Windows must not use a POSIX command'),
+          runWindowsReveal: (request) {
+            requests.add(request);
+            return true;
+          },
+        );
 
-      expect(result.outcome, LocalPathRevealOutcome.revealed);
-      expect(result.message, isNull);
-      expect(requests, hasLength(1));
-      expect(requests.single.executable, 'explorer.exe');
-      expect(
-        requests.single.parameters,
-        r'/select,"C:\Users\Vasif\My Databases\Club Games.pgn"',
-      );
-    });
+        expect(result.outcome, LocalPathRevealOutcome.revealed);
+        expect(result.message, isNull);
+        expect(requests, hasLength(1));
+        expect(requests.single.executable, 'explorer.exe');
+        expect(
+          requests.single.parameters,
+          r'/select,"C:\Users\Vasif\My Databases\Club Games.pgn"',
+        );
+      },
+    );
 
-    test('normalizes a forward-slash Windows path before revealing it', () async {
-      final requests = <WindowsRevealRequest>[];
-      await revealLocalPathInFileManager(
-        'C:/Users/Vasif/ChessEver/COMBINED_13402935.pgn',
-        isWindows: true,
-        isMacOS: false,
-        isLinux: false,
-        pathExists: (_) async => true,
-        runWindowsReveal: (request) {
-          requests.add(request);
-          return true;
-        },
-      );
+    test(
+      'normalizes a forward-slash Windows path before revealing it',
+      () async {
+        final requests = <WindowsRevealRequest>[];
+        await revealLocalPathInFileManager(
+          'C:/Users/Vasif/ChessEver/COMBINED_13402935.pgn',
+          isWindows: true,
+          isMacOS: false,
+          isLinux: false,
+          pathExists: (_) async => true,
+          runWindowsReveal: (request) {
+            requests.add(request);
+            return true;
+          },
+        );
 
-      expect(
-        requests.single.parameters,
-        r'/select,"C:\Users\Vasif\ChessEver\COMBINED_13402935.pgn"',
-      );
-    });
+        expect(
+          requests.single.parameters,
+          r'/select,"C:\Users\Vasif\ChessEver\COMBINED_13402935.pgn"',
+        );
+      },
+    );
 
     test('a missing file names the exact path and reveals nothing', () async {
       var launches = 0;
@@ -164,19 +166,22 @@ void main() {
       expect(launches, 0);
     });
 
-    test('a shell failure reports the path instead of claiming success', () async {
-      final result = await revealLocalPathInFileManager(
-        r'C:\Chess\a.pgn',
-        isWindows: true,
-        isMacOS: false,
-        isLinux: false,
-        pathExists: (_) async => true,
-        runWindowsReveal: (_) => false,
-      );
+    test(
+      'a shell failure reports the path instead of claiming success',
+      () async {
+        final result = await revealLocalPathInFileManager(
+          r'C:\Chess\a.pgn',
+          isWindows: true,
+          isMacOS: false,
+          isLinux: false,
+          pathExists: (_) async => true,
+          runWindowsReveal: (_) => false,
+        );
 
-      expect(result.outcome, LocalPathRevealOutcome.failed);
-      expect(result.message, contains(r'C:\Chess\a.pgn'));
-    });
+        expect(result.outcome, LocalPathRevealOutcome.failed);
+        expect(result.message, contains(r'C:\Chess\a.pgn'));
+      },
+    );
 
     test('an empty path is unavailable, not a crash', () async {
       final result = await revealLocalPathInFileManager(
@@ -192,5 +197,4 @@ void main() {
       expect(result.message, localPathRevealUnavailableMessage());
     });
   });
-
 }

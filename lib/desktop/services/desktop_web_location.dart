@@ -19,6 +19,7 @@ import 'package:chessever/desktop/shell/phone_web_home.dart'
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -36,6 +37,8 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_calendar_directory_provider.dart';
 import 'package:chessever/desktop/state/desktop_calendar_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/screens/calendar/calendar_screen.dart';
@@ -111,6 +114,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/calendar' ||
     '/events' ||
     '/event' => TabKind.events,
+    _ when parseChesscomArchivePath(path) != null => TabKind.events,
     '/games/search' => TabKind.smartGames,
     '/library' || '/databases' || '/folders' || '/books' => TabKind.library,
     '/favorites' => TabKind.favorites,
@@ -165,7 +169,8 @@ bool isRetiredWebLocation(Uri uri) {
       segments.firstOrNull == 'app'
           ? segments.elementAtOrNull(1)
           : segments.firstOrNull;
-  return root == 'miniatures';
+  return root == 'miniatures' ||
+      parseChesscomArchivePath(uri.path)?.detail != null;
 }
 
 /// Settings sections the phone opens from `/app/settings/<section>` that
@@ -204,16 +209,7 @@ String provisionalEventPath({
 }
 
 String desktopWebPlayerPath(String name, String identity) {
-  var display = name.trim();
-  if (display.contains(',')) {
-    final parts = display.split(',');
-    display =
-        '${parts.sublist(1).join(',').trim()} ${parts.first.trim()}'.trim();
-  }
-  var slug = display.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-  slug = slug.replaceAll(RegExp(r'^-+|-+$'), '');
-  if (slug.length > 120) slug = slug.substring(0, 120);
-  return '/player/${slug.isEmpty ? 'player' : slug}/${Uri.encodeComponent(identity)}';
+  return '/player/${playerAddressSlug(name)}/${Uri.encodeComponent(identity)}';
 }
 
 String _pathOf(String url) {
@@ -225,7 +221,21 @@ String _pathOf(String url) {
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((state) => state.active));
-  if (tab == null) return '/';
+  return tab == null ? '/' : _locationOf(ref, tab);
+});
+
+/// The address of any open tab, the ones in the background too.
+final desktopWebTabLocationProvider = Provider.autoDispose
+    .family<String, String>((ref, tabId) {
+      final tab = ref.watch(
+        desktopTabsProvider.select(
+          (state) => state.tabs.where((tab) => tab.id == tabId).firstOrNull,
+        ),
+      );
+      return tab == null ? '/' : _locationOf(ref, tab);
+    });
+
+String _locationOf(Ref ref, DesktopTab tab) {
   switch (tab.kind) {
     case TabKind.board:
       final args = ref.watch(
@@ -313,6 +323,19 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       return Uri(
         path: path,
         queryParameters: query.isEmpty ? null : query,
+      ).toString();
+    case TabKind.players:
+      final playerId = playerWorkspacePlayerIdFromTab(tab);
+      if (playerId == null) return '/players';
+      final player = ref.watch(
+        playerWorkspaceProvider.select(
+          (state) => state.players.where((p) => p.id == playerId).firstOrNull,
+        ),
+      );
+      if (player == null) return '/players';
+      return prepareUri(
+        player,
+        ref.watch(prepareViewByTabIdProvider.select((views) => views[tab.id])),
       ).toString();
     case TabKind.playerProfile:
       final player = ref.watch(playerProfileByTabIdProvider)[tab.id];
@@ -469,7 +492,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
     default:
       return desktopWebBasePath(tab.kind);
   }
-});
+}
 
 /// Capture page identity with the history entry. A tab can show several games
 /// of the SAME kind, so remembering only its id (or calling goBack once) loses
@@ -502,6 +525,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
       container.read(combinedTournamentSelectionProvider).contains(event.id);
   final players = container.read(playerProfileByTabIdProvider);
   final playerSections = container.read(playerProfileSectionByTabIdProvider);
+  final preparePlayers = container.read(playerWorkspacePlayerByTabIdProvider);
+  final prepareViews = container.read(prepareViewByTabIdProvider);
   final scorecards = container.read(playerScoreCardByTabIdProvider);
   final scorecardContexts = container.read(
     playerScoreCardContextByTabIdProvider,
@@ -618,6 +643,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
     restore(playerProfileSectionByTabIdProvider, playerSections);
+    restore(playerWorkspacePlayerByTabIdProvider, preparePlayers);
+    restore(prepareViewByTabIdProvider, prepareViews);
     restore(playerScoreCardByTabIdProvider, scorecards);
     restore(playerScoreCardContextByTabIdProvider, scorecardContexts);
     restore(teamScoreCardByTabIdProvider, teams);
@@ -773,7 +800,9 @@ bool shouldReplaceWebHistoryEntry({
   return switch (nextKind!) {
     TabKind.board => previousBoard != null && previousBoard == nextBoard,
     TabKind.tournaments => true,
-    TabKind.events => prevUri.path == '/events' && nextUri.path == '/events',
+    TabKind.events =>
+      legacyEventDirectory(prevUri) != null &&
+          legacyEventDirectory(nextUri) != null,
     TabKind.eventDetail => () {
       final prevEvent = parseEventLocation(prevUri);
       final nextEvent = parseEventLocation(nextUri);
@@ -793,6 +822,16 @@ bool shouldReplaceWebHistoryEntry({
       final prevPlayer = _playerPathIdentity(prevUri);
       final nextPlayer = _playerPathIdentity(nextUri);
       return prevPlayer != null && prevPlayer == nextPlayer;
+    }(),
+    // Opening a player and switching their tabs are steps; filters refine.
+    TabKind.players => () {
+      final prevPrepare = parsePrepareLocation(prevUri);
+      final nextPrepare = parsePrepareLocation(nextUri);
+      return prevPrepare != null &&
+          nextPrepare != null &&
+          prevPrepare.fideId == nextPrepare.fideId &&
+          (prevPrepare.tab ?? PrepareTab.overview) ==
+              (nextPrepare.tab ?? PrepareTab.overview);
     }(),
     TabKind.rankings => () {
       final prevRankings = parseRankingsLocation(prevUri);
@@ -838,7 +877,6 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.teamScoreCard ||
     TabKind.library ||
     TabKind.favorites ||
-    TabKind.players ||
     TabKind.countrymen ||
     TabKind.settings ||
     TabKind.howToUse ||

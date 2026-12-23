@@ -114,7 +114,8 @@ class _BoardSettings extends BoardSettingsNotifierNew {
 
 class _EngineSettings extends EngineSettingsNotifierNew {
   @override
-  Future<EngineSettings> build() async => const EngineSettings();
+  Future<EngineSettings> build() async =>
+      const EngineSettings(showEngineGauge: false);
 }
 
 class _Shortcuts extends KeyboardShortcutsNotifier {
@@ -336,7 +337,7 @@ void main() {
       expect(find.text('02:59'), findsWidgets);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump();
+      await _letTimersRunOut(tester);
     },
   );
 
@@ -373,7 +374,7 @@ void main() {
       expect(repository.reads, 1);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump();
+      await _letTimersRunOut(tester);
     },
   );
 }
@@ -435,4 +436,13 @@ Future<void> _pumpLiveBoard(
       ),
     ),
   );
+}
+
+/// Without a server or an engine, a closed board's realtime channels and
+/// engine queue would keep retrying.
+Future<void> _letTimersRunOut(WidgetTester tester) async {
+  unawaited(Supabase.instance.client.removeAllChannels());
+  for (var minute = 0; minute < 5; minute++) {
+    await tester.pump(const Duration(minutes: 1));
+  }
 }

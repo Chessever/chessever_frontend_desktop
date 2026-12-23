@@ -126,9 +126,9 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
   assert.ok(paths.includes('/premium'));
   assert.ok(paths.includes('/watch/about'));
-  assert.ok(paths.includes('/events/chesscom'));
-  for (const path of [...paths, '/', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
+  for (const path of [...paths, '/', '/events/chesscom', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
     '/events/chesscom/titled-tuesday', '/events/chesscom/results',
+    '/events/chesscom/results?series=speed-chess-championship',
     '/events/chesscom/earnings', '/events/chesscom/thursday/results?year=all',
     '/events/chesscom/titled-tuesday/earnings?q=Nakamura',
     '/events/chesscom/editions/titled-tuesday-2026-12-01',
@@ -446,6 +446,8 @@ test('namespaced game IDs and previously leaked routes open Flutter on apex', as
     '/app/favorites/events',
     '/app/countrymen/rankings',
     '/app/players/1503014/games',
+    '/players/13402935-vasif-durarbayli?tab=games&source=lichess-2',
+    '/players/saved',
     '/app/library/database',
     '/app/databases/folder-1',
     '/app/folders/folder-1',
@@ -482,7 +484,7 @@ test('legacy game, player, broadcast, likes, profile, and legal aliases redirect
     ['/app/calendar?date=2026-12-14', '/calendar?date=2026-12-14', 307],
     ['/likes', '/app/likes', 308],
     ['/likes/week?view=players', '/app/likes/week?view=players', 308],
-    ['/app', '/mobile', 308],
+    ['/app', '/mobile', 302],
     ['/gtc', '/privacy-policy', 308],
     ['/profile', '/app/profile', 307],
     ['/prep', '/players', 308],

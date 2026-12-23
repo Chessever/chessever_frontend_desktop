@@ -20,7 +20,6 @@ import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_public_directory.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_chesscom_archive.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_fide_player_search.dart';
@@ -443,24 +442,6 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
         ),
       ];
     }
-    if (document.page == SitePage.chesscomEvents) {
-      return [
-        _Section(
-          null,
-          page:
-              (_) => Consumer(
-                builder:
-                    (context, ref, _) => SiteChesscomArchive(
-                      uri:
-                          _siteLocation(ref) ??
-                          SitePage.chesscomEvents.websiteUri,
-                      onLink: _openHref,
-                      scroll: _scroll,
-                    ),
-              ),
-        ),
-      ];
-    }
     if (document.page == SitePage.gift) {
       return [_Section(null, marketing: (_) => const SiteGiftPage())];
     }
@@ -840,21 +821,6 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
         desktopSitePageLocationByTabIdProvider.select(
           (locations) =>
               parseBroadcastWatchPath(locations[tabId]?.path ?? '')?.source,
-        ),
-        (previous, next) {
-          if (previous == next) return;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _scroll.hasClients) {
-              _scroll.jumpTo(_scroll.position.minScrollExtent);
-            }
-          });
-        },
-      );
-    }
-    if (tabId != null && widget.document.page == SitePage.chesscomEvents) {
-      ref.listen(
-        desktopSitePageLocationByTabIdProvider.select(
-          (locations) => locations[tabId]?.path,
         ),
         (previous, next) {
           if (previous == next) return;

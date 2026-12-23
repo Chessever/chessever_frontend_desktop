@@ -79,8 +79,11 @@ TabKind tabKindForPane(DesktopPane pane) {
 DesktopPane? paneForTabKind(TabKind kind) {
   switch (kind) {
     case TabKind.events:
-    case TabKind.eventDetail:
       return DesktopPane.events;
+    case TabKind.eventDetail:
+      // An event page, like an opened game, highlights nothing: it may come
+      // from Home, and Events stays one click away from its list.
+      return null;
     case TabKind.news:
       return DesktopPane.news;
     case TabKind.inbox:

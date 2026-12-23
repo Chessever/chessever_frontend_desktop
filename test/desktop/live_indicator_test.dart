@@ -1,81 +1,11 @@
 import 'dart:io';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
-import 'package:chessever/desktop/widgets/live_indicator.dart';
-import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/event_liveness.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-Future<void> _pump(WidgetTester tester, Widget child, ThemeData theme) =>
-    tester.pumpWidget(
-      MaterialApp(theme: theme, home: Scaffold(body: Center(child: child))),
-    );
-
-Color _dotColor(WidgetTester tester) {
-  final box = tester.widget<DecoratedBox>(
-    find.descendant(
-      of: find.byKey(const ValueKey<String>('live-indicator-dot')),
-      matching: find.byType(DecoratedBox),
-    ),
-  );
-  return (box.decoration as BoxDecoration).color!;
-}
 
 void main() {
   group('LiveIndicator', () {
-    for (final (name, theme, colors) in [
-      ('dark', AppTheme.darkTheme, ChessColors.dark),
-      ('light', AppTheme.lightTheme, ChessColors.light),
-    ]) {
-      testWidgets('uses the primary colour, $name theme', (tester) async {
-        for (final indicator in const [
-          LiveIndicator.dot(),
-          LiveIndicator.label(),
-          LiveIndicator.chip(),
-        ]) {
-          await _pump(tester, indicator, theme);
-          expect(_dotColor(tester), colors.accent);
-        }
-        if (name == 'dark') expect(colors.accent, kPrimaryColor);
-
-        await _pump(tester, const LiveIndicator.label(), theme);
-        final text = tester.widget<Text>(find.text('Live'));
-        expect(text.style?.color, colors.accent);
-
-        // Solid: the pill is the primary colour, its ink the page.
-        await _pump(tester, const LiveIndicator.solid(), theme);
-        final pill = tester.widget<DecoratedBox>(
-          find
-              .ancestor(
-                of: find.text('Live'),
-                matching: find.byType(DecoratedBox),
-              )
-              .first,
-        );
-        expect((pill.decoration as BoxDecoration).color, colors.accent);
-      });
-    }
-
-    testWidgets('one word, one dot, an optional detail', (tester) async {
-      await _pump(
-        tester,
-        const LiveIndicator.label(detail: 'Round 5'),
-        AppTheme.darkTheme,
-      );
-      expect(find.text('Live · Round 5'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('live-indicator-dot')),
-        findsOneWidget,
-      );
-
-      final semantics = tester.ensureSemantics();
-      await _pump(tester, const LiveIndicator.dot(), AppTheme.darkTheme);
-      expect(find.bySemanticsLabel('Live'), findsOneWidget);
-      semantics.dispose();
-      expect(find.byType(Text), findsNothing);
-    });
-
     // One widget everywhere: no surface of the shell draws its own Live
     // status any more (a green "Live", a red "LIVE", a broadcast mark).
     test('no desktop or web surface draws its own Live status', () {

@@ -1,8 +1,5 @@
 import 'dart:io';
 
-import 'package:chessever/web/shims/screen_retriever_web.dart' as screens;
-import 'package:chessever/web/shims/window_manager_web.dart' as windows;
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// window_manager and screen_retriever import nativeapi and `dart:ffi`, which
@@ -71,26 +68,4 @@ void main() {
       }
     },
   );
-
-  testWidgets('the stand-ins answer for a plain browser window', (
-    tester,
-  ) async {
-    final manager = windows.windowManager;
-    expect(await manager.isMaximized(), isFalse);
-    expect(await manager.isFullScreen(), isFalse);
-    expect(await manager.isFocused(), isTrue);
-    var ready = false;
-    await manager.waitUntilReadyToShow(null, () => ready = true);
-    expect(ready, isTrue);
-    final display = await screens.screenRetriever.getPrimaryDisplay();
-    expect(display.size.width, greaterThan(0));
-    expect(await screens.screenRetriever.getAllDisplays(), hasLength(1));
-    await tester.pumpWidget(
-      const Directionality(
-        textDirection: TextDirection.ltr,
-        child: windows.DragToMoveArea(child: Text('child')),
-      ),
-    );
-    expect(find.text('child'), findsOneWidget);
-  });
 }

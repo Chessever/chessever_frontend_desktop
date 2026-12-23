@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever/utils/pgn_time_control.dart';
@@ -72,7 +73,7 @@ Future<void> saveDesktopGameToLibrary({
   required WidgetRef ref,
   required GamesTourModel game,
   required String sourceLabel,
-}) async {
+}) => UnfinishedWork.track(() async {
   if (!canSaveDesktopGameToLibrary(game)) {
     showDesktopToast(
       context,
@@ -101,7 +102,7 @@ Future<void> saveDesktopGameToLibrary({
     if (!context.mounted) return;
     showDesktopToast(context, 'Failed to prepare game: $e', error: true);
   }
-}
+});
 
 Future<ChessGame> resolveDesktopChessGameForLibrary(
   WidgetRef ref,

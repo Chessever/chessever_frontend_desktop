@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart'
@@ -174,6 +175,7 @@ List<GamesAppBarModel> orderTournamentGamesTabRounds(
         scheduledStartsAt: round.startsAt,
         games: gamesByRound[round.id] ?? const <GamesTourModel>[],
         factsOf: matchPlayFactsOfTourModel,
+        identityOf: matchPlayIdentityOfTourModel,
         now: effectiveNow,
       ),
   };
@@ -1173,7 +1175,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       final visibleRoundGames = <GamesTourModel>[];
       final showMatches = shouldShowKnockoutMatchSections(
         isKnockout: grouped.isKnockoutTournament,
-        canGroup: KnockoutMatchDetector.canGroupConfirmedKnockout(roundGames),
+        canGroup:
+            grouped.isKnockoutTournament &&
+            KnockoutMatchDetector.canGroupConfirmedKnockout(roundGames),
         presentation: knockoutPresentation,
       );
       if (expanded) {
@@ -1437,6 +1441,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // fold); any other header stacks above them as before.
     final content = CollapsingHeaderLayout.wrap(
       header: phoneHeader ? null : header,
+      minBodyHeight: 240,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -4693,11 +4698,13 @@ Future<void> _showLiveGameContextMenu({
       eventBroadcastId: eventBroadcastId,
     ).copyWith(action: contentAction, quota: DesktopQuota.none, additions: 0);
     final container = ProviderScope.containerOf(context, listen: false);
-    provenance = await resolveDesktopGameEventAccess(
-      container,
-      game: game,
-      access: provenance,
-      eventBroadcastId: eventBroadcastId,
+    provenance = await UnfinishedWork.track(
+      () => resolveDesktopGameEventAccess(
+        container,
+        game: game,
+        access: provenance,
+        eventBroadcastId: eventBroadcastId,
+      ),
     );
     if (!context.mounted) return;
     if (!admitDesktopAction(

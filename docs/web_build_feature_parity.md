@@ -578,7 +578,7 @@ disabled. `WebUrlSync` owns workspace browser history.
 | Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/how-to-use` |
 
 App-only surfaces keep explicit addresses too: Library (`/databases`), Prepare
-(`/players`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game
+(`/players`, one player at `/players/<fideId>-<name>`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game
 collections (`/games/search?collection=<kind>`), standalone opening explorer
 (`/analysis?explorer=1`) and position editor (`/analysis?editor=1`). Local device
 file paths and private PGNs never enter URLs.

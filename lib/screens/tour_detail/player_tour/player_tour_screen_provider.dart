@@ -1354,27 +1354,7 @@ class PlayerTourScreenNotifier
 
   /// Normalizes a player's name into a canonical form so that "Magnus Carlsen"
   /// and "Carlsen Magnus" collapse to the same key.
-  String _canonicalName(String name) {
-    final normalized = _normalizeName(name);
-    if (normalized.isEmpty) return normalized;
-
-    final parts = normalized.split(' ');
-    if (parts.length == 2) {
-      final reversed = '${parts[1]} ${parts[0]}';
-      return normalized.compareTo(reversed) <= 0 ? normalized : reversed;
-    }
-    return normalized;
-  }
-
-  String _normalizeName(String name) {
-    return name
-        .toLowerCase()
-        .replaceAll(',', '')
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
-        .join(' ');
-  }
+  String _canonicalName(String name) => _canonicalGameKey(name);
 
   String? _nonEmpty(String? value) =>
       (value != null && value.trim().isNotEmpty) ? value : null;
@@ -1691,12 +1671,25 @@ Iterable<_PlayerGameRef> _expandGameRefs(GamesTourModel game) {
   return <_PlayerGameRef>[whiteRef, blackRef];
 }
 
+final RegExp _whitespace = RegExp(r'\s+');
+
+/// Canonical names by the name as the feed spells it. Standings are worked
+/// out again on every live refresh and look each player up many times.
+final Map<String, String> _canonicalNames = {};
+
 String _canonicalGameKey(String name) {
+  final known = _canonicalNames[name];
+  if (known != null) return known;
+  if (_canonicalNames.length >= 8192) _canonicalNames.clear();
+  return _canonicalNames[name] = _canonicalize(name);
+}
+
+String _canonicalize(String name) {
   final normalized = name
       .toLowerCase()
       .replaceAll(',', '')
       .trim()
-      .split(RegExp(r'\s+'))
+      .split(_whitespace)
       .where((part) => part.isNotEmpty)
       .join(' ');
 

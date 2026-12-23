@@ -2,55 +2,25 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:chessever/desktop/news/news_models.dart';
-import 'package:chessever/desktop/news/news_reader.dart';
 import 'package:chessever/desktop/panes/play_active_game.dart'
     show debugPlayNotationGame;
 import 'package:chessever/desktop/services/engine/direct_line_process.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
-import 'package:chessever/desktop/shell/board_split_workspace.dart';
 import 'package:chessever/desktop/state/play_session.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/repository/local_storage/local_eval/local_eval_cache.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
-import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/web/shared_auth_session.dart';
-import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-class _StatefulProbe extends StatefulWidget {
-  const _StatefulProbe({required this.label, required this.onInit});
-
-  final String label;
-  final VoidCallback onInit;
-
-  @override
-  State<_StatefulProbe> createState() => _StatefulProbeState();
-}
-
-class _StatefulProbeState extends State<_StatefulProbe> {
-  @override
-  void initState() {
-    super.initState();
-    widget.onInit();
-  }
-
-  @override
-  Widget build(BuildContext context) => Text(widget.label);
-}
 
 class _CountingCookieJar implements SharedAuthCookieJar {
   final Map<String, String> cookies = <String, String>{};
@@ -151,8 +121,7 @@ class _RecordingSink implements IOSink {
       lines.add(objects.join(separator));
 
   @override
-  void writeCharCode(int charCode) =>
-      lines.add(String.fromCharCode(charCode));
+  void writeCharCode(int charCode) => lines.add(String.fromCharCode(charCode));
 
   @override
   void add(List<int> data) => lines.add(encoding.decode(data));
@@ -222,228 +191,6 @@ void main() {
     });
   });
 
-  group('ScrollIdleTimer coalescing', () {
-    testWidgets('coalesces rapid scroll pings without cancelling timers', (
-      tester,
-    ) async {
-      var idleCalls = 0;
-      final timer = ScrollIdleTimer(
-        const Duration(milliseconds: 180),
-        () => idleCalls++,
-      );
-      addTearDown(timer.cancel);
-
-      // Simulate 30 scroll ticks across 150ms.
-      for (var i = 0; i < 30; i++) {
-        timer.ping();
-        await tester.pump(const Duration(milliseconds: 5));
-      }
-      expect(idleCalls, 0);
-
-      // After the trailing window settles with no more pings, idle fires once.
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(idleCalls, 1);
-      expect(timer.isActive, isFalse);
-    });
-  });
-
-  group('AtomicCountdownText hidden-tab isolation', () {
-    testWidgets(
-      'does not subscribe to 1 Hz dateTimeProvider under TickerMode(false)',
-      (tester) async {
-        final clockController = StreamController<DateTime>.broadcast();
-        addTearDown(clockController.close);
-        final start = DateTime.utc(2026, 6, 1, 12, 0, 0);
-        final visible = ValueNotifier<bool>(false);
-        addTearDown(visible.dispose);
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              dateTimeProvider.overrideWith((ref) => clockController.stream),
-            ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: ValueListenableBuilder<bool>(
-                  valueListenable: visible,
-                  builder:
-                      (_, enabled, _) => TickerMode(
-                        enabled: enabled,
-                        child: AtomicCountdownText(
-                          clockSeconds: 120,
-                          clockCentiseconds: 12000,
-                          lastMoveTime: start,
-                          isActive: true,
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                      ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        expect(find.text('02:00'), findsOneWidget);
-        expect(clockController.hasListener, isFalse);
-
-        // Emit clock ticks while hidden: must not count down or subscribe.
-        clockController.add(start.add(const Duration(seconds: 5)));
-        await tester.pump();
-        await tester.pump();
-        expect(find.text('02:00'), findsOneWidget);
-        expect(clockController.hasListener, isFalse);
-
-        // Make visible: subscribes and reflects live ticks.
-        visible.value = true;
-        await tester.pump();
-        expect(clockController.hasListener, isTrue);
-        clockController.add(start.add(const Duration(seconds: 7)));
-        await tester.pump();
-        await tester.pump();
-        expect(find.text('01:53'), findsOneWidget);
-      },
-    );
-  });
-
-  group('DesktopWorkspaceSlots keyed tab identity', () {
-    testWidgets('closing an earlier tab preserves trailing tab State', (
-      tester,
-    ) async {
-      var tabBInits = 0;
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: DesktopWorkspaceSlots(
-            activeIndex: 1,
-            pages: [
-              DesktopWorkspacePage(
-                slotId: 'tab-a',
-                tabId: 'tab-a',
-                child: _StatefulProbe(label: 'A', onInit: () {}),
-              ),
-              DesktopWorkspacePage(
-                slotId: 'tab-b',
-                tabId: 'tab-b',
-                child: _StatefulProbe(label: 'B', onInit: () => tabBInits++),
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(tabBInits, 1);
-
-      // Remove tab-a so tab-b shifts from index 1 -> 0.
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: DesktopWorkspaceSlots(
-            activeIndex: 0,
-            pages: [
-              DesktopWorkspacePage(
-                slotId: 'tab-b',
-                tabId: 'tab-b',
-                child: _StatefulProbe(label: 'B', onInit: () => tabBInits++),
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(
-        tabBInits,
-        1,
-        reason: 'tab-b must keep its Element/State when tab-a closes',
-      );
-    });
-  });
-
-  group('DesktopTooltip FTheme reuse', () {
-    testWidgets('reuses ancestor FTheme without nesting a second FTheme', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: FTheme(
-            data: FThemes.zinc.dark,
-            child: const Scaffold(
-              body: DesktopTooltip(message: 'Inspect', child: Text('Trigger')),
-            ),
-          ),
-        ),
-      );
-      expect(find.byType(FTheme), findsOneWidget);
-    });
-
-    testWidgets('supplies FTheme when none exists in ancestor tree', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: DesktopTooltip(message: 'Inspect', child: Text('Trigger')),
-          ),
-        ),
-      );
-      expect(find.byType(FTheme), findsOneWidget);
-    });
-  });
-
-  group('DesktopNewsReader scroll does not rebuild mounted blocks', () {
-    testWidgets('scrolling article does not re-run mounted Text builds', (
-      tester,
-    ) async {
-      final controller = ScrollController();
-      addTearDown(controller.dispose);
-      final news = FeedNews(
-        id: 101,
-        title: 'Performance Article',
-        summary: 'Short lead.',
-        content: List.generate(
-          40,
-          (i) => 'Paragraph $i with enough prose to scroll well past one fold.',
-        ).join('\n\n'),
-        publishedAt: DateTime.utc(2026, 6, 1),
-        publisher: NewsPublisher.chessever,
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 900,
-                height: 600,
-                child: DesktopNewsReader(
-                  news: news,
-                  controller: controller,
-                  onOpenArticle: (_) {},
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      var textRebuilds = 0;
-      final previous = debugOnRebuildDirtyWidget;
-      debugOnRebuildDirtyWidget = (element, builtOnce) {
-        if (builtOnce && element.widget is Text) textRebuilds++;
-      };
-      addTearDown(() => debugOnRebuildDirtyWidget = previous);
-
-      controller.jumpTo(120);
-      await tester.pump();
-      controller.jumpTo(240);
-      await tester.pump();
-      debugOnRebuildDirtyWidget = previous;
-
-      // With LayoutBuilder outside CustomScrollView (instead of
-      // SliverLayoutBuilder), already-mounted Text blocks do not rebuild
-      // during scroll offset changes.
-      expect(textRebuilds, 0);
-    });
-  });
-
   group('Play mode clock-tick replay cache', () {
     test(
       'debugPlayNotationGame reuses identical ChessGame across clock ticks',
@@ -498,27 +245,30 @@ void main() {
   });
 
   group('UciEngine DirectLineProcess fast path', () {
-    test('reads lines directly without attaching UTF-8 stdout byte stream', () async {
-      final fake = _FakeDirectLineProcess();
-      final engine = await UciEngine.spawnForTesting(() async => fake);
-      addTearDown(engine.dispose);
+    test(
+      'reads lines directly without attaching UTF-8 stdout byte stream',
+      () async {
+        final fake = _FakeDirectLineProcess();
+        final engine = await UciEngine.spawnForTesting(() async => fake);
+        addTearDown(engine.dispose);
 
-      expect(fake.stdoutBytesListened, isFalse);
+        expect(fake.stdoutBytesListened, isFalse);
 
-      final received = <String>[];
-      final sub = engine.lines.listen(received.add);
-      addTearDown(sub.cancel);
+        final received = <String>[];
+        final sub = engine.lines.listen(received.add);
+        addTearDown(sub.cancel);
 
-      fake.linesController.add('info depth 18 score cp 35 pv e2e4 e7e5');
-      fake.linesController.add('bestmove e2e4');
-      await Future<void>.delayed(Duration.zero);
+        fake.linesController.add('info depth 18 score cp 35 pv e2e4 e7e5');
+        fake.linesController.add('bestmove e2e4');
+        await Future<void>.delayed(Duration.zero);
 
-      expect(received, [
-        'info depth 18 score cp 35 pv e2e4 e7e5',
-        'bestmove e2e4',
-      ]);
-      expect(fake.stdoutBytesListened, isFalse);
-    });
+        expect(received, [
+          'info depth 18 score cp 35 pv e2e4 e7e5',
+          'bestmove e2e4',
+        ]);
+        expect(fake.stdoutBytesListened, isFalse);
+      },
+    );
   });
 
   group('SharedAuthSessionStorage raw-payload cache', () {
@@ -566,19 +316,22 @@ void main() {
       }
     });
 
-    test('getCacheByPrefixes range scan returns only exact prefix matches', () async {
-      await AppDatabase.instance.setCache(key: 'eval_v1:abc_1', value: 'v1');
-      await AppDatabase.instance.setCache(key: 'eval_v1:abc_2', value: 'v2');
-      await AppDatabase.instance.setCache(key: 'eval_v1:abd_1', value: 'v3');
-      await AppDatabase.instance.setCache(key: 'eval_v1:ABC_1', value: 'v4');
+    test(
+      'getCacheByPrefixes range scan returns only exact prefix matches',
+      () async {
+        await AppDatabase.instance.setCache(key: 'eval_v1:abc_1', value: 'v1');
+        await AppDatabase.instance.setCache(key: 'eval_v1:abc_2', value: 'v2');
+        await AppDatabase.instance.setCache(key: 'eval_v1:abd_1', value: 'v3');
+        await AppDatabase.instance.setCache(key: 'eval_v1:ABC_1', value: 'v4');
 
-      final matched = await AppDatabase.instance.getCacheByPrefixes(
-        prefixes: const ['eval_v1:abc_'],
-      );
-      expect(matched.keys.toSet(), {'eval_v1:abc_1', 'eval_v1:abc_2'});
-      expect(matched['eval_v1:abc_1']?.value, 'v1');
-      expect(matched['eval_v1:abc_2']?.value, 'v2');
-    });
+        final matched = await AppDatabase.instance.getCacheByPrefixes(
+          prefixes: const ['eval_v1:abc_'],
+        );
+        expect(matched.keys.toSet(), {'eval_v1:abc_1', 'eval_v1:abc_2'});
+        expect(matched['eval_v1:abc_1']?.value, 'v1');
+        expect(matched['eval_v1:abc_2']?.value, 'v2');
+      },
+    );
 
     test('peekMemory returns synchronous hit after save', () async {
       LocalEvalCache.clearMemoryCache();

@@ -64,8 +64,11 @@ fi
 # (index.html, flutter_bootstrap.js, version.json, the web/ copies) keeps
 # Workers' default revalidate-every-time caching, so a deploy is picked up on
 # the next load.
+# WEB_BUILD_TIME tells an open tab how old its build is
+# (lib/web/web_release_watcher.dart).
 flutter build web --wasm --release --web-content-hash \
   -t lib/web/web_main.dart \
+  --dart-define=WEB_BUILD_TIME="$(date +%s)" \
   --dart-define-from-file="$WEB_PUBLIC_CONFIG" \
   --dart-define-from-file="$rank_file" \
   --output="$web_output" \
@@ -390,6 +393,19 @@ if unhashed:
     raise SystemExit(f'Files under assets/ without a content hash: {unhashed}')
 print(f'Fonts: dropped {len(dropped)} unused Inter weights, preloading '
       f'{len(fonts)}; {old_manifest.name} -> {new_manifest.name}')
+PY
+
+# Name the newest version every open tab should be told about at once.
+python3 - "$web_output/version.json" <<'PY'
+import json, re, sys
+from pathlib import Path
+lines = Path('scripts/web_important_version').read_text().splitlines()
+marked = [line.strip() for line in lines if line.strip() and not line.startswith('#')]
+if marked:
+    if len(marked) != 1 or not re.fullmatch(r'\d+\.\d+\.\d+\+\d+', marked[0]):
+        raise SystemExit(f'scripts/web_important_version is not one version+build: {marked}')
+    path = Path(sys.argv[1])
+    path.write_text(json.dumps({**json.loads(path.read_text()), 'important': marked[0]}))
 PY
 
 # Offer Brotli for the immutable startup files through the asset Worker.

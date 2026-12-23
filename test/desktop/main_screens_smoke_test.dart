@@ -1,0 +1,753 @@
+import 'package:chessever/desktop/shell/desktop_shell.dart';
+import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
+import 'dart:convert';
+import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/desktop_events_panes.dart';
+import 'package:chessever/desktop/news/news_content.dart';
+import 'package:chessever/desktop/news/news_providers.dart';
+import 'package:chessever/desktop/news/news_repository.dart';
+import 'package:chessever/desktop/panes/desktop_news_pane.dart';
+import 'package:chessever/desktop/panes/inbox_pane.dart';
+import 'package:chessever/desktop/panes/players_pane.dart';
+import 'package:chessever/desktop/panes/repertoire_pane.dart';
+import 'package:chessever/desktop/panes/settings_pane.dart';
+import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
+import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
+import 'package:chessever/desktop/repertoire/repertoire_match.dart';
+import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_registry.dart';
+import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/providers/auth_state_provider.dart';
+import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/repository/authentication/model/app_user.dart';
+import 'package:chessever/repository/favorites/models/favorite_event.dart';
+import 'package:chessever/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/responsive_helper.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import '../inbox_fakes.dart';
+import 'settings_page_test_support.dart';
+import 'support/collections_fakes.dart';
+import 'support/phone_screenshots.dart';
+import 'support/watch_library_fixture.dart';
+
+/// One test per main screen: it opens at desktop and phone width without an
+/// error or an overflow. A new main screen gets a line here; how a screen
+/// looks does not.
+void main() {
+  setUpAll(loadPhoneFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  final screens = <String, Future<void> Function(WidgetTester, Size)>{
+    'Events': _mountEvents,
+    'News': _mountNews,
+    'Inbox': _mountInbox,
+    'Repertoire': _mountRepertoire,
+    'Settings': _mountSettings,
+    'Rankings': (tester, size) => _mountRankings(tester, size, '/rankings'),
+    'Watch': (tester, size) => _mountSitePage(tester, size, SitePage.watch),
+    'Apps': (tester, size) => _mountSitePage(tester, size, SitePage.apps),
+  };
+  for (final MapEntry(key: name, value: mount) in screens.entries) {
+    testWidgets('$name opens at desktop and phone width', (tester) async {
+      await http.runWithClient(() async {
+        for (final size in const [Size(1280, 820), Size(375, 760)]) {
+          await mount(tester, size);
+          expect(tester.takeException(), isNull, reason: '$name at $size');
+          // Toasts and prompts leave timers; let them run out.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 5));
+        }
+      }, () => _siteClient);
+    });
+  }
+
+  group('unsaved input survives switching tabs:', () {
+    testWidgets(
+      'Home and workspace editors retain the same elements across activation and final close',
+      (tester) async {
+        final tabs = DesktopTabsNotifier();
+        addTearDown(tabs.dispose);
+        final screenshot = GlobalKey();
+        Future<void> render() => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DesktopWorkspaceStack(
+                tabs: tabs.state.tabs,
+                activeId: tabs.state.activeId,
+                feedbackScreenshotKey: screenshot,
+                contentBuilder:
+                    (tab) => TextField(key: ValueKey('editor:${tab.id}')),
+              ),
+            ),
+          ),
+        );
+        await render();
+        final home = find.byKey(const ValueKey('editor:tournaments-default'));
+        await tester.enterText(home, 'Home filter preserved');
+        final homeElement = tester.element(home);
+        final library = tabs.open(TabKind.library);
+        await render();
+        final editor = find.byKey(ValueKey('editor:$library'));
+        await tester.enterText(editor, 'Unsaved workspace input');
+        final workspaceElement = tester.element(editor);
+        tabs.showHome();
+        await render();
+        expect(tester.element(home), same(homeElement));
+        expect(find.text('Home filter preserved'), findsOneWidget);
+        expect(find.text('Unsaved workspace input'), findsNothing);
+        expect(
+          find.byKey(ValueKey('editor:$library'), skipOffstage: false),
+          findsOneWidget,
+        );
+        tabs.activate(library);
+        await render();
+        expect(tester.element(editor), same(workspaceElement));
+        expect(find.text('Unsaved workspace input'), findsOneWidget);
+        tabs.close(library);
+        await render();
+        expect(tester.element(home), same(homeElement));
+        expect(find.text('Home filter preserved'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    // A visit that starts on another page never builds Home's feed behind it:
+    // Home builds the first time it is shown, then stays like every slot.
+    testWidgets('Home builds only once it is shown', (tester) async {
+      final tabs = DesktopTabsNotifier();
+      addTearDown(tabs.dispose);
+      final library = tabs.open(TabKind.library);
+      var homeBuilds = 0;
+      Future<void> render({bool arrivalPending = false}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DesktopWorkspaceStack(
+              tabs: tabs.state.tabs,
+              activeId: tabs.state.activeId,
+              arrivalPending: arrivalPending,
+              feedbackScreenshotKey: GlobalKey(),
+              contentBuilder: (tab) {
+                if (tab.id == 'tournaments-default') homeBuilds++;
+                return Text('page:${tab.id}');
+              },
+            ),
+          ),
+        ),
+      );
+      await render();
+      expect(find.text('page:$library'), findsOneWidget);
+      expect(
+        find.text('page:tournaments-default', skipOffstage: false),
+        findsNothing,
+      );
+      tabs.showHome();
+      await render();
+      expect(find.text('page:tournaments-default'), findsOneWidget);
+      tabs.activate(library);
+      await render();
+      // Kept once built.
+      expect(
+        find.text('page:tournaments-default', skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(homeBuilds, greaterThan(0));
+    });
+
+    testWidgets('no page shows until the browser address is routed', (
+      tester,
+    ) async {
+      final tabs = DesktopTabsNotifier();
+      addTearDown(tabs.dispose);
+      Future<void> render({required bool pending}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DesktopWorkspaceStack(
+              tabs: tabs.state.tabs,
+              activeId: tabs.state.activeId,
+              arrivalPending: pending,
+              feedbackScreenshotKey: GlobalKey(),
+              contentBuilder: (tab) => Text('page:${tab.id}'),
+            ),
+          ),
+        ),
+      );
+      await render(pending: true);
+      expect(
+        find.text('page:tournaments-default', skipOffstage: false),
+        findsNothing,
+      );
+      // The address routed to another page: Home is still never built.
+      final events = tabs.open(TabKind.events);
+      await render(pending: false);
+      expect(find.text('page:$events'), findsOneWidget);
+      expect(
+        find.text('page:tournaments-default', skipOffstage: false),
+        findsNothing,
+      );
+    });
+  });
+
+  testWidgets('a screen reader opens a tab, and closes it only with its X', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final tabs = container.read(desktopTabsProvider.notifier);
+    tabs.open(TabKind.rankings, title: 'Rankings');
+    tabs.open(TabKind.library, title: 'Library');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: SizedBox(height: 46, child: DesktopTabBar())),
+        ),
+      ),
+    );
+
+    tester.semantics.tap(find.semantics.byLabel('Rankings'));
+    await tester.pump();
+    expect(tabs.currentState.active?.title, 'Rankings');
+    expect(tabs.currentState.tabs, hasLength(2));
+
+    tester.semantics.tap(find.semantics.byLabel('Close Library'));
+    await tester.pump(const Duration(seconds: 5));
+    expect(tabs.currentState.tabs.single.title, 'Rankings');
+    semantics.dispose();
+  });
+}
+
+Future<void> _mountSettings(WidgetTester tester, Size size) async {
+  _size(tester, size);
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: settingsPreviewOverrides(const SettingsPreviewState()),
+      child: _frame(size, const SettingsPane()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Widget _frame(Size size, Widget child, {bool? compact}) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  // The browser build's font, so the shots read like app.chessever.com.
+  theme: AppTheme.darkTheme.copyWith(
+    textTheme: AppTheme.darkTheme.textTheme.apply(
+      fontFamily: 'packages/forui/Inter',
+    ),
+  ),
+  home: Builder(
+    builder: (context) {
+      ResponsiveHelper.init(context);
+      return FTheme(
+        data: FThemes.zinc.dark,
+        child: FToaster(
+          child: Scaffold(
+            backgroundColor: kBackgroundColor,
+            body: CompactWebLayout(
+              enabled: compact ?? size.width < 600,
+              child: RepaintBoundary(key: phoneShotKey, child: child),
+            ),
+          ),
+        ),
+      );
+    },
+  ),
+);
+
+void _size(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+}
+
+Map<String, dynamic> _newsRow(int id, String title, String day) => {
+  'id': id,
+  'title': title,
+  'summary': 'The deciding games of the day, and what they mean.',
+  'content':
+      'Round $id brought the decisive games. The leaders traded blows '
+      'in a sharp Sicilian before agreeing to a draw on move 41.\n\n'
+      'Behind them the chasing pack closed in, with three players now '
+      'half a point back going into the final day.',
+  'source_url': null,
+  'image_url': null,
+  'status': 'published',
+  'published_at': day,
+  'created_at': day,
+  'updated_at': day,
+  'feed_published_at': day,
+  'group_article_count': 1,
+  'group_broadcast_id': null,
+};
+
+final _newsRows = [
+  for (var i = 8; i >= 1; i--)
+    _newsRow(i, switch (i % 4) {
+      0 => 'Carlsen wins the World Rapid after a dramatic final round',
+      1 => 'Oro reaches 5/5 at the Sunway Sitges Open',
+      2 => 'Svane clinches the Masters with a round to spare',
+      _ => 'Hastings Masters: the leaders draw, the pack closes in',
+    }, '2026-12-${(i + 1).toString().padLeft(2, '0')}T10:00:00Z'),
+];
+
+Future<void> _mountNews(WidgetTester tester, Size size) async {
+  _size(tester, size);
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        desktopNewsCatalogFactoryProvider.overrideWithValue(
+          () => NewsCatalogRepository(
+            fetchOwn:
+                (offset, limit) async =>
+                    _newsRows.skip(offset).take(limit).toList(),
+            fetchPartners: (_, _) async => const [],
+          ),
+        ),
+        desktopNewsArticleLoaderProvider.overrideWithValue((link) async {
+          final row =
+              _newsRows.where((row) => row['id'] == link.id).firstOrNull;
+          return row == null ? null : normalizeNewsRow(row);
+        }),
+        desktopNewsGroupRepositoryProvider.overrideWithValue(
+          NewsGroupRepository(
+            fetchAnchor: (_) async => null,
+            fetchRows: (_, _, _, _) async => const [],
+          ),
+        ),
+      ],
+      child: _frame(size, const DesktopNewsPane(tabId: 'news')),
+    ),
+  );
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _mountInbox(
+  WidgetTester tester,
+  Size size, {
+  bool failFetch = false,
+}) async {
+  _size(tester, size);
+  final source = FakeInboxSource();
+  final cache = FakeInboxCache();
+  final controller = InboxController(
+    ownerId: inboxOwnerA,
+    source: source,
+    cache: cache,
+  );
+  await controller.start();
+  // The cached list stays; the next sync fails and says so inline.
+  source.failFetch = failFetch;
+  final container = ProviderContainer(
+    overrides: [inboxProvider.overrideWith((ref) => controller)],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      key: UniqueKey(),
+      container: container,
+      child: _frame(size, const InboxPane()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+class _EmptyFeed extends RepertoireFeedNotifier {
+  @override
+  RepertoireFeedState build(RepertoireFeedKey arg) =>
+      const RepertoireFeedState(loaded: true);
+}
+
+const _account = 'user-1';
+
+Future<void> _mountRepertoire(
+  WidgetTester tester,
+  Size size, {
+  bool compact = false,
+}) async {
+  _size(tester, size);
+  final prefs = (await SharedPreferencesService.instance.ensureInitialized())!;
+  await prefs.clear();
+  final najdorf = [
+    'e4',
+    'c5',
+    'Nf3',
+    'd6',
+    'd4',
+    'cxd4',
+    'Nxd4',
+    'Nf6',
+    'Nc3',
+    'a6',
+  ];
+  final carlsbad = ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'cxd5', 'exd5'];
+  await prefs.setString(
+    repertoireOpeningsStorageKey(_account),
+    RepertoireState(
+      openings: [
+        RepertoireOpening.fromJson({
+          'eco': 'B90',
+          'label': 'Sicilian Najdorf',
+          'moves': najdorf,
+          'aggregate': false,
+        })!,
+      ],
+    ).encode(),
+  );
+  await prefs.setString(
+    repertoirePositionsStorageKey(_account),
+    encodeRepertoirePositions([
+      RepertoirePosition.fromJson({
+        'fen': repertoireLineEnd(carlsbad)!.fen,
+        'title': 'Carlsbad',
+        'moves': carlsbad,
+      })!,
+    ]),
+  );
+  final container = ProviderContainer(
+    overrides: [
+      currentUserProvider.overrideWithValue(
+        AppUser(id: _account, createdAt: DateTime.utc(2026)),
+      ),
+      subscriptionProvider.overrideWith(
+        (ref) => FakeSubscription(premiumSubscription),
+      ),
+      repertoireFeedProvider.overrideWith(_EmptyFeed.new),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      key: UniqueKey(),
+      container: container,
+      child: _frame(size, const RepertoirePane(tabId: 'tab'), compact: compact),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+class _FavoriteEvents extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => const [];
+}
+
+Future<void> _mountEvents(
+  WidgetTester tester,
+  Size size, {
+  bool? compact,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final client = MockClient(
+    (request) async => http.Response(
+      jsonEncode({
+        'groups': [
+          {
+            'title': 'Live',
+            'cards': [
+              for (var i = 0; i < 24; i++)
+                {
+                  'slug': 'event-$i',
+                  'title': 'Chess Festival with a rather long name 2026/27 $i',
+                  'state': i < 6 ? 'live' : 'current',
+                  'start': '2026-12-${(i % 12 + 1).toString().padLeft(2, '0')}',
+                  'end': '2026-12-${(i % 12 + 14).toString().padLeft(2, '0')}',
+                  'location': i.isEven ? 'Online' : 'Wroclaw, Poland',
+                },
+            ],
+          },
+        ],
+        'nextPage': null,
+      }),
+      200,
+    ),
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        favoriteEventsProvider.overrideWith(_FavoriteEvents.new),
+        desktopEventsReaderProvider.overrideWithValue(
+          DesktopEventsReader(client),
+        ),
+      ],
+      child: MaterialApp(
+        theme: ThemeData.dark().copyWith(
+          textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Geist'),
+        ),
+        home: Scaffold(
+          backgroundColor: kBackgroundColor,
+          body: CompactWebLayout(
+            enabled: compact ?? size.width < 600,
+            child: RepaintBoundary(
+              key: phoneShotKey,
+              child: const DesktopEventsPane(tabId: 'directory'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+String _watchLibrary() => watchLibraryJson([
+  for (final (i, title)
+      in const ['Tata Steel Chess 2027', 'London Chess Classic 2026'].indexed)
+    watchEventJson(
+      id: 'tour:event-$i',
+      name: title,
+      videos: [
+        for (final (language, code) in [('English', 'en'), ('Spanish', 'es')])
+          if (i.isEven || code == 'en')
+            watchVideoJson(
+              path: '/watch/tour/event-$i/$code',
+              title: '$title · $language commentary',
+              language: code,
+              languageLabel: language,
+              sessionKey: 'time:$i',
+              sessionLabel: '',
+              sessionTime: '2026-12-0${i + 1}T14:00:00Z',
+            ),
+      ],
+    ),
+]);
+
+final _siteClient = MockClient((request) async {
+  final path = request.url.path;
+  if (path == '/_rankings/api/watch/streams') {
+    return http.Response(
+      _watchLibrary(),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
+  return http.Response('', 404);
+});
+
+Future<void> _mountSitePage(
+  WidgetTester tester,
+  Size size,
+  SitePage page, {
+  Uri? location,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final app = ProviderScope(
+    child: MaterialApp(
+      theme: ThemeData.dark().copyWith(
+        textTheme: ThemeData.dark().textTheme.apply(
+          fontFamily: 'packages/forui/Inter',
+        ),
+      ),
+      home: Scaffold(
+        backgroundColor: kBackgroundColor,
+        body: CompactWebLayout(
+          enabled: size.width < 600,
+          child: RepaintBoundary(
+            key: phoneShotKey,
+            child: SitePageView(
+              key: ValueKey((page, location)),
+              document: sitePageDocument(page),
+              location: location,
+              onOpenLink: (_, _) async {},
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpWidget(app);
+  await tester.pumpAndSettle();
+}
+
+const _names = [
+  'Carlsen, Magnus',
+  'Nakamura, Hikaru',
+  'Caruana, Fabiano',
+  'Gukesh D',
+  'Erigaisi Arjun',
+  'Abdusattorov, Nodirbek',
+  'Firouzja, Alireza',
+  'So, Wesley',
+  'Giri, Anish',
+  'Praggnanandhaa R',
+  'Keymer, Vincent',
+  'Wei, Yi',
+];
+
+http.Client _rankingsClient() => MockClient((request) async {
+  final last = request.url.pathSegments.last;
+  final body = switch (last) {
+    'overview' => {
+      'ratedPlayers': 2540,
+      'grandmasters': 18,
+      'women': 190,
+      'juniors': 271,
+      'dataMonth': 'December 2026',
+      'topRatedPlayerName': 'Carlsen, Magnus',
+      'topRatedPlayerRating': 2830,
+      'topTenAverage': 2630,
+      'newsCount': 3,
+      'events': [],
+    },
+    'news' => {'totalCount': 0, 'pageSize': 24, 'items': []},
+    'memorial' => {
+      'launchCount': 1,
+      'contributionUrl': 'https://example.com/contribute',
+      'players': [
+        for (final (i, name)
+            in [
+              'Fischer, Robert James',
+              'Tal, Mikhail',
+              'Petrosian, Tigran',
+            ].indexed)
+          {
+            'rank': i + 1,
+            'name': name,
+            'title': 'GM',
+            'lastFederationCode': 'USA',
+            'federationName': 'United States of America',
+            'peakRating': 2785 - i * 40,
+            'born': '19${43 - i}-03-09',
+            'died': '2008-01-17',
+            'peakDate': '1972-07-01',
+          },
+      ],
+    },
+    'federations' => {
+      'federations': [
+        for (final (i, (code, name))
+            in const [
+              ('USA', 'United States of America'),
+              ('IND', 'India'),
+              ('NOR', 'Norway'),
+              ('CHN', 'China'),
+              ('FRA', 'France'),
+              ('GER', 'Germany'),
+              ('UZB', 'Uzbekistan'),
+              ('NED', 'Netherlands'),
+              ('ARM', 'Armenia'),
+              ('POL', 'Poland'),
+              ('ESP', 'Spain'),
+              ('HUN', 'Hungary'),
+            ].indexed)
+          {
+            'code': code,
+            'name': name,
+            'slug': name.toLowerCase().replaceAll(' ', '-'),
+            'rank': i + 1,
+            'topTenAverage': 2740 - i * 9,
+          },
+      ],
+    },
+    'search' => {
+      'results': [
+        {
+          'fideId': 1,
+          'name': 'Testplayer, Ada',
+          'country': 'NOR',
+          'rating': 2400,
+        },
+      ],
+    },
+    _ => {
+      'players': [
+        for (final (i, name) in _names.indexed)
+          {
+            'fideid': 1503014 + i,
+            'name': name,
+            'title': 'GM',
+            'rating': 2830 - i * 12,
+            'rapid_rating': 2810 - i * 11,
+            'blitz_rating': 2860 - i * 14,
+            'peak_rating': 2882 - i * 10,
+            'peak_rating_period': '2025-10-01',
+            'country': 'NOR',
+            'birthday': 1990 + i,
+          },
+      ],
+      'nextCursor': null,
+    },
+  };
+  return http.Response(jsonEncode(body), 200);
+});
+
+/// A bundle of its own per test: the flags cache their bytes per bundle,
+/// and a load left pending by the last test's clock never finishes here.
+class _FreshBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) => rootBundle.load(key);
+}
+
+Future<ProviderContainer> _mountRankings(
+  WidgetTester tester,
+  Size size,
+  String path,
+) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final container = ProviderContainer(
+    overrides: [
+      rankingsReaderProvider.overrideWithValue(
+        RankingsReader(_rankingsClient(), rankingsApiBase(inBrowser: false)),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await openDesktopWebLocation(Uri.parse(path), container);
+  final tabId = container.read(desktopTabsProvider).active!.id;
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: ThemeData.dark().copyWith(
+          scaffoldBackgroundColor: kBackgroundColor,
+        ),
+        // Above the navigator, so a shot holds what floats over the page.
+        builder:
+            (context, child) =>
+                RepaintBoundary(key: phoneShotKey, child: child),
+        home: FTheme(
+          data: FThemes.zinc.dark,
+          child: Material(
+            color: kBackgroundColor,
+            child: DefaultAssetBundle(
+              bundle: _FreshBundle(),
+              child: CompactWebLayout(
+                enabled: size.width < 600,
+                child: RankingsPane(tabId: tabId),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  // Let the search debounce run out.
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pumpAndSettle();
+  return container;
+}

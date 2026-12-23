@@ -118,7 +118,11 @@ export function pageDocument(request, url) {
     return { path, title: 'Collection author', source: new URL('/app' + logical, SITE), canonical: SITE + path, shareUrl: SITE + path };
   }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
-  const exactWorkspace = WORKSPACES.get(logical);
+  // One player in Prepare. The name in the address is not looked up, so it is
+  // never repeated in the title.
+  const exactWorkspace = WORKSPACES.get(logical) ??
+    (/^\/players\/(?:[1-9]\d{0,11}-[a-z0-9-]{1,120}|saved)$/.test(logical)
+      ? ['Prepare', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
     const source = workspaceSource(path, url.searchParams);

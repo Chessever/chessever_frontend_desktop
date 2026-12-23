@@ -31,47 +31,6 @@ class EventMonthFilter extends StatelessWidget {
     final selected = month == null ? null : DateTime.parse('$month-01');
     final label =
         selected == null ? 'Month' : DateFormat.yMMM('en_US').format(selected);
-    // On a page toolbar it is one of the row's segments: white when set,
-    // like a selected tab. The phone row marks a set month in the accent.
-    final color =
-        selected == null
-            ? context.chessColors.secondary
-            : compact
-            ? context.chessColors.accent
-            : context.chessColors.foreground;
-    final trigger = Semantics(
-      label:
-          selected == null
-              ? 'Filter events by month'
-              : 'Filter events by month, $label',
-      excludeSemantics: true,
-      child: Container(
-        height: compact ? 42 : 36,
-        width: compact ? (selected == null ? 78 : 98) : null,
-        padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 12),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(FIcons.chevronDown, size: 15, color: color),
-          ],
-        ),
-      ),
-    );
     return FTheme(
       data: context.chessColors.forui,
       child: FPopover(
@@ -90,33 +49,99 @@ class EventMonthFilter extends StatelessWidget {
                 onChanged(value);
               },
             ),
-        builder: (context, popover, child) {
-          final button = FButton.raw(
-            selected: selected != null,
-            style:
-                compact
-                    ? desktopDialogButtonStyle(
-                      context,
-                      tone:
-                          selected == null
-                              ? DesktopDialogButtonTone.secondary
-                              : DesktopDialogButtonTone.primary,
-                    )
-                    : desktopSegmentButtonStyle(
-                      context,
-                      selected: selected != null,
-                    ),
-            onPress: () {
-              FocusScope.of(context).unfocus();
-              popover.toggle();
-            },
-            child: child!,
-          );
-          return compact ? button : DesktopSegmentFrame(child: button);
-        },
-        child: trigger,
+        builder:
+            (context, popover, _) => EventFilterButton(
+              label: label,
+              semanticsLabel:
+                  selected == null
+                      ? 'Filter events by month'
+                      : 'Filter events by month, $label',
+              active: selected != null,
+              compact: compact,
+              width: compact ? (selected == null ? 78 : 98) : null,
+              onPress: popover.toggle,
+            ),
       ),
     );
+  }
+}
+
+/// A filter that opens a menu, on the events toolbar. On a page toolbar it
+/// is one of the row's segments: white when set, like a selected tab. The
+/// phone row marks a set filter in the accent.
+class EventFilterButton extends StatelessWidget {
+  const EventFilterButton({
+    super.key,
+    required this.label,
+    required this.semanticsLabel,
+    required this.active,
+    required this.compact,
+    required this.onPress,
+    this.width,
+  });
+
+  final String label;
+  final String semanticsLabel;
+  final bool active;
+  final bool compact;
+  final double? width;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        !active
+            ? context.chessColors.secondary
+            : compact
+            ? context.chessColors.accent
+            : context.chessColors.foreground;
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600),
+    );
+    final button = FButton.raw(
+      selected: active,
+      style:
+          compact
+              ? desktopDialogButtonStyle(
+                context,
+                tone:
+                    active
+                        ? DesktopDialogButtonTone.primary
+                        : DesktopDialogButtonTone.secondary,
+              )
+              : desktopSegmentButtonStyle(context, selected: active),
+      onPress: () {
+        FocusScope.of(context).unfocus();
+        onPress();
+      },
+      child: Semantics(
+        label: semanticsLabel,
+        excludeSemantics: true,
+        child: Container(
+          height: compact ? 42 : 36,
+          width: width,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child:
+                    width == null
+                        ? text
+                        : FittedBox(fit: BoxFit.scaleDown, child: text),
+              ),
+              const SizedBox(width: 4),
+              Icon(FIcons.chevronDown, size: 15, color: color),
+            ],
+          ),
+        ),
+      ),
+    );
+    return compact ? button : DesktopSegmentFrame(child: button);
   }
 }
 

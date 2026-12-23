@@ -55,8 +55,7 @@ snapshot that PGN.
 - Display goes through `savedGameEventName`. Writers repairing a stored Event
   use `savedGameTournamentName` and keep the round in `Round`.
 - Never print a raw `['Event']` from a saved, liked or library game. Tests:
-  `test/library_game_event_test.dart`, the My Likes row in
-  `test/desktop/my_likes_view_test.dart`.
+  `test/library_game_event_test.dart`.
 
 ## Consultation pairs
 
@@ -96,5 +95,4 @@ id, title or rating. `tours.info.consultationPairs` names the members:
   rows restored into a popped-out window before refresh.
 - Tests: `test/fixtures/consultation_pairs_y4zMp0Kj.json`,
   `test/desktop/consultation_pairs_test.dart`,
-  `consultation_pairs_wiring_test.dart`,
-  `consultation_pair_score_card_test.dart`.
+  `consultation_pairs_wiring_test.dart`.

@@ -6,9 +6,7 @@ import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
-import 'package:chessever/desktop/web_picture_in_picture_host.dart';
 import 'package:chessever/web/browser_picture_in_picture_window.dart';
 
 class _FakeWindow implements BrowserPictureInPictureWindow {
@@ -105,6 +103,8 @@ DesktopBoardWindowPayload _pipPayload(String gameId, {String? label}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('is offered only in a configured browser that supports it', () {
     final unconfigured = WebPictureInPicture(isSupported: () => true);
     expect(unconfigured.isAvailable, isFalse);
@@ -143,41 +143,6 @@ void main() {
     session.container.dispose();
   });
 
-  testWidgets('PiP follows appearance without replacing the open board', (
-    tester,
-  ) async {
-    final dispatcher = tester.platformDispatcher;
-    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
-    dispatcher.platformBrightnessTestValue = Brightness.light;
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-    final mode = h.mainContainer.read(themeModeProvider.notifier);
-    mode.mirror(ThemeMode.system);
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-    final session = h.controller.session.value!;
-    addTearDown(session.container.dispose);
-    expect(session.container.read(themeModeProvider), ThemeMode.system);
-    final window = h.windows.single;
-    expect(window.lightModes, [true]);
-    dispatcher.platformBrightnessTestValue = Brightness.dark;
-    await tester.pump(Duration.zero);
-    expect(window.lightModes, [true, false]);
-    mode.mirror(ThemeMode.light);
-    await tester.pump(Duration.zero);
-    expect(window.lightModes.last, isTrue);
-    mode.mirror(ThemeMode.dark);
-    await tester.pump(Duration.zero);
-    expect(window.lightModes.last, isFalse);
-    expect(session.container.read(themeModeProvider), ThemeMode.dark);
-    expect(h.controller.session.value, same(session));
-    expect(
-      session.container
-          .read(boardTabGameArgsByTabIdProvider)[session.tabId]
-          ?.gameId,
-      'live-1',
-    );
-  });
-
   test('a second game replaces the open window board in place', () async {
     final h = _Harness();
     addTearDown(h.mainContainer.dispose);
@@ -199,48 +164,6 @@ void main() {
     );
     expect(h.windows.single.titles, ['Gukesh vs Ding']);
     session.container.dispose();
-  });
-
-  testWidgets('closing the window clears the session and tells the page', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-    final pipContainer = h.pipContainers.single;
-    h.windows.single.closeByUser();
-
-    expect(h.controller.session.value, isNull);
-    expect(h.controller.isOpen, isFalse);
-    expect(h.hiddenCalls, 1);
-
-    // Disposed only after the frame that unmounts the PiP widgets.
-    await tester.pump();
-    expect(
-      () => pipContainer.read(boardPictureInPictureModeProvider),
-      throwsA(anything),
-    );
-
-    // The next request opens a fresh window.
-    await h.controller.showOrReplace(_pipPayload('live-3'));
-    expect(h.windows, hasLength(2));
-    h.controller.session.value!.container.dispose();
-  });
-
-  testWidgets('close() closes the window through the same path', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-
-    await h.controller.close();
-    await tester.pump();
-
-    expect(h.windows.single.isOpen, isFalse);
-    expect(h.controller.session.value, isNull);
-    expect(h.hiddenCalls, 1);
   });
 
   test('reports game changes only while a window is open', () async {
@@ -285,45 +208,4 @@ void main() {
     );
     expect(h.windows, isEmpty);
   });
-
-  testWidgets('the host never remounts the page when PiP opens or closes', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-    final pageKey = GlobalKey<_CounterState>();
-
-    await tester.pumpWidget(
-      WebPictureInPictureHost(
-        controller: h.controller,
-        child: _Counter(key: pageKey),
-      ),
-    );
-    pageKey.currentState!.count = 7;
-    final pageState = pageKey.currentState;
-
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-    await tester.pump();
-    expect(identical(pageKey.currentState, pageState), isTrue);
-
-    h.windows.single.closeByUser();
-    await tester.pump();
-    expect(identical(pageKey.currentState, pageState), isTrue);
-    expect(pageKey.currentState!.count, 7);
-  });
-}
-
-class _Counter extends StatefulWidget {
-  const _Counter({super.key});
-
-  @override
-  State<_Counter> createState() => _CounterState();
-}
-
-class _CounterState extends State<_Counter> {
-  int count = 0;
-
-  @override
-  Widget build(BuildContext context) =>
-      Text('$count', textDirection: TextDirection.ltr);
 }

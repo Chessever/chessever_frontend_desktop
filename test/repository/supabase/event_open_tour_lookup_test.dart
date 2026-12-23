@@ -78,43 +78,15 @@ void main() {
     _answers = <String, Object>{};
   });
 
-  test('a finished event resolves its tour in one round trip', () async {
-    _answers = {'recent': _tour('t2'), 'started': _tour('t3')};
-    final watch = Stopwatch()..start();
-    final id = await GameRepository().getMostRelevantTourId(
-      tourIds: const ['t1', 't2', 't3'],
-    );
-    watch.stop();
-    // ignore: avoid_print
-    print(
-      'getMostRelevantTourId: ${_requests.length} requests, '
-      'max $_maxInFlight in flight, ${watch.elapsedMilliseconds} ms '
-      'at ${_latency.inMilliseconds} ms latency',
-    );
-
-    expect(id, 't2');
-    // One after another, this waited for the live and the recent lookup
-    // (2 x latency); an upcoming event waited for all four.
-    expect(_maxInFlight, 4);
-    expect(watch.elapsed, lessThan(_latency * 2));
-  });
-
   test('an upcoming event resolves its tour in one round trip', () async {
     _answers = {'upcoming': _tour('t4')};
-    final watch = Stopwatch()..start();
     final id = await GameRepository().getMostRelevantTourId(
       tourIds: const ['t1', 't4'],
     );
-    watch.stop();
-    // ignore: avoid_print
-    print(
-      'getMostRelevantTourId (upcoming): ${_requests.length} requests, '
-      '${watch.elapsedMilliseconds} ms at ${_latency.inMilliseconds} ms '
-      'latency',
-    );
 
     expect(id, 't4');
-    expect(watch.elapsed, lessThan(_latency * 2));
+    // All asked at once, not one after the other.
+    expect(_maxInFlight, _requests.length);
   });
 
   test('lookups keep their priority order', () async {

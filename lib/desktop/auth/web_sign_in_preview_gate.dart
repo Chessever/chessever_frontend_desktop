@@ -251,7 +251,7 @@ class _WebSignInPreviewGateState extends State<WebSignInPreviewGate> {
             if (isChesseverWebUri(uri) &&
                 !SitePage.usesWebsite(uri) &&
                 (SitePage.ofPath(uri.path) != null ||
-                    (watchPlayback || page == SitePage.chesscomEvents) &&
+                    watchPlayback &&
                         const {
                           'games',
                           'broadcast',

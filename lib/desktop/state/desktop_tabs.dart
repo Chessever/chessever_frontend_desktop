@@ -327,6 +327,21 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
   /// Reads the event a tab shows; absent in tests that build tabs alone.
   final Ref? _ref;
 
+  bool _picking = false;
+
+  /// Whether the active tab was picked as a tab (in the strip, the menu's list
+  /// or with a tab shortcut). Otherwise a page opened, or one closed: many
+  /// pages, such as a player's score card, open as a tab of their own without
+  /// the viewer having asked for one.
+  bool get activeTabWasPicked => _activeTabWasPicked;
+  bool _activeTabWasPicked = false;
+
+  @override
+  set state(DesktopTabsState value) {
+    if (value.activeId != super.state.activeId) _activeTabWasPicked = _picking;
+    super.state = value;
+  }
+
   DesktopTabRoute _leaving(DesktopTab tab) => DesktopTabRoute(
     kind: tab.kind,
     title: tab.title,
@@ -655,45 +670,55 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     }
   }
 
+  /// [activate], for a tab the viewer picked themselves.
+  void pick(String id) {
+    _picking = true;
+    try {
+      activate(id);
+    } finally {
+      _picking = false;
+    }
+  }
+
   /// Activates the tab at a zero-based strip [index]. Kept as the underlying
   /// browser-style tab-index primitive even when the shell binds number keys
   /// to sidebar navigation.
   void activateAt(int index) {
     if (index < 0 || index >= state.tabs.length) return;
-    activate(state.tabs[index].id);
+    pick(state.tabs[index].id);
   }
 
   /// Activates the last tab in the strip. Mirrors Chrome's `Cmd/Ctrl+9`.
   void activateLast() {
     if (state.tabs.isEmpty) return;
-    activate(state.tabs.last.id);
+    pick(state.tabs.last.id);
   }
 
   /// Cycles to the next tab, wrapping at the end. Mirrors `Ctrl+Tab` and
   /// Chrome's bracket shortcuts.
   void activateNext() {
     if (state.isHomeVisible) {
-      if (state.tabs.isNotEmpty) activate(state.tabs.first.id);
+      if (state.tabs.isNotEmpty) pick(state.tabs.first.id);
       return;
     }
     final activeId = state.activeId;
     if (state.tabs.isEmpty || activeId == null) return;
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
     if (idx < 0) return;
-    activate(state.tabs[(idx + 1) % state.tabs.length].id);
+    pick(state.tabs[(idx + 1) % state.tabs.length].id);
   }
 
   /// Cycles to the previous tab, wrapping at the start.
   void activatePrevious() {
     if (state.isHomeVisible) {
-      if (state.tabs.isNotEmpty) activate(state.tabs.last.id);
+      if (state.tabs.isNotEmpty) pick(state.tabs.last.id);
       return;
     }
     final activeId = state.activeId;
     if (state.tabs.isEmpty || activeId == null) return;
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
     if (idx < 0) return;
-    activate(state.tabs[(idx - 1 + state.tabs.length) % state.tabs.length].id);
+    pick(state.tabs[(idx - 1 + state.tabs.length) % state.tabs.length].id);
   }
 
   /// Closes the tab with [id]. Pinned tabs (closable == false) are ignored.

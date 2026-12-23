@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/state/smart_event_space_pins.dart';
@@ -123,7 +124,8 @@ Future<T?> _guarded<T>(
   if (busy.state) return null;
   busy.state = true;
   try {
-    return await write();
+    // Counted from here: the lists may still load before anything is written.
+    return await UnfinishedWork.track(write);
   } finally {
     busy.state = false;
   }

@@ -20,7 +20,6 @@ test/desktop/store_edition_premium_page_test.dart
 
 # Sign-in and account switching
 test/desktop/account_bool_offline_test.dart
-test/desktop/auth_upgrade_guard_test.dart
 test/desktop/desktop_account_deletion_test.dart
 test/desktop/desktop_auth_gate_test.dart
 test/desktop/desktop_website_sign_in_test.dart

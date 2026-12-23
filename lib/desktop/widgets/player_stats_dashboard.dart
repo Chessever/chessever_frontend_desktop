@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -17,8 +18,11 @@ import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart'
     show PlayRatingPoint;
 import 'package:chessever/desktop/state/player_stats_provider.dart';
+import 'package:chessever/desktop/state/prepare_location.dart'
+    show PlayerStatsWindow;
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/play_rating_chart.dart';
 import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
@@ -79,9 +83,22 @@ class PlayerStatsSource {
   final String? unclassifiedTimeControlCategory;
 }
 
-/// A relative date window applied to the whole dashboard, resolved against the
-/// player's most recent game so it stays meaningful for historical players.
-enum PlayerStatsWindow { all, year, sixMonths, ninetyDays, thirtyDays }
+/// The filters the page owns: they travel with its address.
+@immutable
+class PlayerStatsScope {
+  const PlayerStatsScope({
+    this.sourcePath,
+    this.window = PlayerStatsWindow.all,
+    this.timeControl,
+  });
+
+  /// Null = the first source.
+  final String? sourcePath;
+  final PlayerStatsWindow window;
+
+  /// Null = all time controls; otherwise a canonical category.
+  final String? timeControl;
+}
 
 extension on PlayerStatsWindow {
   String get label => switch (this) {
@@ -122,8 +139,12 @@ class PlayerStatsDashboard extends ConsumerStatefulWidget {
     this.onDownloadGames,
     this.onOverviewFilter,
     this.phoneGames,
+    this.scope = const PlayerStatsScope(),
+    required this.onScope,
   });
 
+  final PlayerStatsScope scope;
+  final ValueChanged<PlayerStatsScope> onScope;
   final List<PlayerStatsSource> sources;
   final List<String> aliases;
   final String? playerFideId;
@@ -147,13 +168,23 @@ class PlayerStatsDashboard extends ConsumerStatefulWidget {
 }
 
 class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
-  int _sourceIndex = 0;
-  PlayerStatsWindow _window = PlayerStatsWindow.all;
-
-  /// null = All (the complete source); otherwise canonical category.
-  String? _timeControl;
   PlayerStatsOutcomeFilter _outcome = PlayerStatsOutcomeFilter.all;
   String? _playerColor; // 'w' | 'b' | null
+
+  /// The last numbers shown. They stay, dimmed, while a filter is counted, so
+  /// the page keeps its height and scroll position instead of blinking out.
+  PlayerStatsSnapshot? _shown;
+
+  PlayerStatsWindow get _window => widget.scope.window;
+
+  @override
+  void didUpdateWidget(PlayerStatsDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scope.sourcePath != widget.scope.sourcePath) {
+      _outcome = PlayerStatsOutcomeFilter.all;
+      _playerColor = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -164,15 +195,29 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
         title: 'No games to analyze yet',
         subtitle:
             'Download this player\'s games from a connected source, then the '
-            'full statistics dashboard appears here — computed locally.',
+            'full statistics appear here, computed on this device.',
         actionLabel: widget.onDownloadGames == null ? null : 'Go to Accounts',
         onAction: widget.onDownloadGames,
       );
     }
-    final index = _sourceIndex.clamp(0, sources.length - 1);
+    final index = math.max(
+      0,
+      sources.indexWhere((s) => s.path == widget.scope.sourcePath),
+    );
     final source = sources[index];
     // The source preference selects the rating ladder, not game scope.
-    final timeControl = _timeControl;
+    final timeControl = widget.scope.timeControl;
+    void scope({
+      String? path,
+      PlayerStatsWindow? window,
+      required String? timeControl,
+    }) => widget.onScope(
+      PlayerStatsScope(
+        sourcePath: path ?? widget.scope.sourcePath,
+        window: window ?? _window,
+        timeControl: timeControl,
+      ),
+    );
     final shared = widget.phoneGames;
     final outcome =
         shared == null
@@ -201,24 +246,20 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
     final request = makeRequest();
     final async = ref.watch(playerStatsProvider(request));
 
-    // Toolbar scrolls with the dashboard body (not a sticky/pinned header).
+    final snapshot = async.valueOrNull ?? (async.hasError ? null : _shown);
+    if (async.hasValue) _shown = async.value;
+
+    // The filters scroll with the page: they are its first row.
     final toolbar = _PrepToolbar(
       sources: sources,
       selectedIndex: index,
       window: _window,
       timeControl: timeControl,
-      timeControls: async.asData?.value.timeControls ?? const [],
+      timeControls: snapshot?.timeControls ?? const [],
       loading: async.isLoading,
-      onSource: (i) {
-        setState(() {
-          _sourceIndex = i;
-          _timeControl = null;
-          _outcome = PlayerStatsOutcomeFilter.all;
-          _playerColor = null;
-        });
-      },
-      onWindow: (w) => setState(() => _window = w),
-      onTimeControl: (tc) => setState(() => _timeControl = tc),
+      onSource: (i) => scope(path: sources[i].path, timeControl: null),
+      onWindow: (w) => scope(window: w, timeControl: timeControl),
+      onTimeControl: (tc) => scope(timeControl: tc),
     );
 
     if (isCompactWebLayout(context)) {
@@ -265,83 +306,79 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
         onOutcome: (value) => select(value, side),
         onSide: (value) => select(outcome, value),
         onReset: () {
-          setState(() {
-            _window = PlayerStatsWindow.all;
-            _timeControl = null;
-          });
+          scope(window: PlayerStatsWindow.all, timeControl: null);
           select(PlayerStatsOutcomeFilter.all, null);
         },
         onFilter: widget.onOverviewFilter,
       );
     }
 
-    return async.when(
-      loading:
-          () => _scrollableWithToolbar(
-            toolbar: toolbar,
-            body: const _StatsMessage(spinner: true),
-          ),
-      error:
-          (error, _) => _scrollableWithToolbar(
-            toolbar: toolbar,
-            body: _StatsMessage(
-              icon: Icons.error_outline_rounded,
-              title: 'Could not compute statistics',
-              subtitle: '$error',
-            ),
-          ),
-      data: (snapshot) {
-        if (snapshot.isEmpty) {
-          final hasScopedChips =
-              _outcome != PlayerStatsOutcomeFilter.all || _playerColor != null;
-          return _scrollableWithToolbar(
-            toolbar: toolbar,
-            body: _StatsMessage(
-              icon: Icons.filter_alt_off_outlined,
-              title: 'No games in this view',
-              subtitle:
-                  'No games match ${source.description}'
-                  '${timeControl == null ? '' : ' · ${_titleCase(timeControl)}'}'
-                  '${_outcome == PlayerStatsOutcomeFilter.all ? '' : ' · ${_outcomeLabel(_outcome)}'}'
-                  '${_playerColor == null ? '' : (_playerColor == 'w' ? ' · As White' : ' · As Black')}'
-                  ' in the ${_window.label} window.',
-              actionLabel:
-                  hasScopedChips ? 'Clear result & colour filters' : null,
-              onAction:
-                  hasScopedChips
-                      ? () => setState(() {
-                        _outcome = PlayerStatsOutcomeFilter.all;
-                        _playerColor = null;
-                      })
-                      : null,
-              secondaryActionLabel:
-                  timeControl != null || _window != PlayerStatsWindow.all
-                      ? 'Reset time control & range'
-                      : null,
-              onSecondaryAction:
-                  timeControl != null || _window != PlayerStatsWindow.all
-                      ? () => setState(() {
-                        _timeControl = null;
-                        _window = PlayerStatsWindow.all;
-                        _outcome = PlayerStatsOutcomeFilter.all;
-                        _playerColor = null;
-                      })
-                      : null,
-            ),
-          );
-        }
-        return _StatsBody(
-          toolbar: toolbar,
-          snapshot: snapshot,
-          sourceGameCount: source.gameCount,
-          sourcePath: source.path,
-          outcome: _outcome,
-          playerColor: _playerColor,
-          onOutcome: (next) => setState(() => _outcome = next),
-          onPlayerColor: (next) => setState(() => _playerColor = next),
-          onOverviewFilter: widget.onOverviewFilter,
-        );
-      },
+    if (async.hasError) {
+      return _scrollableWithToolbar(
+        toolbar: toolbar,
+        body: _StatsMessage(
+          icon: Icons.error_outline_rounded,
+          title: 'Could not compute statistics',
+          subtitle: '${async.error}',
+        ),
+      );
+    }
+    if (snapshot == null) {
+      return _scrollableWithToolbar(
+        toolbar: toolbar,
+        body: const _StatsMessage(spinner: true),
+      );
+    }
+    if (snapshot.isEmpty) {
+      final hasScopedChips =
+          _outcome != PlayerStatsOutcomeFilter.all || _playerColor != null;
+      return _scrollableWithToolbar(
+        toolbar: toolbar,
+        body: _StatsMessage(
+          icon: Icons.filter_alt_off_outlined,
+          title: 'No games in this view',
+          subtitle:
+              'No games match ${source.description}'
+              '${timeControl == null ? '' : ' · ${_titleCase(timeControl)}'}'
+              '${_outcome == PlayerStatsOutcomeFilter.all ? '' : ' · ${_outcomeLabel(_outcome)}'}'
+              '${_playerColor == null ? '' : (_playerColor == 'w' ? ' · As White' : ' · As Black')}'
+              ' in the ${_window.label} window.',
+          actionLabel: hasScopedChips ? 'Clear result & colour filters' : null,
+          onAction:
+              hasScopedChips
+                  ? () => setState(() {
+                    _outcome = PlayerStatsOutcomeFilter.all;
+                    _playerColor = null;
+                  })
+                  : null,
+          secondaryActionLabel:
+              timeControl != null || _window != PlayerStatsWindow.all
+                  ? 'Reset time control & range'
+                  : null,
+          onSecondaryAction:
+              timeControl != null || _window != PlayerStatsWindow.all
+                  ? () {
+                    setState(() {
+                      _outcome = PlayerStatsOutcomeFilter.all;
+                      _playerColor = null;
+                    });
+                    scope(window: PlayerStatsWindow.all, timeControl: null);
+                  }
+                  : null,
+        ),
+      );
+    }
+    return _StatsBody(
+      toolbar: toolbar,
+      snapshot: snapshot,
+      loading: async.isLoading,
+      sourceGameCount: source.gameCount,
+      sourcePath: source.path,
+      outcome: _outcome,
+      playerColor: _playerColor,
+      onOutcome: (next) => setState(() => _outcome = next),
+      onPlayerColor: (next) => setState(() => _playerColor = next),
+      onOverviewFilter: widget.onOverviewFilter,
     );
   }
 }
@@ -397,71 +434,58 @@ class _PrepToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tcChips = _overviewTimeControlChips(timeControls);
-    // Wrap whole groups before wrapping any individual choices. Long source
-    // lists can still take several lines without pushing other filters offscreen.
+    // The page's inset is applied here: the scroll view spans the pane.
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: EdgeInsets.fromLTRB(
+        PageInset.of(context),
+        0,
+        PageInset.of(context),
+        PageGrid.space5,
+      ),
       child: Wrap(
         key: const ValueKey('player-overview-filters'),
-        spacing: 28,
-        runSpacing: 12,
+        spacing: PageGrid.space3,
+        runSpacing: PageGrid.space2,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _FilterGroup(
-            label: 'Source',
-            loading: loading,
-            child: PlayerSourceSelector(
+          if (sources.length > 1)
+            PlayerSourceTabs(
               sources: sources,
               selectedIndex: selectedIndex,
               onSelected: onSource,
-              // The record shows how many games the filters include. The
-              // source's full identity remains on hover and keyboard focus.
-              showCaption: false,
             ),
-          ),
           _FilterGroup(
             label: 'Date range',
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
+            child: DesktopSegmentedTabs<PlayerStatsWindow>(
+              selected: window,
+              onChanged: onWindow,
+              tabs: [
                 for (final w in PlayerStatsWindow.values)
-                  DesktopSelectorSegment(
-                    label: w.label,
-                    tooltip: w.description,
-                    selected: w == window,
-                    onTap: () => onWindow(w),
-                  ),
+                  DesktopSegmentedTab(value: w, label: w.label),
               ],
             ),
           ),
           _FilterGroup(
             label: 'Time control',
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                DesktopSelectorSegment(
-                  label: 'All',
-                  semanticLabel: 'All time controls',
-                  selected: timeControl == null,
-                  onTap: () => onTimeControl(null),
-                ),
-                for (final chip in tcChips)
-                  DesktopSelectorSegment(
-                    label: chip.label,
-                    selected: timeControl == chip.key,
-                    onTap: () => onTimeControl(chip.key),
-                    leading: TempoIcon(
-                      key: ValueKey<String>(
-                        'player-overview-tempo-${chip.key}',
-                      ),
-                      category: chip.key,
-                      size: 16,
-                    ),
-                  ),
+            child: DesktopSegmentedTabs<String?>(
+              selected: timeControl,
+              onChanged: onTimeControl,
+              tabs: [
+                const DesktopSegmentedTab(value: null, label: 'All'),
+                for (final chip in _overviewTimeControlChips(timeControls))
+                  DesktopSegmentedTab(value: chip.key, label: chip.label),
               ],
             ),
+          ),
+          SizedBox.square(
+            dimension: 14,
+            child:
+                loading
+                    ? DesktopSpinner(
+                      strokeWidth: 1.6,
+                      color: context.chessColors.accent,
+                    )
+                    : null,
           ),
         ],
       ),
@@ -469,53 +493,26 @@ class _PrepToolbar extends StatelessWidget {
   }
 }
 
+/// Names a row of choices for screen readers; on screen the choices say what
+/// they are. A row wider than the pane scrolls sideways instead of clipping.
 class _FilterGroup extends StatelessWidget {
-  const _FilterGroup({
-    required this.label,
-    required this.child,
-    this.loading = false,
-  });
+  const _FilterGroup({required this.label, required this.child});
 
   final String label;
   final Widget child;
-  final bool loading;
 
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: label,
-      child: FocusTraversalGroup(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ExcludeSemantics(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: _captionStyle(context)),
-                  if (loading) ...[
-                    const SizedBox(width: 8),
-                    SizedBox.square(
-                      dimension: 11,
-                      child: DesktopSpinner(
-                        strokeWidth: 1.6,
-                        color: context.chessColors.accent,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            child,
-          ],
-        ),
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: label,
+    child: FocusTraversalGroup(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: child,
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Standard overview TC chips always present; extras from the database follow.
@@ -578,6 +575,7 @@ class _StatsBody extends StatelessWidget {
   const _StatsBody({
     required this.toolbar,
     required this.snapshot,
+    required this.loading,
     required this.sourceGameCount,
     required this.sourcePath,
     required this.outcome,
@@ -591,6 +589,9 @@ class _StatsBody extends StatelessWidget {
   /// as the metrics so it scrolls away instead of sticking.
   final Widget toolbar;
   final PlayerStatsSnapshot snapshot;
+
+  /// [snapshot] is still the previous filter's.
+  final bool loading;
   final int sourceGameCount;
   final String sourcePath;
   final PlayerStatsOutcomeFilter outcome;
@@ -659,43 +660,48 @@ class _StatsBody extends StatelessWidget {
                   ? null
                   : _RankedResults(
                     title: 'Top openings',
-                    children: [
-                      for (final opening in snapshot.openings)
-                        _ResultsRow(
-                          title: _openingTitle(opening),
-                          tally: opening.tally,
-                          tooltip: 'Show games with ${opening.eco}',
-                          onTap:
-                              onOverviewFilter == null
-                                  ? null
-                                  : () => _emitGames(
-                                    PlayerOverviewFilterFacet.eco,
-                                    eco: opening.eco,
-                                  ),
-                        ),
-                    ],
+                    rows:
+                        (wide) => [
+                          for (final opening in snapshot.openings)
+                            _ResultsRow(
+                              wide: wide,
+                              title: _openingTitle(opening),
+                              tally: opening.tally,
+                              tooltip: 'Show games with ${opening.eco}',
+                              onTap:
+                                  onOverviewFilter == null
+                                      ? null
+                                      : () => _emitGames(
+                                        PlayerOverviewFilterFacet.eco,
+                                        eco: opening.eco,
+                                      ),
+                            ),
+                        ],
                   ),
           second:
               snapshot.opponents.isEmpty
                   ? null
                   : _RankedResults(
                     title: 'Most-played opponents',
-                    children: [
-                      for (final opponent in snapshot.opponents)
-                        _ResultsRow(
-                          title: _shortName(opponent.name),
-                          tally: opponent.tally,
-                          averageRating: opponent.averageRating,
-                          tooltip: 'Show games vs ${_shortName(opponent.name)}',
-                          onTap:
-                              onOverviewFilter == null
-                                  ? null
-                                  : () => _emitGames(
-                                    PlayerOverviewFilterFacet.opponent,
-                                    opponent: opponent.name,
-                                  ),
-                        ),
-                    ],
+                    rows:
+                        (wide) => [
+                          for (final opponent in snapshot.opponents)
+                            _ResultsRow(
+                              wide: wide,
+                              title: _shortName(opponent.name),
+                              tally: opponent.tally,
+                              averageRating: opponent.averageRating,
+                              tooltip:
+                                  'Show games vs ${_shortName(opponent.name)}',
+                              onTap:
+                                  onOverviewFilter == null
+                                      ? null
+                                      : () => _emitGames(
+                                        PlayerOverviewFilterFacet.opponent,
+                                        opponent: opponent.name,
+                                      ),
+                            ),
+                        ],
                   ),
         ),
       if (snapshot.years.length >= 2)
@@ -710,27 +716,32 @@ class _StatsBody extends StatelessWidget {
       if (_hasLengths(snapshot.lengthBuckets))
         _LengthPanel(buckets: snapshot.lengthBuckets),
     ];
+    final inset = PageInset.of(context);
     return DesktopScrollHost(
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          toolbar,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final section in sections) ...[
-                  Divider(height: 1, color: context.chessColors.divider),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: section,
-                  ),
-                ],
-              ],
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: PageGrid.space8),
+        itemCount: sections.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) return toolbar;
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: context.chessColors.divider),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: PageGrid.space6),
+                child: AnimatedOpacity(
+                  opacity: loading ? 0.55 : 1,
+                  duration: const Duration(milliseconds: 160),
+                  child: sections[index - 1],
+                ),
+              ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -854,22 +865,27 @@ class _ScoreSummary extends StatelessWidget {
               const SizedBox(height: 9),
               _ScoreBar(tally: tally, height: 8),
               const SizedBox(height: 4),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  for (final result in [
-                    (PlayerStatsOutcomeFilter.win, tally.wins, _kWin),
-                    (PlayerStatsOutcomeFilter.draw, tally.draws, _kDraw),
-                    (PlayerStatsOutcomeFilter.loss, tally.losses, _kLoss),
-                  ])
-                    _ResultFilter(
-                      count: result.$2,
-                      label: _outcomeLabel(result.$1),
-                      color: result.$3,
-                      selected: outcome == result.$1,
-                      onTap: () => onOutcome(result.$1),
-                    ),
-                ],
+              // The hover fill's own padding sits outside the bar's edge, so
+              // the dots line up with where the bar starts.
+              Transform.translate(
+                offset: const Offset(-8, 0),
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    for (final result in [
+                      (PlayerStatsOutcomeFilter.win, tally.wins, _kWin),
+                      (PlayerStatsOutcomeFilter.draw, tally.draws, _kDraw),
+                      (PlayerStatsOutcomeFilter.loss, tally.losses, _kLoss),
+                    ])
+                      _ResultFilter(
+                        count: result.$2,
+                        label: _outcomeLabel(result.$1),
+                        color: result.$3,
+                        selected: outcome == result.$1,
+                        onTap: () => onOutcome(result.$1),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -984,7 +1000,7 @@ class _ResultFilter extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            padding: const EdgeInsets.fromLTRB(5, 6, 8, 6),
             decoration: BoxDecoration(
               color: selected ? color.withValues(alpha: 0.12) : null,
               borderRadius: BorderRadius.circular(6),
@@ -1175,84 +1191,96 @@ class _ColorResult extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = white ? 'As White' : 'As Black';
-    return DesktopTooltip(
-      message:
-          selected ? 'Show both colours' : 'Show games ${label.toLowerCase()}',
-      child: Semantics(
-        selected: selected,
-        child: DesktopTappable(
-          onPress: onTap,
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: context.chessColors.hover,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color:
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => _Bleed(
+            width: constraints.maxWidth,
+            child: DesktopTooltip(
+              message:
                   selected
-                      ? context.chessColors.accent.withValues(alpha: 0.10)
-                      : null,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 13,
-                      height: 13,
-                      decoration: BoxDecoration(
-                        color: white ? kWhiteColor : kBlackColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: context.chessColors.secondary,
+                      ? 'Show both colours'
+                      : 'Show games ${label.toLowerCase()}',
+              child: Semantics(
+                selected: selected,
+                child: DesktopTappable(
+                  onPress: onTap,
+                  borderRadius: BorderRadius.circular(8),
+                  hoverColor: context.chessColors.hover,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.all(_Bleed.by),
+                    decoration: BoxDecoration(
+                      color:
+                          selected
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.10,
+                              )
+                              : null,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 13,
+                              height: 13,
+                              decoration: BoxDecoration(
+                                color: white ? kWhiteColor : kBlackColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: context.chessColors.secondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                label,
+                                style: _numberStyle(context),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (selected) ...[
+                              Icon(
+                                Icons.close_rounded,
+                                color: context.chessColors.accent,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Text(
+                              _percent(tally),
+                              style: _numberStyle(
+                                context,
+                              ).copyWith(fontSize: 18),
+                            ),
+                          ],
                         ),
-                      ),
+                        const SizedBox(height: 10),
+                        _ScoreBar(tally: tally, height: 6),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              playerSourceGameCountLabel(tally.games),
+                              style: _captionStyle(context),
+                            ),
+                            _ResultCounts(tally: tally),
+                          ],
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: _numberStyle(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (selected) ...[
-                      Icon(
-                        Icons.close_rounded,
-                        color: context.chessColors.accent,
-                        size: 16,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Text(
-                      _percent(tally),
-                      style: _numberStyle(context).copyWith(fontSize: 18),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 10),
-                _ScoreBar(tally: tally, height: 6),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      playerSourceGameCountLabel(tally.games),
-                      style: _captionStyle(context),
-                    ),
-                    _ResultCounts(tally: tally),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
     );
   }
 }
@@ -1262,10 +1290,13 @@ class _ColorResult extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _RankedResults extends StatelessWidget {
-  const _RankedResults({required this.title, required this.children});
+  const _RankedResults({required this.title, required this.rows});
 
   final String title;
-  final List<Widget> children;
+
+  /// Built with whether the list has room for the counts on the name's line:
+  /// measured once here, not in every row.
+  final List<Widget> Function(bool wide) rows;
 
   @override
   Widget build(BuildContext context) {
@@ -1274,10 +1305,29 @@ class _RankedResults extends StatelessWidget {
       children: [
         _SectionTitle(title),
         const SizedBox(height: 8),
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) Divider(height: 1, color: context.chessColors.divider),
-          children[i],
-        ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final children = rows(constraints.maxWidth >= 600);
+            return _Bleed(
+              width: constraints.maxWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: _Bleed.by,
+                        endIndent: _Bleed.by,
+                        color: context.chessColors.divider,
+                      ),
+                    children[i],
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
       ],
     );
   }
@@ -1285,6 +1335,7 @@ class _RankedResults extends StatelessWidget {
 
 class _ResultsRow extends StatelessWidget {
   const _ResultsRow({
+    required this.wide,
     required this.title,
     required this.tally,
     required this.tooltip,
@@ -1292,6 +1343,7 @@ class _ResultsRow extends StatelessWidget {
     this.onTap,
   });
 
+  final bool wide;
   final String title;
   final PlayerResultTally tally;
   final String tooltip;
@@ -1300,8 +1352,11 @@ class _ResultsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // In a narrower list the counts go under the name, so the name of an
+    // opening keeps the width.
+    final counts = _ResultCounts(tally: tally, columns: true);
     final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: _Bleed.by, vertical: 10),
       child: Row(
         children: [
           Expanded(
@@ -1315,27 +1370,30 @@ class _ResultsRow extends StatelessWidget {
                   style: _numberStyle(context),
                 ),
                 const SizedBox(height: 4),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 3,
+                Row(
                   children: [
-                    Text(
-                      averageRating == null
-                          ? playerSourceGameCountLabel(tally.games)
-                          : '${playerSourceGameCountLabel(tally.games)} · avg $averageRating',
-                      style: _captionStyle(context),
+                    Expanded(
+                      child: Text(
+                        [
+                          playerSourceGameCountLabel(tally.games),
+                          if (averageRating != null) 'avg $averageRating',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _captionStyle(context),
+                      ),
                     ),
-                    _ResultCounts(tally: tally),
+                    if (!wide) counts,
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          SizedBox(width: 84, child: _ScoreBar(tally: tally, height: 6)),
-          const SizedBox(width: 8),
+          if (wide) ...[const SizedBox(width: 12), counts],
+          const SizedBox(width: 16),
+          SizedBox(width: 72, child: _ScoreBar(tally: tally, height: 6)),
           SizedBox(
-            width: 56,
+            width: 48,
             child: Text(
               _percent(tally),
               textAlign: TextAlign.right,
@@ -1359,12 +1417,43 @@ class _ResultsRow extends StatelessWidget {
 }
 
 class _ResultCounts extends StatelessWidget {
-  const _ResultCounts({required this.tally});
+  const _ResultCounts({required this.tally, this.columns = false});
 
   final PlayerResultTally tally;
 
+  /// Right-aligned in fixed columns, so the counts line up down a list.
+  final bool columns;
+
   @override
   Widget build(BuildContext context) {
+    if (columns) {
+      return Semantics(
+        label:
+            '${tally.wins} wins, ${tally.draws} draws, ${tally.losses} losses',
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (label, count) in [
+                ('W', tally.wins),
+                ('D', tally.draws),
+                ('L', tally.losses),
+              ])
+                SizedBox(
+                  width: 42,
+                  child: Text(
+                    '$label ${_formatInt(count)}',
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: _captionStyle(context),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return Text(
       'W ${_formatInt(tally.wins)}   D ${_formatInt(tally.draws)}   L ${_formatInt(tally.losses)}',
       semanticsLabel:
@@ -2256,6 +2345,26 @@ TextStyle _numberStyle(BuildContext context) => TextStyle(
   fontFeatures: [FontFeature.tabularFigures()],
 );
 
+/// Lets a row's hover fill run [by] past the grid on both sides, so its text
+/// still starts and ends on the same edges as the titles and dividers.
+class _Bleed extends StatelessWidget {
+  const _Bleed({required this.width, required this.child});
+
+  static const double by = 10;
+
+  /// The width on the grid, before the overhang.
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => OverflowBox(
+    fit: OverflowBoxFit.deferToChild,
+    minWidth: width + 2 * by,
+    maxWidth: width + 2 * by,
+    child: child,
+  );
+}
+
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.text);
 
@@ -2269,7 +2378,7 @@ class _SectionTitle extends StatelessWidget {
         text,
         style: TextStyle(
           color: context.chessColors.foreground,
-          fontSize: 16,
+          fontSize: PageTitleRow.sectionStyle.fontSize,
           fontWeight: FontWeight.w600,
         ),
       ),

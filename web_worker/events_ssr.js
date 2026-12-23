@@ -147,7 +147,7 @@ function directory(data, query) {
   const filter = query.get('filter') ?? 'all';
   const period = query.get('status');
   const filters = Object.entries(FILTERS).map(([key, label]) =>
-    link(href('filter', key), label, filter === key)).join('');
+    link(href('filter', key), label, filter === key)).join('') + link('events/chesscom', 'Chess.com', false);
   const groups = eventCards(data, period);
   const pages = [Number(query.get('page')) - 1, data.nextPage];
   const pagination = pages.map((page, index) => Number.isInteger(page) && page >= 0 && page <= 9999

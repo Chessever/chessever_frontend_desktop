@@ -136,6 +136,24 @@ export function isDocumentRequest(request) {
 export function publicRedirect(request, url, { apex = false } = {}) {
   if (!isDocumentRequest(request)) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  // Only the bare install link varies by device. Never cache one phone's
+  // destination for another, or forward the original query to a store.
+  if (apex && path === '/app') {
+    const ua = request.headers.get('User-Agent') || '';
+    const params = cleanApexQuery(path, url.searchParams).toString();
+    let target = params ? `/mobile?${params}` : '/mobile';
+    if (!isCrawlerRequest(request)) {
+      if (/iPhone|iPad|iPod|Macintosh.*Mobile\//i.test(ua)) {
+        target = 'https://apps.apple.com/app/id6752567269';
+      } else if (/Android/i.test(ua)) {
+        target = 'https://play.google.com/store/apps/details?id=com.chessEver.app';
+      }
+    }
+    return new Response(null, {
+      status: 302,
+      headers: { Location: target, 'Cache-Control': 'private, no-store', Vary: 'User-Agent' },
+    });
+  }
   let query = apex ? cleanApexQuery(path, url.searchParams) : url.searchParams;
   let location = ALIASES.get(path);
   let status = ['/profile', '/app/home/discovery', '/app/calendar'].includes(path) ? 307 : 308;

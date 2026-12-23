@@ -89,7 +89,6 @@ IconData desktopSitePageIcon(SitePage? page, {Uri? location}) {
     SitePage.watchAbout ||
     SitePage.creators => DesktopNavIcons.creators,
     SitePage.learn => DesktopNavIcons.learn,
-    SitePage.chesscomEvents => DesktopNavIcons.events,
     SitePage.premium => DesktopNavIcons.premium,
     SitePage.gift => DesktopNavIcons.gift,
   };

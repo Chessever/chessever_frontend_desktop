@@ -17,6 +17,7 @@ class WebReleaseWatcher {
     required this.runningVersion,
     required this.onNewerRelease,
     required this.onCurrent,
+    this.builtAt,
     Future<String?> Function()? fetchVersionJson,
     DateTime Function()? now,
   }) : _fetchVersionJson = fetchVersionJson ?? _fetchLiveVersionJson,
@@ -24,6 +25,9 @@ class WebReleaseWatcher {
 
   /// The version this tab is running, from [compiledVersion].
   final String runningVersion;
+
+  /// When this tab's build was made, or null when it does not say.
+  final DateTime? builtAt;
 
   /// A newer build is live. Called again on later checks while it stays so.
   final void Function(String liveVersion) onNewerRelease;
@@ -38,6 +42,24 @@ class WebReleaseWatcher {
   /// Focus checks closer together than this are skipped; the periodic check
   /// still runs.
   static const Duration minFocusGap = Duration(seconds: 30);
+
+  /// The site is deployed many times a day. The Update button waits until the
+  /// running build is this old, unless a newer build was marked important.
+  static const Duration buttonAfter = Duration(hours: 24);
+
+  String? _important;
+
+  /// Whether the waiting build is worth a button. The reload of a tab the
+  /// reader comes back to does not depend on this.
+  bool get buttonDue {
+    final builtAt = this.builtAt;
+    if (builtAt == null || _now().difference(builtAt) > buttonAfter) {
+      return true;
+    }
+    final important = _important;
+    return important != null &&
+        DesktopUpdateState.isStrictlyNewer(runningVersion, important);
+  }
 
   bool _checking = false;
   DateTime? _lastCheck;
@@ -54,6 +76,25 @@ class WebReleaseWatcher {
       shortVersion: name,
       buildNumber: const String.fromEnvironment('FLUTTER_BUILD_NUMBER').trim(),
     );
+  }
+
+  /// When this build was made (scripts/build_web.sh).
+  static DateTime? compiledAt() {
+    const seconds = int.fromEnvironment('WEB_BUILD_TIME');
+    return seconds == 0
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  }
+
+  /// The newest version marked important (scripts/web_important_version).
+  static String? parseImportant(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      final important = decoded is Map ? decoded['important'] : null;
+      return important is String && important.isNotEmpty ? important : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Parses Flutter's `version.json` into `version+build`, or null when the
@@ -92,6 +133,7 @@ class WebReleaseWatcher {
       final body = await _fetchVersionJson();
       final live = body == null ? null : parseVersionJson(body);
       if (live == null) return;
+      _important = parseImportant(body!);
       if (DesktopUpdateState.isStrictlyNewer(runningVersion, live)) {
         onNewerRelease(live);
       } else {
