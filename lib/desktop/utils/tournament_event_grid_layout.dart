@@ -11,11 +11,11 @@ enum TournamentEventGridNavigationIntent {
 
 /// Side padding of Home (the open event's gutter, so nothing shifts between
 /// the two), spacing between cards, and the narrowest a card may get before
-/// the grid drops a column (Home v3: cards fill
-/// `repeat(auto-fill, minmax(200px, 1fr))`).
+/// the grid drops a column. The Events page lays its posters out the same way,
+/// so a card keeps its size and its whole name in both lists.
 const double kTournamentEventGridPadding = 24;
 const double kTournamentEventGridSpacing = 16;
-const double kTournamentEventCardMinWidth = 200;
+const double kTournamentEventCardMinWidth = 264;
 
 /// Columns the Current/Past grid shows in a pane [width] wide. The keyboard
 /// navigation and the grid both read this, so arrows move by real rows.

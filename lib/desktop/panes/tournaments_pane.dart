@@ -1610,17 +1610,24 @@ class _HomeEventCardState extends State<_HomeEventCard> {
                     height: 1.25,
                   ),
                 ),
-                const Spacer(),
-                Text(
+                const SizedBox(height: 5),
+                // The place right under the dates, as on the Events page.
+                for (final line in [
                   eventCardMetaLine(event),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.secondary,
-                    fontSize: 12.5,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+                  eventLocationLabel(event.location),
+                ])
+                  if (line.isNotEmpty)
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.secondary,
+                        fontSize: 12.5,
+                        height: 1.4,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                 const SizedBox(height: 5),
                 SizedBox(
                   height: kEventCardStatusHeight,
@@ -3046,28 +3053,32 @@ Color _categoryInk(BuildContext context, TourEventCategory category) =>
       TourEventCategory.completed => context.chessColors.metadata,
     };
 
-/// Cover proportions and the fixed text block under it.
+/// Cover proportions and the text block under it, tall enough for a name over
+/// two lines, the dates, the place and the round.
 /// Broadcast pictures are made twice as wide as high, so none is cropped.
 const double kEventCardCoverAspect = 2;
 const double kEventCardStatusHeight = 16;
-const double kEventCardBodyHeight = 106;
+const double kEventCardBodyHeight = 122;
 
-/// An event's dates with the range set as one: "Dec 18 – 23, 2026". A range
-/// over two years keeps the year once: "Nov 15 – Feb 7, 2027".
-String _eventDates(GroupEventCardModel event) => event.dates
-    .trim()
-    .replaceFirst(RegExp(r', \d{4} - '), ' – ')
-    .replaceFirst(' - ', ' – ');
+/// An event's dates with the range set as one: "Dec 18 – 23". This year's go
+/// without the year, and a range over two years names it once:
+/// "Nov 15 – Feb 7, 2027".
+String _eventDates(GroupEventCardModel event, {DateTime? now}) {
+  final dates = event.dates
+      .trim()
+      .replaceFirst(RegExp(r', \d{4} - '), ' – ')
+      .replaceFirst(' - ', ' – ');
+  final year = ', ${(now ?? DateTime.now()).year}';
+  return dates.endsWith(year)
+      ? dates.substring(0, dates.length - year.length)
+      : dates;
+}
 
-/// "Dec 1 – 11 · Blitz · Avg 2576": dates (this year's without the year),
-/// the time control unless it is the default Standard, and the average.
+/// "Dec 1 – 11 · Blitz · Avg 2576": the dates, the time control unless it is
+/// the default Standard, and the average.
 @visibleForTesting
 String eventCardMetaLine(GroupEventCardModel event, {DateTime? now}) {
-  var dates = _eventDates(event);
-  final year = (now ?? DateTime.now()).year;
-  if (dates.endsWith(', $year')) {
-    dates = dates.substring(0, dates.length - ', $year'.length);
-  }
+  final dates = _eventDates(event, now: now);
   final control = event.timeControl.trim();
   return [
     if (dates.isNotEmpty) dates,

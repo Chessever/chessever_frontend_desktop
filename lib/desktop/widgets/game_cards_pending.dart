@@ -350,8 +350,8 @@ class _PendingEventsPainter extends _PendingPainter {
           ..drawRect(Rect.fromLTWH(left, top, width, cover), _bone)
           ..restore();
         line(canvas, left + 14, top + cover + 21, width * .72, 13);
-        line(canvas, left + 14, top + height - 42, width * .5);
-        line(canvas, left + 14, top + height - 20, width * .3);
+        line(canvas, left + 14, top + cover + 45, width * .5);
+        line(canvas, left + 14, top + cover + 63, width * .38);
       }
     }
   }
