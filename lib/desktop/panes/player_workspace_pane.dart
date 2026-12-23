@@ -2634,10 +2634,11 @@ class _AccountRow extends StatelessWidget {
                       ? '${playerSourceGameCountLabel(current.effectiveAvailableGameCount)} available'
                       : null,
             ),
+          // The download page names the options only once they leave
+          // something out; Accounts, where they are kept, always does.
           if (online &&
-              (!working ||
-                  downloaded ||
-                  current.downloadPreferences.isFiltered))
+              (current.downloadPreferences.isFiltered ||
+                  (actions != null && (!working || downloaded))))
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
