@@ -899,83 +899,63 @@ class LocalChessFilesView extends ConsumerWidget {
                   : null,
         ),
       if (!isBrowsingFolder)
-        DecoratedBox(
-          // On a page of its own the table's heading row closes this one.
-          decoration:
+        // The table's own edge closes this row.
+        Padding(
+          padding:
               compactTablePadding
-                  ? const BoxDecoration()
-                  : BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: context.chessColors.divider.withValues(
-                          alpha: 0.75,
-                        ),
-                      ),
-                    ),
-                  ),
-          child: Padding(
-            padding:
-                compactTablePadding
-                    ? EdgeInsets.symmetric(
-                      horizontal: PageInset.of(context),
-                      vertical: 12,
-                    )
-                    : const EdgeInsets.fromLTRB(14, 8, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DesktopSearchField(
-                    controller: searchController,
-                    focusNode: searchFocusNode,
-                    hintText: 'Players, events, openings, ECO',
-                    onChanged: (value) => query.value = value,
-                    onClear: () => query.value = '',
-                  ),
+                  ? EdgeInsets.symmetric(
+                    horizontal: PageInset.of(context),
+                    vertical: 12,
+                  )
+                  : PageGrid.sides(context, top: 10, bottom: 8, phone: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: DesktopSearchField(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  hintText: 'Players, events, openings, ECO',
+                  onChanged: (value) => query.value = value,
+                  onClear: () => query.value = '',
                 ),
-                const SizedBox(width: 8),
-                DesktopGameFilterButton(
+              ),
+              const SizedBox(width: 8),
+              DesktopGameFilterButton(
+                key: const ValueKey<String>('local-chess-files-filter-button'),
+                filter: gameFilter.value.base,
+                // Include player-outcome (Overview W/D/L handoff)
+                // so the badge reflects filters not stored on base.
+                activeCountOverride: gameFilter.value.activeFilterCount,
+                onPress: () => unawaited(openFilterDialog()),
+              ),
+              if (gameFilter.value.hasActiveFilters) ...[
+                const SizedBox(width: 6),
+                ClearDesktopGameFiltersButton(
                   key: const ValueKey<String>(
-                    'local-chess-files-filter-button',
+                    'local-chess-files-clear-filters',
                   ),
-                  filter: gameFilter.value.base,
-                  // Include player-outcome (Overview W/D/L handoff)
-                  // so the badge reflects filters not stored on base.
-                  activeCountOverride: gameFilter.value.activeFilterCount,
-                  onPress: () => unawaited(openFilterDialog()),
+                  onPress: () {
+                    final cleared = LocalChessGameFilter();
+                    gameFilter.value = cleared;
+                    onFilterChanged?.call(cleared);
+                  },
                 ),
-                if (gameFilter.value.hasActiveFilters) ...[
-                  const SizedBox(width: 6),
-                  ClearDesktopGameFiltersButton(
-                    key: const ValueKey<String>(
-                      'local-chess-files-clear-filters',
-                    ),
-                    onPress: () {
-                      final cleared = LocalChessGameFilter();
-                      gameFilter.value = cleared;
-                      onFilterChanged?.call(cleared);
-                    },
-                  ),
-                ],
-                if (compactTablePadding) ...[
-                  const SizedBox(width: 8),
-                  const _LocalColumnsButton(),
-                ],
-                if (query.value.trim().isNotEmpty ||
-                    gameFilter.value.hasActiveFilters) ...[
-                  const SizedBox(width: 8),
-                  DesktopToolbarCountPill(
-                    key: const ValueKey<String>(
-                      'local-chess-files-loaded-count',
-                    ),
-                    label: _localDatabaseCountLabel(
-                      totalFilteredCount: totalFilteredCount,
-                      databaseEntryCount: databaseEntryCount,
-                      isFiltered: true,
-                    ),
-                  ),
-                ],
               ],
-            ),
+              const SizedBox(width: 8),
+              const _LocalColumnsButton(),
+              if (query.value.trim().isNotEmpty ||
+                  gameFilter.value.hasActiveFilters) ...[
+                const SizedBox(width: 8),
+                DesktopToolbarCountPill(
+                  key: const ValueKey<String>('local-chess-files-loaded-count'),
+                  label: _localDatabaseCountLabel(
+                    totalFilteredCount: totalFilteredCount,
+                    databaseEntryCount: databaseEntryCount,
+                    isFiltered: true,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
     ];
@@ -1461,7 +1441,7 @@ class _LocalChildrenStrip extends StatelessWidget {
         child: ListView.separated(
           physics: const DesktopScrollPhysics(),
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+          padding: PageGrid.sides(context, top: 2, bottom: 12, phone: 20),
           itemCount: folder.children.length,
           separatorBuilder: (_, __) => const SizedBox(width: 8),
           itemBuilder: (context, i) {
@@ -1634,15 +1614,13 @@ Future<void> _showLocalGameColumns(
 }
 
 class _LocalColumnsButton extends ConsumerWidget {
-  const _LocalColumnsButton({this.height = DesktopButtonMetrics.height});
-  final double height;
+  const _LocalColumnsButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DesktopToolbarPillButton(
       label: 'Columns',
       icon: Icons.view_column_outlined,
-      height: height,
       tooltip:
           'Show, hide or reset columns. Drag headers to reorder or double-click an edge to fit loaded rows.',
       onPress: () {
@@ -2167,17 +2145,9 @@ class _LocalGamesTable extends HookConsumerWidget {
             padding:
                 compactPadding
                     ? EdgeInsets.symmetric(horizontal: PageInset.of(context))
-                    : const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    : PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
             child: Column(
               children: [
-                if (!compactPadding)
-                  const Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: 4),
-                      child: _LocalColumnsButton(height: 28),
-                    ),
-                  ),
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
@@ -2223,7 +2193,7 @@ class _LocalGamesTable extends HookConsumerWidget {
                                     labelColor:
                                         compactPadding
                                             ? context.chessColors.secondary
-                                            : context.chessColors.muted,
+                                            : context.chessColors.metadata,
                                     sort: sort,
                                     onSortChange: onSortChange,
                                     columnWidths: columnWidths,
@@ -2297,7 +2267,9 @@ class _LocalGamesTable extends HookConsumerWidget {
                                             metadataColor:
                                                 compactPadding
                                                     ? context.chessColors.hint
-                                                    : context.chessColors.muted,
+                                                    : context
+                                                        .chessColors
+                                                        .metadata,
                                             selected: effectiveSelectedIds
                                                 .contains(game.id),
                                             columnWidths: columnWidths,
@@ -2820,7 +2792,7 @@ class _LocalGamesHeaderRow extends StatelessWidget {
           (
             label: 'ECO',
             key: _LocalGamesSortKey.eco,
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.center,
           ),
           (
             label: 'OPENING',
@@ -3252,7 +3224,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                         padding: _localGamesCellPadding(6),
                         child: _LocalCellText(
                           _event(md),
-                          color: context.chessColors.foreground,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                       Padding(

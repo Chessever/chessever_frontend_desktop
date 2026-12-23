@@ -136,6 +136,8 @@ DesktopPane? paneForTabKind(TabKind kind) {
       // workspace itself. Leaving the sidebar unselected also keeps Prepare
       // clickable as an explicit way back to opponent preparation.
       return null;
+    case TabKind.referrals:
+    case TabKind.points:
     case TabKind.boardSettings:
       // Subscreen of the desktop preferences pane: keep the Settings
       // sidebar item highlighted while it is foregrounded.

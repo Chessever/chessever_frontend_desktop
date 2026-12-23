@@ -70,9 +70,11 @@ import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
 import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_underline_tab.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/round_header_card.dart';
@@ -684,7 +686,15 @@ class EventGamesTable extends ConsumerStatefulWidget {
 class _EventGamesTableState extends ConsumerState<EventGamesTable>
     with WidgetsBindingObserver {
   static const double _databaseScrollPrefetchExtent = 360;
-  static const double _databaseGameRowExtent = 38;
+  static const double _databaseGameRowHeight = 44;
+
+  /// Above and below each row, so two games read apart and a game's two
+  /// players read together.
+  static const double _databaseGameRowGap = 3;
+
+  /// The step from one row to the next.
+  static const double _databaseGameRowExtent =
+      _databaseGameRowHeight + _databaseGameRowGap * 2;
   static const int _continuationInitialContextRadius = 30;
   static const int _continuationVisiblePageSize =
       _continuationInitialContextRadius * 2 + 1;
@@ -3070,7 +3080,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                     if (isEventRail)
                       Container(
                         height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        // The first label stands over the rows' flags.
+                        padding: const EdgeInsets.only(left: 11, right: 12),
                         decoration: BoxDecoration(
                           border: Border(
                             bottom: BorderSide(
@@ -6751,6 +6762,7 @@ class _EventGamePlayerLine extends StatelessWidget {
     final clockSeconds =
         isWhite ? game.whiteClockSeconds : game.blackClockSeconds;
     final result = _eventGamePlayerResult(game.status, isWhite: isWhite);
+    final phone = isCompactWebLayout(context);
     final trailingStyle = TextStyle(
       color:
           result != null
@@ -6760,7 +6772,7 @@ class _EventGamePlayerLine extends StatelessWidget {
               : context.chessColors.secondary,
       fontSize: 12.5,
       fontWeight:
-          result == null && clockSeconds != null && clockActive
+          result == '1' || result == null && clockSeconds != null && clockActive
               ? FontWeight.w700
               : FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -6780,6 +6792,7 @@ class _EventGamePlayerLine extends StatelessWidget {
             title: isWhite ? game.whiteTitle : game.blackTitle,
             rating: isWhite ? game.whiteRating : game.blackRating,
             selected: selected,
+            dimmed: !phone && result == '0',
             pair: pair,
           ),
         ),
@@ -6797,7 +6810,9 @@ class _EventGamePlayerLine extends StatelessWidget {
             key: Key(
               'event-game-${game.id}-${isWhite ? 'white' : 'black'}-trailing',
             ),
-            width: 64,
+            // Room for a clock while one can show. A finished game's score is
+            // a glyph or two, and the name gets the rest.
+            width: result != null ? 24 : 64,
             style: trailingStyle,
             child:
                 result != null
@@ -8431,9 +8446,43 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
     return shiftPressed;
   }
 
+  Widget _playerLine(BuildContext context, {required bool isWhite}) {
+    final game = widget.game;
+    final result = _eventGamePlayerResult(game.status, isWhite: isWhite);
+    return Row(
+      children: [
+        Expanded(
+          child: _PlayerCell(
+            key: ValueKey(
+              'database-player-${isWhite ? 'white' : 'black'}-${game.id}',
+            ),
+            databaseSide: isWhite ? 'White' : 'Black',
+            name: isWhite ? game.whitePlayer : game.blackPlayer,
+            federation: isWhite ? game.whiteFederation : game.blackFederation,
+            fideId: isWhite ? game.whiteFideId : game.blackFideId,
+            title: isWhite ? game.whiteTitle : game.blackTitle,
+            rating: isWhite ? game.whiteRating : game.blackRating,
+            selected: widget.selected,
+          ),
+        ),
+        if (result != null) ...[
+          const SizedBox(width: 8),
+          Text(
+            desktopGamePointsLabel(game.status, isWhite: isWhite),
+            style: TextStyle(
+              color: _eventGameResultColor(context.chessColors, result),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final game = widget.game;
     final selected = widget.selected;
     final bg =
         selected
@@ -8449,7 +8498,10 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
         payload == null ? row : GameDragSource(payload: payload, child: row);
     return draggable(
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: _EventGamesTableState._databaseGameRowGap,
+        ),
         child: ClickCursor(
           child: MouseRegion(
             onEnter: (_) {
@@ -8481,7 +8533,7 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 90),
                 curve: Curves.easeOutCubic,
-                height: _EventGamesTableState._databaseGameRowExtent,
+                height: _EventGamesTableState._databaseGameRowHeight,
                 // 10 px of side padding plus the 1 px all round a transparent
                 // layout border used to add. Padding gives the same inset
                 // without a transparent border stroke recorded per row and
@@ -8512,46 +8564,14 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                           ]
                           : null,
                 ),
-                child: Row(
+                // White over Black, as in the event list: side by side, each
+                // name had half the rail and lost most of itself.
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 1,
                   children: [
-                    ...[
-                      Expanded(
-                        child: _PlayerCell(
-                          key: ValueKey('database-player-white-${game.id}'),
-                          databaseSide: 'White',
-                          name: game.whitePlayer,
-                          federation: game.whiteFederation,
-                          fideId: game.whiteFideId,
-                          title: game.whiteTitle,
-                          rating: game.whiteRating,
-                          selected: selected,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _PlayerCell(
-                          key: ValueKey('database-player-black-${game.id}'),
-                          databaseSide: 'Black',
-                          name: game.blackPlayer,
-                          federation: game.blackFederation,
-                          fideId: game.blackFideId,
-                          title: game.blackTitle,
-                          rating: game.blackRating,
-                          selected: selected,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 38,
-                      child: Center(
-                        child: _StatusPill(
-                          status: game.status,
-                          isLive: false,
-                          hasStarted: game.hasStarted,
-                        ),
-                      ),
-                    ),
+                    _playerLine(context, isWhite: true),
+                    _playerLine(context, isWhite: false),
                   ],
                 ),
               ),
@@ -8846,119 +8866,22 @@ class _BoardEventRailTabs extends StatelessWidget {
   final ValueChanged<_BoardEventRailView> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
       children: [
-        for (final view in _BoardEventRailView.values) ...[
-          if (view != _BoardEventRailView.games) const SizedBox(width: 8),
-          Flexible(
-            flex: view == _BoardEventRailView.games ? 4 : 5,
-            child: _BoardEventRailTab(
-              view: view,
-              selected: selected == view,
-              onPressed: () => onChanged(view),
-            ),
+        for (final view in _BoardEventRailView.values)
+          DesktopUnderlineTab(
+            label: switch (view) {
+              _BoardEventRailView.games => 'Games',
+              _BoardEventRailView.standings => 'Standings',
+            },
+            selected: selected == view,
+            onPress: () => onChanged(view),
           ),
-        ],
       ],
-    );
-  }
-}
-
-class _BoardEventRailTab extends StatefulWidget {
-  const _BoardEventRailTab({
-    required this.view,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final _BoardEventRailView view;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  State<_BoardEventRailTab> createState() => _BoardEventRailTabState();
-}
-
-class _BoardEventRailTabState extends State<_BoardEventRailTab> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  String get _label => switch (widget.view) {
-    _BoardEventRailView.games => 'Games',
-    _BoardEventRailView.standings => 'Standings',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final active = widget.selected || _hovered || _focused;
-    final weight = widget.selected ? FontWeight.w700 : FontWeight.w600;
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: _label,
-      child: Focus(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent) return KeyEventResult.ignored;
-          if (event.logicalKey == LogicalKeyboardKey.enter ||
-              event.logicalKey == LogicalKeyboardKey.space) {
-            widget.onPressed();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: ClickCursor(
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onPressed,
-              child: AnimatedContainer(
-                key: ValueKey('event-rail-fill-${widget.view.name}'),
-                duration: const Duration(milliseconds: 100),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
-                decoration: BoxDecoration(
-                  color:
-                      _hovered ? context.chessColors.hover : Colors.transparent,
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 2,
-                      color:
-                          widget.selected || _focused
-                              ? context.chessColors.accent
-                              : Colors.transparent,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color:
-                            active
-                                ? context.chessColors.foreground
-                                : context.chessColors.secondary,
-                        fontSize: 13.5,
-                        fontWeight: weight,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class _EmptyEventRoundStatusRow extends StatelessWidget {
@@ -9442,12 +9365,13 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
+    final compact = isCompactWebLayout(context);
     final subtitle =
         group.startsAt == null
             ? ''
-            : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
-
-    final compact = isCompactWebLayout(context);
+            : compact
+            ? DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal())
+            : roundHeadingTime(group.startsAt);
     final reduce = !compact && MediaQuery.disableAnimationsOf(context);
     final header = ClickCursor(
       child: MouseRegion(
@@ -9506,6 +9430,16 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                         : _hovered
                         ? 1.0
                         : 0.0;
+                if (!compact) {
+                  return Container(
+                    padding: const EdgeInsets.fromLTRB(11, 8, 8, 8),
+                    decoration: BoxDecoration(
+                      color: _hovered ? context.chessColors.hover : null,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: child,
+                  );
+                }
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -9556,7 +9490,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: context.chessColors.foreground,
-                                  fontSize: 13,
+                                  fontSize: compact ? 13 : 14,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -9913,9 +9847,12 @@ class _PlayerCell extends StatelessWidget {
     required this.title,
     required this.rating,
     required this.selected,
+    this.dimmed = false,
     this.pair,
   });
 
+  /// The side that lost, a step behind the winner.
+  final bool dimmed;
   final String? databaseSide;
   final String name;
   final String federation;
@@ -9940,7 +9877,9 @@ class _PlayerCell extends StatelessWidget {
     final pair = this.pair;
     final nameStyle = TextStyle(
       color:
-          selected
+          dimmed
+              ? context.chessColors.subduedText(darkAlpha: selected ? .7 : .58)
+              : selected
               ? context.chessColors.foreground
               : context.chessColors.foreground.withValues(alpha: 0.94),
       fontSize: 13,
@@ -9998,12 +9937,19 @@ class _PlayerCell extends StatelessWidget {
                       const SizedBox(width: 4),
                     ],
                     Flexible(
-                      child: Text(
-                        playerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: nameStyle,
-                      ),
+                      child:
+                          databaseSide == null && !isCompactWebLayout(context)
+                              ? DesktopCompactPlayerNameText(
+                                name: name,
+                                style: nameStyle,
+                                writtenFirst: true,
+                              )
+                              : Text(
+                                playerName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: nameStyle,
+                              ),
                     ),
                   ],
                 ),
@@ -10033,111 +9979,6 @@ class _PlayerCell extends StatelessWidget {
 
 /// The round header's Live indicator, distinct from the game rows' own.
 const kEventRoundLiveIndicatorKey = ValueKey<String>('event-round-live');
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.status,
-    required this.isLive,
-    required this.hasStarted,
-  });
-
-  final GameStatus status;
-  final bool isLive;
-  final bool hasStarted;
-
-  @override
-  Widget build(BuildContext context) {
-    if (isLive) {
-      return const LiveIndicator.label();
-    }
-    if (status.isFinished) {
-      return _ResultText(status: status);
-    }
-    if (status.isOngoing && hasStarted) {
-      // Started but not classified as live (e.g. stale stream) — surface the
-      // raw status text in the muted treatment so it reads as "in progress"
-      // without competing with finished results.
-      final txt = status.displayText.trim();
-      final displayText = desktopTableDisplayValue(txt);
-      if (displayText.isEmpty) return const SizedBox.shrink();
-      return Text(
-        displayText,
-        maxLines: 1,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: context.chessColors.subduedText(darkAlpha: 0.55),
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-}
-
-class _ResultText extends StatelessWidget {
-  const _ResultText({required this.status});
-
-  final GameStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (whiteLabel, blackLabel, outcome) = switch (status) {
-      GameStatus.whiteWins => ('1', '0', _ResultOutcome.white),
-      GameStatus.blackWins => ('0', '1', _ResultOutcome.black),
-      GameStatus.draw => ('½', '½', _ResultOutcome.draw),
-      _ => ('', '', _ResultOutcome.none),
-    };
-    if (outcome == _ResultOutcome.none) {
-      return const SizedBox.shrink();
-    }
-    const base = TextStyle(
-      fontSize: 12,
-      fontFeatures: [FontFeature.tabularFigures()],
-      height: 1.0,
-    );
-    final strong = base.copyWith(
-      color: context.chessColors.accent,
-      fontWeight: FontWeight.w700,
-    );
-    final weak = base.copyWith(
-      color: context.chessColors.error,
-      fontWeight: FontWeight.w700,
-    );
-    final neutral = base.copyWith(
-      color: context.chessColors.subduedText(darkAlpha: 0.62),
-      fontWeight: FontWeight.w600,
-    );
-    final sep = base.copyWith(
-      color: context.chessColors.subduedText(darkAlpha: 0.28),
-    );
-    final whiteStyle = switch (outcome) {
-      _ResultOutcome.white => strong,
-      _ResultOutcome.black => weak,
-      _ResultOutcome.draw => neutral,
-      _ResultOutcome.none => base,
-    };
-    final blackStyle = switch (outcome) {
-      _ResultOutcome.white => weak,
-      _ResultOutcome.black => strong,
-      _ResultOutcome.draw => neutral,
-      _ResultOutcome.none => base,
-    };
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: whiteLabel, style: whiteStyle),
-          TextSpan(text: '–', style: sep),
-          TextSpan(text: blackLabel, style: blackStyle),
-        ],
-      ),
-      maxLines: 1,
-    );
-  }
-}
-
-enum _ResultOutcome { white, black, draw, none }
 
 class _GameRailCloseButton extends StatefulWidget {
   const _GameRailCloseButton({required this.onClose});

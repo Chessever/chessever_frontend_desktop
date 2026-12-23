@@ -202,9 +202,12 @@ DesktopCompactPlayerNameParts _parseDesktopPlayerName(String value) {
 ///
 /// The complete label ([DesktopCompactPlayerNameParts.displayLabel]: `Last, F.`,
 /// or a name the rules cannot read as written) is shown whenever it fits. If
-/// it does not, the surname alone is clipped at the longest measured prefix
-/// that fits followed by one period. This deliberately avoids Flutter's
-/// three-dot ellipsis treatment.
+/// it does not, the surname is shown alone, and a surname still too long is
+/// clipped at the longest measured prefix that fits followed by one period.
+/// This deliberately avoids Flutter's three-dot ellipsis treatment.
+///
+/// With [writtenFirst] the name as its source wrote it ("Carlsen, Magnus")
+/// comes first, for cards that usually have room for it.
 class DesktopCompactPlayerNameText extends StatelessWidget {
   const DesktopCompactPlayerNameText({
     super.key,
@@ -212,18 +215,21 @@ class DesktopCompactPlayerNameText extends StatelessWidget {
     required this.style,
     this.textAlign,
     this.fallback = 'Unknown',
+    this.writtenFirst = false,
   });
 
   final String name;
   final TextStyle style;
   final TextAlign? textAlign;
   final String fallback;
+  final bool writtenFirst;
 
   @override
   Widget build(BuildContext context) {
     final parts = desktopCompactPlayerNameParts(name);
     final fullLabel =
         parts.displayLabel.isEmpty ? fallback : parts.displayLabel;
+    final written = writtenFirst && parts.name.isNotEmpty ? parts.name : null;
     // Measure in the font the Text below will draw with: [style] alone may
     // lack the inherited family, and a narrower stand-in font says a name
     // fits that then gets clipped mid-letter.
@@ -238,6 +244,7 @@ class DesktopCompactPlayerNameText extends StatelessWidget {
             maxWidth.isFinite && maxWidth > 0
                 ? _CompactNameFitCache.resolve(
                   _CompactNameFitKey(
+                    written: written,
                     fullLabel: fullLabel,
                     surname: parts.lastName.isEmpty ? fallback : parts.lastName,
                     maxWidth: maxWidth,
@@ -246,7 +253,7 @@ class DesktopCompactPlayerNameText extends StatelessWidget {
                     textScaler: textScaler,
                   ),
                 )
-                : fullLabel;
+                : written ?? fullLabel;
         return Text(
           display,
           maxLines: 1,
@@ -264,6 +271,7 @@ class DesktopCompactPlayerNameText extends StatelessWidget {
 @immutable
 class _CompactNameFitKey {
   const _CompactNameFitKey({
+    required this.written,
     required this.fullLabel,
     required this.surname,
     required this.maxWidth,
@@ -272,6 +280,7 @@ class _CompactNameFitKey {
     required this.textScaler,
   });
 
+  final String? written;
   final String fullLabel;
   final String surname;
   final double maxWidth;
@@ -282,6 +291,7 @@ class _CompactNameFitKey {
   @override
   bool operator ==(Object other) =>
       other is _CompactNameFitKey &&
+      other.written == written &&
       other.fullLabel == fullLabel &&
       other.surname == surname &&
       other.maxWidth == maxWidth &&
@@ -291,6 +301,7 @@ class _CompactNameFitKey {
 
   @override
   int get hashCode => Object.hash(
+    written,
     fullLabel,
     surname,
     maxWidth,
@@ -341,7 +352,9 @@ abstract final class _CompactNameFitCache {
         return !painter.didExceedMaxLines && painter.width <= key.maxWidth;
       }
 
+      if (key.written case final written? when fits(written)) return written;
       if (fits(key.fullLabel)) return key.fullLabel;
+      if (fits(key.surname)) return key.surname;
       // The longest surname prefix that fits followed by one period. A longer
       // prefix is never narrower, so the first failing length is found by
       // bisection instead of measuring every letter.

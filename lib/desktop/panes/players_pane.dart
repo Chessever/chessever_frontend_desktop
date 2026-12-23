@@ -849,7 +849,12 @@ class _FederationDirectory extends HookConsumerWidget {
               builder: (context, constraints) {
                 const gap = 8.0;
                 final columns =
-                    _contentWidth(context, constraints.maxWidth) >= 900 ? 2 : 1;
+                    _contentWidth(context, constraints.maxWidth) >= 900
+                        ? PageGrid.columnsFor(
+                          _contentWidth(context, constraints.maxWidth),
+                          2,
+                        )
+                        : 1;
                 return CustomScrollView(
                   slivers: [
                     SliverPadding(
@@ -973,22 +978,27 @@ class _FederationPreview extends ConsumerWidget {
           return const _Message('No federation rankings available.');
         }
         return _Panel(
-          child: Column(
-            children: [
-              const _Row(
-                rank: 'Rank',
-                label: 'Federation',
-                value: 'Top 10 avg.',
-                header: true,
-              ),
-              _RankingGrid(
-                columns: 2,
-                breakpoint: 690,
-                children: [
-                  for (final entry in rows) _FederationRow(entry, navigate),
-                ],
-              ),
-            ],
+          child: LayoutBuilder(
+            builder:
+                (context, bounds) => Column(
+                  children: [
+                    const _Row(
+                      rank: 'Rank',
+                      label: 'Federation',
+                      value: 'Top 10 avg.',
+                      header: true,
+                    ),
+                    _RankingGrid(
+                      // The ten fill whole rows at either count.
+                      columns: bounds.maxWidth >= 1900 ? 5 : 2,
+                      breakpoint: 690,
+                      children: [
+                        for (final entry in rows)
+                          _FederationRow(entry, navigate),
+                      ],
+                    ),
+                  ],
+                ),
           ),
         );
       },
@@ -1812,7 +1822,27 @@ class _Row extends StatelessWidget {
   final bool directory;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) =>
+      extra == null
+          ? _line(context, 1)
+          : LayoutBuilder(
+            builder:
+                (context, bounds) => _line(
+                  context,
+                  PageGrid.columnGrowth(
+                    bounds.maxWidth,
+                    valueWidth +
+                        _tableWidths
+                            .take(extra!.length)
+                            .fold(0, (sum, width) => sum + width),
+                    // The row's padding, its rank and the gap before the
+                    // numbers.
+                    fixedWidth: 32 + 48 + 8,
+                  ),
+                ),
+          );
+
+  Widget _line(BuildContext context, double growth) => DecoratedBox(
     decoration: BoxDecoration(
       border:
           directory
@@ -1940,7 +1970,7 @@ class _Row extends StatelessWidget {
             if (value != null) ...[
               const SizedBox(width: 8),
               SizedBox(
-                width: extra != null ? valueWidth : null,
+                width: extra != null ? valueWidth * growth : null,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -1969,7 +1999,7 @@ class _Row extends StatelessWidget {
             if (extra case final values?)
               for (final (index, text) in values.indexed)
                 SizedBox(
-                  width: _tableWidths[index],
+                  width: _tableWidths[index] * growth,
                   child: Text(
                     header ? text.toUpperCase() : text,
                     textAlign: TextAlign.right,

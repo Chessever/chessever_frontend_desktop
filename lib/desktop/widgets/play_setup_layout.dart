@@ -17,9 +17,6 @@ const double kPlayPaneGutter = PageGrid.gutter;
 /// scaffold's title row already ends with [PageGrid.headerBottom].
 const double kPlayPaneTopInset = 0;
 
-/// Widest a Play face's content grows; wider panes centre it.
-const double kPlayPaneMaxContentWidth = PageGrid.maxContentWidth;
-
 /// Horizontal inset that keeps a Play face on the page grid. Scroll views
 /// take this as padding so they span the whole pane and wheel anywhere in
 /// it.

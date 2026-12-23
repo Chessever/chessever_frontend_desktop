@@ -762,12 +762,7 @@ class _GamesPreview extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
           physics: const NeverScrollableScrollPhysics(),
           itemCount: games.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: .95,
-          ),
+          gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
           itemBuilder: (_, i) {
             final card = DesktopGameCard(
               data: games[i].card,

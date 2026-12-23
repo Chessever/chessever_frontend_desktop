@@ -84,3 +84,46 @@ test('uncaught errors are kept, at most ten, until web_boot.dart takes them', ()
   assert.equal(kept.length, 10);
   assert.equal(b.window.__chesseverEarlyErrors, null);
 });
+
+test('shaders are prepared once per list and browser version, and only where storage works', async () => {
+  const [, prep] = html.match(/<script id="chessever-shader-prep">([\s\S]*?)<\/script>/);
+  const stored = new Map();
+  // One visit: what the worker was asked for, if it was started at all.
+  async function visit({ list = 'list1', browser = '159.0.1.1', answer = 'done', agent = {}, storage = true, day = 0, architecture = 'arm' } = {}) {
+    const asked = [];
+    const localStorage = storage ? {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, value),
+      removeItem: (key) => stored.delete(key),
+    } : { getItem: () => null, setItem() { throw new Error('blocked'); } };
+    class Worker {
+      postMessage(id) { asked.push(id); this.onmessage({ data: answer }); }
+    }
+    const navigator = {
+      hardwareConcurrency: 8, deviceMemory: 8,
+      userAgentData: 'userAgentData' in agent ? agent.userAgentData : {
+        mobile: false, platform: 'macOS', ...agent,
+        getHighEntropyValues: async () => ({ architecture, fullVersionList: [
+          { brand: 'Not)A;Brand', version: '8.0.0.0' }, { brand: 'Chromium', version: browser }] }),
+      },
+    };
+    vm.runInNewContext(prep.replace('var list = "";', `var list = "${list}";`),
+      { navigator, localStorage, Worker, Date: { now: () => day * 86400000 }, window: { Worker, OffscreenCanvas: class {} } });
+    await new Promise(setImmediate);
+    return asked;
+  }
+
+  assert.deepEqual(await visit({ list: '' }), [], 'a build without a list');
+  assert.deepEqual(await visit({ storage: false }), [], 'blocked storage would mean every visit');
+  assert.deepEqual(await visit({ agent: { mobile: true } }), []);
+  assert.deepEqual(await visit({ agent: { userAgentData: undefined } }), [], 'Safari and Firefox');
+  assert.deepEqual(await visit({ architecture: 'x86' }), []);
+  // Switched off, or a deploy half way: not on every page, but again another day.
+  assert.deepEqual(await visit({ answer: 'later' }), ['list1']);
+  assert.deepEqual(await visit(), []);
+  assert.deepEqual(await visit({ day: 2 }), ['list1']);
+  assert.deepEqual(await visit({ day: 9 }), []);
+  assert.deepEqual(await visit({ browser: '159.0.1.2' }), ['list1']);
+  assert.deepEqual(await visit({ browser: '159.0.1.2', list: 'list2' }), ['list2']);
+  assert.deepEqual(await visit({ browser: '159.0.1.2', list: 'list2' }), []);
+});

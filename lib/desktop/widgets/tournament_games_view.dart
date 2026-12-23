@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
@@ -65,6 +66,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -879,7 +881,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
   @override
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
-    final gutter = compact ? 12.0 : 24.0;
+    final gutter = compact ? 12.0 : PageGrid.gutter;
     final combinedSelected = ref.watch(combinedTournamentSelectedProvider);
     final sourceExpansion = ref.watch(combinedGroupExpansionProvider);
     if (_lastCombinedSelection != combinedSelected) {
@@ -1453,7 +1455,12 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             )
           else if ((watchedGrouped.isLoading || isRestoringSearch) &&
               _lastStableGrouped == null)
-            const Expanded(child: _LoadingState())
+            Expanded(
+              child:
+                  compact
+                      ? const _LoadingState()
+                      : GameCardsPending(layout: layout),
+            )
           else ...[
             if (buildHeader == null && !widget.preview) ...[
               Padding(
@@ -1835,7 +1842,7 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
       children: [
         filters,
         if (presentation != null) presentation,
-        const GameViewModeToggle(),
+        const GameViewModeToggle(segmented: true, buttonSize: 38),
       ],
     );
   }
@@ -2105,7 +2112,8 @@ class _RoundSliverSection extends ConsumerWidget {
             ),
           ),
         ),
-        if (expanded) const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        if (expanded && isCompactWebLayout(context))
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
         ...contentSlivers,
         const SliverToBoxAdapter(child: SizedBox(height: 12)),
       ],
@@ -2190,12 +2198,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
     final gridDelegate =
         layout == DesktopCardLayout.grid
-            ? SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              mainAxisSpacing: metrics.spacing,
-              crossAxisSpacing: metrics.spacing,
-              childAspectRatio: 0.95,
-            )
+            ? DesktopBoardCardGridDelegate(crossAxisCount: crossAxisCount)
             : SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
               mainAxisSpacing: metrics.spacing,

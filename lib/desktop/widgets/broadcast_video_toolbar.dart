@@ -38,7 +38,12 @@ class BroadcastVideoToolbar extends StatefulWidget {
     this.onFollowAuthor,
     this.onMenuVisibilityChanged,
     this.openMenusBelow = false,
+    this.leadingInset,
   });
+
+  /// Non-null keeps this much room free at the start of the line and stands
+  /// the streams at its end.
+  final double? leadingInset;
 
   final List<BroadcastVideoStream> streams;
   final String selectedId;
@@ -286,6 +291,7 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   Widget build(BuildContext context) {
     final hasStreams = widget.streams.isNotEmpty;
     final onAddVideo = widget.onAddVideo;
+    final leadingInset = widget.leadingInset;
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
@@ -293,8 +299,15 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
       child: SizedBox(
         height: BroadcastVideoToolbar.slot + 12,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding:
+              leadingInset == null
+                  ? const EdgeInsets.symmetric(horizontal: 8)
+                  : EdgeInsets.only(left: leadingInset + 16),
           child: Row(
+            mainAxisAlignment:
+                leadingInset == null
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.end,
             children: [
               // Web `.ce-video__toolbar > .ce-video__icon-action`: the camera
               // owns a full 38px slot on the flags' rhythm, unboxed, at 28px
@@ -312,7 +325,8 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                 ),
                 const SizedBox(width: BroadcastVideoToolbar.gap),
               ],
-              Expanded(
+              Flexible(
+                fit: leadingInset == null ? FlexFit.tight : FlexFit.loose,
                 child: ClipRect(
                   key: const ValueKey<String>(
                     'desktop-broadcast-video-languages',
@@ -354,6 +368,7 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                                     'desktop-broadcast-video-add',
                                   ),
                                   onPress: onAddVideo,
+                                  labelled: !hasStreams,
                                 ),
                               for (
                                 var index = 0;
@@ -417,9 +432,17 @@ enum _ChannelMenuAction { pin, follow, remove }
 /// Circular "+" button placed at the leftmost corner of the stream circles row,
 /// sharing the exact slot size, circle geometry, border and hover ink.
 class _AddVideoButton extends StatelessWidget {
-  const _AddVideoButton({super.key, required this.onPress});
+  const _AddVideoButton({
+    super.key,
+    required this.onPress,
+    this.labelled = false,
+  });
 
   final VoidCallback onPress;
+
+  /// Alone on the line, with no streams to explain it, the button says what
+  /// it adds.
+  final bool labelled;
 
   static const String _label = 'Add stream or analysis video';
 
@@ -428,9 +451,10 @@ class _AddVideoButton extends StatelessWidget {
     return DesktopTooltip(
       message: _label,
       child: SizedBox(
-        width: BroadcastVideoToolbar.slot,
+        width: labelled ? null : BroadcastVideoToolbar.slot,
         height: BroadcastVideoToolbar.slot,
         child: Center(
+          widthFactor: labelled ? 1 : null,
           child: FTheme(
             data: context.chessColors.forui,
             child: FTappable(
@@ -441,6 +465,29 @@ class _AddVideoButton extends StatelessWidget {
                 final hovered = states.contains(WidgetState.hovered);
                 final focused = states.contains(WidgetState.focused);
                 final lit = hovered || focused;
+                if (labelled) {
+                  final ink =
+                      lit
+                          ? context.chessColors.foreground
+                          : context.chessColors.metadata;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        Icon(FIcons.video, size: 17, color: ink),
+                        Text(
+                          'Add video',
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
                 return _PressScale(
                   child: SizedBox(
                     width: BroadcastVideoToolbar.button,

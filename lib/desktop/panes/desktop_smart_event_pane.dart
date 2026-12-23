@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart'
@@ -23,7 +24,7 @@ import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
-    show DesktopCardLayout;
+    show DesktopBoardCardGridDelegate, DesktopCardLayout;
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -313,7 +314,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+              padding: PageGrid.sides(context, top: 22),
               child: _SmartEventHeader(
                 request: request,
                 face: face,
@@ -365,7 +366,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              padding: PageGrid.sides(context, top: 16),
               child: SmartEventCriteriaBar(
                 request: request,
                 onChanged: _applyRequest,
@@ -376,18 +377,21 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 10),
+              padding: PageGrid.sides(context, top: 16, bottom: 10),
               child: Row(
                 children: [
                   _viewTabs(view),
-                  const Spacer(),
-                  Flexible(
-                    child: DesktopSearchField(
-                      controller: _searchController,
-                      focusNode: _searchFocus,
-                      hintText: 'Search players, events, openings',
-                      onChanged: _onSearchChanged,
-                      onClear: _clearSearch,
+                  const SizedBox(width: PageGrid.space2),
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: DesktopSearchField(
+                        controller: _searchController,
+                        focusNode: _searchFocus,
+                        hintText: 'Search players, events, openings',
+                        onChanged: _onSearchChanged,
+                        onClear: _clearSearch,
+                      ),
                     ),
                   ),
                 ],
@@ -528,7 +532,7 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
-          const gutter = 24.0;
+          final gutter = PageGrid.sides(context).left;
           const spacing = 8.0;
           const minTileWidth = 248.0;
           final columns = math.max(
@@ -558,13 +562,11 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: gutter),
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
                   sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate: DesktopBoardCardGridDelegate(
                       crossAxisCount: columns,
-                      mainAxisSpacing: spacing,
-                      crossAxisSpacing: spacing,
-                      childAspectRatio: 0.95,
+                      spacing: spacing,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
@@ -772,7 +774,7 @@ class _SmartEventAboutView extends StatelessWidget {
     return SingleChildScrollView(
       controller: controller,
       physics: const DesktopScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+      padding: PageGrid.sides(context, top: 18, bottom: 32),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(

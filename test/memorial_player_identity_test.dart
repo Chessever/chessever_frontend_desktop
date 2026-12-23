@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
@@ -29,6 +30,16 @@ FavoritePlayer favorite({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a Memorial player\'s age counts birthdays, never guesses one', () {
+    expect(memorialAge('1943-03-09', '2008-01-17'), 64);
+    expect(memorialAge('1936-11-09', '1992-06-28'), 55);
+    expect(memorialAge('1943-03-09', '2008-03-09'), 65);
+    expect(memorialAge('1943', '2008-01-17'), isNull);
+    expect(memorialAge('1963-01-01', '2023-02-07'), isNull);
+    expect(memorialAge(null, '2008-01-17'), isNull);
+    expect(memorialAge('2008-01-17', '1943-03-09'), isNull);
+  });
 
   group('Memorial player identity', () {
     test('opening-tree scope round-trips without pretending to be a UUID', () {

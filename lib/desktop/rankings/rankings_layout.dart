@@ -86,9 +86,8 @@ typedef _RankingHeader =
 
 /// Every rankings page on the app's page grid ([PageScaffold]): the title
 /// and subtitle, the ancestors under them, one toolbar row (tabs, controls,
-/// search), and a
-/// body that spans the pane and pads itself with [PageInset.of], at most
-/// [PageGrid.maxContentWidth] wide.
+/// search), and a body that spans the pane and pads itself with
+/// [PageInset.of].
 ///
 /// Phones keep their own header ([_PhoneRankingBar] and the page's own
 /// heading in the body), on the phone gutter.

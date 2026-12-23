@@ -155,7 +155,8 @@ class InboxReader extends ConsumerWidget {
               // Leave the last action clear of the floating chat button.
               padding: const EdgeInsets.only(bottom: 88),
               child: Align(
-                alignment: Alignment.topCenter,
+                // Beside the list, not adrift in a wide pane.
+                alignment: AlignmentDirectional.topStart,
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 816),
                   padding: EdgeInsets.all(inset),

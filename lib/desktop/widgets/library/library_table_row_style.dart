@@ -218,7 +218,7 @@ class LibraryTableRatingCell extends StatelessWidget {
   }
 }
 
-/// Boxed ECO code (`—` when blank).
+/// Centered ECO code (nothing when blank).
 class LibraryTableEcoCell extends StatelessWidget {
   const LibraryTableEcoCell({super.key, required this.eco});
 
@@ -228,22 +228,16 @@ class LibraryTableEcoCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = desktopTableDisplayValue(eco);
     if (value.isEmpty) return const SizedBox.shrink();
-    return Container(
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.chessColors.hover,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: context.chessColors.divider),
-      ),
-      child: Text(
-        value,
-        style: TextStyle(
-          color: context.chessColors.foreground,
-          fontSize: 11,
-          fontFeatures: [FontFeature.tabularFigures()],
-          fontWeight: FontWeight.w600,
-        ),
+    return Text(
+      value,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -262,15 +256,13 @@ class LibraryTableResultPill extends StatelessWidget {
   /// outcome for one player on a single-player record.
   final Color? color;
 
-  static const Color _kDraw = Color(0xFF8B93A7);
-
   @override
   Widget build(BuildContext context) {
     final r = desktopTableDisplayValue(result);
     final (label, paletteColor) = switch (r) {
       '1-0' => ('1 – 0', context.chessColors.accent),
       '0-1' => ('0 – 1', context.chessColors.error),
-      '1/2-1/2' || '½-½' => ('½ – ½', _kDraw),
+      '1/2-1/2' || '½-½' => ('½ – ½', context.chessColors.draw),
       '*' => ('', context.chessColors.muted),
       _ => ('', context.chessColors.muted),
     };

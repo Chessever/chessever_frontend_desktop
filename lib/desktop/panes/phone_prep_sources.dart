@@ -269,8 +269,14 @@ class _PhoneSourceCard extends StatelessWidget {
               ),
             ),
           if (connected && !ready)
-            _SourcePreviewLines(account: a, fallback: _sourceGameCountLine(a)),
-          if (connected &&
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _SourcePreviewLines(
+                account: a,
+                fallback: _sourceGameCountLine(a),
+              ),
+            ),
+          if (ready &&
               op == null &&
               playerWorkspaceShowsIdleDownloadProgress(a))
             _DownloadProgress(account: a),

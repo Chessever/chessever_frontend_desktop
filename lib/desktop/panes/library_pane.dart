@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
@@ -912,7 +913,7 @@ class _FolderRail extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            height: _kLibraryTopBarHeight,
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: context.chessColors.divider),
@@ -994,7 +995,7 @@ class _FolderRail extends StatelessWidget {
             onTap: () => onSelect(kTwicBookId),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(18, 12, 18, 0),
+            padding: EdgeInsets.fromLTRB(24, 12, 18, 0),
             child: ColoredBox(
               color: context.chessColors.divider,
               child: SizedBox(height: 1, width: double.infinity),
@@ -1173,7 +1174,7 @@ class _RailHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 42,
-      padding: const EdgeInsets.fromLTRB(14, 8, 8, 6),
+      padding: const EdgeInsets.fromLTRB(24, 8, 8, 6),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
@@ -1281,7 +1282,7 @@ class _PinnedSystemFolderRowState extends State<_PinnedSystemFolderRow>
             child: AnimatedContainer(
               duration: _kLibraryHoverColorDuration,
               curve: _kLibraryHoverColorCurve,
-              padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: BorderRadius.circular(6),
@@ -1365,7 +1366,7 @@ class _RailEmptyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1402,7 +1403,7 @@ class _RailGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
+      padding: const EdgeInsets.fromLTRB(24, 4, 18, 6),
       child: Row(
         children: [
           Text(
@@ -1675,7 +1676,7 @@ class _FolderRowState extends ConsumerState<_FolderRow>
                     child: AnimatedContainer(
                       duration: _kLibraryHoverColorDuration,
                       curve: _kLibraryHoverColorCurve,
-                      padding: EdgeInsets.fromLTRB(10 + depth * 14, 7, 8, 7),
+                      padding: EdgeInsets.fromLTRB(16 + depth * 14, 7, 8, 7),
                       decoration: BoxDecoration(
                         color: bg,
                         borderRadius: BorderRadius.circular(6),
@@ -2380,6 +2381,10 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   }
 }
 
+/// Library Home's top bar and the sidebar's, side by side: one height, so
+/// the line under them runs straight across.
+const double _kLibraryTopBarHeight = 64.0;
+
 class _MyDatabasesHeader extends StatelessWidget {
   const _MyDatabasesHeader({
     required this.folders,
@@ -2453,7 +2458,7 @@ class _MyDatabasesHeader extends StatelessWidget {
     final canPublish = target != null && libraryFolderCanPublish(target);
     const importHint = 'Import PGN, compressed PGN, or ChessBase files';
     return Container(
-      height: 64,
+      height: _kLibraryTopBarHeight,
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
@@ -2463,7 +2468,9 @@ class _MyDatabasesHeader extends StatelessWidget {
         builder: (context, narrow) {
           final gap = SizedBox(width: narrow ? 6 : 10);
           return Padding(
-            padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 24),
+            padding: EdgeInsets.symmetric(
+              horizontal: narrow ? 12 : PageGrid.gutter,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -7384,7 +7391,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     rating: _ratingText(md, 'BlackElo'),
                   ),
                 ),
-                const SizedBox(width: _kPreviewColGap),
+                const SizedBox(width: _kPreviewColEventGap),
                 Expanded(
                   flex: _kPreviewColEvent,
                   child: Text(
@@ -7392,7 +7399,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.chessColors.foreground,
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                     ),
                   ),
@@ -7411,7 +7418,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.chessColors.muted,
+                      color: context.chessColors.metadata,
                       fontSize: 11,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -8122,7 +8129,7 @@ class _ContentToolbar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+        padding: PageGrid.sides(context, top: 8, bottom: 8, phone: 20),
         child: Row(
           children: [
             Expanded(
@@ -8483,7 +8490,7 @@ class _GamesCards extends StatelessWidget {
   Widget build(BuildContext context) {
     return DesktopGameCardsFlow(
       layout: layout,
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       itemCount: rows.length,
       itemBuilder: (context, i) {
         final a = rows[i];
@@ -8567,15 +8574,10 @@ class _GamesGrid extends StatelessWidget {
         return DesktopScrollHost(
           child: GridView.builder(
             physics: const DesktopScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
             addAutomaticKeepAlives: false,
             itemCount: rows.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 0.95,
-            ),
+            gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
             itemBuilder: (context, i) {
               final a = rows[i];
               return LibraryGameContextMenu(
@@ -8735,7 +8737,7 @@ class _GamesTable extends HookWidget {
     final columnFlexes = useState(const _GamesTableColumnFlexes());
     final columnOrder = useState(_defaultGamesTableColumns);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       child: Container(
         decoration: BoxDecoration(
           color: context.chessColors.panel,
@@ -8857,13 +8859,15 @@ extension _GamesTableColumnMeta on _GamesTableColumn {
     _GamesTableColumn.saved => _SortKey.saved,
   };
 
-  bool get alignEnd => switch (this) {
+  /// Where the heading sits: over the column's values.
+  MainAxisAlignment get headerAlignment => switch (this) {
     _GamesTableColumn.number ||
     _GamesTableColumn.whiteElo ||
-    _GamesTableColumn.result ||
     _GamesTableColumn.blackElo ||
-    _GamesTableColumn.saved => true,
-    _ => false,
+    _GamesTableColumn.saved => MainAxisAlignment.end,
+    _GamesTableColumn.result ||
+    _GamesTableColumn.eco => MainAxisAlignment.center,
+    _ => MainAxisAlignment.start,
   };
 }
 
@@ -8941,7 +8945,7 @@ class _GamesTableColumnFlexes {
       result: clampWidth(result ?? this.result, 44, 110),
       black: clampWidth(black ?? this.black, 82, 280),
       blackElo: clampWidth(blackElo ?? this.blackElo, 44, 110),
-      event: clampWidth(event ?? this.event, 70, 260),
+      event: clampWidth(event ?? this.event, 70, _kGamesTableEventMaxWidth),
       eco: clampWidth(eco ?? this.eco, 44, 110),
       date: clampWidth(date ?? this.date, 64, 150),
       saved: clampWidth(saved ?? this.saved, 64, 150),
@@ -9043,7 +9047,7 @@ class _GamesTableHeader extends StatelessWidget {
             key_: column.sortKey,
             sort: sort,
             onSortChange: onSortChange,
-            alignEnd: column.alignEnd,
+            alignment: column.headerAlignment,
           ),
         ),
       );
@@ -9171,14 +9175,14 @@ class _HeaderCell extends StatefulWidget {
     required this.key_,
     required this.sort,
     required this.onSortChange,
-    this.alignEnd = false,
+    this.alignment = MainAxisAlignment.start,
   });
 
   final String label;
   final _SortKey key_;
   final _SortConfig sort;
   final ValueChanged<_SortConfig> onSortChange;
-  final bool alignEnd;
+  final MainAxisAlignment alignment;
 
   @override
   State<_HeaderCell> createState() => _HeaderCellState();
@@ -9196,7 +9200,7 @@ class _HeaderCellState extends State<_HeaderCell>
             ? context.chessColors.accent
             : (_hovered
                 ? context.chessColors.foreground
-                : context.chessColors.muted);
+                : context.chessColors.metadata);
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
@@ -9209,10 +9213,7 @@ class _HeaderCellState extends State<_HeaderCell>
             color: color,
             builder:
                 (context, color, _) => Row(
-                  mainAxisAlignment:
-                      widget.alignEnd
-                          ? MainAxisAlignment.end
-                          : MainAxisAlignment.start,
+                  mainAxisAlignment: widget.alignment,
                   children: [
                     // Columns are user-resizable, so a label must give way inside its
                     // own cell instead of spilling past it: a header sliced by the
@@ -11525,7 +11526,7 @@ class _TwicEventChips extends StatelessWidget {
         controller: controller,
         scrollDirection: Axis.horizontal,
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        padding: PageGrid.sides(context, top: 10, bottom: 10, phone: 20),
         itemCount: itemCount,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
@@ -11577,7 +11578,7 @@ class _TwicChipsSkeleton extends StatelessWidget {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          padding: PageGrid.sides(context, top: 10, bottom: 10, phone: 20),
           itemCount: 6,
           separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder:
@@ -11739,7 +11740,7 @@ class _TwicSelectedEventBar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+      padding: PageGrid.sides(context, top: 12, bottom: 12, phone: 20),
       decoration: BoxDecoration(
         color: context.chessColors.panel,
         border: Border(
@@ -11932,7 +11933,7 @@ class _TwicGamesCards extends StatelessWidget {
     final itemCount = state.games.length + (state.hasMore ? 1 : 0);
     return DesktopGameCardsFlow(
       layout: layout,
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       scrollController: scrollController,
       itemCount: itemCount,
       itemBuilder: (context, i) {
@@ -11977,14 +11978,9 @@ class _TwicGamesGrid extends StatelessWidget {
         return GridView.builder(
           controller: scrollController,
           physics: const DesktopScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
           itemCount: itemCount,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 0.95,
-          ),
+          gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
           itemBuilder: (context, i) {
             if (i >= state.games.length) {
               return const _TwicLoadingMoreRow();
@@ -12047,7 +12043,7 @@ class _TwicGamesTable extends StatelessWidget {
             padding:
                 outer.maxWidth < 400
                     ? const EdgeInsets.fromLTRB(6, 4, 6, 8)
-                    : const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    : PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
             child: Container(
               decoration: BoxDecoration(
                 color: context.chessColors.panel,
@@ -12061,11 +12057,16 @@ class _TwicGamesTable extends StatelessWidget {
                       constraints.maxWidth >= _kPreviewDetailColumnsMinWidth;
                   final showDate =
                       constraints.maxWidth >= _kPreviewDateColumnMinWidth;
+                  final playerWidth =
+                      showDetails
+                          ? _previewPlayerColumnWidth(constraints.maxWidth)
+                          : null;
                   return Column(
                     children: [
                       _TwicTableHeader(
                         showDetails: showDetails,
                         showDate: showDate,
+                        playerWidth: playerWidth,
                       ),
                       Divider(height: 1, color: context.chessColors.divider),
                       Expanded(
@@ -12097,6 +12098,7 @@ class _TwicGamesTable extends StatelessWidget {
                                 game: game,
                                 showDetails: showDetails,
                                 showDate: showDate,
+                                playerWidth: playerWidth,
                                 selected:
                                     (selectedGameIds?.contains(game.gameId) ??
                                         false) ||
@@ -12129,10 +12131,19 @@ class _TwicGamesTable extends StatelessWidget {
 const int _kPreviewColWhite = 6;
 const int _kPreviewColBlack = 6;
 const int _kPreviewColEvent = 3;
+
+/// The widest a player column gets beside the Event column: room for a long
+/// name, its title and rating. Event takes the width left over.
+const double _kPreviewColPlayerMax = 320.0;
+const double _kPreviewColPlayerShare = 0.4;
 const double _kPreviewColResult = 48.0;
 const double _kPreviewColEco = 52.0;
 const double _kPreviewColDate = 82.0;
 const double _kPreviewColGap = 8.0;
+
+/// Black's rating ends where the event name starts; the wider gap keeps them
+/// apart.
+const double _kPreviewColEventGap = 20.0;
 
 /// Below this width the Event and ECO columns step aside so both player
 /// cells keep room for a name and rating instead of drawing over the result.
@@ -12148,18 +12159,48 @@ const EdgeInsets _kPreviewTableCellPadding = EdgeInsets.fromLTRB(
   10,
 );
 
+/// The header starts after the bar every row carries on its left edge.
+final EdgeInsets _kPreviewTableHeaderPadding =
+    _kPreviewTableCellPadding +
+    const EdgeInsets.only(left: _kGamesTableRowBarWidth);
+
+/// Each player column's width in a table [tableWidth] wide that shows Event.
+double _previewPlayerColumnWidth(double tableWidth) {
+  final shared =
+      tableWidth -
+      _kPreviewTableCellPadding.horizontal -
+      _kPreviewColResult -
+      _kPreviewColEco -
+      _kPreviewColDate -
+      _kGamesTableRowBarWidth -
+      _kPreviewColEventGap -
+      _kPreviewColGap * 4;
+  return math.min(_kPreviewColPlayerMax, shared * _kPreviewColPlayerShare);
+}
+
+/// A player column: [width] wide, or its flex share without one.
+Widget _previewPlayerColumn({required double? width, required Widget child}) =>
+    width == null
+        ? Expanded(flex: _kPreviewColWhite, child: child)
+        : SizedBox(width: width, child: child);
+
 class _TwicTableHeader extends StatelessWidget {
-  const _TwicTableHeader({this.showDetails = true, this.showDate = true});
+  const _TwicTableHeader({
+    this.showDetails = true,
+    this.showDate = true,
+    this.playerWidth,
+  });
 
   final bool showDetails;
   final bool showDate;
+  final double? playerWidth;
 
   @override
   Widget build(BuildContext context) {
     Widget label(String text, {bool alignEnd = false}) => Text(
       text,
       style: TextStyle(
-        color: context.chessColors.muted,
+        color: context.chessColors.metadata,
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.4,
@@ -12169,7 +12210,7 @@ class _TwicTableHeader extends StatelessWidget {
     if (!showDate) {
       // Phone width: rows stack white over black.
       return Container(
-        padding: _kPreviewTableCellPadding,
+        padding: _kPreviewTableHeaderPadding,
         color: context.chessColors.hover.withValues(alpha: 0.4),
         child: Row(
           children: [
@@ -12184,23 +12225,26 @@ class _TwicTableHeader extends StatelessWidget {
       );
     }
     return Container(
-      padding: _kPreviewTableCellPadding,
+      padding: _kPreviewTableHeaderPadding,
       color: context.chessColors.hover.withValues(alpha: 0.4),
       child: Row(
         children: [
-          Expanded(flex: _kPreviewColWhite, child: label('White')),
+          _previewPlayerColumn(width: playerWidth, child: label('White')),
           const SizedBox(width: _kPreviewColGap),
           SizedBox(
             width: _kPreviewColResult,
             child: Center(child: label('Result')),
           ),
           const SizedBox(width: _kPreviewColGap),
-          Expanded(flex: _kPreviewColBlack, child: label('Black')),
-          const SizedBox(width: _kPreviewColGap),
+          _previewPlayerColumn(width: playerWidth, child: label('Black')),
+          SizedBox(width: showDetails ? _kPreviewColEventGap : _kPreviewColGap),
           if (showDetails) ...[
             Expanded(flex: _kPreviewColEvent, child: label('Event')),
             const SizedBox(width: _kPreviewColGap),
-            SizedBox(width: _kPreviewColEco, child: label('ECO')),
+            SizedBox(
+              width: _kPreviewColEco,
+              child: Center(child: label('ECO')),
+            ),
             const SizedBox(width: _kPreviewColGap),
           ],
           if (showDate)
@@ -12222,6 +12266,7 @@ class _TwicTableRow extends StatefulWidget {
     required this.game,
     required this.showDetails,
     this.showDate = true,
+    this.playerWidth,
     required this.selected,
     this.onRangeSelect,
     required this.onTap,
@@ -12232,6 +12277,7 @@ class _TwicTableRow extends StatefulWidget {
   final GamesTourModel game;
   final bool showDetails;
   final bool showDate;
+  final double? playerWidth;
   final bool selected;
   final VoidCallback? onRangeSelect;
   final VoidCallback onTap;
@@ -12358,8 +12404,8 @@ class _TwicTableRowState extends State<_TwicTableRow>
   ) {
     return Row(
       children: [
-        Expanded(
-          flex: _kPreviewColWhite,
+        _previewPlayerColumn(
+          width: widget.playerWidth,
           child: _PlayerCell(
             name: game.whitePlayer.displayName,
             federation: game.whitePlayer.federation,
@@ -12374,8 +12420,8 @@ class _TwicTableRowState extends State<_TwicTableRow>
         const SizedBox(width: _kPreviewColGap),
         SizedBox(width: _kPreviewColResult, child: _ResultPill(result: result)),
         const SizedBox(width: _kPreviewColGap),
-        Expanded(
-          flex: _kPreviewColBlack,
+        _previewPlayerColumn(
+          width: widget.playerWidth,
           child: _PlayerCell(
             name: game.blackPlayer.displayName,
             federation: game.blackPlayer.federation,
@@ -12387,16 +12433,17 @@ class _TwicTableRowState extends State<_TwicTableRow>
             abbreviate: false,
           ),
         ),
-        const SizedBox(width: _kPreviewColGap),
+        SizedBox(
+          width: widget.showDetails ? _kPreviewColEventGap : _kPreviewColGap,
+        ),
         if (widget.showDetails) ...[
           Expanded(
-            flex: _kPreviewColEvent,
             child: Text(
               game.tourId,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: context.chessColors.foreground,
+                color: context.chessColors.secondary,
                 fontSize: 12,
               ),
             ),
@@ -12404,30 +12451,7 @@ class _TwicTableRowState extends State<_TwicTableRow>
           const SizedBox(width: _kPreviewColGap),
           SizedBox(
             width: _kPreviewColEco,
-            child:
-                desktopTableDisplayValue(eco).isEmpty
-                    ? const SizedBox.shrink()
-                    : Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.chessColors.hover,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.chessColors.divider),
-                      ),
-                      child: Text(
-                        eco,
-                        style: TextStyle(
-                          color: context.chessColors.foreground,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
+            child: LibraryTableEcoCell(eco: eco),
           ),
           const SizedBox(width: _kPreviewColGap),
         ],
@@ -12438,7 +12462,7 @@ class _TwicTableRowState extends State<_TwicTableRow>
               dateLabel,
               textAlign: TextAlign.right,
               style: TextStyle(
-                color: context.chessColors.muted,
+                color: context.chessColors.metadata,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -13446,6 +13470,11 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
       );
     }
 
+    final iconKind =
+        args.isSubscribed
+            ? _DatabaseBoardIconKind.subscribedDatabase
+            : _DatabaseBoardIconKind.cloudDatabase;
+
     return _databaseWorkspaceClipboardShortcuts(
       onCopy: copySelectedSaved,
       onPaste: args.isSubscribed ? null : pasteIntoWorkspaceFolder,
@@ -13486,44 +13515,49 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
           resetKey: args.folderId,
           collapsedBar: CollapsedHeaderBar(
             title: args.title,
-            leading: const _DatabaseWorkspaceBarIcon(),
+            leading: _DatabaseIconWell(kind: iconKind, size: 26),
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
-            horizontalPadding: 18,
           ),
           header: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _DatabaseWorkspaceHeader(
-                title: args.title,
-                subtitle: '${all.length} ${all.length == 1 ? 'game' : 'games'}',
-                badge:
-                    args.isSubscribed ? 'Subscribed database' : 'My database',
-                trailing:
-                    !args.isSubscribed &&
-                            publicationFolder != null &&
-                            libraryFolderCanPublish(publicationFolder)
-                        ? DesktopDialogIconButton(
-                          icon: Icons.publish_rounded,
-                          tooltip: 'Publish / edit collection',
-                          onPress:
-                              () => showLibraryBookDialog(
-                                context,
-                                folder: publicationFolder,
-                              ),
-                        )
-                        : null,
+              _DatabaseWorkspaceTop(
+                header:
+                    (controls) => _DatabaseWorkspaceHeader(
+                      controls: controls,
+                      kind: iconKind,
+                      title: args.title,
+                      subtitle:
+                          '${all.length} ${all.length == 1 ? 'game' : 'games'}',
+                      badge:
+                          args.isSubscribed
+                              ? 'Subscribed database'
+                              : 'My database',
+                      trailing:
+                          !args.isSubscribed &&
+                                  publicationFolder != null &&
+                                  libraryFolderCanPublish(publicationFolder)
+                              ? DesktopDialogIconButton(
+                                icon: Icons.publish_rounded,
+                                tooltip: 'Publish / edit collection',
+                                onPress:
+                                    () => showLibraryBookDialog(
+                                      context,
+                                      folder: publicationFolder,
+                                    ),
+                              )
+                              : null,
+                    ),
+                toolbar: _DatabaseWorkspaceToolbar(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  hintText: 'Players, events, openings, ECO',
+                  onSearchChanged: (v) => query.value = v,
+                  onSearchClear: () => query.value = '',
+                ),
               ),
-              const FDivider(),
-              _DatabaseWorkspaceToolbar(
-                controller: searchController,
-                focusNode: searchFocusNode,
-                hintText: 'Players, events, openings, ECO',
-                onSearchChanged: (v) => query.value = v,
-                onSearchClear: () => query.value = '',
-              ),
-              const FDivider(),
             ],
           ),
           body:
@@ -13550,6 +13584,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                     message: 'Try another term or clear the search.',
                   )
                   : _DatabaseSavedGamesTable(
+                    fitToWidth: true,
                     rows: filtered,
                     sort: sort.value,
                     selectedId: selectedId.value,
@@ -13907,28 +13942,20 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
       onApply: applyAdvanced,
     );
 
-    // The header's Filters button, and a second instance for the bar the
-    // header folds into (which also shows how many are active).
-    Widget filtersButton({bool compact = false}) => DesktopTooltip(
-      message:
+    // The header's Filters button, also shown in the bar the header folds
+    // into. Same pill as Advanced beside it.
+    final filtersButton = DesktopToolbarPillButton(
+      label: filterCount == 0 ? 'Filters' : 'Filters · $filterCount',
+      icon: Icons.tune_rounded,
+      tone:
+          filterCount == 0
+              ? DesktopToolbarPillTone.neutral
+              : DesktopToolbarPillTone.primary,
+      tooltip:
           filterCount == 0
               ? 'Filter this database'
               : '$filterCount filter${filterCount == 1 ? '' : 's'} active',
-      child: FButton(
-        style:
-            filterCount == 0 ? FButtonStyle.outline() : FButtonStyle.primary(),
-        onPress: openFilters,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.tune_rounded, size: 13),
-            const SizedBox(width: 6),
-            Text(
-              compact && filterCount > 0 ? 'Filters · $filterCount' : 'Filters',
-            ),
-          ],
-        ),
-      ),
+      onPress: () => unawaited(openFilters()),
     );
 
     void copySelectedTwic() {
@@ -13982,43 +14009,47 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
         child: CollapsingHeaderLayout(
           collapsedBar: CollapsedHeaderBar(
             title: 'ChessEver',
-            leading: const _DatabaseWorkspaceBarIcon(),
+            leading: const _DatabaseIconWell(
+              kind: _DatabaseBoardIconKind.twic,
+              size: 26,
+            ),
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
-            horizontalPadding: 18,
-            trailing: [
-              advanced.isActive ? advancedButton : filtersButton(compact: true),
-            ],
+            trailing: [advanced.isActive ? advancedButton : filtersButton],
           ),
           header: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _DatabaseWorkspaceHeader(
-                title: 'ChessEver',
-                subtitle: subtitle,
-                badge: 'System database',
-              ),
-              const FDivider(),
-              _DatabaseWorkspaceToolbar(
-                controller: searchController,
-                focusNode: searchFocusNode,
-                hintText: 'Players, events, openings, ECO',
-                searchMaxWidth: kDatabaseSearchFieldWidth,
-                onSearchChanged: onSearchChanged,
-                onSearchClear: () {
-                  debounce.value?.cancel();
-                  searchQuery.value = '';
-                },
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    advancedButton,
-                    if (!advanced.isActive) ...[
-                      const SizedBox(width: 8),
-                      filtersButton(),
+              _DatabaseWorkspaceTop(
+                header:
+                    (controls) => _DatabaseWorkspaceHeader(
+                      controls: controls,
+                      kind: _DatabaseBoardIconKind.twic,
+                      title: 'ChessEver',
+                      subtitle: subtitle,
+                      badge: 'System database',
+                    ),
+                toolbar: _DatabaseWorkspaceToolbar(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  hintText: 'Players, events, openings, ECO',
+                  searchMaxWidth: kDatabaseSearchFieldWidth,
+                  onSearchChanged: onSearchChanged,
+                  onSearchClear: () {
+                    debounce.value?.cancel();
+                    searchQuery.value = '';
+                  },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      advancedButton,
+                      if (!advanced.isActive) ...[
+                        const SizedBox(width: 8),
+                        filtersButton,
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               if (advanced.isActive)
@@ -14038,7 +14069,6 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                   query: searchQuery.value,
                   onSelect: showPlayerGames,
                 ),
-              const FDivider(),
             ],
           ),
           body:
@@ -14144,6 +14174,8 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
     required this.badge,
     this.trailing,
     this.icon = Icons.table_chart_outlined,
+    this.kind,
+    this.controls,
   });
 
   final String title;
@@ -14152,25 +14184,34 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
   final Widget? trailing;
   final IconData icon;
 
+  /// Shows the icon this database has in Library Home, instead of [icon].
+  final _DatabaseBoardIconKind? kind;
+
+  /// The search row, when it shares the title's line.
+  final Widget? controls;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 18, 14),
+      padding: PageGrid.sides(context, top: 16, bottom: 14, phone: 20),
       child: Row(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: context.chessColors.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: context.chessColors.accent.withValues(alpha: 0.35),
+          if (kind case final kind?)
+            _DatabaseIconWell(kind: kind)
+          else
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: context.chessColors.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: context.chessColors.accent.withValues(alpha: 0.35),
+                ),
               ),
+              child: Icon(icon, color: context.chessColors.accent, size: 18),
             ),
-            child: Icon(icon, color: context.chessColors.accent, size: 18),
-          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -14190,46 +14231,81 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.chessColors.panel,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: context.chessColors.divider),
-                      ),
-                      child: Text(
-                        badge,
-                        style: TextStyle(
-                          color: context.chessColors.secondary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                    if (kind == null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.chessColors.panel,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  subtitle,
+                  // A database says what it is in the line below its name.
+                  kind == null || subtitle == badge
+                      ? subtitle
+                      : '$subtitle · $badge',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.chessColors.muted,
+                    color: context.chessColors.metadata,
                     fontSize: 12,
                   ),
                 ),
               ],
             ),
           ),
+          if (controls != null) ...[const SizedBox(width: 20), controls!],
           if (trailing != null) ...[const SizedBox(width: 12), trailing!],
         ],
       ),
     );
   }
+}
+
+/// The width from which the search row shares the title's line.
+const double _kDatabaseWorkspaceOneRowWidth = 900.0;
+
+/// A database's title and search: one row where there is room, two where
+/// there is not.
+class _DatabaseWorkspaceTop extends StatelessWidget {
+  const _DatabaseWorkspaceTop({required this.header, required this.toolbar});
+
+  final Widget Function(Widget? controls) header;
+  final _DatabaseWorkspaceToolbar toolbar;
+
+  @override
+  Widget build(BuildContext context) => BucketedLayoutBuilder<bool>(
+    bucket:
+        (constraints) => constraints.maxWidth >= _kDatabaseWorkspaceOneRowWidth,
+    builder:
+        (context, oneRow) =>
+            oneRow
+                ? header(toolbar.inline())
+                : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [header(null), toolbar],
+                ),
+  );
 }
 
 class _DatabaseWorkspaceToolbar extends StatelessWidget {
@@ -14256,18 +14332,29 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
   /// left instead of the field filling the row.
   final double? searchMaxWidth;
 
+  Widget _field() => DesktopSearchField(
+    controller: controller,
+    focusNode: focusNode,
+    hintText: hintText,
+    onChanged: onSearchChanged,
+    onClear: onSearchClear,
+  );
+
+  /// The same controls without the row's own padding, for the title's line.
+  Widget inline() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(width: kDatabaseSearchFieldWidth, child: _field()),
+      if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    final field = DesktopSearchField(
-      controller: controller,
-      focusNode: focusNode,
-      hintText: hintText,
-      onChanged: onSearchChanged,
-      onClear: onSearchClear,
-    );
+    final field = _field();
     final maxWidth = searchMaxWidth;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
+      padding: PageGrid.sides(context, top: 12, bottom: 10, phone: 20),
       child: Row(
         children: [
           if (maxWidth == null)
@@ -14287,27 +14374,33 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
   }
 }
 
-/// The icon well of [_DatabaseWorkspaceHeader], sized for the bar the
-/// header folds into while the table scrolls.
-class _DatabaseWorkspaceBarIcon extends StatelessWidget {
-  const _DatabaseWorkspaceBarIcon();
+/// The icon a database has in Library Home, in a tinted well: in the
+/// header, and smaller in the bar the header folds into.
+class _DatabaseIconWell extends StatelessWidget {
+  const _DatabaseIconWell({required this.kind, this.size = 36});
 
-  static const IconData icon = Icons.table_chart_outlined;
+  final _DatabaseBoardIconKind kind;
+  final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: 26,
-    height: 26,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: context.chessColors.accent.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(
-        color: context.chessColors.accent.withValues(alpha: 0.35),
+  Widget build(BuildContext context) {
+    final chrome = _LibraryKindChrome.forKind(kind, context.chessColors);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: chrome.wellFill,
+        borderRadius: BorderRadius.circular(size * 0.22),
+        border: Border.all(color: chrome.wellBorder),
       ),
-    ),
-    child: Icon(icon, color: context.chessColors.accent, size: 14),
-  );
+      child: _DatabaseBoardIcon(
+        kind: kind,
+        color: chrome.accent,
+        size: size * 0.56,
+      ),
+    );
+  }
 }
 
 /// Shared row decoration for every desktop library database table
@@ -14377,11 +14470,11 @@ class _DatabaseSavedGamesTable extends HookWidget {
     final columnOrder = useState(columns);
     final userArranged = useState(false);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 10, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       child: Container(
         decoration: BoxDecoration(
           color: context.chessColors.panel,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(color: context.chessColors.divider),
         ),
         clipBehavior: Clip.antiAlias,
@@ -14469,18 +14562,26 @@ const _kGamesTableColumnGap = 10.0;
 /// A player column narrower than this drops a lesser column instead.
 const _kGamesTableFitPlayerWidth = 104.0;
 
-/// What a narrowing table gives up, first to last. Number, players and
-/// result always stay.
+/// A player column narrower than this drops "Saved" first: when the reader
+/// saved a game matters less than who played it.
+const _kGamesTableNamePlayerWidth = 150.0;
+
+/// Room for a long name with its flag and title. Past this the event name
+/// takes the spare width.
+const _kGamesTableRoomyPlayerWidth = 236.0;
+const _kGamesTableEventMaxWidth = 640.0;
+
+/// What a narrowing table gives up after "Saved", first to last. Number,
+/// players and result always stay.
 const _gamesTableFitDropOrder = <List<_GamesTableColumn>>[
   [_GamesTableColumn.event],
   [_GamesTableColumn.whiteElo, _GamesTableColumn.blackElo],
-  [_GamesTableColumn.saved],
   [_GamesTableColumn.date],
   [_GamesTableColumn.eco],
 ];
 
 /// [columns] as they fit into [width]: which stay, and how wide the two
-/// player columns are so the row ends at the table's edge.
+/// player columns and the event are so the row ends at the table's edge.
 ({List<_GamesTableColumn> order, _GamesTableColumnFlexes flexes})
 _fitGamesTableColumns(List<_GamesTableColumn> columns, double width) {
   const base = _GamesTableColumnFlexes();
@@ -14498,19 +14599,30 @@ _fitGamesTableColumns(List<_GamesTableColumn> columns, double width) {
 
   final order = List<_GamesTableColumn>.of(columns);
   int players() => order.where(isPlayer).length;
+  bool fits(double playerWidth) =>
+      fixedWidth(order) + players() * playerWidth <= width;
+  if (!fits(_kGamesTableNamePlayerWidth)) {
+    order.remove(_GamesTableColumn.saved);
+  }
   for (final dropped in _gamesTableFitDropOrder) {
-    if (fixedWidth(order) + players() * _kGamesTableFitPlayerWidth <= width) {
-      break;
-    }
+    if (fits(_kGamesTableFitPlayerWidth)) break;
     order.removeWhere(dropped.contains);
   }
   final count = players();
   if (count == 0 || !width.isFinite) return (order: order, flexes: base);
-  final playerWidth = (width - fixedWidth(order)) / count;
+  final spare = width - fixedWidth(order);
+  final playerWidth =
+      order.contains(_GamesTableColumn.event)
+          ? math.min(spare / count, _kGamesTableRoomyPlayerWidth)
+          : spare / count;
   return (
     order: order,
-    // copyWith keeps a player column between its own limits.
-    flexes: base.copyWith(white: playerWidth, black: playerWidth),
+    // copyWith keeps each column between its own limits.
+    flexes: base.copyWith(
+      white: playerWidth,
+      black: playerWidth,
+      event: base.event + spare - playerWidth * count,
+    ),
   );
 }
 
@@ -14599,7 +14711,10 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
     final round = desktopTableDisplayValue(s('Round'));
     final eco = s('ECO');
     final result = s('Result');
-    final saved = _formatSavedDate(a.updatedAt);
+    // The same day.month.year as the Date column beside it.
+    final saved = _displayGameDate(
+      _formatSavedDate(a.updatedAt).replaceAll('-', '.'),
+    );
     final eventLine =
         round.isNotEmpty && round != '?'
             ? (event.isEmpty ? 'Round $round' : '$event · R$round')
@@ -14613,7 +14728,7 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
             widget.index.toString(),
             textAlign: TextAlign.right,
             style: TextStyle(
-              color: context.chessColors.muted,
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -14659,7 +14774,7 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
             saved,
             textAlign: TextAlign.right,
             style: TextStyle(
-              color: context.chessColors.muted,
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -15960,14 +16075,22 @@ class LibraryHomeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: context.chessColors.panel,
-        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
-      ),
-      child: child,
+    return LayoutBuilder(
+      builder:
+          (context, bounds) => Container(
+            height: 48,
+            padding: EdgeInsets.symmetric(
+              horizontal: bounds.maxWidth < 620 ? 8 : PageGrid.gutter,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: context.chessColors.panel,
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.divider),
+              ),
+            ),
+            child: child,
+          ),
     );
   }
 }

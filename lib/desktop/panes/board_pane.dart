@@ -11824,6 +11824,9 @@ class _BoardArea extends ConsumerWidget {
   static const double _evalBarGap = 12.0;
   static const double headerHeight = 48.0;
   static const double headerGap = 4.0;
+
+  /// What each player row grows by where the board leaves height over.
+  static const double _roomyRowGrowth = 14.0;
   static const double evalBarReservation = _evalBarWidth + _evalBarGap;
 
   /// The Toby bar on the board's right: the eval bar's width and gap.
@@ -12198,6 +12201,18 @@ class _BoardArea extends ConsumerWidget {
                 constraints.biggest.height - extraVertical,
               );
               final maxBoardSize = math.min(hLimit, vLimit);
+              // A board bound by the column's width leaves height over; the
+              // player rows use some of it. They never cost the board a pixel,
+              // and a narrow board keeps the smaller rows, where a long name
+              // stays whole.
+              final rowGrowth =
+                  hasHeaders &&
+                          !compact &&
+                          !pictureInPicture &&
+                          hLimit >= 540 &&
+                          vLimit - hLimit >= 2 * _roomyRowGrowth
+                      ? _roomyRowGrowth
+                      : 0.0;
               final defaultSize = math.min(
                 maxBoardSize,
                 _defaultDesktopBoardSize,
@@ -12242,9 +12257,9 @@ class _BoardArea extends ConsumerWidget {
                 );
               }
 
-              // Everything inside the stack depends on these three values
-              // only; the pointer listener below reads live constraints.
-              final stackKey = (boardSize, maxBoardSize, vLimit);
+              // Everything inside the stack depends on these values only; the
+              // pointer listener below reads live constraints.
+              final stackKey = (boardSize, maxBoardSize, vLimit, rowGrowth);
               if (boardStack == null || stackKey != boardStackKey) {
                 boardStackKey = stackKey;
                 boardStack = _buildBoardStack(
@@ -12266,8 +12281,8 @@ class _BoardArea extends ConsumerWidget {
                   threatActive: threatActive,
                   engineArrowFen: engineArrowFen,
                   hasHeaders: hasHeaders,
-                  topRowHeight: topRowHeight,
-                  bottomRowHeight: bottomRowHeight,
+                  topRowHeight: topRowHeight + rowGrowth,
+                  bottomRowHeight: bottomRowHeight + rowGrowth,
                   topHeader: topHeader,
                   presentationPlayers: presentationPlayers,
                   bottomHeader: bottomHeader,
@@ -12304,8 +12319,13 @@ class _BoardArea extends ConsumerWidget {
                       (constraints.maxWidth + boardWithBar) / 2 -
                       tobyBarReservation;
                   final cornerBottom =
-                      (constraints.maxHeight + boardSize + extraVertical) / 2 -
+                      (constraints.maxHeight +
+                              boardSize +
+                              extraVertical +
+                              2 * rowGrowth) /
+                          2 -
                       bottomRowHeight -
+                      rowGrowth -
                       _playerGap;
                   if (hasHeaders &&
                       !focusMode &&
@@ -12330,8 +12350,8 @@ class _BoardArea extends ConsumerWidget {
                                 : constraints.biggest,
                         boardSize: boardSize,
                         boardWithBar: boardWithBar,
-                        topRowHeight: topRowHeight,
-                        bottomRowHeight: bottomRowHeight,
+                        topRowHeight: topRowHeight + rowGrowth,
+                        bottomRowHeight: bottomRowHeight + rowGrowth,
                         headerGap: _playerGap,
                       );
                   if (shouldClear) clearGraphicCommentaryForCurrentPosition();
@@ -13456,16 +13476,19 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         boardArgs?.gameId ??
         sourceGame?.gameId ??
         '';
-    const wideIdentity = TextStyle(fontSize: 14, height: 1.15);
-    const narrowIdentity = TextStyle(fontSize: 13, height: 1.15);
-    final hoverPreview = useMemoized<Widget Function(bool)>(
+    TextStyle identity(double size) => TextStyle(
+      fontSize: size,
+      height: 1.15,
+      letterSpacing: size > 16 ? -.2 : 0,
+    );
+    final hoverPreview = useMemoized<Widget Function(double)>(
       () {
         if (!hasName) {
-          return (wide) => Text(
+          return (size) => Text(
             '—',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: (wide ? wideIdentity : narrowIdentity).copyWith(
+            style: identity(size).copyWith(
               color: context.chessColors.foreground,
               fontWeight: FontWeight.w600,
             ),
@@ -13550,9 +13573,8 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         );
         // Reuse the same hover target during board resizes, including the
         // narrower picture-in-picture layout.
-        late final wide = preview(wideIdentity);
-        late final narrow = preview(narrowIdentity);
-        return (isWide) => isWide ? wide : narrow;
+        final previews = <double, Widget>{};
+        return (size) => previews[size] ??= preview(identity(size));
       },
       [
         hasName,
@@ -13586,160 +13608,198 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
       // the name matters more, so the photo steps aside. The desktop app's
       // picture-in-picture window opens at 356 px and keeps its photos.
       child: LayoutBuilder(
-        builder:
-            (context, header) => Row(
-              children: [
-                // A phone shows the result as the phone app does: the
-                // side's score at the far left, in the win, loss or draw
-                // colour, rather than a chip beside the clock.
-                if (compact && result != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: PhoneBoardResultMark(
-                      result: result!,
-                      customPoints: boardPlayerAwardedPoints(
-                        isWhite: isWhite,
-                        sourceGame: sourceGame,
-                        args: boardArgs,
-                      ),
-                    ),
-                  ),
-                if (!compact && header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
-                  Container(
-                    key: const ValueKey<String>('desktop-board-player-avatar'),
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: context.chessColors.hover,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: context.chessColors.foreground.withValues(
-                          alpha: 0.10,
-                        ),
-                      ),
-                    ),
-                    child:
-                        hasPhoto
-                            ? PlayerInitialsAvatarCompact(
-                              photoUrl: photoUrl,
-                              initials: avatarInitials,
-                              size: 36,
-                              borderRadius: 7,
-                            )
-                            : Container(
-                              decoration: BoxDecoration(
-                                color:
-                                    context.chessColors.isLight
-                                        ? context.chessColors.hover
-                                        : const Color(0xFF2A2B2F),
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                avatarInitials,
-                                style: TextStyle(
-                                  color: context.chessColors.foreground
-                                      .withValues(alpha: 0.78),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                            ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                // A pair's flags and titles sit with each member's name.
-                if (pair == null) ...[
-                  BackfilledFederationFlag(
-                    federation: federation,
-                    fideId: fideId,
-                    playerName:
-                        allowNameFlagLookup && (fideId ?? 0) <= 0 ? name : null,
-                    width: compact ? 20 : 22,
-                    height: compact ? 14 : 15,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  SizedBox(width: compact ? 5 : 7),
-                ],
-                Expanded(
-                  // With limited space let the rating give way before the name.
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      // Keep both names the same size regardless of clock width.
-                      final wide = !compact && header.maxWidth >= 530;
-                      final detailStyle = TextStyle(
-                        fontSize: wide ? 13 : 12,
-                        height: 1.15,
-                      );
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          if (pair == null &&
-                              resolvedTitle.isNotEmpty &&
-                              constraints.maxWidth >= 60) ...[
-                            Text(
-                              resolvedTitle,
-                              style: detailStyle.copyWith(
-                                color: context.chessColors.accent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          Flexible(child: hoverPreview(wide)),
-                          if (rating > 0 &&
-                              constraints.maxWidth >=
-                                  (compact ? 118 : 176)) ...[
-                            const SizedBox(width: 5),
-                            Text(
-                              '$rating',
-                              style: detailStyle.copyWith(
-                                color: context.chessColors.secondary,
-                                fontWeight: FontWeight.w500,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                if (useLiveClock && activeGameId != null)
-                  _LiveBoardPlayerClock(
-                    gameId: activeGameId!,
-                    sourceGame: sourceGame,
-                    isWhite: isWhite,
-                    isToMove: isToMove,
-                    result: compact ? null : result,
-                    fallbackText: clockText ?? '',
-                    compact: compact,
-                  )
-                else if (hasUsableClockDisplay(clockText) ||
-                    (!compact && result != null)) ...[
-                  SizedBox(width: compact ? 6 : 10),
-                  _PlayerClock(
-                    text: clockText ?? '',
-                    isToMove: isToMove,
-                    result: compact ? null : result,
-                    compact: compact,
+        builder: (context, header) {
+          // A row given height to spare names its player across the board.
+          final large =
+              !compact && header.maxHeight >= 56 && header.maxWidth >= 460;
+          final avatar = large ? 50.0 : 38.0;
+          return Row(
+            children: [
+              // A phone shows the result as the phone app does: the
+              // side's score at the far left, in the win, loss or draw
+              // colour, rather than a chip beside the clock.
+              if (compact && result != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: PhoneBoardResultMark(
+                    result: result!,
                     customPoints: boardPlayerAwardedPoints(
                       isWhite: isWhite,
                       sourceGame: sourceGame,
                       args: boardArgs,
                     ),
                   ),
-                ],
-                if (trailingControl != null) ...[
-                  const SizedBox(width: 8),
-                  trailingControl!,
-                ],
+                ),
+              if (!compact && header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
+                Container(
+                  key: const ValueKey<String>('desktop-board-player-avatar'),
+                  width: avatar,
+                  height: avatar,
+                  decoration: BoxDecoration(
+                    color: context.chessColors.hover,
+                    borderRadius: BorderRadius.circular(large ? 10 : 8),
+                    border: Border.all(
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.10,
+                      ),
+                    ),
+                  ),
+                  child:
+                      hasPhoto
+                          ? PlayerInitialsAvatarCompact(
+                            photoUrl: photoUrl,
+                            initials: avatarInitials,
+                            size: avatar - 2,
+                            borderRadius: large ? 9 : 7,
+                          )
+                          : Container(
+                            decoration: BoxDecoration(
+                              color:
+                                  context.chessColors.isLight
+                                      ? context.chessColors.hover
+                                      : const Color(0xFF2A2B2F),
+                              borderRadius: BorderRadius.circular(
+                                large ? 9 : 7,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              avatarInitials,
+                              style: TextStyle(
+                                color: context.chessColors.foreground
+                                    .withValues(alpha: 0.78),
+                                fontSize: large ? 17 : 14,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                ),
+                const SizedBox(width: 12),
               ],
-            ),
+              // A pair's flags and titles sit with each member's name.
+              if (pair == null) ...[
+                BackfilledFederationFlag(
+                  federation: federation,
+                  fideId: fideId,
+                  playerName:
+                      allowNameFlagLookup && (fideId ?? 0) <= 0 ? name : null,
+                  width:
+                      compact
+                          ? 20
+                          : large
+                          ? 27
+                          : 22,
+                  height:
+                      compact
+                          ? 14
+                          : large
+                          ? 18
+                          : 15,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+                SizedBox(
+                  width:
+                      compact
+                          ? 5
+                          : large
+                          ? 10
+                          : 7,
+                ),
+              ],
+              Expanded(
+                // With limited space let the rating give way before the name.
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Keep both names the same size regardless of clock width.
+                    final wide = !compact && header.maxWidth >= 530;
+                    final detailStyle = TextStyle(
+                      fontSize:
+                          large
+                              ? 15
+                              : wide
+                              ? 13
+                              : 12,
+                      height: 1.15,
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        if (pair == null &&
+                            resolvedTitle.isNotEmpty &&
+                            constraints.maxWidth >= 60) ...[
+                          Text(
+                            resolvedTitle,
+                            style: detailStyle.copyWith(
+                              color: context.chessColors.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(width: large ? 6 : 4),
+                        ],
+                        Flexible(
+                          child: hoverPreview(
+                            large
+                                ? 17
+                                : wide
+                                ? 14
+                                : 13,
+                          ),
+                        ),
+                        if (rating > 0 &&
+                            constraints.maxWidth >= (compact ? 118 : 176)) ...[
+                          SizedBox(width: large ? 8 : 5),
+                          Text(
+                            '$rating',
+                            style: detailStyle.copyWith(
+                              color: context.chessColors.secondary,
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
+              if (useLiveClock && activeGameId != null)
+                _LiveBoardPlayerClock(
+                  gameId: activeGameId!,
+                  sourceGame: sourceGame,
+                  isWhite: isWhite,
+                  isToMove: isToMove,
+                  result: compact ? null : result,
+                  fallbackText: clockText ?? '',
+                  compact: compact,
+                  large: large,
+                )
+              else if (hasUsableClockDisplay(clockText) ||
+                  (!compact && result != null)) ...[
+                SizedBox(width: compact ? 6 : 10),
+                _PlayerClock(
+                  text: clockText ?? '',
+                  isToMove: isToMove,
+                  result: compact ? null : result,
+                  compact: compact,
+                  large: large,
+                  customPoints: boardPlayerAwardedPoints(
+                    isWhite: isWhite,
+                    sourceGame: sourceGame,
+                    args: boardArgs,
+                  ),
+                ),
+              ],
+              if (trailingControl != null) ...[
+                const SizedBox(width: 8),
+                trailingControl!,
+              ],
+            ],
+          );
+        },
       ),
     );
 
@@ -14515,6 +14575,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
     required this.result,
     required this.fallbackText,
     required this.compact,
+    required this.large,
   });
 
   final String gameId;
@@ -14524,6 +14585,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
   final DesktopBoardPlayerResult? result;
   final String fallbackText;
   final bool compact;
+  final bool large;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -14552,6 +14614,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
           isToMove: isToMove,
           result: result,
           compact: compact,
+          large: large,
           liveClockSeconds: hasRecordedLiveClock ? liveClockSeconds : null,
           liveLastMoveTime: hasRecordedLiveClock ? liveLastMoveTime : null,
           liveCountdownActive:
@@ -14636,36 +14699,33 @@ class PhoneBoardResultMark extends StatelessWidget {
   }
 }
 
-String _desktopBoardResultLabel(DesktopBoardPlayerResult result) {
-  return switch (result) {
-    DesktopBoardPlayerResult.won => 'WON',
-    DesktopBoardPlayerResult.lost => 'LOST',
-    DesktopBoardPlayerResult.draw => 'DRAW',
-  };
-}
-
 /// A finished game's result segment as the watching board's clock capsule
-/// draws it (WON / LOST / DRAW). The play board shows the same.
+/// draws it (WON / LOST / DRAW), or the event's own points where it scores
+/// games its own way. The play board shows the same.
 BoardClockResult boardClockResultFor(
   BuildContext context,
-  DesktopBoardPlayerResult result,
-) => (
-  label: _desktopBoardResultLabel(result),
-  color: _desktopBoardResultColor(context, result),
-);
-
-Color _desktopBoardResultColor(
-  BuildContext context,
-  DesktopBoardPlayerResult result,
-) {
+  DesktopBoardPlayerResult result, {
+  double? points,
+}) {
   final colors = context.chessColors;
-  return switch (result) {
-    DesktopBoardPlayerResult.won =>
+  final (label, color) = switch (result) {
+    DesktopBoardPlayerResult.won => (
+      'WON',
       colors.isLight ? colors.accent : colors.accent.withValues(alpha: 0.78),
-    DesktopBoardPlayerResult.lost =>
+    ),
+    DesktopBoardPlayerResult.lost => (
+      'LOST',
       colors.isLight ? colors.error : colors.error.withValues(alpha: 0.82),
-    DesktopBoardPlayerResult.draw => kMoveStatDrawColor,
+    ),
+    DesktopBoardPlayerResult.draw => ('DRAW', kMoveStatDrawColor),
   };
+  return (
+    label:
+        parseAwardedPoints(points) == null
+            ? label
+            : formatAwardedPoints(points!),
+    color: color,
+  );
 }
 
 /// The clock reserves the same width on both sides, including hour-long games.
@@ -14679,6 +14739,7 @@ class _PlayerClock extends StatelessWidget {
     this.liveLastMoveTime,
     this.liveCountdownActive = false,
     this.compact = false,
+    this.large = false,
   });
 
   /// PGN-baked clock string for this side at the active pointer
@@ -14687,6 +14748,7 @@ class _PlayerClock extends StatelessWidget {
   final String text;
   final bool isToMove;
   final bool compact;
+  final bool large;
   final DesktopBoardPlayerResult? result;
   final double? customPoints;
 
@@ -14724,16 +14786,11 @@ class _PlayerClock extends StatelessWidget {
     return BoardClockCapsule(
       isToMove: isToMove,
       compact: compact,
+      large: large,
       result:
           result == null
               ? null
-              : (
-                label:
-                    parseAwardedPoints(customPoints) == null
-                        ? _desktopBoardResultLabel(result)
-                        : formatAwardedPoints(customPoints!),
-                color: _desktopBoardResultColor(context, result),
-              ),
+              : boardClockResultFor(context, result, points: customPoints),
       clockBuilder:
           fallbackText.isEmpty
               ? null

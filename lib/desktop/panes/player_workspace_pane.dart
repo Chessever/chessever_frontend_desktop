@@ -37,6 +37,8 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/models/player_source_label.dart';
+import 'package:chessever/desktop/models/player_stats.dart'
+    show PlayerResultTally;
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show
@@ -697,76 +699,6 @@ class PlayerWorkspacePane extends HookConsumerWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.count,
-    required this.summary,
-    required this.search,
-    required this.add,
-  });
-
-  final int count;
-  final String summary;
-  final Widget search;
-  final Widget add;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = Row(
-      children: [
-        Flexible(
-          child: Text(
-            'Players',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        DesktopTooltip(
-          message: summary,
-          child: Text(
-            _formatInt(count),
-            style: TextStyle(
-              color: context.chessColors.hint,
-              fontSize: 18,
-              fontWeight: FontWeight.w500,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-      ],
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: 32, bottom: 22),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stacked = constraints.maxWidth < 640;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: title),
-                  if (!stacked) search,
-                  const SizedBox(width: 12),
-                  add,
-                ],
-              ),
-              if (stacked) ...[const SizedBox(height: 14), search],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
 class _PlayerLibraryHome extends HookWidget {
   const _PlayerLibraryHome({
     required this.players,
@@ -836,10 +768,10 @@ class _PlayerLibraryHome extends HookWidget {
       return 'Games: ${_formatInt(games)}\nDatabases: ${_formatInt(databases)}'
           '\nSources: ${_formatInt(sources)}';
     }, [players]);
-    final add = DesktopDialogButton(
+    final add = DesktopToolbarPillButton(
       label: 'Add player',
       icon: Icons.add_rounded,
-      tone: DesktopDialogButtonTone.primary,
+      tone: DesktopToolbarPillTone.primary,
       onPress: onAddPlayer,
     );
     return LayoutBuilder(
@@ -850,33 +782,48 @@ class _PlayerLibraryHome extends HookWidget {
           value: inset,
           child: CollapsingHeaderLayout(
             backgroundColor: context.chessColors.background,
-            header: Padding(
-              padding: side,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(
-                    count: players.length,
-                    summary: summary,
-                    add: add,
-                    search: DesktopSearchField(
-                      controller: searchController,
-                      focusNode: searchFocus,
-                      hintText: 'Search players',
-                      hintColor: context.chessColors.hint,
-                      onChanged: (value) {
-                        addError.value = null;
-                        query.value = value;
-                      },
-                    ),
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  inset: inset,
+                  title: 'Players',
+                  titleTrailing:
+                      players.isEmpty
+                          ? null
+                          : DesktopTooltip(
+                            message: summary,
+                            child: Text(
+                              _formatInt(players.length),
+                              style: TextStyle(
+                                color: context.chessColors.hint,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                  controls: [add],
+                  search: DesktopSearchField(
+                    controller: searchController,
+                    focusNode: searchFocus,
+                    hintText: 'Search players',
+                    hintColor: context.chessColors.hint,
+                    onChanged: (value) {
+                      addError.value = null;
+                      query.value = value;
+                    },
                   ),
-                  for (final message in [error, addError.value])
-                    if (message != null) ...[
-                      _LibraryErrorBanner(message: message),
-                      const SizedBox(height: 12),
-                    ],
-                ],
-              ),
+                ),
+                for (final message in [error, addError.value])
+                  if (message != null)
+                    Padding(
+                      padding: side.copyWith(bottom: 12),
+                      child: _LibraryErrorBanner(message: message),
+                    ),
+              ],
             ),
             collapsedBar: CollapsedHeaderBar(
               title: 'Players',
@@ -898,11 +845,16 @@ class _PlayerLibraryHome extends HookWidget {
                       padding: side.copyWith(bottom: 24),
                       child:
                           cleanQuery.isEmpty
-                              ? const _InlineEmpty(
-                                icon: Icons.person_search_outlined,
-                                title: 'No saved players',
-                                subtitle:
-                                    'Search ChessEver by name or add a player manually.',
+                              ? _SourcesEmpty(
+                                title: 'Prepare for your next opponent',
+                                body:
+                                    'Find a player on ChessEver or add them by name. Connect Lichess and Chess.com accounts or import a PGN from their profile.',
+                                action: DesktopToolbarPillButton(
+                                  label: 'Add player',
+                                  icon: Icons.add_rounded,
+                                  tone: DesktopToolbarPillTone.primary,
+                                  onPress: onAddPlayer,
+                                ),
                               )
                               : cleanQuery.length < 2
                               ? const _InlineEmpty(
@@ -922,6 +874,69 @@ class _PlayerLibraryHome extends HookWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// A page with nothing on it yet: where games come from, what to do and one
+/// button that does it.
+class _SourcesEmpty extends StatelessWidget {
+  const _SourcesEmpty({
+    required this.title,
+    required this.body,
+    required this.action,
+  });
+
+  final String title;
+  final String body;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: const Alignment(0, -0.4),
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 18,
+                children: [
+                  for (final source in playerWorkspaceSourceRailOrder)
+                    if (source != PlayerWorkspaceSource.combined)
+                      PlayerSourceMark(source: source, size: 34),
+                ],
+              ),
+              const SizedBox(height: PageGrid.space6),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                ),
+              ),
+              const SizedBox(height: PageGrid.space2),
+              Text(
+                body,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 14,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: PageGrid.space6),
+              action,
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -951,6 +966,7 @@ class _PlayerLibraryList extends StatelessWidget {
           child: const _LibraryColumns(
             identity: _TableHeaderLabel('Player'),
             sources: _TableHeaderLabel('Sources'),
+            score: _TableHeaderLabel('Score'),
             games: _TableHeaderLabel('Games', alignRight: true),
             lastSync: _TableHeaderLabel('Last sync'),
           ),
@@ -995,6 +1011,7 @@ class _LibraryColumns extends StatelessWidget {
   const _LibraryColumns({
     required this.identity,
     required this.sources,
+    required this.score,
     required this.games,
     required this.lastSync,
     this.actions,
@@ -1002,6 +1019,9 @@ class _LibraryColumns extends StatelessWidget {
 
   final Widget identity;
   final Widget sources;
+
+  /// Only in a wide pane, where the row has room for it.
+  final Widget score;
   final Widget games;
   final Widget lastSync;
   final Widget? actions;
@@ -1013,6 +1033,8 @@ class _LibraryColumns extends StatelessWidget {
         final wide = bounds.maxWidth >= 900;
         final showSync = bounds.maxWidth >= 700;
         final showSources = bounds.maxWidth >= 560;
+        // A wider page spreads every column alike.
+        final grow = math.max(1.0, bounds.maxWidth / PageGrid.wideContent);
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
@@ -1033,8 +1055,17 @@ class _LibraryColumns extends StatelessWidget {
                         ),
               ),
               if (showSources) Expanded(flex: 2, child: sources),
+              if (bounds.maxWidth >= 1100)
+                SizedBox(
+                  width: 160 * grow,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    heightFactor: 1,
+                    child: SizedBox(width: 160, child: score),
+                  ),
+                ),
               SizedBox(
-                width: 96,
+                width: 96 * grow,
                 child:
                     showSync || actions == null
                         ? games
@@ -1047,7 +1078,8 @@ class _LibraryColumns extends StatelessWidget {
                           ],
                         ),
               ),
-              if (showSync) SizedBox(width: wide ? 124 : 104, child: lastSync),
+              if (showSync)
+                SizedBox(width: wide ? 124 * grow : 104, child: lastSync),
               SizedBox(width: 32, child: actions),
             ],
           ),
@@ -1147,19 +1179,27 @@ class _PlayerLibraryRow extends StatelessWidget {
             ],
           ),
           sources: PlayerWorkspaceSourcesCell(player: player),
+          score: _LibraryScore(player: player),
           games: Text(
-            _formatInt(player.totalGames),
+            player.totalGames > 0 ? _formatInt(player.totalGames) : '—',
+            semanticsLabel: '${_formatInt(player.totalGames)} games',
             textAlign: TextAlign.right,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.chessColors.foreground,
+              color:
+                  player.totalGames > 0
+                      ? context.chessColors.foreground
+                      : context.chessColors.hint,
               fontSize: 14,
               fontWeight: FontWeight.w600,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          lastSync: _LastSyncCell(ms: player.lastSyncAtMs),
+          lastSync: _LastSyncCell(
+            ms: player.lastSyncAtMs,
+            waiting: player.connectedSourceCount > 0,
+          ),
           actions: DesktopOverflowMenu(
             tooltip: 'Player actions',
             actions: [
@@ -1202,45 +1242,78 @@ class _PlayerFacets extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            if (hasCountry) ...[
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: FederationFlag(
-                  federation: country,
-                  width: 17,
-                  height: 12,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+      child: _IdentityFacets(
+        country: country,
+        rating: rating == null ? null : '${rating.value}',
+        ratingLabel: rating?.label,
+        fideId: fideId,
+      ),
+    );
+  }
+}
+
+/// `flag NOR · 2839 · FIDE 1503014` on one line.
+class _IdentityFacets extends StatelessWidget {
+  const _IdentityFacets({
+    this.country,
+    this.rating,
+    this.ratingLabel,
+    this.fideId,
+  });
+
+  final String? country;
+  final String? rating;
+
+  /// The rating's time control, drawn as its mark.
+  final String? ratingLabel;
+  final String? fideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final country = this.country ?? '';
+    final fideId = this.fideId ?? '';
+    final hasCountry = country.isNotEmpty;
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (hasCountry) ...[
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: FederationFlag(
+                federation: country,
+                width: 17,
+                height: 12,
+                borderRadius: BorderRadius.circular(2),
               ),
-              TextSpan(text: '  ${country.toUpperCase()}'),
-            ],
-            if (rating != null) ...[
-              if (hasCountry) const TextSpan(text: '  ·  '),
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: _TempoIcon(label: rating.label, size: 13),
-              ),
-              TextSpan(text: ' ${rating.value}'),
-            ],
-            if (hasFide)
-              TextSpan(
-                text:
-                    '${hasCountry || rating != null ? '  ·  ' : ''}FIDE $fideId',
-                style: TextStyle(color: context.chessColors.hint),
-              ),
+            ),
+            TextSpan(text: '  ${country.toUpperCase()}'),
           ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: context.chessColors.secondary,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
+          if (rating != null) ...[
+            if (hasCountry) const TextSpan(text: '  ·  '),
+            if (ratingLabel case final label?) ...[
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: _TempoIcon(label: label, size: 13),
+              ),
+              const TextSpan(text: ' '),
+            ],
+            TextSpan(text: rating),
+          ],
+          if (fideId.isNotEmpty)
+            TextSpan(
+              text:
+                  '${hasCountry || rating != null ? '  ·  ' : ''}FIDE $fideId',
+              style: TextStyle(color: context.chessColors.hint),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -1266,15 +1339,62 @@ class _FacetDot extends StatelessWidget {
   }
 }
 
-class _LastSyncCell extends StatelessWidget {
-  const _LastSyncCell({required this.ms});
+/// The player's results over every downloaded game, as the bar their
+/// profile opens with.
+class _LibraryScore extends StatelessWidget {
+  const _LibraryScore({required this.player});
 
-  final int? ms;
+  final PlayerWorkspacePlayer player;
 
   @override
   Widget build(BuildContext context) {
-    final relative = _formatRelativeSync(ms);
-    final exact = (ms ?? 0) > 0 ? _formatDate(ms) : '';
+    final tally = PlayerResultTally(
+      wins: player.winCount,
+      draws: player.drawCount,
+      losses: player.lossCount,
+    );
+    if (tally.games == 0) return const SizedBox.shrink();
+    return DesktopTooltip(
+      message:
+          '${_formatInt(tally.wins)} wins\n'
+          '${_formatInt(tally.draws)} draws\n'
+          '${_formatInt(tally.losses)} losses',
+      child: Row(
+        children: [
+          Expanded(child: PlayerScoreBar(tally: tally, height: 4)),
+          SizedBox(
+            width: 48,
+            child: Text(
+              _formatPercent(tally.score),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LastSyncCell extends StatelessWidget {
+  const _LastSyncCell({required this.ms, this.waiting = false});
+
+  final int? ms;
+
+  /// Accounts are connected, but none of their games are here yet.
+  final bool waiting;
+
+  @override
+  Widget build(BuildContext context) {
+    final synced = (ms ?? 0) > 0;
+    final relative =
+        !synced && waiting ? 'Not downloaded' : _formatRelativeSync(ms);
+    final exact = synced ? _formatDate(ms) : '';
     return DesktopTooltip(
       message: exact == relative ? '' : exact,
       child: Text(
@@ -1511,29 +1631,27 @@ class _ChessEverLibraryMatches extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
-          child: Text(
-            'From ChessEver',
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontWeight: FontWeight.w800,
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: context.chessColors.divider),
             ),
           ),
+          child: const _TableHeaderLabel('From ChessEver'),
         ),
         Expanded(
           child: DesktopScrollHost(
-            child: ListView.separated(
+            child: ListView.builder(
               itemCount: players.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final player = players[index];
-                return _ChessEverPlayerResult(
+                return _ChessEverPlayerMatch(
                   player: player,
-                  action: DesktopDialogButton(
+                  action: DesktopToolbarPillButton(
                     label: 'Add & connect',
                     icon: Icons.add_link_outlined,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress: onAdd == null ? null : () => onAdd!(player),
                   ),
                 );
@@ -1628,10 +1746,10 @@ class _PlayerSourceRail extends ConsumerWidget {
         children: [
           _WorkspaceSectionHeading(
             title: 'Connected accounts',
-            action: DesktopDialogButton(
+            action: DesktopToolbarPillButton(
               label: 'Add account',
               icon: Icons.add_rounded,
-              tone: DesktopDialogButtonTone.primary,
+              tone: DesktopToolbarPillTone.primary,
               onPress:
                   () => unawaited(_showAddAccountChoiceDialog(context, ref)),
             ),
@@ -1746,7 +1864,7 @@ class _ProfileHeader extends ConsumerWidget {
       if (country.isNotEmpty) country.toUpperCase(),
       if (fide.isNotEmpty) 'FIDE $fide',
       for (final m in metrics) m.text,
-    ].join('   ·   ');
+    ].join('  ·  ');
     final identity = Row(
       children: [
         if (onBack != null) ...[
@@ -1757,8 +1875,8 @@ class _ProfileHeader extends ConsumerWidget {
           ),
           const SizedBox(width: 14),
         ],
-        _PlayerAvatar(player: player, size: 44),
-        const SizedBox(width: 12),
+        _PlayerAvatar(player: player, size: 52),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1777,15 +1895,16 @@ class _ProfileHeader extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.chessColors.foreground,
-                        fontSize: 20,
+                        fontSize: 24,
+                        height: 1.2,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.45,
+                        letterSpacing: -0.5,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               Row(
                 children: [
                   if (country.isNotEmpty) ...[
@@ -2175,49 +2294,166 @@ class _SourcePreviewLines extends ConsumerWidget {
     } else {
       preview = playerSourcePreviewFor(account);
     }
-    final headline =
-        preview == null ? fallback : playerSourcePreviewHeadline(preview);
-    if (headline == null) return const SizedBox.shrink();
-    final details = <String>[
-      if (preview != null) ...[
-        if (playerSourcePreviewBreakdown(preview) case final line?) line,
-        if (playerSourcePreviewPeak(preview) case final line?) line,
-        if (playerSourcePreviewOpenings(preview) case final line?) line,
-      ],
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    if (preview == null || preview.isEmpty) {
+      final headline =
+          preview == null ? fallback : playerSourcePreviewHeadline(preview);
+      if (headline == null) return const SizedBox.shrink();
+      return Text(
+        headline,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: _sourceCountStyle(context),
+      );
+    }
+    final details = [
+      if (playerSourcePreviewPeak(preview) case final line?) line,
+      if (playerSourcePreviewOpenings(preview) case final line?) line,
+    ].join('   ·   ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(
+            text:
+                '${preview.estimate ? 'About ' : ''}'
+                '${playerSourceGameCountLabel(preview.games!)}',
+            children: [
+              if (preview.sinceYear case final year?)
+                TextSpan(
+                  text: '   since $year',
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0,
+                  ),
+                ),
+            ],
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: _sourceCountStyle(context),
+        ),
+        if (preview.byTimeControl.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _TimeControlMix(games: preview.byTimeControl),
+        ],
+        if (details.isNotEmpty) ...[
+          const SizedBox(height: 8),
           Text(
-            headline,
+            details,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.chessColors.foreground,
+              color: context.chessColors.hint,
               fontSize: 12,
-              fontWeight: FontWeight.w700,
-              fontFeatures: [FontFeature.tabularFigures()],
+              height: 1.4,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          for (final line in details)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(
-                line,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.chessColors.hint,
-                  fontSize: 11,
-                  height: 1.3,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
+        ],
+      ],
+    );
+  }
+}
+
+/// How many games a source holds: the one number its row is read for.
+TextStyle _sourceCountStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
+  fontSize: 17,
+  height: 1.25,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -0.2,
+  fontFeatures: const [FontFeature.tabularFigures()],
+);
+
+/// What a source's games are made of: one bar split by time control, faster
+/// games brighter, with each share named and counted under it.
+class _TimeControlMix extends StatelessWidget {
+  const _TimeControlMix({required this.games});
+
+  final List<(String, int)> games;
+
+  /// One hue by speed, so a time control looks the same on every source.
+  static double _strength(String label) => switch (label) {
+    'Bullet' => 1,
+    'Blitz' => 0.74,
+    'Rapid' => 0.5,
+    'Classical' => 0.32,
+    _ => 0.2,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    Color colorOf(String label) =>
+        context.chessColors.accent.withValues(alpha: _strength(label));
+    final total = games.fold<int>(0, (sum, entry) => sum + entry.$2);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: SizedBox(
+              height: 6,
+              child: Row(
+                spacing: 2,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (label, count) in games)
+                    Expanded(
+                      // A sliver still shows at one part in a hundred.
+                      flex: math.max(count, (total / 100).ceil()),
+                      child: ColoredBox(color: colorOf(label)),
+                    ),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            for (final (label, count) in games)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colorOf(label),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text.rich(
+                    TextSpan(
+                      text: '$label ',
+                      children: [
+                        TextSpan(
+                          text: _formatInt(count),
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
+                          ),
+                        ),
+                      ],
+                    ),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -2312,22 +2548,38 @@ class _AccountRow extends StatelessWidget {
       children: [
         if (connected) ...[
           if (downloaded) ...[
-            Text(
-              current.gameCount == current.effectiveAvailableGameCount
-                  ? playerSourceGameCountLabel(current.gameCount)
-                  : playerWorkspaceAccountGamesLabel(current),
-              style: detail.copyWith(
-                fontWeight: FontWeight.w600,
-                color: context.chessColors.foreground,
+            Text.rich(
+              TextSpan(
+                text:
+                    current.gameCount == current.effectiveAvailableGameCount
+                        ? playerSourceGameCountLabel(current.gameCount)
+                        : playerWorkspaceAccountGamesLabel(current),
+                children: [
+                  if (current.lastSyncAtMs != null)
+                    TextSpan(
+                      text:
+                          '   synced ${_formatRelativeSync(current.lastSyncAtMs).toLowerCase()}',
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                ],
               ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: _sourceCountStyle(context),
             ),
-            if (current.lastSyncAtMs != null)
-              Text(
-                'Last sync  ${_formatDate(current.lastSyncAtMs)}',
-                style: detail,
-              ),
             if (!working && playerWorkspaceShowsIdleDownloadProgress(current))
-              _DownloadProgress(account: current),
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 2),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: _DownloadProgress(account: current),
+                ),
+              ),
           ] else if (!working)
             _SourcePreviewLines(
               account: current,
@@ -2337,12 +2589,22 @@ class _AccountRow extends StatelessWidget {
                       ? '${playerSourceGameCountLabel(current.effectiveAvailableGameCount)} available'
                       : null,
             ),
-          if (online)
-            Text(
-              current.downloadPreferences.describe(
-                dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
+          // The download page names the options only once they leave
+          // something out; Accounts, where they are kept, always does.
+          if (online &&
+              (current.downloadPreferences.isFiltered ||
+                  (actions != null && (!working || downloaded))))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                current.downloadPreferences.describe(
+                  dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
+                ),
+                style: detail.copyWith(
+                  fontSize: 12,
+                  color: context.chessColors.hint,
+                ),
               ),
-              style: detail,
             ),
           if (online &&
               current.downloadPreferences !=
@@ -2350,50 +2612,57 @@ class _AccountRow extends StatelessWidget {
               current.pgnPath != null)
             Text('New options apply on the next download.', style: detail),
           if (actions != null && current.ratings.isNotEmpty)
-            Wrap(
-              spacing: 14,
-              runSpacing: 4,
-              children: [
-                for (final rating in current.ratings.entries.take(8))
-                  Text('${rating.key}  ${rating.value}', style: detail),
-              ],
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  for (final rating in current.ratings.entries.take(8))
+                    _InlineRatingFact(
+                      rating: _RatingFact(
+                        label: rating.key,
+                        value: rating.value,
+                      ),
+                    ),
+                ],
+              ),
             ),
         ],
       ],
     );
+    final (actionLabel, actionIcon) = switch ((connected, downloaded)) {
+      _ when manual => (
+        connected ? 'Import more PGN' : 'Import PGN',
+        Icons.note_add_outlined,
+      ),
+      (false, _) => ('Add account', Icons.add_rounded),
+      (true, true) => ('Sync new games', Icons.sync_rounded),
+      (true, false) => ('Download games', Icons.download_rounded),
+    };
+    final onAction =
+        manual || !connected ? () => actions!.onAddAccount(source) : onDownload;
     final controls = Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
       runSpacing: 4,
       children: [
         if (!working)
-          DesktopDialogButton(
-            key: !connected ? ValueKey('connect-${source.name}') : null,
-            label:
-                manual
-                    ? (connected ? 'Import more PGN' : 'Import PGN')
-                    : !connected
-                    ? 'Add account'
-                    : downloaded
-                    ? 'Sync new games'
-                    : 'Download games',
-            icon:
-                manual
-                    ? Icons.note_add_outlined
-                    : !connected
-                    ? Icons.add_rounded
-                    : downloaded
-                    ? Icons.sync_rounded
-                    : Icons.download_rounded,
-            tone:
-                connected && !downloaded
-                    ? DesktopDialogButtonTone.primary
-                    : DesktopDialogButtonTone.ghost,
-            onPress:
-                manual || !connected
-                    ? () => actions!.onAddAccount(source)
-                    : onDownload,
-          ),
+          if (connected && !downloaded)
+            DesktopToolbarPillButton(
+              label: actionLabel,
+              icon: actionIcon,
+              tone: DesktopToolbarPillTone.primary,
+              onPress: onAction,
+            )
+          else
+            DesktopDialogButton(
+              key: !connected ? ValueKey('connect-${source.name}') : null,
+              label: actionLabel,
+              icon: actionIcon,
+              tone: DesktopDialogButtonTone.ghost,
+              onPress: onAction,
+            ),
         if (actions != null) ...[
           if (connected && !working) ...[
             const SizedBox(width: 8),
@@ -2443,87 +2712,112 @@ class _AccountRow extends StatelessWidget {
         ],
       ],
     );
+    Widget progress({required double topGap}) => _SourceImportProgress(
+      account: current,
+      topGap: topGap,
+      fallback:
+          operation == null
+              ? null
+              : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _OperationProgress(operation: operation!),
+                  if (showNotice) ...[
+                    const SizedBox(height: 7),
+                    Text(
+                      playerWorkspaceLichessDownloadNotice(current, operation!),
+                      style: detail,
+                    ),
+                  ],
+                  if (onCancel != null)
+                    DesktopDialogButton(
+                      label: 'Stop',
+                      icon: Icons.stop_rounded,
+                      tone: DesktopDialogButtonTone.ghost,
+                      onPress: onCancel,
+                    ),
+                ],
+              ),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 20),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 660) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    identity,
-                    if (connected)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: info,
-                      ),
-                    if (!working)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: controls,
-                      ),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(flex: 4, child: identity),
-                  const SizedBox(width: 16),
-                  Expanded(flex: 5, child: info),
-                  const SizedBox(width: 16),
-                  SizedBox(
-                    width: 284,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: controls,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          _SourceImportProgress(
-            account: current,
-            topGap: 12,
-            fallback:
-                operation == null
-                    ? null
-                    : Column(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 660;
+          // A first download has nothing else to show, so its progress takes
+          // the place of the numbers it replaces.
+          final beside = !narrow && working && !downloaded;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Builder(
+                builder: (context) {
+                  if (beside) {
+                    final share = (constraints.maxWidth - 316) / 9;
+                    return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _OperationProgress(operation: operation!),
-                        if (showNotice) ...[
-                          const SizedBox(height: 7),
-                          Text(
-                            playerWorkspaceLichessDownloadNotice(
-                              current,
-                              operation!,
-                            ),
-                            style: detail,
+                        SizedBox(width: share * 4, child: identity),
+                        const SizedBox(width: 16),
+                        Expanded(child: progress(topGap: 0)),
+                      ],
+                    );
+                  }
+                  if (narrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        identity,
+                        if (connected)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: info,
                           ),
-                        ],
-                        if (onCancel != null)
-                          DesktopDialogButton(
-                            label: 'Stop',
-                            icon: Icons.stop_rounded,
-                            tone: DesktopDialogButtonTone.ghost,
-                            onPress: onCancel,
+                        if (!working)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: controls,
                           ),
                       ],
-                    ),
-          ),
-          if (!working && current?.error != null)
-            Text(
-              current!.error!,
-              style: TextStyle(color: context.chessColors.error, fontSize: 13),
-            ),
-        ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(flex: 4, child: identity),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 5, child: info),
+                      const SizedBox(width: 16),
+                      SizedBox(
+                        width: 284,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: controls,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              if (!beside)
+                Padding(
+                  // Under the account's name, not under its mark.
+                  padding: const EdgeInsets.only(left: 42),
+                  child: progress(topGap: 12),
+                ),
+              if (!working && current?.error != null)
+                Text(
+                  current!.error!,
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 13,
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -3152,6 +3446,22 @@ class _DownloadGamesView extends ConsumerWidget {
     final active = accounts.any(
       (a) => _operationForAccount(operations, a) != null,
     );
+    if (accounts.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(PageGrid.space6),
+        child: _SourcesEmpty(
+          title: 'Add games to this profile',
+          body:
+              'Connect an account or import a PGN to see openings, results and ratings.',
+          action: DesktopToolbarPillButton(
+            label: 'Go to Accounts',
+            icon: Icons.arrow_forward_rounded,
+            tone: DesktopToolbarPillTone.primary,
+            onPress: onGoToAccounts,
+          ),
+        ),
+      );
+    }
     return DesktopScrollHost(
       child: ListView(
         padding: EdgeInsets.fromLTRB(
@@ -3162,25 +3472,15 @@ class _DownloadGamesView extends ConsumerWidget {
         ),
         children: [
           _WorkspaceSectionHeading(
-            title:
-                active
-                    ? 'Downloading games'
-                    : accounts.isEmpty
-                    ? 'Add games to this profile'
-                    : 'Choose games to download',
+            title: active ? 'Downloading games' : 'Choose games to download',
             description:
                 active
                     ? 'Games will appear here as soon as they’re ready.'
-                    : accounts.isEmpty
-                    ? 'Connect an account or import a PGN to see openings, results and ratings.'
                     : 'Download games to see openings, results and ratings on this device.',
             action: DesktopDialogButton(
-              label: accounts.isEmpty ? 'Go to Accounts' : 'Manage accounts',
-              tone:
-                  accounts.isEmpty
-                      ? DesktopDialogButtonTone.primary
-                      : DesktopDialogButtonTone.ghost,
+              label: 'Manage accounts',
               icon: Icons.arrow_forward_rounded,
+              tone: DesktopDialogButtonTone.ghost,
               onPress: onGoToAccounts,
             ),
           ),
@@ -3641,11 +3941,11 @@ class _BuildTreeTab extends HookConsumerWidget {
                           ),
                       ],
                     )
-                    : DesktopDialogButton(
+                    : DesktopToolbarPillButton(
                       label: 'Go to Accounts',
                       icon: Icons.arrow_forward_rounded,
                       onPress: onGoToAccounts,
-                      tone: DesktopDialogButtonTone.primary,
+                      tone: DesktopToolbarPillTone.primary,
                     ),
           ),
           if (hasAnyGames) ...targets,
@@ -3989,10 +4289,10 @@ class _InlineEmpty extends StatelessWidget {
             final action =
                 actionLabel == null
                     ? null
-                    : DesktopDialogButton(
+                    : DesktopToolbarPillButton(
                       label: actionLabel!,
                       icon: Icons.arrow_forward_rounded,
-                      tone: DesktopDialogButtonTone.primary,
+                      tone: DesktopToolbarPillTone.primary,
                       onPress: onAction,
                     );
 
@@ -4136,9 +4436,9 @@ String? _tempoIconAssetForLabel(String label) {
     return PngAsset.classicalIcon;
   }
   if (normalized.contains('rapid')) return PngAsset.rapidIcon;
-  if (normalized.contains('blitz') || normalized.contains('bullet')) {
-    return PngAsset.blitzIcon;
-  }
+  if (normalized.contains('ultra')) return PngAsset.ultraBulletIcon;
+  if (normalized.contains('bullet')) return PngAsset.bulletIcon;
+  if (normalized.contains('blitz')) return PngAsset.blitzIcon;
   return null;
 }
 
@@ -4184,13 +4484,13 @@ class _InlineRatingFact extends StatelessWidget {
         _TempoIcon(label: rating.label, size: 13),
         const SizedBox(width: 4),
         Text(
-          '${rating.value} ${rating.label}',
+          '${rating.label} ${rating.value}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: context.chessColors.secondary,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
             height: 1.2,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
@@ -5001,6 +5301,17 @@ Future<void> _showManualPgnDialog(BuildContext context, WidgetRef ref) {
   );
 }
 
+/// forui paints a dialog in the page's own colour, darker than the dimmed page
+/// behind it. The panel colour and a hairline give it an edge.
+FDialogStyle _prepDialogStyle(BuildContext context, FDialogStyle style) =>
+    style.copyWith(
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: context.chessColors.divider),
+      ),
+    );
+
 class _AddAccountChoiceDialog extends StatelessWidget {
   const _AddAccountChoiceDialog({
     required this.animation,
@@ -5022,6 +5333,7 @@ class _AddAccountChoiceDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (context, _) {
@@ -5035,7 +5347,7 @@ class _AddAccountChoiceDialog extends StatelessWidget {
                 style: TextStyle(
                   color: context.chessColors.foreground,
                   fontSize: 18,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 8),
@@ -5233,6 +5545,7 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
       builder: (context, _) {
@@ -5255,7 +5568,7 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5310,10 +5623,10 @@ class _ManualPgnDialogState extends State<_ManualPgnDialog> {
                     onPress:
                         _working ? null : () => Navigator.of(context).pop(),
                   ),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label: _working ? 'Importing' : 'Import pasted PGN',
                     icon: Icons.note_add_outlined,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress:
                         !_working && _pgnController.text.trim().isNotEmpty
                             ? () => unawaited(_submitPgn())
@@ -5348,6 +5661,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
             ? 'Remove ${source.label}'
             : 'Remove ${currentAccount.sourceIdentityLine}';
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 430),
       builder: (context, _) {
@@ -5366,7 +5680,7 @@ class _ConfirmRemoveAccountDialog extends StatelessWidget {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5430,6 +5744,7 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
             ? account.displayName!.trim()
             : account.username.trim();
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 450),
       builder: (context, _) {
@@ -5448,7 +5763,7 @@ class _ConfirmReinstallAccountDialog extends StatelessWidget {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5550,8 +5865,9 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: const BoxConstraints(maxWidth: 480),
       builder: (context, _) {
         return _PrepDialogBody(
           child: Column(
@@ -5572,7 +5888,7 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5605,10 +5921,10 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
                         _working ? null : () => Navigator.of(context).pop(),
                   ),
                   const SizedBox(width: 8),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label: _working ? 'Renaming' : 'Rename',
                     icon: Icons.check_rounded,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress:
                         !_working && _controller.text.trim().isNotEmpty
                             ? () => unawaited(_submit())
@@ -5636,6 +5952,7 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: animation,
       constraints: const BoxConstraints(maxWidth: 450),
       builder: (context, _) {
@@ -5660,7 +5977,7 @@ class _ConfirmRemovePlayerDialog extends StatelessWidget {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5768,8 +6085,9 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
   @override
   Widget build(BuildContext context) {
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: const BoxConstraints(maxWidth: 480),
       builder: (context, _) {
         return _PrepDialogBody(
           child: Column(
@@ -5786,7 +6104,7 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -5819,13 +6137,13 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
                         _working ? null : () => Navigator.of(context).pop(),
                   ),
                   const SizedBox(width: 8),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label:
                         _working
                             ? 'Working'
                             : (widget.submitLabel ?? 'Connect'),
                     icon: widget.submitIcon,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress:
                         !_working && _controller.text.trim().isNotEmpty
                             ? () => unawaited(_submit())
@@ -6006,6 +6324,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
     final okCount = _okCount;
     final canSubmit = okCount > 0 && !_anyValidating && !_saving;
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (context, _) {
@@ -6069,7 +6388,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                     onPress: _saving ? null : () => Navigator.of(context).pop(),
                   ),
                   const SizedBox(width: 8),
-                  DesktopDialogButton(
+                  DesktopToolbarPillButton(
                     label:
                         _saving
                             ? 'Connecting'
@@ -6079,7 +6398,7 @@ class _ConnectAccountsDialogState extends State<_ConnectAccountsDialog> {
                                 : 'Add $okCount usernames')
                             : 'Add usernames',
                     icon: Icons.add_link_outlined,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress: canSubmit ? () => unawaited(_submit()) : null,
                   ),
                 ],
@@ -6871,6 +7190,7 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
     );
     final lockedFideId = _lockedFideId;
     return FDialog.raw(
+      style: (style) => _prepDialogStyle(context, style),
       animation: widget.animation,
       constraints: const BoxConstraints(maxWidth: 620, maxHeight: 640),
       builder: (context, _) {
@@ -6893,7 +7213,7 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 18,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -6990,13 +7310,11 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                               );
                             }
                             return DesktopScrollHost(
-                              child: ListView.separated(
+                              child: ListView.builder(
                                 itemCount: players.length,
-                                separatorBuilder:
-                                    (_, __) => const SizedBox(height: 8),
                                 itemBuilder: (context, index) {
                                   final player = players[index];
-                                  return _ChessEverPlayerResult(
+                                  return _ChessEverPlayerMatch(
                                     player: player,
                                     onTap:
                                         () => unawaited(_addChessEver(player)),
@@ -7038,10 +7356,10 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
                               : null,
                     ),
                     if (widget.offerConnect) ...[
-                      DesktopDialogButton(
+                      DesktopToolbarPillButton(
                         label: 'Add & connect',
                         icon: Icons.add_link_outlined,
-                        tone: DesktopDialogButtonTone.primary,
+                        tone: DesktopToolbarPillTone.primary,
                         tooltip:
                             'Add this player, then connect lichess.org / '
                             'chess.com usernames',
@@ -7064,75 +7382,79 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
   }
 }
 
-class _ChessEverPlayerResult extends StatelessWidget {
-  const _ChessEverPlayerResult({required this.player, this.onTap, this.action});
+/// A ChessEver match in the Players list, on the same grid as a saved player.
+class _ChessEverPlayerMatch extends StatelessWidget {
+  const _ChessEverPlayerMatch({required this.player, this.action, this.onTap});
 
   final GamebasePlayer player;
-  final VoidCallback? onTap;
   final Widget? action;
+
+  /// Picks the player when the row has no button of its own.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: context.chessColors.hover.withValues(alpha: 0.72),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: context.chessColors.divider),
-        ),
-        child: Row(
-          children: [
-            _FidePhotoAvatar(
-              fideId: int.tryParse(player.fideId.trim()),
-              initials: _initials(player.displayName),
-              size: 34,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    player.titleAndName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${player.fed} · FIDE ${player.fideId}',
-                    style: TextStyle(
-                      color: context.chessColors.muted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (player.highestRating != null)
-              Text(
-                player.highestRating!.toString(),
-                style: TextStyle(
-                  color: context.chessColors.accent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            if (action case final button?) ...[
-              const SizedBox(width: 12),
-              button,
-            ],
-          ],
-        ),
+    final title = player.title?.trim() ?? '';
+    final country = player.fed.trim();
+    final fide = player.fideId.trim();
+    final rating = player.highestRating;
+    final row = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
+      child: Row(
+        children: [
+          _FidePhotoAvatar(
+            fideId: int.tryParse(fide),
+            initials: _initials(player.displayName),
+            size: 42,
+            borderRadius: 21,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (title.isNotEmpty) ...[
+                      DesktopPlayerTitleChip(title: title, compact: true),
+                      const SizedBox(width: 7),
+                    ],
+                    Flexible(
+                      child: Text(
+                        player.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                _IdentityFacets(
+                  country: country,
+                  rating: rating == null ? null : '$rating',
+                  fideId: fide,
+                ),
+              ],
+            ),
+          ),
+          if (action case final action?) ...[const SizedBox(width: 12), action],
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return DesktopTappable(
+      onPress: onTap,
+      semanticsLabel: 'Add ${player.titleAndName}',
+      hoverColor: context.chessColors.hover,
+      child: row,
     );
   }
 }

@@ -8,6 +8,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart'
+    show openDesktopWebLocation;
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/providers/group_event_category.dart' as ge;
 import 'package:chessever/web/web_url_sync.dart';
 
@@ -76,4 +79,27 @@ void main() {
       ge.GroupEventCategory.forYou,
     );
   });
+
+  // Keep settings navigation outside the event suite's limited history.
+  test(
+    'referral and points tabs preserve Settings in browser history',
+    () async {
+      history.replaceState(null, '', '/app/settings');
+      await WebUrlSync.start(container);
+      for (final url in ['/app/referrals', '/app/points']) {
+        expect(await openDesktopWebLocation(Uri.parse(url), container), isTrue);
+        await flush();
+        expect(path(), url);
+      }
+      await traverse(() => history.back());
+      expect(path(), '/app/referrals');
+      await traverse(() => history.back());
+      expect(path(), '/app/settings');
+      await traverse(() => history.forward());
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.referrals,
+      );
+    },
+  );
 }

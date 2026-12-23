@@ -5,3 +5,5 @@ SharedAuthCookieJar? sharedAuthCookieJar() => null;
 
 /// Native builds have no page visibility to follow.
 void onPageShown(void Function() callback) {}
+
+String? takeFriendSession() => null;

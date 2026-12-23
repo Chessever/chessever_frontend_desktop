@@ -115,6 +115,11 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
+  const friend = /^\/r\/([2-9a-hj-km-np-z]{8}|[a-f0-9]{32})\/?$/.exec(path);
+  if (friend && ['GET', 'HEAD'].includes(request.method)) {
+    return env.RANKINGS_SITE.fetch(new Request(
+      url.origin + '/api/friends/click?code=' + friend[1], request));
+  }
   const moved = APEX_REDIRECTS.get(path.replace(/\/$/, ''));
   if (moved && (request.method === 'GET' || request.method === 'HEAD')) {
     return new Response(null, { status: 301, headers: { Location: moved + url.search } });
@@ -507,6 +512,11 @@ function missingBuildAsset() {
 async function serveAsset(request, env, documentPath) {
   const path = new URL(request.url).pathname;
   if (path.startsWith(BR_PREFIX)) return missingBuildAsset();
+  // Off switch for the shader preparation (web/shader-prep), as a Worker secret
+  // so that it needs no build: docs/agents/web.md.
+  if (path === '/shader-prep/list.json' && env.SHADER_PREP === 'off') {
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
   const boot = isBootAsset(path);
   const variant = boot && await brotliVariant(request, env.ASSETS);
   const asset = variant || await env.ASSETS.fetch(request);

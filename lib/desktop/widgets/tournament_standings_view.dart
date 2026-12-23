@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
@@ -530,6 +531,24 @@ String _resultForPlayer(GameStatus status, bool playedWhite) {
   };
 }
 
+/// Finds players in the standings table of [tabId]. The text is kept with the
+/// tab, so it survives a trip to a game and back.
+DesktopSearchField standingsFilterField(
+  WidgetRef ref,
+  String tabId,
+  TextEditingController controller, {
+  FocusNode? focusNode,
+}) {
+  final query = tournamentDetailStandingsSearchByTabIdProvider(tabId).notifier;
+  return DesktopSearchField(
+    controller: controller,
+    focusNode: focusNode,
+    hintText: 'Find a player',
+    onChanged: (text) => ref.read(query).state = text,
+    onClear: () => ref.read(query).state = '',
+  );
+}
+
 /// Standings sub-view of the Tournament Detail.
 ///
 /// Uses [playerTourScreenProvider] to surface the ranked desktop standings with
@@ -545,7 +564,11 @@ class TournamentStandingsView extends HookConsumerWidget {
     this.compact = false,
     this.eventSearch,
     this.phoneQuery,
+    this.showFilter = true,
   });
+
+  /// False when the page's own header holds [standingsFilterField].
+  final bool showFilter;
 
   final String tabId;
   final String tournamentId;
@@ -668,30 +691,12 @@ class TournamentStandingsView extends HookConsumerWidget {
             tourId: selectedTourId,
             sections: sections,
           ),
-        if (!phoneList)
+        if (!phoneList && showFilter)
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-            child: DesktopSearchField(
-              controller: searchController,
-              hintText: 'Filter standings (player, title, federation)',
-              onChanged:
-                  (v) =>
-                      ref
-                          .read(
-                            tournamentDetailStandingsSearchByTabIdProvider(
-                              tabId,
-                            ).notifier,
-                          )
-                          .state = v,
-              onClear:
-                  () =>
-                      ref
-                          .read(
-                            tournamentDetailStandingsSearchByTabIdProvider(
-                              tabId,
-                            ).notifier,
-                          )
-                          .state = '',
+            padding: PageGrid.sides(context, top: 12, bottom: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: standingsFilterField(ref, tabId, searchController),
             ),
           ),
         Expanded(
@@ -836,7 +841,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                     'tournament-detail-standings:$tabId',
                   ),
                   physics: const DesktopScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  padding: PageGrid.sides(context, top: 8, bottom: 24),
                   itemCount: filtered.length + 1,
                   separatorBuilder:
                       (_, i) => Divider(

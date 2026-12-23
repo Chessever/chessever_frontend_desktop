@@ -320,7 +320,7 @@ class SiteDownloadChoices extends StatelessWidget {
     };
     return LayoutBuilder(
       builder: (context, box) {
-        final inset = PageGrid.inset(box.maxWidth);
+        final inset = PageGrid.marketingInset(box.maxWidth);
         final width = box.maxWidth - 2 * inset;
         final mobile = _stack([
           _cardTitle(context, 'Mobile apps', size: 20),

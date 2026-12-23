@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -22,14 +25,18 @@ class CollapsedHeaderBar extends StatelessWidget {
     this.searchFocus,
     this.searchTooltip = 'Search',
     this.height = defaultHeight,
-    this.horizontalPadding = 24,
+    this.horizontalPadding,
     this.titleMaxWidth = 320,
     this.trailingMinWidth = 0,
     this.revealLabel = 'Show full header',
     this.scrollNavigation = true,
+    this.color,
   });
 
   static const double defaultHeight = 56;
+
+  /// The bar's fill, when the page's header has one of its own.
+  final Color? color;
 
   final String title;
 
@@ -48,7 +55,9 @@ class CollapsedHeaderBar extends StatelessWidget {
   final String searchTooltip;
 
   final double height;
-  final double horizontalPadding;
+
+  /// The page's side inset; by default the page grid's.
+  final double? horizontalPadding;
   final double titleMaxWidth;
 
   /// Below this bar width [trailing] is left to the full header.
@@ -83,11 +92,15 @@ class CollapsedHeaderBar extends StatelessWidget {
     // last tab stays in view. The reveal button still brings the header back.
     final phoneTabs = navigation != null && isCompactWebLayout(context);
     final artworkOnly = phoneTabs && leading != null;
+    final phone = isCompactWebLayout(context);
+    final side = horizontalPadding ?? (phone ? 24.0 : PageGrid.gutter);
+    // The title's button pads it by 4; the title itself sits on the grid.
+    final start = phone ? side : math.max(0.0, side - 4);
     return Container(
       height: height,
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      padding: EdgeInsets.fromLTRB(start, 0, side, 0),
       decoration: BoxDecoration(
-        color: context.chessColors.background,
+        color: color ?? context.chessColors.background,
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: LayoutBuilder(
@@ -121,12 +134,13 @@ class CollapsedHeaderBar extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: !scrollNavigation
-                        ? navigation!
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: navigation,
-                          ),
+                    child:
+                        !scrollNavigation
+                            ? navigation!
+                            : SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: navigation,
+                            ),
                   ),
                 )
               else if (navigation == null)
@@ -139,27 +153,29 @@ class CollapsedHeaderBar extends StatelessWidget {
               else ...[
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: bounds.maxWidth >= 900
-                        ? titleMaxWidth
-                        : bounds.maxWidth * .32,
+                    maxWidth:
+                        bounds.maxWidth >= 900
+                            ? titleMaxWidth
+                            : bounds.maxWidth * .32,
                   ),
                   child: identity,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: !scrollNavigation
-                      ? navigation!
-                      : Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: ScrollEdgeArrows(
-                            axis: Axis.horizontal,
-                            shrinkWrap: true,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: navigation,
+                  child:
+                      !scrollNavigation
+                          ? navigation!
+                          : Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: ScrollEdgeArrows(
+                              axis: Axis.horizontal,
+                              shrinkWrap: true,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: navigation,
+                              ),
                             ),
                           ),
-                        ),
                 ),
               ],
               if (bounds.maxWidth >= trailingMinWidth)

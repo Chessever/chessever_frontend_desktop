@@ -57,6 +57,8 @@ void main() {
     for (final entry
         in {
           '/app/settings': TabKind.settings,
+          '/app/referrals': TabKind.referrals,
+          '/app/points': TabKind.points,
           '/app/settings/board': TabKind.boardSettings,
           '/app/settings/engine': TabKind.settings,
           '/broadcast/settings': TabKind.settings,
@@ -176,6 +178,8 @@ void main() {
       '/rankings',
 
       '/app/profile',
+      '/app/referrals',
+      '/app/points',
       '/play',
       '/app/settings',
       '/app/settings/board',

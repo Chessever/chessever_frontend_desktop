@@ -1,7 +1,8 @@
 @TestOn('browser')
 library;
 
-// test-bundle: alone (Chrome keeps 50 history entries per page, and this uses most)
+// test-bundle: alone (Chrome ignores history calls after 200 in ten seconds on one page)
+// This file comes close to that: put new history tests in another file.
 
 import 'dart:ui' show Size;
 

@@ -1,12 +1,14 @@
 import 'dart:math' show pi;
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
     show scrollHoverSuppressed;
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -16,8 +18,8 @@ import 'package:chessever/desktop/widgets/live_indicator.dart';
 /// Tournament Detail's Games sub-view.
 ///
 /// Mirrors mobile's `RoundHeader` semantics — tap to collapse/expand, compact
-/// round name + datetime on one line, chevron on the right — retuned for
-/// desktop visuals (denser padding and quiet outline border).
+/// round name + datetime on one line, chevron on the right. A desktop page sets
+/// it as a plain heading over its boards: the boards are the cards here.
 class RoundHeaderCard extends StatefulWidget {
   const RoundHeaderCard({
     super.key,
@@ -104,26 +106,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
         ),
       );
     }
-    final titleText = Text(
-      widget.round.name,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: context.chessColors.foreground,
-        fontSize: 13.5,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-    final dateText = Text(
-      '· $date',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: context.chessColors.secondary,
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-      ),
-    );
+    final colors = context.chessColors;
+    final time = roundHeadingTime(widget.round.startsAt);
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
@@ -150,59 +134,88 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
           onTapDown: (_) => setState(() => _pressed = true),
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color:
-                  widget.selected
-                      ? context.chessColors.hover
-                      : _pressed
-                      ? context.chessColors.hover
-                      : (_hovered
-                          ? context.chessColors.hover
-                          : context.chessColors.panel),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color:
-                    widget.selected
-                        ? context.chessColors.accent.withValues(alpha: 0.58)
-                        : _pressed
-                        ? context.chessColors.accent.withValues(alpha: 0.55)
-                        : (_hovered
-                            ? context.chessColors.accent.withValues(alpha: 0.3)
-                            : context.chessColors.divider),
-              ),
-            ),
+          child: SizedBox(
+            height: 48,
             child: Row(
               children: [
                 Expanded(
                   child: Row(
                     children: [
-                      Flexible(child: titleText),
-                      if (date.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Flexible(child: dateText),
+                      Flexible(
+                        child: Text(
+                          widget.round.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PageTitleRow.sectionStyle.copyWith(
+                            color: colors.foreground,
+                          ),
+                        ),
+                      ),
+                      if (time.isNotEmpty) ...[
+                        const SizedBox(width: 12),
+                        // Sits on the title's baseline, not its middle.
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            time,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: colors.metadata,
+                              fontSize: 13,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (live) ...[
+                        const SizedBox(width: 12),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 3),
+                          child: LiveIndicator.label(fontSize: 13),
+                        ),
                       ],
                     ],
                   ),
                 ),
-                if (live) const LiveIndicator.label(),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 if (widget.gameCount > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: Text(
-                      widget.gameCount == 1
-                          ? '1 game'
-                          : '${widget.gameCount} games',
-                      style: TextStyle(
-                        color: context.chessColors.secondary,
-                        fontSize: 12,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
+                  Text(
+                    widget.gameCount == 1
+                        ? '1 game'
+                        : '${widget.gameCount} games',
+                    style: TextStyle(
+                      color: colors.metadata,
+                      fontSize: 13,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                RoundDisclosureIcon(expanded: widget.expanded, size: 18),
+                const SizedBox(width: 8),
+                // What a click or Enter does. It lights under the pointer,
+                // and stays lit while the keyboard stands on this round.
+                AnimatedContainer(
+                  duration:
+                      MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : DesktopMotion.feedbackDuration,
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color:
+                        widget.selected
+                            ? colors.accent.withValues(alpha: .14)
+                            : _hovered || _pressed
+                            ? colors.hover
+                            : colors.hover.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: RoundDisclosureIcon(
+                    expanded: widget.expanded,
+                    size: 20,
+                    color: widget.selected ? colors.accent : null,
+                  ),
+                ),
               ],
             ),
           ),
@@ -212,6 +225,32 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
   }
 }
 
+/// When a round starts, as its heading says it: "Today, 15:15", else the day
+/// ("Tue Dec 22, 15:15"), with the year only when it is not this one. In the
+/// reader's time zone.
+String roundHeadingTime(DateTime? startsAt) {
+  if (startsAt == null) return '';
+  final at = startsAt.toLocal();
+  final today = DateTime.now();
+  final clock = DateFormat('HH:mm').format(at);
+  // Calendar days, whatever daylight saving does to their length.
+  final days =
+      DateTime.utc(
+        at.year,
+        at.month,
+        at.day,
+      ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  final day = switch (days) {
+    -1 => 'Yesterday',
+    0 => 'Today',
+    1 => 'Tomorrow',
+    _ => DateFormat(
+      at.year == today.year ? 'EEE MMM d' : 'MMM d, y',
+    ).format(at),
+  };
+  return '$day, $clock';
+}
+
 /// The list can change length immediately without tweening its layout.
 /// Only this fixed-size glyph turns, including on rapid reversals.
 class RoundDisclosureIcon extends StatelessWidget {
@@ -219,10 +258,12 @@ class RoundDisclosureIcon extends StatelessWidget {
     super.key,
     required this.expanded,
     required this.size,
+    this.color,
   });
 
   final bool expanded;
   final double size;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -243,7 +284,7 @@ class RoundDisclosureIcon extends StatelessWidget {
       child: Icon(
         Icons.keyboard_arrow_down_rounded,
         size: size,
-        color: context.chessColors.secondary,
+        color: color ?? context.chessColors.secondary,
       ),
     );
   }

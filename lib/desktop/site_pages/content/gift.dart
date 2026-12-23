@@ -4,7 +4,8 @@ const kGiftPage = SitePageDocument(
   page: SitePage.gift,
   title: 'Give a year of chess.',
   description:
-      'ChessEver Premium for someone you love, delivered by email at the moment you pick.',
+      'ChessEver Premium for someone you love, with a card from you, on the '
+      'morning you choose.',
   blocks: [kGiftFacts],
 );
 

@@ -219,6 +219,8 @@ class _DeterminateFill extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: SizedBox(
                 width: w,
+                // An empty box takes the least height it may: say it.
+                height: height,
                 child: DecoratedBox(
                   decoration: BoxDecoration(color: color, borderRadius: radius),
                 ),
@@ -296,6 +298,7 @@ class _TravellingFillState extends State<_TravellingFill>
         final segment = width * 0.3;
         final bar = SizedBox(
           width: segment,
+          height: constraints.maxHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
@@ -457,11 +460,14 @@ class ImportTaskRow extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
+            // On its own page the line is the row's news, not a caption.
             color:
                 failed
                     ? context.chessColors.error
-                    : context.chessColors.secondary,
-            fontSize: 12,
+                    : showTitle
+                    ? context.chessColors.secondary
+                    : context.chessColors.foreground,
+            fontSize: showTitle ? 12 : 14,
             height: 1.3,
             fontWeight:
                 task.phase.isRunning ? FontWeight.w600 : FontWeight.w500,
@@ -475,13 +481,14 @@ class ImportTaskRow extends StatelessWidget {
               second,
               style: TextStyle(
                 color: context.chessColors.hint,
-                fontSize: 11,
+                fontSize: showTitle ? 11 : 12,
                 height: 1.3,
               ),
             ),
           ),
-        const SizedBox(height: 7),
+        SizedBox(height: showTitle ? 7 : 10),
         ImportStepTrack(
+          height: showTitle ? 3 : 4,
           steps: steps.length,
           current: step.step,
           complete: step.complete,
@@ -506,7 +513,7 @@ class ImportTaskRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.chessColors.hint,
-                        fontSize: 11,
+                        fontSize: showTitle ? 11 : 12,
                         fontFeatures: _kTabular,
                       ),
                     ),

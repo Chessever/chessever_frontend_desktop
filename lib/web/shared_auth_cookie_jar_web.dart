@@ -91,3 +91,12 @@ class _DocumentCookieJar implements SharedAuthCookieJar {
     web.document.cookie = '$name=; Max-Age=0$_attributes';
   }
 }
+
+/// A native reward WebView seeds only its own window. Never fall back to
+/// another user's browser cookie or persist a phone refresh token on disk.
+String? takeFriendSession() {
+  final store = web.window.sessionStorage;
+  final value = store.getItem('friend-session');
+  store.removeItem('friend-session');
+  return value;
+}

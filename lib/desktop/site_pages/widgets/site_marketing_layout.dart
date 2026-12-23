@@ -24,7 +24,7 @@ part 'site_download_pages.dart';
 part 'site_premium_sections.dart';
 
 /// Marks each landing-page section's content box, which sits on the page
-/// grid ([PageGrid.inset]).
+/// grid ([PageGrid.marketingInset]).
 const kSiteSectionBodyKey = ValueKey<String>('site-section-body');
 
 typedef SiteMarketingSection = ({SiteHeading? heading, WidgetBuilder build});
@@ -697,7 +697,8 @@ class _MarketingLayout {
   }
 
   /// One landing-page section on the app's page grid: its content starts
-  /// and ends on the same edges as every other page ([PageGrid.inset]), on
+  /// and ends on the same edges as every other
+  /// marketing page ([PageGrid.marketingInset]), on
   /// the app background, with a rule along those edges below it. A
   /// [measure] keeps a centred reading column narrower than the grid.
   SiteMarketingSection _section(
@@ -711,7 +712,7 @@ class _MarketingLayout {
     build:
         (context) => LayoutBuilder(
           builder: (context, constraints) {
-            final inset = PageGrid.inset(constraints.maxWidth);
+            final inset = PageGrid.marketingInset(constraints.maxWidth);
             // Layouts switch on the pane's width (as the website does), not
             // the content's, so a phone layout never shows on a tablet.
             final width = constraints.maxWidth;

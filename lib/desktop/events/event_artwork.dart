@@ -113,6 +113,27 @@ ResizeImage? _warmBanner(String url) {
   return pending;
 }
 
+/// An event's picture in the wide box of a card: a wide picture fills it, and a
+/// square logo or tall poster is shown whole ([_WholeNarrowPicture]).
+class EventPicture extends StatelessWidget {
+  const EventPicture({super.key, required this.image, this.fit = BoxFit.cover});
+
+  final ImageProvider image;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) => _WholeNarrowPicture(
+    image: image,
+    maxAspect: _WholeNarrowPicture.poster,
+    child: Image(
+      image: image,
+      fit: fit,
+      width: double.infinity,
+      height: double.infinity,
+    ),
+  );
+}
+
 class EventHeroArtwork extends HookWidget {
   const EventHeroArtwork({
     super.key,
@@ -120,12 +141,17 @@ class EventHeroArtwork extends HookWidget {
     required this.width,
     required this.location,
     this.tourImage,
+    this.aspect = 16 / 9,
   });
 
   final String? location;
   final String? image;
   final String? tourImage;
   final double width;
+
+  /// Width over height of the box the picture fills. Broadcast pictures are
+  /// made twice as wide as high.
+  final double aspect;
 
   @override
   Widget build(BuildContext context) {
@@ -151,8 +177,13 @@ class EventHeroArtwork extends HookWidget {
     final missing = EventFallbackArtwork(
       location: location,
       width: width,
-      height: width * 9 / 16,
+      height: width / aspect,
     );
+    // The same picture stands on Home, in the Events list and here.
+    final wholeBelow =
+        aspect < 2
+            ? _WholeNarrowPicture.photograph
+            : _WholeNarrowPicture.poster;
     Widget artwork() {
       if (url == null) return missing;
       final source =
@@ -163,20 +194,27 @@ class EventHeroArtwork extends HookWidget {
       // bridge a catalog update. A previous event's picture must never linger.
       final interim = cached != source ? cached ?? preview : preview;
       final fallback =
-          interim == null ? logo : eventBanner(interim, failed: logo);
+          interim == null
+              ? logo
+              : eventBanner(interim, wholeBelow: wholeBelow, failed: logo);
       return eventBanner(
         source,
+        wholeBelow: wholeBelow,
         loading: fallback,
         failed:
             tour == null || tour == url
                 ? missing
-                : eventBanner(eventBannerImage(tour, target), failed: missing),
+                : eventBanner(
+                  eventBannerImage(tour, target),
+                  wholeBelow: wholeBelow,
+                  failed: missing,
+                ),
       );
     }
 
     return SizedBox(
       width: width,
-      height: width * 9 / 16,
+      height: width / aspect,
       child: ExcludeSemantics(child: artwork()),
     );
   }
@@ -215,7 +253,7 @@ Widget eventBanner(
   errorBuilder: (_, _, _) => failed,
 );
 
-/// The header box is 16:9. Filling it with a square logo or a tall poster cuts
+/// An event's box is wide. Filling it with a square logo or a tall poster cuts
 /// off its name, so a picture clearly less wide than the box is shown whole,
 /// with each side continued in the color of the picture's own top corner.
 /// Any other picture stays [child], the plain cropped image.
@@ -230,6 +268,10 @@ class _WholeNarrowPicture extends StatefulWidget {
 
   /// Below a 4:3 photograph, which looks better filling the box.
   static const photograph = 1.3;
+
+  /// In a box twice as wide as high, where only a 3:2 flag or photograph and
+  /// anything wider still fills it.
+  static const poster = 1.45;
 
   final ImageProvider image;
   final double maxAspect;

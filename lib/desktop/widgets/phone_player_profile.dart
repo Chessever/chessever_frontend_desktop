@@ -97,6 +97,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
     final federation =
         (profile?.federation ?? _account?.federation)?.trim() ?? '';
     final birthday = profile?.birthday?.trim() ?? '';
+    final lifespan = profile?.lifespan;
     final name =
         _account?.playerName ?? _Header._formatDisplayName(profile!.name);
     final identity = Column(
@@ -209,6 +210,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
             profile != null &&
             (profile.hasFideId ||
                 birthday.isNotEmpty ||
+                lifespan != null ||
                 profile.accounts.isNotEmpty))
           Padding(
             padding: EdgeInsets.only(
@@ -223,7 +225,10 @@ class _PhonePlayerHeader extends ConsumerWidget {
               children: [
                 if (profile.hasFideId)
                   _HeaderMeta(label: 'FIDE ID ${profile.fideId}'),
-                if (birthday.isNotEmpty) _HeaderMeta(label: 'Born $birthday'),
+                if (lifespan != null)
+                  _HeaderMeta(label: lifespan)
+                else if (birthday.isNotEmpty)
+                  _HeaderMeta(label: 'Born $birthday'),
                 if (profile.accounts.isNotEmpty)
                   PlayerLinksButton(name: name, accounts: profile.accounts),
               ],

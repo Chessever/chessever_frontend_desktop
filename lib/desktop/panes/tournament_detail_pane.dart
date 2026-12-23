@@ -7,6 +7,7 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
@@ -156,6 +157,10 @@ class _TournamentDetailContent extends HookConsumerWidget {
     final layoutTracker = useMemoized(TournamentDetailLayoutTracker.new, [
       tabId,
     ]);
+    final standingsFilter = useTextEditingController(
+      text: ref.read(tournamentDetailStandingsSearchByTabIdProvider(tabId)),
+    );
+    final standingsFilterFocus = useFocusNode(debugLabel: 'standings-filter');
 
     final ownsSelectedContext =
         tournament != null && selectedBroadcastId == tournament.id;
@@ -327,6 +332,13 @@ class _TournamentDetailContent extends HookConsumerWidget {
         compact &&
         effectiveSegment == TournamentDetailSegment.standings &&
         buildEmbeddedHeader != null;
+    // A team event picks teams or players first, under the header.
+    final filtersInHeader =
+        embedded &&
+        !compact &&
+        buildEmbeddedHeader != null &&
+        effectiveSegment == TournamentDetailSegment.standings &&
+        layout != TournamentDetailLayout.team;
     final segmentContent = _segmentBody(
       tabId,
       effectiveSegment,
@@ -337,6 +349,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
           initialRoundId ??
           (link?.eventId == tournament.id ? link?.roundId : null),
       isTeamEvent: layout == TournamentDetailLayout.team,
+      filtersStandings: !filtersInHeader,
       standingsHeaderBuilder:
           phoneStandings
               ? (action) => buildEmbeddedHeader(null, null, action)
@@ -428,7 +441,18 @@ class _TournamentDetailContent extends HookConsumerWidget {
 
     final embeddedHeader =
         buildEmbeddedHeader != null && gamesControls == null && !phoneStandings
-            ? buildEmbeddedHeader(null, null, null)
+            ? buildEmbeddedHeader(
+              null,
+              filtersInHeader
+                  ? standingsFilterField(
+                    ref,
+                    tabId,
+                    standingsFilter,
+                    focusNode: standingsFilterFocus,
+                  )
+                  : null,
+              null,
+            )
             : null;
     final content = Container(
       color: context.chessColors.background,
@@ -604,6 +628,7 @@ Widget _segmentBody(
   bool preview = false,
   ValueChanged<bool>? onHeaderCollapsed,
   bool isTeamEvent = false,
+  bool filtersStandings = true,
   Widget Function(Widget action)? standingsHeaderBuilder,
   String? previewStandingsQuery,
   Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
@@ -634,6 +659,7 @@ Widget _segmentBody(
           tournamentId: tournamentId,
           tournamentTitle: tournamentTitle,
           phoneQuery: phoneQuery,
+          showFilter: filtersStandings,
         );
         if (!isTeamEvent) return playersView;
         return DesktopTeamStandingsSection(
@@ -899,7 +925,7 @@ class _DetailHeader extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
+      padding: PageGrid.sides(context, top: 18, bottom: 14),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),

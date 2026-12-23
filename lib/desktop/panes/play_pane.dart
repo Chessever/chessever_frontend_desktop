@@ -107,41 +107,51 @@ class PlayPane extends ConsumerWidget {
         child: PlaySessionLifecycleListener(tabId: tabId, child: content),
       );
     }
+    Widget faces(BuildContext context) => _PlayTopTabs(
+      selected: tab,
+      onChanged:
+          (value) =>
+              ref.read(playPaneTabByTabIdProvider(tabId).notifier).state =
+                  value,
+    );
     // One title row on the page grid for every face: the face's purpose is
     // its subtitle and the faces are its segmented control, so switching
     // faces moves nothing and the title, tabs and content share both edges.
     return ColoredBox(
       color: context.chessColors.background,
-      child: PageScaffold(
-        title: 'Play',
-        // Folds into the bar while a face scrolls (a short or narrow pane);
-        // the Profile face folds its own header instead.
-        collapsible: true,
-        foldEnabled: tab != PlayPaneTab.profile,
-        resetKey: tab,
-        subtitle:
-            isCompactWebLayout(context)
-                ? null
-                : switch (tab) {
-                  PlayPaneTab.single => 'Set up a game against a bot.',
-                  PlayPaneTab.tournaments =>
-                    'Run a local event against bots, with or without you.',
-                  PlayPaneTab.events =>
-                    'The events you have run and their results.',
-                  PlayPaneTab.profile => 'Your ratings, games and badges.',
-                },
-        tabs:
-            (context) => _PlayTopTabs(
-              selected: tab,
-              onChanged:
-                  (value) =>
-                      ref
-                          .read(playPaneTabByTabIdProvider(tabId).notifier)
-                          .state = value,
-            ),
-        // Each face pads its own scroll views with the page inset.
-        padBody: false,
-        body: content,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          // The faces take the toolbar row every page has; a narrow pane wraps
+          // them under the title.
+          final row =
+              !isCompactWebLayout(context) &&
+              bounds.maxWidth >= PageGrid.stackTabsBelow;
+          return PageScaffold(
+            title: 'Play',
+            // Folds into the bar while a face scrolls (a short or narrow pane);
+            // the Profile face folds its own header instead.
+            collapsible: true,
+            foldEnabled: tab != PlayPaneTab.profile,
+            resetKey: tab,
+            subtitle:
+                isCompactWebLayout(context)
+                    ? null
+                    : switch (tab) {
+                      PlayPaneTab.single => 'Set up a game against a bot.',
+                      PlayPaneTab.tournaments =>
+                        'Run a local event against bots, with or without you.',
+                      PlayPaneTab.events =>
+                        'The events you have run and their results.',
+                      PlayPaneTab.profile => 'Your ratings, games and badges.',
+                    },
+            tabs: row ? null : faces,
+            controls: [if (row) Builder(builder: faces)],
+            collapsedNavigation: faces,
+            // Each face pads its own scroll views with the page inset.
+            padBody: false,
+            body: content,
+          );
+        },
       ),
     );
   }

@@ -4,10 +4,16 @@ import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/models/player_download_preferences.dart';
+import 'package:chessever/desktop/models/player_source_label.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart'
+    show desktopSegmentButtonStyle;
+import 'package:chessever/desktop/widgets/player_source_selector.dart'
+    show PlayerSourceBrandMark;
+import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -182,7 +188,10 @@ class _PlayerDownloadOptionsDialogState
           constraints: const BoxConstraints(maxWidth: 520),
           child: Material(
             color: context.chessColors.panel,
-            borderRadius: BorderRadius.circular(10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: context.chessColors.divider),
+            ),
             child: DesktopScrollHost(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
@@ -212,41 +221,49 @@ class _PlayerDownloadOptionsDialogState
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        '${widget.account.source.label} · ${widget.account.username}',
-                        style: TextStyle(
-                          color: context.chessColors.secondary,
-                          fontSize: 13,
-                        ),
+                      Row(
+                        children: [
+                          PlayerSourceBrandMark(
+                            kind: widget.account.source,
+                            box: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              widget.account.sourceDescription,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 22),
                       Text(
                         'Time controls',
                         style: TextStyle(
                           color: context.chessColors.foreground,
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      FCheckbox(
-                        label: const Text('All time controls'),
-                        value: _allControls,
-                        onChange:
-                            (value) => setState(() {
-                              _allControls = value;
-                            }),
-                      ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       Wrap(
-                        spacing: 20,
-                        runSpacing: 14,
+                        spacing: 6,
+                        runSpacing: 6,
                         children: [
+                          _ControlChip(
+                            label: 'All',
+                            semanticsLabel: 'All time controls',
+                            selected: _allControls,
+                            onPress: () => setState(() => _allControls = true),
+                          ),
                           for (final control in _controls)
-                            SizedBox(
-                              width: 190,
-                              child: FCheckbox(
-                                label: Text(
+                            _ControlChip(
+                              label:
                                   control ==
                                               PlayerDownloadTimeControl
                                                   .correspondence &&
@@ -254,18 +271,18 @@ class _PlayerDownloadOptionsDialogState
                                               PlayerWorkspaceSource.chesscom
                                       ? 'Daily'
                                       : control.label,
-                                ),
-                                value:
-                                    !_allControls &&
-                                    _selected.contains(control),
-                                onChange:
-                                    (value) => setState(() {
+                              category: control,
+                              selected:
+                                  !_allControls && _selected.contains(control),
+                              onPress:
+                                  () => setState(() {
+                                    if (_allControls) {
                                       _allControls = false;
-                                      value
-                                          ? _selected.add(control)
-                                          : _selected.remove(control);
-                                    }),
-                              ),
+                                      _selected = {control};
+                                    } else if (!_selected.remove(control)) {
+                                      _selected.add(control);
+                                    }
+                                  }),
                             ),
                         ],
                       ),
@@ -393,4 +410,52 @@ class _PlayerDownloadOptionsDialogState
                 ),
     onChange: (_) => setState(() {}),
   );
+}
+
+/// One time control to include. Several can be on at once.
+class _ControlChip extends StatelessWidget {
+  const _ControlChip({
+    required this.label,
+    required this.selected,
+    required this.onPress,
+    this.category,
+    this.semanticsLabel,
+  });
+
+  final String label;
+  final String? semanticsLabel;
+  final PlayerDownloadTimeControl? category;
+  final bool selected;
+  final VoidCallback onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final category = this.category;
+    return FTheme(
+      data: context.chessColors.forui,
+      child: MergeSemantics(
+        child: Semantics(
+          toggled: selected,
+          child: FButton(
+            style: desktopSegmentButtonStyle(
+              context,
+              selected: selected,
+              wrap: true,
+            ),
+            mainAxisSize: MainAxisSize.min,
+            selected: selected,
+            onPress: onPress,
+            prefix: switch (category) {
+              null => null,
+              PlayerDownloadTimeControl.correspondence => const Icon(
+                Icons.calendar_today_outlined,
+              ),
+              final timed => TempoIcon(category: timed.name),
+            },
+            child: Text(label, semanticsLabel: semanticsLabel),
+          ),
+        ),
+      ),
+    );
+  }
 }

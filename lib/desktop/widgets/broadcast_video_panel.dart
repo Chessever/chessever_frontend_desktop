@@ -81,8 +81,13 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.localVideoKey,
     this.localVideoPgn,
     this.localVideosSendForReview = false,
+    this.toolbarLeadingInset,
     this.watch,
   });
+
+  /// Non-null stands the stream list at the end of its line, past this much
+  /// room, for a page whose own tabs share the line.
+  final double? toolbarLeadingInset;
 
   /// A public Watch route owns its stream selection, independently of the
   /// Board pane's per-event playback preferences.
@@ -1634,6 +1639,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       },
       onFollowAuthor: _toggleAuthorFollow,
       openMenusBelow: widget.maxPlayerHeight != null || widget.onClose != null,
+      leadingInset: widget.toolbarLeadingInset,
       onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
     );
   }
@@ -1660,7 +1666,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         showPlayer ? _playerSlot(stream, source, mayLoad: mayLoad) : null;
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
+        // In a page's own header the player ends where the header does.
+        border:
+            widget.toolbarLeadingInset == null
+                ? Border(bottom: BorderSide(color: context.chessColors.divider))
+                : null,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
