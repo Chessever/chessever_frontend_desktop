@@ -74,6 +74,14 @@ class _PhonePlayerHeader extends ConsumerWidget {
             icon: Icons.account_tree_outlined,
             label: 'Build Tree',
           ),
+        DesktopContextMenuItem(
+          value:
+              () => profile.onShare(
+                box.localToGlobal(Offset(0, box.size.height)),
+              ),
+          icon: Icons.ios_share_rounded,
+          label: 'Share',
+        ),
       ],
     );
     if (anchor.mounted) action?.call();
