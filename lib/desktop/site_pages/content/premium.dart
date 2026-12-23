@@ -96,8 +96,25 @@ const kPremiumPage = SitePageDocument(
       ]),
       SiteFaq('When does billing start?', [
         SiteSpan(
-          'Monthly and Annual begin billing when you complete checkout, with '
-          'no free trial. Lifetime is a single payment for permanent access.',
+          'If your plan shows a free trial, your card is charged when the '
+          'trial ends: after 3 days on Monthly or 7 days on Annual. Without '
+          'a trial, billing starts when you complete checkout. Lifetime is a '
+          'single payment for permanent access.',
+        ),
+      ]),
+      SiteFaq('Who gets a free trial?', [
+        SiteSpan(
+          'When the free trial is offered, it is for people who never had '
+          'Premium before, in any store or on the web. A card is required, '
+          'and there is one trial per person and per card. The page shows it '
+          'before you pay.',
+        ),
+      ]),
+      SiteFaq('How do I cancel a free trial?', [
+        SiteSpan(
+          'Open your account on chessever.com, choose Manage subscription and '
+          'cancel before the trial ends. You pay nothing and keep Premium '
+          'until the trial is over.',
         ),
       ]),
       SiteFaq('Can I cancel anytime?', [
@@ -131,6 +148,8 @@ const kPremiumPage = SitePageDocument(
 /// Questions about buying on the website, by their text above.
 const Set<String> kPremiumWebsiteFaqs = {
   'When does billing start?',
+  'Who gets a free trial?',
+  'How do I cancel a free trial?',
   'Can I cancel anytime?',
   'How does Lifetime work, and can I refund it?',
 };
