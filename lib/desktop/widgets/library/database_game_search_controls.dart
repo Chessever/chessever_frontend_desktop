@@ -75,7 +75,7 @@ class DatabasePlayerChips extends ConsumerWidget {
                 child: Text(
                   'Players',
                   style: TextStyle(
-                    color: context.chessColors.muted,
+                    color: context.chessColors.metadata,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -195,7 +195,7 @@ class _DatabasePlayerChipState extends State<DatabasePlayerChip> {
             Text(
               '$rating',
               style: TextStyle(
-                color: context.chessColors.muted,
+                color: context.chessColors.metadata,
                 fontSize: 12,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -302,7 +302,7 @@ class _RemoveButtonState extends State<_RemoveButton> {
               color:
                   active
                       ? context.chessColors.foreground
-                      : context.chessColors.muted,
+                      : context.chessColors.metadata,
             ),
           ),
         ),
@@ -521,7 +521,7 @@ class DatabaseSearchScoreLine extends StatelessWidget {
       fontFeatures: [FontFeature.tabularFigures()],
     );
     final mutedStyle = TextStyle(
-      color: context.chessColors.muted,
+      color: context.chessColors.metadata,
       fontSize: 12,
       fontFeatures: [FontFeature.tabularFigures()],
     );
@@ -801,7 +801,7 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
                       'Every game of a player, or of two players against '
                       'each other.',
                       style: TextStyle(
-                        color: context.chessColors.muted,
+                        color: context.chessColors.metadata,
                         fontSize: 12,
                       ),
                     ),
@@ -982,7 +982,7 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
 }
 
 TextStyle _labelStyle(BuildContext context) => TextStyle(
-  color: context.chessColors.muted,
+  color: context.chessColors.metadata,
   fontSize: 12,
   fontWeight: FontWeight.w600,
 );
