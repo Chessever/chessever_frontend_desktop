@@ -124,7 +124,7 @@ class LibraryChromeBar extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: context.chessColors.muted,
+                              color: context.chessColors.metadata,
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               fontFeatures: [FontFeature.tabularFigures()],

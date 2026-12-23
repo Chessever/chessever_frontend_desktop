@@ -2223,7 +2223,7 @@ class _LocalGamesTable extends HookConsumerWidget {
                                     labelColor:
                                         compactPadding
                                             ? context.chessColors.secondary
-                                            : context.chessColors.muted,
+                                            : context.chessColors.metadata,
                                     sort: sort,
                                     onSortChange: onSortChange,
                                     columnWidths: columnWidths,
@@ -2297,7 +2297,9 @@ class _LocalGamesTable extends HookConsumerWidget {
                                             metadataColor:
                                                 compactPadding
                                                     ? context.chessColors.hint
-                                                    : context.chessColors.muted,
+                                                    : context
+                                                        .chessColors
+                                                        .metadata,
                                             selected: effectiveSelectedIds
                                                 .contains(game.id),
                                             columnWidths: columnWidths,
@@ -2820,7 +2822,7 @@ class _LocalGamesHeaderRow extends StatelessWidget {
           (
             label: 'ECO',
             key: _LocalGamesSortKey.eco,
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.center,
           ),
           (
             label: 'OPENING',
@@ -3252,7 +3254,7 @@ class _LocalGamesDataRowState extends State<_LocalGamesDataRow>
                         padding: _localGamesCellPadding(6),
                         child: _LocalCellText(
                           _event(md),
-                          color: context.chessColors.foreground,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                       Padding(
